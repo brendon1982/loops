@@ -184,7 +184,7 @@ describe("page load state", () => {
         expect(tag).toContain("hidden");
       }
     }
-    expect(count).toBe(6);
+    expect(count).toBe(7);
   });
 });
 
@@ -205,8 +205,9 @@ describe("button cluster styling", () => {
     // The board view contributes three clusters (header system controls,
     // feature dialog header, goal dialog header); the chat view header
     // contributes one (context meter + Delete Chat); the health view
-    // header contributes one (verdict badge + Refresh).
-    expect(matches.length).toBe(6);
+    // header contributes one (verdict badge + Refresh); the workspaces
+    // view contributes two (header Add button + form buttons).
+    expect(matches.length).toBe(8);
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();
   });
 });

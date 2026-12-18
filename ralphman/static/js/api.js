@@ -19,6 +19,27 @@ const api = {
   // Instance identity (workspace directory, data dir, instance, port):
   // the header indicator reads it once at boot.
   status() { return api.request("GET", "/api/status"); },
+  // Control plane's workspace registry + instance supervision (the
+  // switcher view's endpoints; absent on a workspace server, where the
+  // registry routes still answer but the switcher is not part of the UI).
+  workspaces() { return api.request("GET", "/api/workspaces"); },
+  createWorkspace(payload) {
+    return api.request("POST", "/api/workspaces", payload);
+  },
+  updateWorkspace(id, payload) {
+    return api.request("PUT", "/api/workspaces/" + encodeURIComponent(id), payload);
+  },
+  deleteWorkspace(id) {
+    return api.request("DELETE", "/api/workspaces/" + encodeURIComponent(id));
+  },
+  startWorkspace(id) {
+    return api.request("POST",
+      "/api/workspaces/" + encodeURIComponent(id) + "/start", {});
+  },
+  stopWorkspace(id) {
+    return api.request("POST",
+      "/api/workspaces/" + encodeURIComponent(id) + "/stop", {});
+  },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
   listChats() { return api.request("GET", "/api/chats"); },

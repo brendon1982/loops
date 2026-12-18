@@ -1,0 +1,572 @@
+"use strict";
+
+// Tests for the control plane's switcher view (static/js/workspaces.js):
+// the registry rows (identity fields, live status badge + pid), the
+// actions (add / edit / delete / start / stop against mocked API
+// responses), the confirm-before-destructive prompts, the surfaced
+// delete refusal while an instance runs, and the link-out button on
+// running rows.
+//
+// The endpoints are the control plane's real routes
+// (/api/workspaces CRUD + /start|stop|status); the backend side is
+// covered by the Python registry tests.
+
+const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = require("./harness.js");
+const { loadClientModules, assembleIndexHtml } = require("./load.js");
+
+const INDEX_HTML = assembleIndexHtml();
+
+// Two registry entries in the /api/workspaces list shape: one with a
+// worktree root set, one without.
+function workspacesFixture() {
+  return { workspaces: [
+    {
+      id: "w1",
+      name: "alpha",
+      workspace_directory: "C:\\ws\\alpha",
+      data_dir: "C:\\data\\alpha",
+      worktree_root: "C:\\ws\\feature-worktrees",
+      port: 8001,
+      created: 1000,
+      updated: 2000,
+    },
+    {
+      id: "w2",
+      name: "beta",
+      workspace_directory: "C:\\ws\\beta",
+      data_dir: "C:\\data\\beta",
+      worktree_root: "",
+      port: 8002,
+      created: 1000,
+      updated: 2000,
+    },
+  ] };
+}
+
+// One entry's status in the /api/workspaces/<id>/status shape.
+function statusFixture(overrides) {
+  return Object.assign({
+    workspace_id: "w1",
+    name: "alpha",
+    status: "running",
+    managed: true,
+    pid: 4242,
+    port: 8001,
+    last_error: null,
+  }, overrides || {});
+}
+
+describe("Workspaces switcher view", () => {
+  let dom, ctx, mod, fetchMock;
+
+  // The default fetch mock: the two-entry list, w1 running, w2 stopped.
+  // Individual tests may replace specific routes before setup.
+  function setup(options) {
+    const opts = options || {};
+    dom = buildDom(INDEX_HTML);
+    ctx = loadClientModules();
+    ctx.document = dom;
+    const routes = [
+      { method: "GET", url: "/api/workspaces",
+        body: opts.list === undefined ? workspacesFixture() : opts.list },
+      { method: "GET", url: /\/api\/workspaces\/w1\/status$/,
+        body: opts.statusW1 === undefined ? statusFixture() : opts.statusW1 },
+      { method: "GET", url: /\/api\/workspaces\/w2\/status$/,
+        body: opts.statusW2 === undefined
+          ? statusFixture({ workspace_id: "w2", name: "beta", status: "stopped",
+                            managed: false, pid: null, port: 8002 })
+          : opts.statusW2 },
+    ];
+    for (const route of (opts.extraRoutes || [])) routes.push(route);
+    fetchMock = installFetch(routes);
+    mod = ctx.createWorkspacesModule({
+      api: ctx.api,
+      confirm: opts.confirm || (() => Promise.resolve(true)),
+    });
+    mod.wire();
+    // The form's submit handler only fires through a real form-submit
+    // event (a button click alone does not dispatch one, even in a
+    // browser); wire the test save button to dispatch it, mirroring
+    // native form semantics.
+    dom.getElementById("btn-workspace-save")
+      .addEventListener("click", (event) => {
+        if (event.preventDefault) event.preventDefault();
+        dom.getElementById("workspace-form")
+          .dispatchEvent({ type: "submit", preventDefault() {} });
+      });
+    return mod;
+  }
+
+  afterEach(() => { if (fetchMock) fetchMock.restore(); });
+
+  // The rendered <li> rows, skipping the empty placeholder <li>.
+  function rows() {
+    return [...dom.getElementById("workspaces-list").children]
+      .filter((li) => !li.hasClass("empty"));
+  }
+
+  function placeholder() {
+    return [...dom.getElementById("workspaces-list").children]
+      .find((li) => li.hasClass("empty")) || null;
+  }
+
+  function button(row, cls) {
+    return row.querySelector("." + cls) ||
+      [...row.querySelectorAll("button")].find((b) => b.hasClass(cls));
+  }
+
+  function message() {
+    return dom.getElementById("workspaces-message");
+  }
+
+  // The confirm dialogue's answer, recorded by the injected confirm fn.
+  function confirmStub(answer) {
+    const calls = [];
+    return {
+      calls,
+      fn: (text) => { calls.push(text); return Promise.resolve(answer); },
+    };
+  }
+
+  // -- nav / registration ---------------------------------------------------
+
+  it("the side menu has a Workspaces button before Settings", () => {
+    setup();
+    const views = dom.querySelectorAll("nav.side-nav button")
+      .map((b) => b.dataset.view);
+    expect(views).toContain("workspaces");
+    expect(views.indexOf("workspaces")).toBe(views.indexOf("settings") - 1);
+  });
+
+  it("the view registry includes the workspaces view with its container id", () => {
+    setup();
+    const entry = ctx.getViewRegistry().find((e) => e.name === "workspaces");
+    expect(entry).toBeTruthy();
+    expect(entry.meta.viewId).toBe("workspaces-view");
+    expect(typeof entry.meta.refresh).toBe("function");
+    expect(typeof entry.meta.onShow).toBe("function");
+  });
+
+  it("clicking the Workspaces button shows the switcher", () => {
+    setup();
+    const nav = ctx.createNavModule({
+      el: {
+        views: Object.fromEntries(ctx.getViewRegistry()
+          .map((e) => [e.name, dom.getElementById(e.meta.viewId)])),
+        navButtons: dom.querySelectorAll("nav.side-nav button"),
+      },
+    });
+    nav.wire();
+    const btn = dom.querySelectorAll("nav.side-nav button")
+      .find((b) => b.dataset.view === "workspaces");
+    btn.click();
+    expect(dom.getElementById("workspaces-view").hidden).toBeFalsy();
+    expect(nav.active()).toBe("workspaces");
+  });
+
+  // -- rendering -----------------------------------------------------------
+
+  it("renders one row per registry entry with its identity fields", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const list = rows();
+    expect(list).toHaveLength(2);
+    const alpha = list.find((li) => li.dataset.id === "w1");
+    expect(alpha).toBeTruthy();
+    const text = alpha.textContent;
+    expect(text).toContain("alpha");
+    expect(text).toContain("C:\\ws\\alpha");
+    expect(text).toContain("C:\\data\\alpha");
+    expect(text).toContain("8001");
+    expect(text).toContain("C:\\ws\\feature-worktrees");
+    const beta = list.find((li) => li.dataset.id === "w2");
+    // An unset worktree root renders no worktree line at all.
+    expect(beta.textContent).not.toContain("worktree:");
+  });
+
+  it("shows the live status badge with the pid on running rows", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const list = rows();
+    const alphaBadge = list.find((li) => li.dataset.id === "w1")
+      .querySelector(".workspace-status-badge");
+    expect(alphaBadge.hasClass("running")).toBeTruthy();
+    expect(alphaBadge.textContent).toBe("running (pid 4242)");
+    const betaBadge = list.find((li) => li.dataset.id === "w2")
+      .querySelector(".workspace-status-badge");
+    expect(betaBadge.hasClass("stopped")).toBeTruthy();
+    expect(betaBadge.textContent).toBe("stopped");
+  });
+
+  it("renders a neutral status when the status fetch fails", async () => {
+    // The mock returns the FIRST matching route, so a failure route
+    // appended after the default success route would be shadowed:
+    // rebuild the mock with the failure route first.
+    setup();
+    fetchMock.restore();
+    fetchMock = installFetch([
+      { method: "GET", url: "/api/workspaces", body: workspacesFixture() },
+      { method: "GET", url: /\/api\/workspaces\/w1\/status$/,
+        status: 500, body: { error: "boom" } },
+      { method: "GET", url: /\/api\/workspaces\/w2\/status$/,
+        body: statusFixture({ workspace_id: "w2", name: "beta",
+          status: "stopped", managed: false, pid: null, port: 8002 }) },
+    ]);
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const badge = alpha.querySelector(".workspace-status-badge");
+    expect(badge.hasClass("running")).toBeFalsy();
+    expect(badge.textContent).toBe("unknown");
+  });
+
+  it("renders an empty-state placeholder for an empty registry", async () => {
+    setup({ list: { workspaces: [] } });
+    await mod.refresh();
+    await flush();
+    expect(rows()).toHaveLength(0);
+    expect(placeholder()).toBeTruthy();
+    expect(placeholder().textContent).toContain("No workspaces");
+  });
+
+  it("surfaces a failed list fetch as the error message", async () => {
+    setup({ extraRoutes: [{ method: "GET", url: "/api/workspaces",
+      status: 500, body: { error: "registry down" } }] });
+    // The route order matters: the later-registered failure route would
+    // be shadowed by the list route above, so register a failing one
+    // by replacing the whole mock instead.
+    fetchMock.restore();
+    fetchMock = installFetch([
+      { method: "GET", url: "/api/workspaces", status: 500,
+        body: { error: "registry down" } },
+    ]);
+    await mod.refresh();
+    await flush();
+    expect(message().textContent).toContain("registry down");
+    expect(message().hasClass("error")).toBeTruthy();
+  });
+
+  // -- link-out -----------------------------------------------------------
+
+  it("shows a link-out to the server UI on running rows only", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const list = rows();
+    const alpha = list.find((li) => li.dataset.id === "w1");
+    const beta = list.find((li) => li.dataset.id === "w2");
+    const openAlpha = button(alpha, "workspace-row-open");
+    const openBeta = button(beta, "workspace-row-open");
+    expect(openAlpha.tagName).toBe("A");
+    expect(openAlpha.hidden).toBeFalsy();
+    // The fake location has no hostname; the module falls back to the
+    // loopback host.
+    expect(openAlpha.attributes.href).toBe("http://127.0.0.1:8001");
+    expect(openAlpha.attributes.target).toBe("_blank");
+    // A stopped row hides the link-out: there is no UI to get into.
+    expect(openBeta.hidden).toBeTruthy();
+  });
+
+  it("the link-out carries aria-label and title (icon-only convention)", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const open = button(rows()[0], "workspace-row-open");
+    expect(open.attributes["aria-label"]).toContain("Open");
+    expect(open.attributes.title).toBeTruthy();
+  });
+
+  // -- start / stop --------------------------------------------------------
+
+  it("start posts to the start endpoint and refreshes", async () => {
+    // After the start the module re-fetches the status list; the mock's
+    // status route must report w2 as running for the badge assertion
+    // (first-match-wins, so no shadowing extraRoutes here).
+    setup({ statusW2: statusFixture({ workspace_id: "w2", name: "beta",
+      status: "running", managed: true, pid: 99, port: 8002 }),
+      extraRoutes: [
+        { method: "POST", url: /\/api\/workspaces\/w2\/start$/,
+          body: statusFixture({ workspace_id: "w2", name: "beta",
+            status: "running", pid: 99, port: 8002 }) },
+      ] });
+    await mod.refresh();
+    await flush();
+    const beta = rows().find((li) => li.dataset.id === "w2");
+    button(beta, "icon-only"); // sanity: row rendered
+    const startBtn = [...beta.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Start"));
+    startBtn.click();
+    await flush(); await flush();
+    const starts = fetchMock.calls.filter((c) => c.url.endsWith("/w2/start"));
+    expect(starts).toHaveLength(1);
+    // After the refresh the row shows the new running status.
+    const badge = rows().find((li) => li.dataset.id === "w2")
+      .querySelector(".workspace-status-badge");
+    expect(badge.hasClass("running")).toBeTruthy();
+  });
+
+  it("start surfaces the failure message from the server", async () => {
+    setup({ extraRoutes: [{ method: "POST", url: /\/api\/workspaces\/w2\/start$/,
+      status: 409, body: { error: "Instance already running (pid 99)." } }] });
+    await mod.refresh();
+    await flush();
+    const beta = rows().find((li) => li.dataset.id === "w2");
+    const startBtn = [...beta.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Start"));
+    startBtn.click();
+    await flush(); await flush();
+    expect(message().textContent).toContain("already running");
+  });
+
+  it("stop confirms before acting and posts to the stop endpoint", async () => {
+    const confirm = confirmStub(true);
+    // The post-action refresh re-fetches statuses; report w1 stopped so
+    // the badge assertion reflects the refreshed state.
+    setup({ confirm: confirm.fn, statusW1: statusFixture({ status: "stopped",
+      managed: false, pid: null }), extraRoutes: [
+      { method: "POST", url: /\/api\/workspaces\/w1\/stop$/,
+        body: statusFixture({ status: "stopped", pid: null }) },
+    ] });
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const stopBtn = [...alpha.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Stop"));
+    stopBtn.click();
+    await flush(); await flush(); await flush();
+    expect(confirm.calls).toHaveLength(1);
+    expect(confirm.calls[0]).toContain("alpha");
+    const stops = fetchMock.calls.filter((c) => c.url.endsWith("/w1/stop"));
+    expect(stops).toHaveLength(1);
+    const badge = rows().find((li) => li.dataset.id === "w1")
+      .querySelector(".workspace-status-badge");
+    expect(badge.hasClass("stopped")).toBeTruthy();
+  });
+
+  it("stop cancels without posting when the confirmation is declined", async () => {
+    const confirm = confirmStub(false);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const stopBtn = [...alpha.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Stop"));
+    stopBtn.click();
+    await flush(); await flush();
+    expect(confirm.calls).toHaveLength(1);
+    expect(fetchMock.calls.filter((c) => c.url.endsWith("/w1/stop")))
+      .toHaveLength(0);
+  });
+
+  // -- delete ---------------------------------------------------------------
+
+  it("delete confirms, posts DELETE, and drops the row", async () => {
+    const confirm = confirmStub(true);
+    // One mock for the whole test: the list route is a function of the
+    // call sequence — the initial refresh sees both entries, the
+    // post-delete refresh sees only w1 (first-match-wins makes the
+    // ordering matter, so no extraRoutes here).
+    let listCalls = 0;
+    setup({ confirm: confirm.fn });
+    fetchMock.restore();
+    fetchMock = installFetch([
+      { method: "GET", url: "/api/workspaces",
+        body: () => {
+          listCalls += 1;
+          return listCalls === 1
+            ? workspacesFixture()
+            : { workspaces: [workspacesFixture().workspaces[0]] };
+        } },
+      { method: "GET", url: /w1\/status$/, body: statusFixture() },
+      { method: "GET", url: /w2\/status$/,
+        body: statusFixture({ workspace_id: "w2", name: "beta",
+          status: "stopped", managed: false, pid: null, port: 8002 }) },
+      { method: "DELETE", url: /\/api\/workspaces\/w2$/, body: { ok: true } },
+    ]);
+    await mod.refresh();
+    await flush();
+    expect(rows()).toHaveLength(2);
+    const beta = rows().find((li) => li.dataset.id === "w2");
+    const deleteBtn = [...beta.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Forget"));
+    deleteBtn.click();
+    await flush(); await flush(); await flush();
+    expect(confirm.calls).toHaveLength(1);
+    expect(confirm.calls[0]).toContain("beta");
+    expect(fetchMock.calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
+    // After the refresh (list now has one entry) the beta row is gone.
+    expect(rows().map((li) => li.dataset.id)).toEqual(["w1"]);
+  });
+
+  it("surfaces the control plane's delete refusal while the instance runs", async () => {
+    setup({ extraRoutes: [{ method: "DELETE", url: /\/api\/workspaces\/w1$/,
+      status: 409, body: { error: "Cannot delete workspace 'alpha' while its instance is running (pid held by the launch manager). Stop it first." } }] });
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const deleteBtn = [...alpha.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Forget"));
+    deleteBtn.click();
+    await flush(); await flush(); await flush();
+    expect(message().textContent).toContain("Stop it first");
+    expect(message().hasClass("error")).toBeTruthy();
+    // The row survives the refused delete.
+    expect(rows().map((li) => li.dataset.id)).toEqual(["w1", "w2"]);
+  });
+
+  it("delete cancels without posting when the confirmation is declined", async () => {
+    setup({ confirm: (() => Promise.resolve(false)) });
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const deleteBtn = [...alpha.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Forget"));
+    deleteBtn.click();
+    await flush(); await flush();
+    expect(fetchMock.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+  });
+
+  // -- add / edit form ------------------------------------------------------
+
+  it("the Add button opens a blank form; submit posts the create payload", async () => {
+    setup({ extraRoutes: [
+      { method: "POST", url: "/api/workspaces", status: 201,
+        body: Object.assign({}, workspacesFixture().workspaces[0],
+          { id: "w3", name: "gamma", port: 8003 }) },
+    ] });
+    dom.getElementById("btn-add-workspace").click();
+    const form = dom.getElementById("workspace-form");
+    expect(form.hidden).toBeFalsy();
+    expect(dom.getElementById("workspace-form-title").textContent)
+      .toBe("Add workspace");
+    expect(dom.getElementById("workspace-name").value).toBe("");
+    dom.getElementById("workspace-name").value = "gamma";
+    dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
+    dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";
+    dom.getElementById("workspace-port").value = "8003";
+    dom.getElementById("btn-workspace-save").click();
+    await flush(); await flush(); await flush();
+    const creates = fetchMock.calls
+      .filter((c) => c.method === "POST" && c.url === "/api/workspaces");
+    expect(creates).toHaveLength(1);
+    const sent = JSON.parse(creates[0].options.body);
+    expect(sent.name).toBe("gamma");
+    expect(sent.workspace_directory).toBe("C:\\ws\\gamma");
+    expect(sent.data_dir).toBe("C:\\data\\gamma");
+    expect(sent.port).toBe(8003);
+    // A create with no worktree root omits the field entirely.
+    expect("worktree_root" in sent).toBe(false);
+    // The form closes after a successful submit.
+    expect(form.hidden).toBeTruthy();
+  });
+
+  it("the form validates required fields and absolute paths client-side", async () => {
+    setup();
+    mod.openAddForm();
+    dom.getElementById("btn-workspace-save").click();
+    await flush();
+    expect(message().textContent).toContain("Name");
+    dom.getElementById("workspace-name").value = "gamma";
+    dom.getElementById("workspace-directory").value = "relative/dir";
+    dom.getElementById("btn-workspace-save").click();
+    await flush();
+    expect(message().textContent).toContain("absolute path");
+    expect(fetchMock.calls
+      .filter((c) => c.method === "POST" && c.url === "/api/workspaces"))
+      .toHaveLength(0);
+  });
+
+  it("Cancel closes the form without posting", async () => {
+    setup();
+    mod.openAddForm();
+    dom.getElementById("btn-workspace-cancel").click();
+    expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
+    expect(fetchMock.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("edit pre-fills the form and submits a partial update payload", async () => {
+    setup({ extraRoutes: [
+      { method: "PUT", url: /\/api\/workspaces\/w1$/,
+        body: Object.assign({}, workspacesFixture().workspaces[0],
+          { port: 9001 }) },
+    ] });
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const editBtn = [...alpha.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Edit"));
+    editBtn.click();
+    const form = dom.getElementById("workspace-form");
+    expect(form.hidden).toBeFalsy();
+    expect(dom.getElementById("workspace-form-title").textContent)
+      .toBe("Edit workspace");
+    expect(dom.getElementById("workspace-name").value).toBe("alpha");
+    expect(dom.getElementById("workspace-directory").value)
+      .toBe("C:\\ws\\alpha");
+    expect(dom.getElementById("workspace-worktree-root").value)
+      .toBe("C:\\ws\\feature-worktrees");
+    dom.getElementById("workspace-port").value = "9001";
+    dom.getElementById("btn-workspace-save").click();
+    await flush(); await flush(); await flush();
+    const puts = fetchMock.calls
+      .filter((c) => c.method === "PUT");
+    expect(puts).toHaveLength(1);
+    const sent = JSON.parse(puts[0].options.body);
+    expect(sent.port).toBe(9001);
+    expect(form.hidden).toBeTruthy();
+  });
+
+  it("edit of an entry without a worktree root submits an empty-string disable", async () => {
+    setup({ extraRoutes: [
+      { method: "PUT", url: /\/api\/workspaces\/w2$/,
+        body: workspacesFixture().workspaces[1] },
+    ] });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[1]);
+    dom.getElementById("btn-workspace-save").click();
+    await flush(); await flush(); await flush();
+    const puts = fetchMock.calls.filter((c) => c.method === "PUT");
+    expect(puts).toHaveLength(1);
+    const sent = JSON.parse(puts[0].options.body);
+    expect(sent.worktree_root).toBe("");
+  });
+
+  it("a failed create surfaces the server's validation message", async () => {
+    setup({ extraRoutes: [
+      { method: "POST", url: "/api/workspaces", status: 409,
+        body: { error: "A workspace named 'gamma' already exists." } },
+    ] });
+    mod.openAddForm();
+    dom.getElementById("workspace-name").value = "gamma";
+    dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
+    dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";
+    dom.getElementById("workspace-port").value = "8003";
+    dom.getElementById("btn-workspace-save").click();
+    await flush(); await flush();
+    expect(message().textContent).toContain("already exists");
+    // The form stays open so the user can correct the entry.
+    expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
+  });
+
+  // -- icon conventions -------------------------------------------------------
+
+  it("every icon-only button carries title + aria-label, svg via html/innerHTML only", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const iconButtons = [...dom.querySelectorAll("button.icon-only")];
+    for (const btn of iconButtons) {
+      expect(btn.attributes.title).toBeTruthy();
+      expect(btn.attributes["aria-label"]).toBeTruthy();
+    }
+    // The plus icon on the Add button is painted via innerHTML concat
+    // (the trusted-markup pattern), never as a text node.
+    const add = dom.getElementById("btn-add-workspace");
+    expect(add.innerHTML).toContain("<svg");
+  });
+});
+
+run();

@@ -1,0 +1,42 @@
+<!-- view-workspaces.html — the control plane's switcher view: one row
+     per registry entry (identity, live instance status, actions) plus
+     the add/edit form. Registry + supervision only: no board/chat UI. -->
+      <section id="workspaces-view" class="view view-single" hidden>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Workspaces</h2>
+            <div class="btn-cluster">
+              <span id="workspaces-message" class="message" hidden></span>
+              <!-- The plus icon is painted by workspaces.js. -->
+              <button id="btn-add-workspace" class="icon-only"
+                        title="Add a workspace"
+                        aria-label="Add a workspace"></button>
+            </div>
+          </div>
+          <div class="workspace-container">
+            <form id="workspace-form" class="workspace-form" hidden>
+              <h3 id="workspace-form-title">Add workspace</h3>
+              <label>Name
+                <input id="workspace-name" type="text" autocomplete="off">
+              </label>
+              <label>Workspace directory
+                <input id="workspace-directory" type="text" autocomplete="off">
+              </label>
+              <label>Data directory
+                <input id="workspace-data-dir" type="text" autocomplete="off">
+              </label>
+              <label>Worktree root (optional)
+                <input id="workspace-worktree-root" type="text" autocomplete="off">
+              </label>
+              <label>Port
+                <input id="workspace-port" type="number" min="1" max="65535">
+              </label>
+              <div class="btn-cluster">
+                <button id="btn-workspace-save" type="submit">Add</button>
+                <button id="btn-workspace-cancel" type="button">Cancel</button>
+              </div>
+            </form>
+            <ul id="workspaces-list" class="item-list"></ul>
+          </div>
+        </div>
+      </section>

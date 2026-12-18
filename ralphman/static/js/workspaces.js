@@ -1,0 +1,375 @@
+"use strict";
+
+// Workspaces view: the control plane's switcher — the single place
+// where a user sees every workspace on the machine, its status, and
+// manages it (add / edit / delete / start / stop). Deliberately NOT a
+// board/chats view: each workspace server serves its own full UI, and
+// this screen's whole job is getting the user into the right instance
+// (the link-out button on a running row) or into supervision.
+//
+// Data flow: one refresh fetches /api/workspaces (the registry list)
+// and the per-instance status endpoints together; the list is keyed by
+// entry id (dom.js renderList), so a re-render updates rows in place.
+// Destructive actions (delete, stop) confirm through the in-app
+// confirmation dialogue first. The control plane's refusal to delete a
+// workspace whose instance is running (409) is surfaced verbatim.
+
+// The status the rows show before the fetch lands (or after a failed
+// one): "unknown" renders with the neutral badge class.
+const WORKSPACE_STATUS_UNKNOWN = "unknown";
+
+// "http://<host>:<port>" for one entry's server UI. The port comes
+// from the status payload when present (the server's bound port), else
+// from the registry entry.
+function workspaceServerUrl(entry, status) {
+  const port = (status && status.port) || (entry && entry.port);
+  if (!port) return "";
+  const host = (typeof location !== "undefined" && location.hostname && location.hostname !== "")
+    ? location.hostname : "127.0.0.1";
+  return "http://" + host + ":" + port;
+}
+
+function createWorkspacesModule(deps) {
+  const { api, confirm: confirmFn } = deps;
+
+  // The module resolves its own elements (see registry.js): no shared el
+  // map from main.js.
+  const el = {
+    list: byId("workspaces-list"),
+    add: byId("btn-add-workspace"),
+    form: byId("workspace-form"),
+    formTitle: byId("workspace-form-title"),
+    name: byId("workspace-name"),
+    workspaceDirectory: byId("workspace-directory"),
+    dataDir: byId("workspace-data-dir"),
+    worktreeRoot: byId("workspace-worktree-root"),
+    port: byId("workspace-port"),
+    save: byId("btn-workspace-save"),
+    cancel: byId("btn-workspace-cancel"),
+    message: byId("workspaces-message"),
+  };
+
+  // Registry entries and instance statuses, keyed by entry id. The
+  // form edits one entry at a time: null = closed, an entry id = edit,
+  // the NEW sentinel = create.
+  const NEW_FORM = "__new__";
+  const state = {
+    entries: [],
+    statuses: {},
+    form: null,
+    loaded: false,
+  };
+
+  function setMessage(text, isError) {
+    domSetMessage(el.message, text, isError ? "error" : undefined);
+    // Surface validation/action messages even when the form covers the
+    // header message area.
+    if (text) el.form.hidden = false;
+  }
+
+  // -- rendering ---------------------------------------------------------
+
+  function render() {
+    clear(el.list);
+    if (!state.entries.length) {
+      renderEmptyItem(el.list, "empty", "No workspaces registered yet.");
+      return;
+    }
+    renderList(el.list, state.entries,
+      (entry) => entry.id,
+      (entry) => {
+        const node = buildRow(entry);
+        return { node, update: (next) => updateRow(node, next) };
+      });
+  }
+
+  // One registry entry as a row: the identity block (name, directories,
+  // port, worktree root) and the action cluster (status badge + pid,
+  // link-out, start/stop, edit, delete). Built once per entry id; later
+  // renders call update() to mutate the node in place.
+  function buildRow(entry) {
+    const node = h("li", { class: "workspace-row", dataset: { id: entry.id } });
+    updateRow(node, entry);
+    return node;
+  }
+
+  function updateRow(node, entry) {
+    node.textContent = "";
+    const status = state.statuses[entry.id] || {};
+    const running = status.status === "running";
+    // The identity block: the name on top, the record fields beneath.
+    const meta = h("div", { class: "workspace-row-meta" },
+      h("div", { class: "workspace-row-name", text: entry.name }),
+      h("div", { class: "meta workspace-row-dirs" },
+        h("span", { text: "workspace: " + entry.workspace_directory }),
+        h("span", { text: "data: " + entry.data_dir }),
+        h("span", { text: "port: " + entry.port }),
+        entry.worktree_root
+          ? h("span", { text: "worktree: " + entry.worktree_root })
+          : null));
+    // The status badge: running shows the pid; stopped/unknown do not.
+    const statusText = running && status.pid
+      ? "running (pid " + status.pid + ")"
+      : String(status.status || WORKSPACE_STATUS_UNKNOWN);
+    const badge = h("span", {
+      class: "status workspace-status-badge "
+        + (running ? "running" : "stopped"),
+      text: statusText,
+    });
+    // The action cluster: the link-out button (running rows only —
+    // the switcher's whole job is getting into the right instance),
+    // then start/stop, edit, delete. Icon-only buttons carry
+    // title + aria-label; the svg is aria-hidden (icons.js rule).
+    const open = h("a", {
+      class: "workspace-row-open icon-only",
+      hidden: !running,
+      html: icon("arrow-top-right-on-square", { size: "sm" }),
+    });
+    // href/target/rel are real link attributes, not DOM properties.
+    open.setAttribute("href", workspaceServerUrl(entry, status));
+    open.setAttribute("target", "_blank");
+    open.setAttribute("rel", "noopener");
+    open.setAttribute("title", "Open this workspace's UI in a new tab");
+    open.setAttribute("aria-label",
+      "Open " + entry.name + "'s UI in a new tab");
+    const startBtn = h("button", {
+      type: "button",
+      class: "icon-only",
+      hidden: running,
+      html: icon("play", { size: "sm" }),
+      on: { click: () => { start(entry); } },
+    });
+    startBtn.setAttribute("title", "Start this workspace's server");
+    startBtn.setAttribute("aria-label", "Start " + entry.name);
+    const stopBtn = h("button", {
+      type: "button",
+      class: "danger icon-only",
+      hidden: !running,
+      html: icon("stop", { size: "sm" }),
+      on: { click: () => { stop(entry); } },
+    });
+    stopBtn.setAttribute("title", "Stop this workspace's server");
+    stopBtn.setAttribute("aria-label", "Stop " + entry.name);
+    const editBtn = h("button", {
+      type: "button",
+      class: "icon-only",
+      html: icon("pencil-square", { size: "sm" }),
+      on: { click: () => { openEditForm(entry); } },
+    });
+    editBtn.setAttribute("title", "Edit this workspace's record");
+    editBtn.setAttribute("aria-label", "Edit " + entry.name);
+    const deleteBtn = h("button", {
+      type: "button",
+      class: "danger icon-only",
+      html: icon("trash", { size: "sm" }),
+      on: { click: () => { remove(entry); } },
+    });
+    deleteBtn.setAttribute("title",
+      "Forget this workspace (its data is kept)");
+    deleteBtn.setAttribute("aria-label", "Delete " + entry.name);
+    node.appendChild(h("div", { class: "workspace-row-content" },
+      meta,
+      h("div", { class: "workspace-row-actions" },
+        badge, open, startBtn, stopBtn, editBtn, deleteBtn)));
+  }
+
+  // -- data ----------------------------------------------------------------
+
+  // Fetch the registry list plus every entry's instance status; the
+  // list and the statuses render together. A failed status fetch keeps
+  // the row (status unknown) — the registry list is the source of
+  // truth for the row's existence, the status endpoint only enriches.
+  async function refresh() {
+    let data;
+    try {
+      data = await api.workspaces();
+    } catch (err) {
+      setMessage(err.message, true);
+      return;
+    }
+    state.entries = data.workspaces || [];
+    const statuses = {};
+    await Promise.all(state.entries.map(async (entry) => {
+      try {
+        const status = await api.request(
+          "GET", "/api/workspaces/" + encodeURIComponent(entry.id) + "/status");
+        statuses[entry.id] = status;
+      } catch (err) {
+        // A row with no status still renders; the badge stays neutral.
+        statuses[entry.id] = { status: WORKSPACE_STATUS_UNKNOWN };
+      }
+    }));
+    state.statuses = statuses;
+    state.loaded = true;
+    setMessage("");
+    render();
+  }
+
+  // -- supervision -----------------------------------------------------------
+
+  async function start(entry) {
+    try {
+      await api.startWorkspace(entry.id);
+    } catch (err) {
+      setMessage("Start failed: " + err.message, true);
+      return;
+    }
+    await refresh();
+  }
+
+  async function stop(entry) {
+    const ok = await confirmFn("Stop " + entry.name +
+      "?\nIts server process will shut down.");
+    if (!ok) return;
+    try {
+      await api.stopWorkspace(entry.id);
+    } catch (err) {
+      setMessage("Stop failed: " + err.message, true);
+      return;
+    }
+    await refresh();
+  }
+
+  async function remove(entry) {
+    const ok = await confirmFn("Forget this workspace?\n\"" + entry.name +
+      "\" will be removed from the registry. Its data is NOT deleted.");
+    if (!ok) return;
+    try {
+      await api.deleteWorkspace(entry.id);
+    } catch (err) {
+      // The control plane refuses a delete while the instance runs;
+      // the refusal message is the actionable guidance (stop first).
+      setMessage("Delete failed: " + err.message, true);
+      return;
+    }
+    if (state.form === entry.id) closeForm();
+    await refresh();
+  }
+
+  // -- add / edit form ---------------------------------------------------------
+
+  function openForm(mode, entry) {
+    state.form = mode;
+    el.form.hidden = false;
+    if (mode === NEW_FORM) {
+      el.formTitle.textContent = "Add workspace";
+      el.name.value = "";
+      el.workspaceDirectory.value = "";
+      el.dataDir.value = "";
+      el.worktreeRoot.value = "";
+      el.port.value = "";
+      el.save.textContent = "Add";
+      return;
+    }
+    el.formTitle.textContent = "Edit workspace";
+    el.name.value = entry.name;
+    el.workspaceDirectory.value = entry.workspace_directory;
+    el.dataDir.value = entry.data_dir;
+    el.worktreeRoot.value = entry.worktree_root || "";
+    el.port.value = String(entry.port);
+    el.save.textContent = "Save";
+  }
+
+  function openAddForm() {
+    openForm(NEW_FORM, null);
+    el.name.focus();
+  }
+
+  function openEditForm(entry) {
+    openForm(entry.id, entry);
+  }
+
+  function closeForm() {
+    state.form = null;
+    el.form.hidden = true;
+    setMessage("");
+  }
+
+  // Client-side validation mirroring the server's rules: a name and
+  // both directories are required, the directories must be absolute
+  // paths, and the port must be an integer.
+  function validateForm() {
+    const name = el.name.value.trim();
+    if (!name) return "Name must not be empty.";
+    const workspaceDirectory = el.workspaceDirectory.value.trim();
+    if (!workspaceDirectory) return "Workspace directory must not be empty.";
+    if (!/^\//.test(workspaceDirectory) && !/^[A-Za-z]:/.test(workspaceDirectory)) {
+      return "Workspace directory must be an absolute path.";
+    }
+    const dataDir = el.dataDir.value.trim();
+    if (!dataDir) return "Data directory must not be empty.";
+    if (!/^\//.test(dataDir) && !/^[A-Za-z]:/.test(dataDir)) {
+      return "Data directory must be an absolute path.";
+    }
+    const port = Number(el.port.value);
+    if (!Number.isInteger(port)) return "Port must be an integer.";
+    return "";
+  }
+
+  function collectForm() {
+    const payload = {
+      name: el.name.value.trim(),
+      workspace_directory: el.workspaceDirectory.value.trim(),
+      data_dir: el.dataDir.value.trim(),
+      port: Number(el.port.value),
+    };
+    // The worktree root is optional; an empty string disables it on
+    // update (the store's rule) and is simply omitted on create.
+    const worktreeRoot = el.worktreeRoot.value.trim();
+    if (worktreeRoot || state.form !== NEW_FORM) {
+      payload.worktree_root = worktreeRoot;
+    }
+    return payload;
+  }
+
+  async function submitForm() {
+    const problem = validateForm();
+    if (problem) {
+      setMessage(problem, true);
+      return;
+    }
+    const payload = collectForm();
+    try {
+      if (state.form === NEW_FORM) {
+        await api.createWorkspace(payload);
+      } else {
+        await api.updateWorkspace(state.form, payload);
+      }
+    } catch (err) {
+      setMessage(err.message, true);
+      return;
+    }
+    closeForm();
+    await refresh();
+  }
+
+  // -- wiring --------------------------------------------------------------------
+
+  // Icons precede their labels (the innerHTML pattern: the markup is a
+  // trusted constant and the .icon guard keeps a re-wire from
+  // duplicating the icon).
+  function wire() {
+    if (el.add && !el.add.querySelector(".icon")) {
+      el.add.innerHTML = icon("plus") + el.add.innerHTML;
+    }
+    el.add.addEventListener("click", openAddForm);
+    el.form.addEventListener("submit", (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      submitForm();
+    });
+    el.cancel.addEventListener("click", closeForm);
+  }
+
+  return { refresh, wire, openAddForm, openEditForm, closeForm,
+           start, stop, remove, submitForm, state, el };
+}
+
+// Registration (registry.js): the switcher loads the registry when
+// navigated to, so the statuses are never stale when the user acts on
+// them. No polling: status changes only happen through this screen or
+// an external kill, and the next visit re-probes.
+registerView("workspaces", createWorkspacesModule, {
+  viewId: "workspaces-view",
+  refresh: (mod) => mod.refresh(),
+  onShow: (mod) => mod.refresh(),
+});

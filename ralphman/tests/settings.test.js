@@ -763,6 +763,7 @@ describe("Settings view", () => {
       logs: dom.getElementById("logs-view"),
       events: dom.getElementById("events-view"),
       health: dom.getElementById("health-view"),
+      workspaces: dom.getElementById("workspaces-view"),
     };
     const navButtons = dom.querySelectorAll("nav.side-nav button");
     const nav = ctx.createNavModule({
