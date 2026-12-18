@@ -1142,6 +1142,54 @@ describe("Chat view", () => {
     expect(fetchMock.calls.length).toBe(fetchCallsBefore);
   });
 
+  it("watch_resumed clears the waiting banner without a refetch", async () => {
+    await setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const fetchCallsBefore = fetchMock.calls.length;
+    // The engine parks the turn, then delivers the fired subscription
+    // and publishes `watch_resumed` on the chat's channel: the banner
+    // and composer lock clear the moment the result lands — no chat
+    // swap, reconnect, or refetch needed.
+    streamStub.emit("watch_parked", {
+      chatId: "c1", name: "goal_watch", target: "g9", until: "done",
+    });
+    await flush();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
+    streamStub.emit("watch_resumed", {
+      chatId: "c1", name: "goal_watch", target: "g9", until: "done",
+    });
+    await flush();
+    expect(chat.state.watchPending).toBeFalsy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+    expect(dom.getElementById("chat-input").disabled).toBeFalsy();
+    // The banner cleared without any refetch of the chat record.
+    expect(fetchMock.calls.length).toBe(fetchCallsBefore);
+  });
+
+  it("watch_resumed for another chat does not clear the banner", async () => {
+    await setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    streamStub.emit("watch_parked", {
+      chatId: "c1", name: "goal_watch", target: "g9", until: "done",
+    });
+    await flush();
+    // The delivery fired for OTHER chats: the selection's banner stays.
+    streamStub.emit("watch_resumed", {
+      chatId: "c2", name: "goal_watch", target: "g1", until: "done",
+    });
+    streamStub.emit("watch_resumed", { chatId: "c3", name: "watch" });
+    await flush();
+    expect(chat.state.watchPending).toBeTruthy();
+    expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
+    expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+    expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+  });
+
   it("renders messages as stream events arrive, deduped by seq", async () => {
     await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },

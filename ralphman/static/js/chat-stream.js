@@ -91,18 +91,25 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       setTurnRunning(true);
     });
-    // Watch parking, push-driven: the engine parks the turn on a watch
-    // call and publishes `watch_parked` on the chat's own channel, so
-    // the waiting banner, composer lock, and Cancel watch button appear
-    // without a refetch. The structured payload (name/target/until)
-    // stays available for a richer banner later; setWatchPending owns
-    // all of the UI state — the handler does not duplicate it. A MISSED
-    // event (the bus drops slow subscribers) is a deliberately accepted
-    // gap: the banner then appears on the next open / reconnect refetch,
-    // and a send attempt still gets the server's 409.
+    // Watch parking, push-driven, in both directions: the engine
+    // publishes `watch_parked` on the chat's own channel when the turn
+    // parks on a watch call (banner, composer lock, and Cancel watch
+    // button appear without a refetch) and `watch_resumed` when a
+    // fired subscription is delivered (banner and composer lock clear
+    // without waiting for a chat swap or reconnect). The structured
+    // payload (name/target/until) stays available for a richer banner
+    // later; setWatchPending owns all of the UI state — the handlers
+    // do not duplicate it. A MISSED event in either direction (the bus
+    // drops slow subscribers) is a deliberately accepted gap: the
+    // banner then reconciles on the next open / reconnect refetch, and
+    // a send attempt while parked still gets the server's 409.
     stream.subscribe("watch_parked", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
       if (callbacks.setWatchPending) callbacks.setWatchPending(true);
+    });
+    stream.subscribe("watch_resumed", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      if (callbacks.setWatchPending) callbacks.setWatchPending(false);
     });
     // Duplicate-ladder events: show a system-style line so the user can
     // see why the turn stalled on repeated tool calls.
