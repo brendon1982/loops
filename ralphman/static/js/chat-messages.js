@@ -280,6 +280,17 @@ function createChatMessagesModule(deps) {
     }
   }
 
+  // Strip-layout guard: strips inside .chat-scroll (the chat's
+  // watch-pending banner) toggle their hidden attribute, which shrinks
+  // or grows the container's clientHeight while scrollTop is untouched.
+  // The scroll guard (dom.js createScrollBottomGuard) re-pins a view
+  // that was at the bottom BEFORE the change; a scrolled-up view keeps
+  // its position (browser scroll anchoring).
+  // deps.scheduleScroll is the deferral seam (chat.js injects rAF;
+  // tests pass a synchronous scheduler); without it the guard falls
+  // back to rAF when available.
+  const scrollGuard = createScrollBottomGuard(el.chatMessages, deps.scheduleScroll);
+
   return { appendMessage, renderMessages, buildMessageNode,
-    markCompactedToolCalls };
+    markCompactedToolCalls, startScrollGuard: scrollGuard.start };
 }

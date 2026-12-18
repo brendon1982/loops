@@ -142,6 +142,7 @@ function createChatModule(deps) {
   const messages = createChatMessagesModule({
     el, state, window: { attach: () => windowModule.attach() },
     openLightbox: (attachment) => attachments.openLightbox(attachment),
+    scheduleScroll,
   });
   windowModule = createChatWindowModule({
     el, state, buildMessageNode: messages.buildMessageNode,
@@ -150,6 +151,27 @@ function createChatModule(deps) {
   const renderMessages = messages.renderMessages;
   const markCompactedToolCalls = messages.markCompactedToolCalls;
 
+  // Strip-layout guard (watch-pending banner): start observing the
+  // scroll container once the thread is visible, so a strip toggling
+  // inside .chat-scroll never unpins a bottom-pinned view (the
+  // invariant lives in dom.js createScrollBottomGuard).
+  let scrollGuardStarted = false;
+  function maybeStartScrollGuard() {
+    if (scrollGuardStarted) return;
+    if (el.chatThread && !el.chatThread.hidden) {
+      scrollGuardStarted = true;
+      messages.startScrollGuard();
+    }
+  }
+
+  // Deferral seam for the messages module's scroll guard: production
+  // defaults to rAF (one frame before paint, so no intermediate frame
+  // shows the jump); tests pass a synchronous scheduler through the
+  // module deps so the re-pin lands within flush().
+  function scheduleScroll(fn) {
+    (deps.scheduleScroll || ((f) => requestAnimationFrame(f)))(fn);
+  }
+
   // The context meter is rendered by renderContextMeter in
   // chat-helpers.js (loaded before this file).
 
@@ -157,6 +179,7 @@ function createChatModule(deps) {
   function setPanelVisible(visible) {
     setHidden(el.chatEmpty, visible);
     setHidden(el.chatThread, !visible);
+    if (visible) maybeStartScrollGuard();
   }
 
   // Single source of truth for panel visibility: derive it from

@@ -6,7 +6,8 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { FakeElement, FakeNode, sharedCustomElements } = require("./harness.js");
+const { FakeElement, FakeNode, sharedCustomElements,
+        FakeResizeObserver } = require("./harness.js");
 const { createShimWindow } = require("./dom-shim.js");
 
 const STATIC_JS = path.join(__dirname, "..", "static", "js");
@@ -74,6 +75,13 @@ function loadClientModules() {
     // throttle observable in tests (a second scroll in the same tick is
     // still swallowed) without blocking.
     requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    // ResizeObserver seam (harness.js FakeResizeObserver): the scroll
+    // guard (dom.js createScrollBottomGuard) observes the chat scroll
+    // container. The fake DOM ignores CSS, so tests apply layout
+    // deltas by hand and then fire the observer explicitly through
+    // the seam the fake records on the observed element
+    // (area._resizeObserver.fire()); nothing fires on a hidden timer.
+    ResizeObserver: FakeResizeObserver,
   };
   // The element class extends HTMLElement; the vm context has no such
   // global, so provide a minimal base class.
@@ -135,4 +143,5 @@ function loadClientModules() {
   return Object.assign(context, context.__exports);
 }
 
-module.exports = { loadClientModules, STATIC_JS, STATIC_DIR, assembleIndexHtml };
+module.exports = { loadClientModules, STATIC_JS, STATIC_DIR, assembleIndexHtml,
+  FakeResizeObserver };

@@ -251,6 +251,9 @@ class FakeElement extends FakeNode {
     // ShimElement.style. Code that sets inline geometry (e.g. the
     // ask-agent popover's measured offsets) writes camelCase keys here.
     this.style = {};
+    // Scroll geometry as plain writable fields, like a browser's DOM
+    // (no automatic clamping or reflow; tests apply layout deltas by
+    // hand and fire the recorded ResizeObserver — see FakeResizeObserver).
     this.scrollTop = 0;
     this.scrollHeight = 0;
     this.clientHeight = 0;
@@ -807,6 +810,44 @@ class FakeElement extends FakeNode {
     return roots;
   }
 
+// Minimal ResizeObserver stand-in: a real browser fires the observer
+// after an observed element's size changes (and once on initial
+// observation). The fake DOM ignores CSS, so tests apply layout deltas
+// by hand (the watch-pending banner's withBannerLayout wrapper) and
+// then fire the observer explicitly — the same hook a production
+// browser resize would provide. observe() records the observer on the
+// target (target._resizeObserver), which is the seam tests use to fire
+// it; nothing fires on a hidden timer.
+class FakeResizeObserver {
+  constructor(callback) {
+    this.callback = callback;
+    this.targets = [];
+  }
+  observe(target) {
+    this.targets.push(target);
+    // Test seam: the fake element records its observer so a test can
+    // fire a resize at the exact moment its hand-applied layout delta
+    // lands. Production code never reads this property.
+    target._resizeObserver = this;
+  }
+  unobserve(target) {
+    const index = this.targets.indexOf(target);
+    if (index !== -1) this.targets.splice(index, 1);
+  }
+  disconnect() { this.targets = []; }
+  // Fire every observed element's callback like the browser would
+  // after a layout change (entries carry borderBoxSize, unused here).
+  fire() {
+    const entries = this.targets.map((target) => ({ target }));
+    for (const target of this.targets.slice()) {
+      this.callback(entries, this);
+    }
+  }
+}
+
+
+
+
 function buildDom(html) {
   const root = new FakeElement("root");
   const byId = {};
@@ -1052,5 +1093,5 @@ function flush() {
 module.exports = {
   describe, it, before, beforeEach, afterEach, after,
   expect, buildDom, installFetch, run, flush, FakeElement, FakeNode,
-  sharedCustomElements,
+  sharedCustomElements, FakeResizeObserver,
 };

@@ -273,6 +273,82 @@ function scrollBottom(node) {
   node.scrollTop = node.scrollHeight;
 }
 
+// createScrollBottomGuard(node, schedule) — keep a scroll container's
+// position stable across layout changes that alter its clientHeight
+// WITHOUT touching scrollTop.
+//
+// CURRENT invariant: while a bottom-pinned view (within
+// SCROLL_BOTTOM_THRESHOLD of the bottom) stays pinned, it must stay AT
+// the bottom; a view that scrolled up to read history keeps its
+// distance from the bottom. Re-pinning only ever happens for a view
+// that was pinned BEFORE the layout change — a scrolled-up view is
+// never yanked anywhere.
+//
+// The browser keeps a scrolled-up view's position by default (content
+// above the viewport anchors scroll anchoring), so the guard's only
+// job is the pinned case: a strip inside the scroll area toggling
+// visibility (the chat's watch-pending banner) resizes the container
+// while scrollTop is untouched, which would leave a pinned view a
+// banner-height above the bottom — visually jumped up and, once the
+// displacement exceeds SCROLL_BOTTOM_THRESHOLD, logically unpinned so
+// the next streamed message is not followed either.
+//
+// How it works: a ResizeObserver on the container notices each
+// observed layout change. "Was pinned before the change" is decided
+// from the height the guard last SAW (which is the pre-change
+// geometry — the browser delivers the callback before the next
+// paint, and re-pins land before the paint after the change):
+// distance = scrollHeight - scrollTop - lastClientHeight. The view
+// also stays pinned whenever it is at the bottom right now (a
+// streamed append while pinned keeps the distance at ~0). A
+// scrolled-up view is never touched: it keeps its distance from the
+// bottom. Re-pin clamps like a browser's scrollBottom
+// (scrollHeight - clientHeight, floored at 0) rather than writing
+// scrollHeight blindly, so the pinned position is the real bottom
+// even when content overhangs. `schedule` defers the re-pin one
+// frame (tests pass a synchronous scheduler); without ResizeObserver
+// (none in the container's environment) the guard is a no-op.
+// Returns a start() function; call it after the container exists in
+// the document.
+function createScrollBottomGuard(node, schedule) {
+  const defer = typeof schedule === "function" ? schedule
+    : (fn) => { if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(fn);
+    } };
+  let armed = false;
+  let pending = false;
+  let lastClientHeight = node.clientHeight;
+  function onResize() {
+    if (!armed) return;
+    const atBottomNow = isAtBottom(node);
+    // "At the bottom BEFORE the change": sampled against the last
+    // observed clientHeight, the pre-change geometry. When the height
+    // is unchanged too (a pure scrollHeight shift, e.g. streamed
+    // content), this reduces to the current distance.
+    const distanceBefore = node.scrollHeight - node.scrollTop
+      - lastClientHeight;
+    const pinnedBefore = atBottomNow || distanceBefore <= SCROLL_BOTTOM_THRESHOLD;
+    lastClientHeight = node.clientHeight;
+    if (!pinnedBefore) { pending = false; return; }
+    pending = true;
+    defer(() => {
+      if (!armed || !pending) return;
+      pending = false;
+      // Browser-faithful bottom: scrollTop cannot exceed
+      // scrollHeight - clientHeight in a real browser.
+      node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight);
+    });
+  }
+  return { start() {
+    if (typeof ResizeObserver !== "function") return;
+    armed = true;
+    new ResizeObserver(onResize).observe(node);
+  } };
+}
+
+
+
+
 // textNode(className, text) — a <pre> with a class and text content.
 function textNode(className, text) {
   const node = document.createElement("pre");
