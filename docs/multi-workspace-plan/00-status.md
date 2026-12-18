@@ -39,7 +39,8 @@
 | 3-pre — Distribution seed | Done (4 goals); bridge launcher since proven live |
 | 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
-| 6 — Chat scope swap | Not started — next up |
+| 6 — Chat scope swap | **Running** (4 goals on the board; kicked off 2026-12-19) |
+| Follow-up (agreed, not yet on the board) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. |
 | 7 — UI scoping | Not started |
 
 ## Phase 5 outcome (done)

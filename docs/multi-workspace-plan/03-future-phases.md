@@ -53,6 +53,100 @@ general capability, and "discover the card's worktree, hop in, hop
 out" is its hardest future user, not its definition. No sandboxing is
 attempted (decision 8).
 
+## Follow-up work after Phase 6 — agreed plan (2026-12-19)
+
+A design discussion settled the sequence for prompt-knowledge
+architecture work. Nothing here is built yet; the board has no cards
+for it until it is kicked off. Three pieces, in order:
+
+### A. Prompt consolidation cleanup (independent of the rest)
+
+- **Loop prompt collapse.** The loop prompt currently resolves
+  three ways: the board DB's `loop_config` row wins, then the
+  `loopPrompt` setting, then the engine default. The board-DB layer
+  existed to anticipate per-workspace boards, but every workspace
+  gets its own board DB *and* its own settings.json together, so the
+  two layers live and die in the same folder — and they have already
+  drifted (the DB copy silently shadows the settings copy, so editing
+  `loopPrompt` in settings appears to do nothing).
+  Decision: **promote the board DB's current winning text into
+  settings.json, then drop `loop_config` entirely — one piece of
+  work.** The promoted text is the DB version (preserves current
+  behavior); reconcile the drift against the settings version first.
+- **Pipeline tables drop.** `pipeline_steps` (and the retired
+  pipeline's prompt columns) are dead weight from the removed review
+  pipeline. Drop them via an append-only, step-up-tested migration —
+  but first verify no live code still reads the tables, or the
+  upgraded DB crashes readers.
+
+### B. Slim the board guidance note (small, single goal)
+
+`BOARD_GUIDANCE_NOTE` (`ralphman/chat_engine/prompt_constants.py`,
+~2.9 KB) conflates two jobs:
+
+1. **Mechanics** — columns, scheduler ownership of wip/done,
+   `goal_stop` as the only manual lever, watch-parks-the-turn.
+   These prevent *wrong actions* and must stay **always-injected**,
+   trimmed to a short core. Keeping them in the system prompt also
+   largely nullifies the skill trigger-reliability failure mode:
+   the agent that reads the mechanics note is primed to load the
+   skills when it starts composing.
+2. **Authoring playbooks** — feature composition choreography,
+   depends_on chaining, goal-brief quality. These matter only when
+   the model is composing cards; they are skill-shaped (long,
+   conditional, per-workspace-tunable). The note's closing line
+   ("write the goal body as a complete brief...") is already a
+   pointer to the goal-writing recipe — the natural hook for the
+   skills work.
+
+This piece is the trim: keep the mechanics, stop riding the
+playbooks every turn (temporarily parked until C lands).
+
+### C. Skills mechanism (the real project)
+
+A progressive-disclosure mechanism for procedural knowledge, after
+the harness-skills concept (name + description always in context;
+body read on demand; resources deeper). Agreed properties:
+
+- **Skills live in the workspace's data location** — per-workspace by
+  construction, reachable regardless of the chat's file scope. This
+  is why C must wait for Phase 6: before the scope swap, the right
+  home for skills was a guess; after it, the answer is obvious (the
+  server resolves them; the model reads them through whatever scope
+  is active).
+- **Level-1 listing is injected by the server**, presence-gated (the
+  existing `has_board_tool` append pattern), so it costs two lines
+  per skill instead of the full recipe.
+- **First tenants**: a board-authoring skill (goal drafting as a
+  section or sibling — they are used together) and the merge-chat /
+  validation recipes that are currently re-derived in chats.
+- **Trigger reliability caveat**: the model decides when to load a
+  skill; descriptions must state when to load ("load before
+  composing any goal card"). This is acceptable for playbooks and
+  unacceptable for mechanics — hence B's split.
+
+### Why this order
+
+- **A** has no dependencies on Phase 6 and no design surface; it can
+  land any time after the current work, in parallel if desired.
+- **B** is cheap and immediately valuable, but its parked content
+  needs somewhere to live until C exists — do it after Phase 6.
+- **C** is a new mechanism with real design surface (trigger
+  reliability, data-dir convention, registry interaction); building
+  it before Phase 6 risks picking a skills home the scope swap then
+  has to re-think. Do not merge B and C into one feature: the trim
+  must not be blocked on proving the mechanism.
+
+### Knowledge-layer end state
+
+- **settings.json** — short per-workspace knobs (promoted loop
+  prompt, limits, paths).
+- **Skills (data dir)** — longer procedural knowledge, per
+  workspace, overridable per workspace (a workspace may want a
+  different goal formula; RalphMan is a generic loop runner).
+- **`promptFiles` / AGENTS.md** — code conventions, workspace-relative,
+  unchanged.
+
 ## Phase 7 — UI scoping
 
 Largely falls out of server-per-workspace: each server serves its own
