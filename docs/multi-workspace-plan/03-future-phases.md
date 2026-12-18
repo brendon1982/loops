@@ -158,6 +158,18 @@ body read on demand; resources deeper). Agreed properties:
   indefinitely (they become redundant only when the control plane is
   fully done, far future). `--root` is the workspace-directory
   designation; the env-wins-else-flag resolution is kept as-is.
+- **Reconcile-before-merge is the default git workflow.** Every
+  feature merge follows the same sequence: merge `master` INTO the
+  feature worktree, run the full test suite against the reconciled
+  state, and only then merge the feature branch INTO `master`. Master
+  only ever receives merges that are known-good. This is what keeps
+  parallel features from colliding: independent features (no
+  `depends_on` between them) can run simultaneously and each
+  reconciles before merging out. A feature whose goals `depends_on`
+  another feature's *code* (not just its board state) is the exception
+  — it must start after the predecessor is merged, because its
+  worktree would otherwise be cut from stale master. (User decision,
+  2026-12-19.)
 
 ## Phase 7 — UI scoping
 
