@@ -147,6 +147,18 @@ body read on demand; resources deeper). Agreed properties:
 - **`promptFiles` / AGENTS.md** — code conventions, workspace-relative,
   unchanged.
 
+## Standing rules for future features
+
+- **Docs stay current in the same landing.** Every feature that lands
+  updates `docs/multi-workspace-plan/` (status, phase state, affected
+  specs) in its own feature-branch commit — doc updates are part of
+  the goal's completion proof, never deferred to a later cleanup.
+  (User decision, 2026-12-19.)
+- **Override switches stay.** `--root` / `RALPH_SOURCE_ROOT` remain
+  indefinitely (they become redundant only when the control plane is
+  fully done, far future). `--root` is the workspace-directory
+  designation; the env-wins-else-flag resolution is kept as-is.
+
 ## Phase 7 — UI scoping
 
 Largely falls out of server-per-workspace: each server serves its own
