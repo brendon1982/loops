@@ -37,7 +37,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
 try:
     from tools import sqlite_conn
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace root is not on sys.path in server mode; add it so
+    # The workspace directory root is not on sys.path in server mode; add it so
     # ``tools`` (which must stay importable without ralphman/) resolves.
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from tools import sqlite_conn

@@ -290,6 +290,23 @@ Semgrep runs in the same gate position, immediately after ruff:
 - Fuller reference (patterns, anti-patterns, regression-test
   location): `docs/icons.md`.
 
+## Vocabulary (workspace terminology)
+
+- The authoritative table lives in `docs/multi-workspace-plan.md`.
+  Summary: **workspace** is the user-facing unit (board + chats + one
+  server instance + one code directory); **workspace directory** (or
+  workspace root) is the source-code directory a server instance runs
+  against (what `paths.ROOT_DIR` is); **control plane** is the future
+  thin central server (registry + switcher + supervision); a
+  **registry entry** is its per-workspace record; the **data location /
+  data dir** (board.db, chats, goal DBs, settings, logs) is strictly
+  distinct from the workspace directory.
+- Prose discipline: code comments and docs say *workspace directory*
+  for the directory and *registry entry* for the config; "workspace"
+  unqualified appears only in user-facing strings. The per-turn
+  `workspace` tool parameter keeps its name (it is the workspace
+  directory for that turn).
+
 ## Commit hygiene
 
 - Commit **only when the goal is fully achieved and verified** — never

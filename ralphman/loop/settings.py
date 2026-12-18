@@ -143,7 +143,7 @@ class Settings:
     )
     #: Kanban board database the board tools operate on. ``None`` means
     #: the board tools resolve their default under the workspace
-    #: (``<workspace>/ralphman/data/board.db``); the scheduler passes the
+    #: directory (``<workspace>/ralphman/data/board.db``); the scheduler passes the
     #: configured value from ``ralphman/paths.py``.
     board_path: str | None = None
 

@@ -20,18 +20,18 @@ from __future__ import annotations
 
 import os
 
-#: Default board database path relative to the workspace root. Board
-#: tools default their ``board_path`` argument to this; the registry
-#: resolves it against the workspace.
+#: Default board database path relative to the workspace directory.
+#: Board tools default their ``board_path`` argument to this; the
+#: registry resolves it against the workspace.
 DEFAULT_BOARD_PATH = os.path.join("ralphman", "data", "board.db")
 
 
 def resolve_board_path(board_path: str | None, workspace) -> str:
     """Resolve a board path against the workspace.
 
-    ``None`` (or blank) selects :data:`DEFAULT_BOARD_PATH` under
-    ``workspace``; an absolute path is used as-is; a relative path is
-    joined onto ``workspace``. The result is an absolute, normalised
+    ``None`` (or blank) selects :data:`DEFAULT_BOARD_PATH` under the
+    workspace directory; an absolute path is used as-is; a relative
+    path is joined onto ``workspace``. The result is an absolute, normalised
     path string (Windows-friendly separators preserved by ``os.path``).
     """
     if board_path is None or not str(board_path).strip():

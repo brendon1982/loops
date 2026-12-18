@@ -16,7 +16,7 @@ from urllib.parse import unquote
 
 import paths
 
-# The shared token-usage helper lives in the workspace root (the parent
+# The shared token-usage helper lives in the workspace directory root (the parent
 # of ralphman/); make it importable when the server runs with ralphman/
 # itself on sys.path (same pattern as ralphman/chat_engine.py).
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

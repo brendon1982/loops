@@ -389,7 +389,7 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--root", default=None,
-                        help="Workspace root to manage "
+                        help="Workspace directory to manage "
                              "(default: the directory containing ralphman).")
     parser.add_argument("--instance", default=None,
                         help="Instance name; suffixes the pid/log/settings "

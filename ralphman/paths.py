@@ -32,7 +32,7 @@ if board_module is not globals().get("board"):
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
-ROOT_DIR = os.path.dirname(APP_DIR)          # workspace root (ralph lives here)
+ROOT_DIR = os.path.dirname(APP_DIR)          # workspace directory root (the checkout lives here)
 RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
 DATA_DIR = os.path.join(APP_DIR, "data")
 # The server's structured log file: written by the
@@ -148,7 +148,7 @@ def get_board_store() -> board_module.BoardStore:
     global board_store
     if board_store is None:
         # Seed the board's ``loop_config`` row from the global
-        # ``loopPrompt`` setting (the workspace layer of the loop
+        # ``loopPrompt`` setting (the per-workspace layer of the loop
         # instructions); the store falls back to the module default when
         # the settings store cannot be read.
         try:
@@ -196,7 +196,7 @@ def get_settings_store() -> loop_settings.SettingsStore:
 
 def configure(root=None, instance=None, data_dir=None,
               journal_mode=None):
-    """Point RalphMan at a workspace root (and optional instance name).
+    """Point RalphMan at a workspace directory (and optional instance name).
 
     Recomputes the module-level path constants. With no arguments the
     defaults are restored (server's parent directory, unsuffixed files),
