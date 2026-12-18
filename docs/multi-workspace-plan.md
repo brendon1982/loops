@@ -178,7 +178,50 @@ standard. (The launch/supervision machinery — detached spawn,
 `pid_is_alive` liveness, launcher logs, start/stop/status endpoints,
 and delete-refusal while an instance runs — has landed as described.)
 
-### Phase 3 — Data-hierarchy code changes
+### Phase 3-pre — Distribution seed (launchable artifact)
+
+Resolves the source-vs-runtime tension *before* the data-hierarchy
+work. RalphMan is unique in that its source checkout is also the thing
+that runs; a launchable distribution artifact separates "the code I
+edit" from "the thing I launch," so source stays free for edits and the
+artifact becomes the stable runtime.
+
+Shape (Option 2 — the idiomatic Python "portable app", analogous to a
+Node folder + runtime + launcher):
+
+- **`dist/` folder (gitignored)** holds the runnable code (`ralphman/`
+  source + `static/`) plus its own venv, with a data folder inside it.
+  A launcher script (`.cmd`/`.bat`, matching the existing
+  `ralphman.cmd` convention) activates the venv and runs the server.
+- **`build_dist.py` at the repo root** produces `dist/` reproducibly:
+  create/refresh it, copy the runnable code, build the venv from the
+  *runtime* deps only, emit the launcher. Code-only — the data folder
+  is copied in manually (single user; no build-time coupling to data
+  state).
+- **Dependency split**: migrate `requirements.txt` → `pyproject.toml`
+  with `[project] dependencies` (runtime: tree-sitter + grammars +
+  whatever the server pulls transitively) and
+  `[project.optional-dependencies] dev` (ruff, semgrep, mypy, pytest).
+  Verified: the running server imports none of the dev tools, so the
+  split is clean. This is the analogue of `package.json`
+  dependencies vs devDependencies.
+- **Path-model self-containment**: the artifact resolves its own
+  root/static/data without borrowing the source checkout's layout —
+  *just enough to launch self-contained now*. The full relative-path
+  migration is deferred to a later phase.
+- **Dual-launch model**: launch from `dist/` (the normal path) or from
+  source (the disaster-recovery fallback). A shared data folder is
+  acceptable because only one instance is ever launched; a lock
+  conflict errors loudly, which is the desired signal of a mistake.
+
+A frozen single-executable (PyInstaller/Nuitka) is deliberately
+*rejected* for the seed: the runtime deps include compiled C extensions
+(tree-sitter grammars) and playwright (manages browser binaries), and
+the project runs on Python 3.15 — all of which freezing tools handle
+poorly. The folder+launcher form is the comfortable, reproducible
+ landing; a true executable can be a later phase if ever wanted.
+
+### Phase 3 — Data-hierarchy code changes (superseded by 3-pre for the seed)
 
 Persisted paths become workspace-relative (notably `cards.goal_db`);
 `.ralph`/log/lock paths derive from the data location. Built and tested
@@ -188,11 +231,20 @@ a snapshot of the live board.db**, so the migration step-up path is
 actually exercised (fresh DBs run migrations from 0 and would pass
 silently — the trap `AGENTS.md` calls out).
 
-### Phase 4 — The physical move (script)
+> **Status after 3-pre**: the distribution carries its own data folder,
+> so there is no live-checkout data relocation to script. The relative
+> path work begins incrementally inside 3-pre (self-contained launch)
+> and the remaining migration is a later phase. Kept here as the
+> "full distribution later" reference, not as an immediate card.
+
+### Phase 4 — The physical move (script) (superseded by 3-pre)
 
 One-off idempotent script: verify the server is stopped (lock released /
-pid dead) → move the data dir → repoint → safe to re-run. Runs once on
-this machine.
+pid dead) → move the data dir → repoint → safe to re-run.
+
+> **Status after 3-pre**: superseded — `dist/` brings its own data via
+> manual copy, so no physical relocation of a live checkout's data is
+> needed. Retained as reference only.
 
 ### Phase 5 — Feature worktrees
 
@@ -240,6 +292,19 @@ surface.
   branches are in flight makes merges harder. Accepted for now; the
   platform's own rules already discourage committing to main outside
   loops.
+
+## Manual steps / recovery
+
+Most phases are fully automated by the loop. The phases that require a
+manual action by the user are called out here so the recovery path is
+written down *before* the action, not after.
+
+- **Phase 3-pre (distribution seed)**: the user copies the data folder
+  into `dist/` manually and runs the launcher (`dist/` launcher or
+  `build_dist.py` output). **Recovery**: if the `dist/` launch ever
+  breaks, the source checkout remains a working launch path — run the
+  server from source (the disaster-recovery fallback). Source is never
+  blocked by a broken `dist/`.
 
 ## Suggested first board slice
 
