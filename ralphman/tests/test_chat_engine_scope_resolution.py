@@ -80,6 +80,47 @@ class ResolveTurnWorkspaceTest(ChatEngineTestCase):
         self.assertEqual(str(resolved), os.path.abspath(self.tmpdir))
         self.assertTrue(any(stale in line for line in captured.output))
 
+    def test_moved_scope_directory_falls_back_with_a_debug_log(self):
+        # Relocation simulation: the scoped directory exists, is set
+        # as the scope, then "moves" (copy + remove). A moved checkout
+        # is indistinguishable from a deleted directory at resolution
+        # time — the turn must degrade gracefully to the server
+        # default (the scope is user-supplied, so re-resolving a new
+        # location is impossible), logged at debug.
+        import shutil
+
+        old_location = os.path.join(self.tmpdir, "scoped-workspace")
+        os.makedirs(old_location, exist_ok=True)
+        with open(os.path.join(old_location, "marker.txt"), "w",
+                  encoding="utf-8") as fh:
+            fh.write("scoped")
+        self.store.set_scoped_root(self.chat["id"], old_location)
+        # Before the move, the scope wins.
+        self.assertEqual(
+            str(_resolve_turn_workspace(self.store, self.chat["id"],
+                                        self.tmpdir)),
+            os.path.abspath(old_location))
+        # "Move" it: copy to a new location, then remove the old one.
+        new_location = os.path.join(self.tmpdir, "moved-workspace")
+        shutil.copytree(old_location, new_location)
+        shutil.rmtree(old_location)
+        try:
+            with self.assertLogs("ralphman.chat_engine.turn",
+                                 level=logging.DEBUG) as captured:
+                resolved = _resolve_turn_workspace(self.store,
+                                                   self.chat["id"],
+                                                   self.tmpdir)
+            self.assertEqual(str(resolved), os.path.abspath(self.tmpdir))
+            self.assertTrue(any(old_location in line
+                                for line in captured.output))
+            # The stored column is not rewritten: the fallback is
+            # read-side only, so a later valid re-scope (or the user
+            # restoring the directory) is never pre-empted.
+            self.assertEqual(self.store.get_scoped_root(self.chat["id"]),
+                             old_location)
+        finally:
+            shutil.rmtree(new_location, ignore_errors=True)
+
     def test_store_without_scope_seam_keeps_the_passed_workspace(self):
         # A store without ``get_scoped_root`` (a fake in a test) keeps
         # the passed workspace — the helper degrades, never crashes.

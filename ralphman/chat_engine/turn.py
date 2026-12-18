@@ -100,8 +100,7 @@ def _resolve_turn_workspace(store, chat_id: str, workspace) -> Path:
     ``NULL`` scope (or no ``get_scoped_root`` seam) keeps ``workspace``
     exactly as passed — the caller's server default. A non-NULL scope
     replaces it ONLY while the directory still exists; a stale path
-    degrades gracefully back to the server default, logged at debug
-    (a missing directory must never crash the turn).
+    degrades gracefully back to the server default, logged at debug.
 
     The scope is not a sandbox: it moves the roots the file/code tools
     and ``run_command`` resolve against (requirement 2 — the effective
@@ -123,6 +122,7 @@ def _resolve_turn_workspace(store, chat_id: str, workspace) -> Path:
     candidate = Path(scoped_root)
     if candidate.is_dir():
         return candidate
+    # Settled: staleness stays out of the chat; the debug log records it.
     logger.debug(
         "chat %s scope %s no longer exists; falling back to %s",
         chat_id, scoped_root, path)

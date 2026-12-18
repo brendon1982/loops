@@ -176,8 +176,16 @@ concepts for a later "full distribution" phase:
   already relocation-resilient via resolve-at-read: the stored column
   is a hint, and the canonical path is derived from the card id under
   the current data dir (see `01-decisions.md`). `.ralph`/log/lock
-  paths derive from the data location (decision 10); the same treatment
-  for `features.worktree_path` and `chats.scoped_root` remains open.
+  paths derive from the data location (decision 10).
+  `features.worktree_path` follows the same resolve-at-read pattern:
+  a stored path whose directory no longer exists is re-derived from
+  the feature id under the CURRENT worktree root (read-side only; the
+  loop runner's workspace resolution), falling back to the source
+  checkout when no canonical location exists. `chats.scoped_root`
+  cannot be re-derived (the scope is user-supplied), so a stale or
+  moved scope degrades to the server default per turn, logged at
+  debug — settled as silent-by-design rather than surfaced to the
+  chat (see `ralphman/chat_engine/turn.py`).
 - Any migration is built and tested against a snapshot of the live
   board.db, not a fresh dir — fresh DBs run migrations from 0 and pass
   silently (the trap AGENTS.md calls out).

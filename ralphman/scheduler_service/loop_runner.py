@@ -12,9 +12,13 @@ The loop's workspace directory is resolved per card from the card's
 FEATURE, never blindly from ``paths.ROOT_DIR``
 (:func:`resolve_workspace_directory`):
 
-1. the feature's ``worktree_path`` when it has one (the Phase 5
-   coordinator creates it when the feature's first goal enters
-   ``wip``); the worktree BASE is always the real source checkout
+1. the feature's ``worktree_path`` when the directory still exists
+   (the Phase 5 coordinator creates it when the feature's first goal
+   enters ``wip``). A stored path that no longer exists means the
+   workspace checkout (or the worktree root) moved — the loop resolves
+   the canonical location under the CURRENT worktree root instead of
+   silently running in the stale checkout (:func:`_resolve_stale_worktree`);
+   the worktree BASE is always the real source checkout
    (:func:`ralphman.source_root.resolve_source_base`), never the dist
    artifact;
 2. otherwise the resolved source checkout (``RALPH_SOURCE_ROOT`` ??
@@ -136,6 +140,50 @@ def _build_loop_settings() -> _loop_settings.Settings:
     )
 
 
+def _resolve_stale_worktree(card: dict, feature: dict,
+                            stale_path: str) -> str | None:
+    """Re-resolve a feature worktree whose stored path no longer exists.
+
+    A stored ``worktree_path`` that is not an existing directory means
+    the workspace checkout (or the worktree root) moved: the feature
+    branch survives a move, the worktree directory does not. The
+    canonical worktree location is derivable —
+    ``<branch-name(feature-id)>`` under the CURRENT worktree root
+    (:data:`paths.WORKTREE_ROOT_DIR`) — so the loop runs there when
+    present instead of silently pointing at the old checkout.
+
+    Returns the re-resolved directory when it exists, else ``None``
+    (the caller falls back to the source checkout). Every re-resolution
+    attempt is logged at debug; the resolution never raises.
+    """
+    import logging
+
+    logger = logging.getLogger(__name__)
+    feature_id = feature.get("id") or card.get("feature_id")
+    resolved = None
+    try:
+        from ralphman.worktree import WorktreeError, branch_name_for
+
+        branch = feature.get("branch") or branch_name_for(feature_id or "")
+        target = os.path.join(paths.WORKTREE_ROOT_DIR, *branch.split("/"))
+        if os.path.isdir(target):
+            resolved = target
+    except Exception:  # noqa: BLE001 - resolution must never fail the loop
+        logger.debug("loop_runner: could not derive the canonical worktree "
+                     "location for feature %s (stale path %s)",
+                     feature_id, stale_path, exc_info=True)
+    if resolved:
+        logger.debug("loop_runner: feature %s worktree path %s does not "
+                     "exist (checkout moved?); using %s",
+                     feature_id, stale_path, resolved)
+    else:
+        logger.debug("loop_runner: feature %s worktree path %s does not "
+                     "exist and no canonical location was found under %s; "
+                     "falling back to the source checkout",
+                     feature_id, stale_path, paths.WORKTREE_ROOT_DIR)
+    return resolved
+
+
 def resolve_feature_worktree(card: dict) -> str | None:
     """The card's feature's ``worktree_path``, or ``None``.
 
@@ -143,6 +191,11 @@ def resolve_feature_worktree(card: dict) -> str | None:
     loaded (logged, never fatal), or the feature has no worktree yet.
     A non-empty value means the loop runs on a feature branch in a
     worktree and the system prompt must carry the worktree clause.
+
+    A stored ``worktree_path`` whose directory no longer exists is
+    re-resolved to the canonical location under the current worktree
+    root (:func:`_resolve_stale_worktree`) — the loop must never
+    silently run against a moved-away checkout.
     """
     feature_id = card.get("feature_id")
     if not feature_id:
@@ -158,7 +211,11 @@ def resolve_feature_worktree(card: dict) -> str | None:
             feature_id, card.get("id"), exc_info=True)
         return None
     worktree_path = (feature or {}).get("worktree_path")
-    return worktree_path or None
+    if not worktree_path:
+        return None
+    if os.path.isdir(worktree_path):
+        return worktree_path
+    return _resolve_stale_worktree(card, feature or {}, worktree_path)
 
 
 def resolve_workspace_directory(card: dict) -> str:

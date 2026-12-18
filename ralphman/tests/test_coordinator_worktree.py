@@ -334,10 +334,65 @@ class LoopRunnerWorkspaceTest(CoordinatorTestBase):
     def test_feature_worktree_path_is_the_workspace(self):
         feature = self.make_feature()
         worktree = os.path.join(self.tmpdir, "wt", "feature-x")
+        os.makedirs(worktree, exist_ok=True)
         self.store.update_feature(feature["id"], worktree_path=worktree)
         card = self.make_card(feature["id"])
         self.assertEqual(
             loop_runner.resolve_workspace_directory(card), worktree)
+
+    def test_stale_worktree_path_is_rederived_under_the_worktree_root(self):
+        # A stored worktree_path whose directory no longer exists (the
+        # workspace checkout moved) must be re-resolved to the
+        # canonical location under the CURRENT worktree root: the loop
+        # must never silently run in the stale checkout. The stored
+        # row is NOT rewritten — resolution is read-side only.
+        feature = self.make_feature()
+        branch = __import__("worktree").branch_name_for(feature["id"])
+        self.store.update_feature(feature["id"], branch=branch)
+        old_root = os.path.join(self.tmpdir, "old-checkout", ".worktrees")
+        worktree = os.path.join(old_root, *branch.split("/"))
+        # The stored path points into a checkout that has been moved
+        # away (directory removed after the copy).
+        os.makedirs(worktree, exist_ok=True)
+        self.store.update_feature(feature["id"], worktree_path=worktree)
+        card = self.make_card(feature["id"])
+        new_root = os.path.join(self.tmpdir, "new-checkout", ".worktrees")
+        moved = os.path.join(new_root, *branch.split("/"))
+        os.makedirs(moved, exist_ok=True)
+        # Simulate the checkout move: the old worktree directory is
+        # gone (copy + remove), the stored row still names it.
+        import shutil
+        shutil.rmtree(worktree, ignore_errors=True)
+        old_root_dir = paths.WORKTREE_ROOT_DIR
+        try:
+            paths.WORKTREE_ROOT_DIR = new_root
+            resolved = loop_runner.resolve_feature_worktree(card)
+            self.assertEqual(resolved, moved)
+            self.assertEqual(
+                loop_runner.resolve_workspace_directory(card), moved)
+        finally:
+            paths.WORKTREE_ROOT_DIR = old_root_dir
+            shutil.rmtree(new_root, ignore_errors=True)
+
+    def test_stale_worktree_without_any_location_falls_back_to_source(self):
+        # A stale stored path with no canonical directory under the
+        # current worktree root falls back to the source checkout,
+        # logged at debug (never crashes the loop).
+        feature = self.make_feature()
+        stale = os.path.join(self.tmpdir, "moved-checkout", "wt")
+        self.store.update_feature(feature["id"], worktree_path=stale)
+        card = self.make_card(feature["id"])
+        old_env = os.environ.pop(source_root.SOURCE_ROOT_ENV, None)
+        import logging
+        try:
+            with self.assertLogs("scheduler_service.loop_runner",
+                                 level=logging.DEBUG) as captured:
+                resolved = loop_runner.resolve_workspace_directory(card)
+            self.assertEqual(resolved, os.path.abspath(paths.ROOT_DIR))
+            self.assertTrue(any(stale in line for line in captured.output))
+        finally:
+            if old_env is not None:
+                os.environ[source_root.SOURCE_ROOT_ENV] = old_env
 
     def test_feature_without_worktree_falls_back_to_source(self):
         feature = self.make_feature()
@@ -387,6 +442,7 @@ class ResolveFeatureWorktreeTest(CoordinatorTestBase):
     def test_feature_with_worktree_returns_the_path(self):
         feature = self.make_feature()
         worktree = os.path.join(self.tmpdir, "wt", "feature-y")
+        os.makedirs(worktree, exist_ok=True)
         self.store.update_feature(feature["id"], worktree_path=worktree)
         card = self.make_card(feature["id"])
         self.assertEqual(loop_runner.resolve_feature_worktree(card),
