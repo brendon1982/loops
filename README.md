@@ -16,13 +16,17 @@ is implemented under `tools/` and offered to the loop through
 `tools/loop_registry_v2.py`.
 
 Python 3.10+ is enough for the core loop. The Tree-sitter code tools
-(`tools/code/`) require the dependencies in `requirements.txt`; see
-[Dependencies](#dependencies) below.
+(`tools/code/`) require the dependencies declared in `pyproject.toml`;
+see [Dependencies](#dependencies) below.
 
 ## Dependencies
 
-Run `pip install -r requirements.txt` before first use. The pinned
-dependencies are:
+`pyproject.toml` is the single source of truth for dependencies, split
+like `package.json` dependencies vs devDependencies:
+
+- **Runtime** — `pip install .` before first use. These are:
+
+
 
 * `tree-sitter` — the Tree-sitter parsing library used by the
   `code_*` tools (`code_outline`, `code_search_def`, and friends).
@@ -30,7 +34,21 @@ dependencies are:
 * `tree-sitter-javascript` — the JavaScript grammar for those tools.
 * `tree-sitter-go` — the Go grammar for the Go language plugin.
 * `tree-sitter-bash` — the Bash grammar for shell intent parsing.
-* `tree-sitter-powershell` — the PowerShell grammar for shell intent parsing.
+  * `tree-sitter` — the Tree-sitter parsing library used by the
+    `code_*` tools (`code_outline`, `code_search_def`, and friends).
+  * `tree-sitter-python` — the Python grammar for those tools.
+  * `tree-sitter-javascript` — the JavaScript grammar for those tools.
+  * `tree-sitter-go` — the Go grammar for the Go language plugin.
+  * `tree-sitter-bash` — the Bash grammar for shell intent parsing.
+  * `tree-sitter-powershell` — the PowerShell grammar for shell intent parsing.
+- **Dev tooling** (linters, type checker, test tooling: ruff, semgrep,
+  mypy, pytest) — `pip install ".[dev]"` in addition to the runtime
+  deps. Needed only for development (`python run_tests.py` runs the
+  ruff/semgrep gates); the server itself needs none of them.
+
+A thin `requirements.txt` is kept for compatibility and contains only
+the runtime pins; `pyproject.toml` remains authoritative if the two
+ever drift.
 
 ## Quick start
 

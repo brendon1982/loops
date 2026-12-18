@@ -16,11 +16,12 @@ The check runs with ``--follow-imports=skip --ignore-missing-imports`` so
 only the scoped files are type-checked; imports of third-party or
 untyped modules are ignored rather than exploding the error count.
 
-mypy is a declared project dependency (``requirements.txt``). If it is
-not installed, this test HARD-FAILS — it is NOT a graceful-skip case.
-A checkout without ``pip install -r requirements.txt`` is already
-unsupported (e.g. tree-sitter), so a missing mypy is a setup error that
-must be surfaced, not silently skipped.
+mypy is a declared dev dependency (``pyproject.toml``
+``[project.optional-dependencies].dev``). If it is not installed, this
+test HARD-FAILS — it is NOT a graceful-skip case. A dev checkout without
+``pip install ".[dev]"`` is already unsupported (the test suite runs the
+ruff/semgrep gates), so a missing mypy is a setup error that must be
+surfaced, not silently skipped.
 """
 
 import importlib.util
@@ -44,7 +45,7 @@ SCOPED_FILES = [
 
 MYPY_INSTALL_HINT = (
     "mypy is a declared project dependency but is not installed. "
-    "Fix: pip install -r requirements.txt"
+    "Fix: pip install \".[dev]\""
 )
 
 

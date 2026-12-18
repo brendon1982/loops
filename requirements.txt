@@ -1,10 +1,16 @@
+# DEPRECATED: pyproject.toml at the repo root is the single source of
+# truth for dependencies. This file exists only for compatibility with
+# anything still using `pip install -r requirements.txt`.
+#
+# Runtime deps only (server + loop tools):
+#   pip install .            # or: pip install -r requirements.txt
+# Dev tooling (ruff, semgrep, mypy, pytest):
+#   pip install ".[dev]"
+#
+# If you change this file, change pyproject.toml too — they must not drift.
 tree-sitter==0.27.0
 tree-sitter-python==0.25.0
 tree-sitter-javascript==0.25.0
 tree-sitter-go==0.25.0
 tree-sitter-bash==0.25.1
 tree-sitter-powershell==0.26.4
-mypy==2.4.1
-playwright==1.66.0
-ruff==0.17.7
-semgrep==1.189.0

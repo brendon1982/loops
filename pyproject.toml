@@ -1,0 +1,58 @@
+# Dependency specification (the analogue of package.json):
+#
+#   [project]                    runtime deps — what the server and the
+#                                loop's tools need to run (installed via
+#                                `pip install .`).
+#   [project.optional-dependencies].dev
+#                                dev-only gates/tooling — linters, type
+#                                checkers, test tooling (`pip install
+#                                ".[dev]"`).
+#
+# The build backend stub is only here so the metadata is pip-installable;
+# no wheel is published (this repo is an application, not a library).
+# Versions mirror the former flat requirements.txt so the split is a pure
+# re-declaration, not a version bump.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ralph"
+version = "0.1.0"
+description = "Ralph — a web-driven coding agent system (RalphMan)"
+requires-python = ">=3.10"
+
+# Runtime dependencies, verified by importing the server chain
+# (server.py / chat_api.py / paths.py) with dev tools blocked: the only
+# third-party imports are tree-sitter plus the language grammars it
+# loads lazily (python/javascript/go for the code tools, bash/powershell
+# for shell intent parsing).
+dependencies = [
+    "tree-sitter==0.27.0",
+    "tree-sitter-python==0.25.0",
+    "tree-sitter-javascript==0.25.0",
+    "tree-sitter-go==0.25.0",
+    "tree-sitter-bash==0.25.1",
+    "tree-sitter-powershell==0.26.4",
+]
+
+[project.optional-dependencies]
+# Dev-only tooling: static-analysis gates and test tooling. Nothing in
+# the runtime import chain needs any of these.
+#
+# playwright is deliberately NOT here: the browser pool imports it
+# lazily (ralphman/browser/pool.py) and the feature degrades without it,
+# but a plain `pip install .` still produces a working server. Install
+# it on demand when the browser tools are needed.
+dev = [
+    "ruff==0.17.7",
+    "semgrep==1.189.0",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+]
+
+# Flat-layout stub: this repo is run from the checkout (scripts and
+# launchers add the root / ralphman directories to sys.path themselves),
+# so no package discovery is configured.
+[tool.setuptools]
+packages = []

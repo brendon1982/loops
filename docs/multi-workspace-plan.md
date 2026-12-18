@@ -198,13 +198,13 @@ Node folder + runtime + launcher):
   *runtime* deps only, emit the launcher. Code-only — the data folder
   is copied in manually (single user; no build-time coupling to data
   state).
-- **Dependency split**: migrate `requirements.txt` → `pyproject.toml`
-  with `[project] dependencies` (runtime: tree-sitter + grammars +
-  whatever the server pulls transitively) and
-  `[project.optional-dependencies] dev` (ruff, semgrep, mypy, pytest).
-  Verified: the running server imports none of the dev tools, so the
-  split is clean. This is the analogue of `package.json`
-  dependencies vs devDependencies.
+- **Dependency split** (landed): `pyproject.toml` is the source of
+  truth — `[project] dependencies` holds the runtime set (tree-sitter
+  + grammars; verified by importing the server chain, which pulls
+  nothing else transitively) and `[project.optional-dependencies] dev`
+  holds ruff, semgrep, mypy, and pytest. `requirements.txt` remains as
+  a thin runtime-only compatibility shim pointing at pyproject.toml.
+  Install with `pip install .` / `pip install ".[dev]"`.
 - **Path-model self-containment**: the artifact resolves its own
   root/static/data without borrowing the source checkout's layout —
   *just enough to launch self-contained now*. The full relative-path
