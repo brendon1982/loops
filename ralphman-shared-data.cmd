@@ -27,7 +27,13 @@ rem server runs from the dist artifact, paths.ROOT_DIR would otherwise
 rem resolve to the dist/ folder (the parent of dist/ralphman), so loops
 rem would edit the throwaway build copy. Passing --root points ROOT_DIR
 rem back at the real source checkout, which is where loops must work.
+rem %~dp0 always ends with a backslash, and "C:\path\" expands to a
+rem quote-escaped token in cmd that glues every following argument into
+rem one string (this silently swallowed --data-dir/--port into --root).
+rem Trim the trailing backslash with a substring; later uses build the
+rem path with an explicit backslash, so no trailing-backslash var exists.
 set "SOURCE_ROOT=%~dp0"
+set "SOURCE_ROOT=%SOURCE_ROOT:~0,-1%"
 if not exist "%DATA_DIR%" (
     echo ERROR: shared data folder not found at "%DATA_DIR%".
     echo        This launcher expects the source checkout's data folder.
