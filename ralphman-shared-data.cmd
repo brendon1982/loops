@@ -22,6 +22,12 @@ if exist "%LOG%" for %%A in ("%LOG%") do if %%~zA GTR 1048576 move /Y "%LOG%" "%
 
 rem The shared data folder lives under the source checkout.
 set "DATA_DIR=%~dp0ralphman\data"
+rem The source checkout root is this launcher's own directory. When the
+rem server runs from the dist artifact, paths.ROOT_DIR would otherwise
+rem resolve to the dist/ folder (the parent of dist/ralphman), so loops
+rem would edit the throwaway build copy. Passing --root points ROOT_DIR
+rem back at the real source checkout, which is where loops must work.
+set "SOURCE_ROOT=%~dp0"
 if not exist "%DATA_DIR%" (
     echo ERROR: shared data folder not found at "%DATA_DIR%".
     echo        This launcher expects the source checkout's data folder.
@@ -48,9 +54,9 @@ if defined VENV_ACT (
     call "%VENV_ACT%"
 )
 
-echo [%date% %time%] launching %SERVER% --data-dir "%DATA_DIR%" %* >> "%LOG%"
+echo [%date% %time%] launching %SERVER% --root "%SOURCE_ROOT%" --data-dir "%DATA_DIR%" %* >> "%LOG%"
 echo [%date% %time%] server starting (crash marker)>> "%LOG%"
-python "%SERVER%" --data-dir "%DATA_DIR%" %* 2>&1 | powershell -NoProfile -Command "$e=New-Object Text.UTF8Encoding($false); while($null -ne ($l=[Console]::In.ReadLine())){ [Console]::Out.WriteLine($l); [Console]::Out.Flush(); [IO.File]::AppendAllText('%LOG%',$l+[Environment]::NewLine,$e) }"
+python "%SERVER%" --root "%SOURCE_ROOT%" --data-dir "%DATA_DIR%" %* 2>&1 | powershell -NoProfile -Command "$e=New-Object Text.UTF8Encoding($false); while($null -ne ($l=[Console]::In.ReadLine())){ [Console]::Out.WriteLine($l); [Console]::Out.Flush(); [IO.File]::AppendAllText('%LOG%',$l+[Environment]::NewLine,$e) }"
 set "RC=%ERRORLEVEL%"
 echo [%date% %time%] server exited with code %RC% >> "%LOG%"
 if "%RC%" NEQ "0" echo server exited with code %RC%
