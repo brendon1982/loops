@@ -37,7 +37,7 @@
 | 1 — Terminology pass | Done |
 | 2 — Control plane + registry | Done (4 goals) |
 | 3-pre — Distribution seed | Done (4 goals); bridge launcher since proven live |
-| 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`) |
+| 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`); move mechanics now delivered as `tools/relocate_data.py` + `06-data-relocation.md` (validated on copies; live move is a manual user step) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
 | 6 — Chat scope swap | **Running** (4 goals on the board; kicked off 2026-12-19) |
 | Follow-up (agreed, not yet on the board) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. |
@@ -67,6 +67,10 @@ a crash.
   server; `data_dir_lock` allows one server per data dir.
 - `ralphman/data/` is the live data location; it is gitignored. A
   backup of the data was taken off-machine for disaster recovery.
+- Relocation tooling is ready but **the live data dir has not been
+  moved**: `tools/relocate_data.py` + `06-data-relocation.md`
+  (procedure, rollback, DR). Until the manual move happens, the
+  bridge launcher remains the live launch path.
 - The bridge launcher had a cmd quoting bug (fixed, commit b233103):
   `%~dp0` ends with a backslash which quote-escapes and glues
   following arguments. The fix (`%SOURCE_ROOT:~0,-1%`) is documented

@@ -200,8 +200,13 @@ surface.
 
 The distribution model absorbed both: `dist/` carries its own data via
 manual copy, and the shared source data folder means there is no
-physical relocation of a live checkout's data to script. Retained
-concepts for a later "full distribution" phase:
+physical relocation of a live checkout's data to script. **Update
+(2026-12-19): the move mechanics have since been delivered as
+tooling** — `tools/relocate_data.py` with the documented procedure in
+`06-data-relocation.md` (validated on copies; the live move is a
+manual user step). The supersession below stands for the original
+phases' design goals, but the "no script needed" rationale no longer
+holds. Retained concepts for a later "full distribution" phase:
 
 - Persisted paths become workspace-relative. `cards.goal_db` is
   already relocation-resilient via resolve-at-read: the stored column

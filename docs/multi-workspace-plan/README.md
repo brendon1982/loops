@@ -17,6 +17,7 @@ writer per data dir).
 | `02-history.md` | Phase 0/1/2/3-pre detail: exercises, findings, validation records | Only for historical context — these phases are DONE. |
 | `03-future-phases.md` | Phase 5 spec (done, design record); Phase 6, 7, superseded 3/4, open items, manual steps; the agreed post-Phase-6 follow-up plan (prompt consolidation, board-note slim, skills) | When working on Phase 6 or planning what comes after. |
 | `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
+| `06-data-relocation.md` | Data-dir relocation procedure + `tools/relocate_data.py` (dry-run, copy-verify-remove, rollback, DR notes, validation evidence) | Before moving the data dir, or when changing anything path-derivation related. |
 
 ## Summary of where things stand
 
@@ -31,4 +32,6 @@ writer per data dir).
   mechanism (board-authoring + goal-drafting as first tenants). Then
   merge-chat exploration (user-driven), Phase 7 (UI scoping). Old
   Phases 3/4 (data hierarchy + move script) were superseded by the
-  distribution model.
+  distribution model, but the move mechanics themselves are now
+  delivered as tooling: `tools/relocate_data.py` +
+  `06-data-relocation.md` (the live move is a manual user step).
