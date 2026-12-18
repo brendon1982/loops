@@ -26,7 +26,7 @@ Spec detail:
   locally, never merge or push." Old prompt default goes through the
   stale-refresh list so existing boards converge.
 
-**Dist/source seam (critical for goal 3).** The server runs from the
+**Dist/source seam (critical for the worktree goals).** The server runs from the
 `dist/` artifact while live data lives under the source checkout (the
 bridge launcher). Without the `--root` stopgap, `paths.ROOT_DIR`
 resolves to the *dist* folder, so a loop would edit the throwaway build
@@ -104,5 +104,5 @@ action, not after.
   exists for data disaster recovery.
 - **Kicking off Phase 5**: flip the feature to running and move all 5
   goals to todo at once (see `00-status.md`). No server shutdown
-  needed; goal 5's validation uses scratch ports and never touches the
+  needed; the Phase 5 validation uses scratch ports and never touches the
   live server's data dir.

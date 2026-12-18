@@ -63,7 +63,8 @@ _HISTORY_FIELDS = (
 
 _FEATURE_FIELDS = (
     "id", "title", "description", "status", "position",
-    "needs_attention", "worktree_path", "created", "updated",
+    "needs_attention", "worktree_path", "branch", "base_sha",
+    "created", "updated",
 )
 
 

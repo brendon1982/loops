@@ -29,7 +29,10 @@ The DDL is split across sibling modules (no file over 500 lines):
 * :mod:`ralphman.migrations.board_late_migrations` — board migrations
   9-20 (features, the pipeline tables, the durable event queue, watch
   subscriptions, the feature-parent invariant backstop/backfill, and
-  the stale ``loop_config`` prompt refresh).
+  the stale ``loop_config`` prompt refresh);
+* :mod:`ralphman.migrations.board_feature_migrations` — the later
+  ``features``-table changes (board migration 21: the feature
+  worktree columns ``branch`` / ``base_sha``).
 
 This module combines both halves into the ``BOARD_SCHEMA`` list and
 re-exports the late module's public names (``UNFILED_FEATURE_TITLE``
@@ -90,7 +93,9 @@ Design notes
 
 The design notes for the feature/pipeline/event-queue/watch tables
 (migrations 9-20) live in
-:mod:`ralphman.migrations.board_late_migrations`.
+:mod:`ralphman.migrations.board_late_migrations`, and the design note
+for the ``features`` worktree columns (migration 21) lives in
+:mod:`ralphman.migrations.board_feature_migrations`.
 """
 
 from __future__ import annotations
@@ -111,6 +116,13 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
 # when this module grew past the repo's 500-line limit); importing it
 # here keeps the ``BOARD_SCHEMA`` list complete and re-exports its
 # public names so existing importers keep working.
+try:
+    from . import board_feature_migrations as _board_feature
+    from .board_feature_migrations import _add_feature_worktree_columns
+except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+    import board_feature_migrations as _board_feature  # noqa: F401
+    from board_feature_migrations import _add_feature_worktree_columns
+
 try:
     from . import board_late_migrations as _board_late
     from .board_late_migrations import (  # noqa: F401  (re-export)
@@ -169,6 +181,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _reject_parentless_card_inserts,
     _backfill_parentless_cards,
     _refresh_stale_loop_prompt,
+    _board_feature._add_feature_worktree_columns,
 ])
 
 migrations.register(BOARD_SCHEMA)

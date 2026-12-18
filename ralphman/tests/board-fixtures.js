@@ -14,7 +14,7 @@ const INDEX_HTML = assembleIndexHtml();
 function feature(id, status, title, position, extra) {
   return Object.assign({
     id, title, description: "", status, position,
-    needs_attention: 0, worktree_path: null,
+    needs_attention: 0, worktree_path: null, branch: null, base_sha: null,
     created: 100, updated: 100,
     cards: [],
   }, extra || {});

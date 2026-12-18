@@ -22,13 +22,17 @@ class FeaturesMixin:
 
     def create_feature(self, title: str, description: str = "",
                        status: str = "draft", position: float = None, *,
-                       chat_id: str = None) -> dict:
+                       chat_id: str = None, worktree_path: str = None,
+                       branch: str = None, base_sha: str = None) -> dict:
         """Create a new feature and a history row (reason ``create``).
 
         The id is generated like card ids (``uuid4().hex``); when
         ``position`` is None the feature is appended after the last
         feature (same midpoint scheme as cards). ``status`` must be one
-        of :data:`FEATURE_STATUSES`.
+        of :data:`FEATURE_STATUSES`. ``worktree_path`` / ``branch`` /
+        ``base_sha`` describe the feature's git worktree (the Phase 5
+        feature-coordinator hooks pass them when a worktree is created
+        at creation time); all default to ``NULL``.
 
         After the feature row is committed, the durable
         ``feature_created`` event is published on the board channel (the
@@ -48,10 +52,11 @@ class FeaturesMixin:
         with self._board() as conn:
             conn.execute(
                 "INSERT INTO features (id, title, description, status, "
-                "position, needs_attention, created, updated) "
-                "VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+                "position, needs_attention, worktree_path, branch, "
+                "base_sha, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)",
                 (feature_id, title, description or "", status, position,
-                 now, now),
+                 worktree_path, branch, base_sha, now, now),
             )
             self._record_feature_history(conn, feature_id, None, status,
                                          "create", when=now)

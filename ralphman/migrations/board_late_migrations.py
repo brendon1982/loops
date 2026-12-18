@@ -2,8 +2,11 @@
 """Board schema migrations 9-20: features, pipeline, event queue, watch.
 
 Extracted from the board schema module (which had grown past the
-repo's 500-line limit) — a mechanical move, no behavior change. This
-module owns the later board migrations:
+repo's 500-line limit) — a mechanical move, no behavior change. The
+later ``features``-table changes (the worktree columns, migration 21)
+now live in
+:mod:`ralphman.migrations.board_feature_migrations`. This module owns
+the later board migrations:
 
 * 9-10: the ``features`` table and ``cards.feature_id``;
 * 11: the review pipeline tables (``pipeline_runs``, ``pipeline_steps``,
@@ -42,9 +45,11 @@ Design notes
 * ``features`` holds the feature-level work entities. Its ``status`` is
   one of ``draft|running|reviewing|complete|attention``;
   ``needs_attention`` is the human-in-the-loop flag (the feature stays
-  ``wip``/``running`` while flagged). ``worktree_path`` is nullable and
-  reserved for the future worktree-per-feature era; nothing writes it
-  yet. ``cards.feature_id`` is the hard feature-goal relation and the
+  ``wip``/``running`` while flagged). ``worktree_path``, ``branch``,
+  and ``base_sha`` are nullable and describe the feature's git
+  worktree; the Phase 5 feature-coordinator hooks write them when a
+  feature's worktree is created (rows predating the columns keep
+  ``NULL``). ``cards.feature_id`` is the hard feature-goal relation and the
   invariant is: every goal card has a feature parent. The column is
   nullable only for back-compat with rows created before the column
   existed; the invariant is enforced by ``BoardStore.create_card``

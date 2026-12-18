@@ -97,8 +97,39 @@ def build_test_args(extra):
              "--quiet"] + extra)
 
 
+def run_semgrep_isolated(argv):
+    """Run semgrep in a subprocess with workspace paths off sys.path.
+
+    The repo bootstrap puts ``dist/``, ``dist/tools/`` and friends on
+    sys.path (via PYTHONPATH), and ``dist/tools/code/`` then shadows
+    the stdlib ``code`` module -- semgrep's dependency ``glom`` imports
+    stdlib ``pdb``, which imports stdlib ``code``, and the shadowed
+    module breaks the import chain. The subprocess runs from the repo
+    root with every workspace-root path stripped so only the real
+    stdlib is visible.
+    """
+    import subprocess
+    # Drop every sys.path entry under the workspace root (the repo
+    # bootstrap adds dist/, dist/tools/, ... via PYTHONPATH); otherwise
+    # dist/tools/code shadows the stdlib ``code`` module. PYTHONPATH
+    # carries the remaining search path to the child.
+    root_norm = os.path.normcase(ROOT)
+    child_path = [p for p in sys.path
+                  if not os.path.normcase(os.path.abspath(p or os.getcwd()))
+                  .startswith(root_norm)]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(child_path)
+    cmd = [sys.executable, os.path.join(ROOT, "tools", "_semgrep_child.py")] \
+        + argv
+    return subprocess.call(cmd, cwd=ROOT, env=env)
+
+
 def run_scan():
     """Scan the repo; print a readable report; return the exit code.
+
+    Runs through the isolated child so the in-process import chain of
+    semgrep does not see the repo bootstrap's ``dist/tools`` entry on
+    sys.path (see run_semgrep_isolated).
 
     The JSON report goes to a temp file via semgrep's own
     ``--json-output`` flag (the entry point holds a reference to the
@@ -113,7 +144,8 @@ def run_scan():
     fd, json_path = tempfile.mkstemp(suffix=".json", prefix="semgrep-")
     os.close(fd)
     try:
-        rc = run_semgrep(build_scan_args(["--json-output=" + json_path]))
+        rc = run_semgrep_isolated(
+            build_scan_args(["--json-output=" + json_path]))
         with open(json_path, encoding="utf-8") as fh:
             raw = fh.read()
     finally:
@@ -142,13 +174,13 @@ def main():
                         help="scan the repo without the fixture tests")
     args = parser.parse_args()
     if args.test:
-        return run_semgrep(build_test_args([]))
+        return run_semgrep_isolated(build_test_args([]))
     if args.scan_only:
         return run_scan()
     # Default: verify the rules against their fixtures first (a broken
     # rule is a silent failure -- it finds nothing and looks clean),
     # then scan the repo. Both must pass.
-    test_rc = run_semgrep(build_test_args([]))
+    test_rc = run_semgrep_isolated(build_test_args([]))
     if test_rc != 0:
         print("rule fixture tests failed; repo scan not run", flush=True)
         return test_rc

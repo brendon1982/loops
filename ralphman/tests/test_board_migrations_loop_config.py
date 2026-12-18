@@ -111,7 +111,14 @@ class LoopConfigPromptRefreshTests(BoardMigrationsTestCase):
         try:
             schema.migrate(conn)
             before = self._prompt(conn)
-            conn.execute("PRAGMA user_version = 19")
+            # Rewind only as far as the refresh migration itself
+            # (not the versions before it): the refresh is the one
+            # migration re-run against an already-migrated schema.
+            refresh_version = 20
+            self.assertIn(refresh_version,
+                          [m.version for m in schema.migrations])
+            conn.execute("PRAGMA user_version = %d"
+                         % (refresh_version - 1))
             schema.migrate(conn)
             self.assertEqual(self._prompt(conn), before)
         finally:

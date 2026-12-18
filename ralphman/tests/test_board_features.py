@@ -58,6 +58,8 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(feature["position"], 1.0)
         self.assertEqual(feature["needs_attention"], 0)
         self.assertIsNone(feature["worktree_path"])
+        self.assertIsNone(feature["branch"])
+        self.assertIsNone(feature["base_sha"])
 
     def test_create_feature_empty_title_raises(self):
         with self.assertRaises(ValueError):
