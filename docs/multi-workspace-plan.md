@@ -76,6 +76,11 @@ code sweep: `ROOT_DIR` itself touches only 11 files.)
 9. **Naming: "control plane".** Dogfooding tension accepted: platform
    features land for other workspaces before the platform itself uses
    them.
+10. **`.ralph/` run-dir moves out of the workspace directory into the
+    workspace's data location** (Phase 3 scope). It currently derives
+    from the code checkout (`RUNS_DIR = ROOT_DIR/.ralph`), which forces
+    users to gitignore it and makes it invisible to the data hierarchy.
+    The user should never see run artifacts in the source tree.
 
 ## Current-state facts that shaped the plan
 
