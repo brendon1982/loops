@@ -96,6 +96,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         chat_rename_fn=None,
         compact_fn=None,
         loop_compact_fn=None,
+        compact_summary_max_chars: int | None = None,
         tool_call_id: str | None = None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
@@ -251,6 +252,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             max_write_size=max_write_size, max_hunks=max_hunks,
             chat_id=chat_id, chat_rename_fn=chat_rename_fn,
             compact_fn=compact_fn, loop_compact_fn=loop_compact_fn,
+            compact_summary_max_chars=compact_summary_max_chars,
             session_id=session_id)
         if host_outcome is not None:
             return host_outcome

@@ -30,9 +30,9 @@ all-or-nothing semantics unchanged. The v1 loop registry
 
 Validation (the tool must never half-apply):
 
-* the summary is required, non-empty, and capped
-  (:data:`MAX_SUMMARY_CHARS`); an unbounded summary defeats the
-  purpose of compaction;
+* the summary is required, non-empty, and capped (the
+  ``compactSummaryMaxChars`` setting; :data:`MAX_SUMMARY_CHARS` is the
+  default); an unbounded summary defeats the purpose of compaction;
 * there must be at least one compactable tool result (i.e. something
   not already compacted). If nothing is compactable the call is
   refused with an error result.
@@ -61,9 +61,35 @@ TOOL_NAME = "compact"
 #: registration is v2-only.
 LOOP_TOOL_NAME = "compact"
 
-#: Character cap on the summary. A few KB: the summary replaces the
-#: stripped results, so it must stay small.
+#: Default character cap on the summary. A few KB: the summary
+#: replaces the stripped results, so it must stay small. The user can
+#: raise or lower it via the ``compactSummaryMaxChars`` setting; the
+#: caller resolves the effective cap and passes it in, and
+#: :func:`_validate_summary` falls back to this constant when no cap
+#: was supplied (the enforcement seam must never break on a missing or
+#: invalid setting value).
 MAX_SUMMARY_CHARS = 8000
+
+#: Back-compat alias for the default cap (existing imports keep working).
+COMPACT_SUMMARY_MAX_CHARS_DEFAULT = MAX_SUMMARY_CHARS
+
+
+def _validate_summary(arguments: dict, max_chars: int | None = None) -> str | None:
+    """Validate the compact arguments; ``None`` when the summary is OK.
+
+    ``max_chars`` is the effective cap resolved by the caller from the
+    ``compactSummaryMaxChars`` setting; ``None`` falls back to
+    :data:`MAX_SUMMARY_CHARS` (a missing settings key, or a hand-built
+    settings dict in tests, must never break a turn).
+    """
+    summary = arguments.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        return "error: compact requires a non-empty 'summary' string"
+    cap = max_chars if isinstance(max_chars, int) else MAX_SUMMARY_CHARS
+    if len(summary) > cap:
+        return (f"error: summary is {len(summary)} characters; the cap is "
+                f"{cap}. Write a shorter summary.")
+    return None
 
 
 #: The description must match the engine's real strip rules exactly, or
@@ -104,8 +130,8 @@ TOOL_SPEC = {
                 "summary": {
                     "type": "string",
                     "description": (
-                        "A self-contained summary (at most 8000 "
-                        "characters) of everything dropped by this "
+                        "A self-contained summary (a few KB max) of "
+                        "everything dropped by this "
                         "compaction that you may still need later: "
                         "file paths, decisions, test results, the "
                         "current state of the work, errors. It "
@@ -152,34 +178,23 @@ LOOP_COMPACT_TOOL_SPEC = {
     },
 }
 
-#: The shared summary validation: returns an ``error:`` string when the
-#: summary is missing, not a string, empty, or over the cap, else
-#: ``None``. Both the chat and the loop compact branches use it so the
-#: cap and wording stay in one place.
-def _validate_summary(arguments: dict) -> str | None:
-    summary = arguments.get("summary")
-    if not isinstance(summary, str) or not summary.strip():
-        return "error: compact requires a non-empty 'summary' string"
-    if len(summary) > MAX_SUMMARY_CHARS:
-        return (f"error: summary is {len(summary)} characters; the cap is "
-                f"{MAX_SUMMARY_CHARS}. Write a shorter summary.")
-    return None
-
-
-def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
+def compact(chat_id: str | None, compact_fn, arguments: dict,
+            max_chars: int | None = None) -> str:
     """Compact all prior tool results in the current chat.
 
     ``chat_id`` is the id of the chat the turn belongs to; ``compact_fn``
     is the wired callable ``compact(summary) -> dict`` (the engine
     builds it from the turn's store: it collects every eligible
     tool-result id — all stored tool messages not already compacted —
-    and records the compaction through the store API). Returns a small
-    confirmation result, or an ``error:`` string.
+    and records the compaction through the store API). ``max_chars`` is
+    the effective summary cap from the ``compactSummaryMaxChars``
+    setting (``None`` keeps the :data:`MAX_SUMMARY_CHARS` default).
+    Returns a small confirmation result, or an ``error:`` string.
     """
     if chat_id is None or compact_fn is None:
         return ("error: compact is not available in this context "
                 "(no chat wired)")
-    invalid = _validate_summary(arguments)
+    invalid = _validate_summary(arguments, max_chars)
     if invalid is not None:
         return invalid
     summary = arguments["summary"]
@@ -196,21 +211,26 @@ def compact(chat_id: str | None, compact_fn, arguments: dict) -> str:
                   else " (no net character savings)")
     return f"compacted {len(ids)} tool result(s){saved_note}"
 
-def loop_compact(loop_compact_fn, arguments: dict) -> str:
+def loop_compact(loop_compact_fn, arguments: dict,
+                 max_chars: int | None = None) -> str:
     """The v2 loop's compact branch: collapse in-memory tool results.
 
     ``loop_compact_fn`` is the wired callable ``compact(summary) ->
     dict`` built per iteration by the loop engine over the iteration's
     in-memory message list (keep-recent collapse via
     ``shared.context_pressure.collapse_tool_results``). The record it
-    returns carries ``{"collapsed", "stripped_chars"}``. Returns a
-    small confirmation result, or an ``error:`` string. The chat's
-    store-backed path (:func:`compact`) is untouched by this branch.
+    returns carries ``{"collapsed", "stripped_chars"}``. ``max_chars``
+    is the effective summary cap (``None`` keeps the
+    :data:`MAX_SUMMARY_CHARS` default — the v2 loop engine does not
+    plumb the setting through its loop ``Settings`` dataclass, so the
+    loop path runs on the default cap). Returns a small confirmation
+    result, or an ``error:`` string. The chat's store-backed path
+    (:func:`compact`) is untouched by this branch.
     """
     if loop_compact_fn is None:
         return ("error: compact is not available in this context "
                 "(no message list wired)")
-    invalid = _validate_summary(arguments)
+    invalid = _validate_summary(arguments, max_chars)
     if invalid is not None:
         return invalid
     summary = arguments["summary"]

@@ -34,6 +34,7 @@ def _host_dispatch(
     chat_rename_fn=None,
     compact_fn=None,
     loop_compact_fn=None,
+    compact_summary_max_chars: int | None = None,
     session_id: str | None = None,
 ) -> ToolOutcome | None:
     """Dispatch one host-context tool call; ``None`` for other names.
@@ -51,7 +52,10 @@ def _host_dispatch(
 
     ``compact_fn`` / ``loop_compact_fn`` (optional) are the wired
     ``compact(summary) -> dict`` variants; the loop variant takes
-    precedence over the chat's when set.
+    precedence over the chat's when set. ``compact_summary_max_chars``
+    (optional) is the effective summary cap resolved from the
+    ``compactSummaryMaxChars`` setting; ``None`` keeps the tool module's
+    default cap.
 
     ``session_id`` is the host-mapped browser lease identity (see
     the identity contract in ``docs/browser-automation.md``). When
@@ -102,9 +106,11 @@ def _host_dispatch(
     if name == "compact":
         try:
             if loop_compact_fn is not None:
-                result = loop_compact(loop_compact_fn, arguments)
+                result = loop_compact(loop_compact_fn, arguments,
+                                      max_chars=compact_summary_max_chars)
             else:
-                result = compact(chat_id, compact_fn, arguments)
+                result = compact(chat_id, compact_fn, arguments,
+                                 max_chars=compact_summary_max_chars)
         except Exception as exc:  # noqa: BLE001 - never escape a tool
             result = f"error: {type(exc).__name__}: {exc}"
         return ToolOutcome(

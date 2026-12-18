@@ -26,7 +26,8 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "chatDuplicateStopAt", "chatImageMaxSizeMB",
                "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
-               "searchLineMaxChars", "compactAtPercent", "promptFileLimit",
+               "searchLineMaxChars", "compactAtPercent",
+               "compactSummaryMaxChars", "promptFileLimit",
                "codeToolsMaxFileSize", "codeOutlineMaxEntries",
                "codeSearchDefMaxResults", "codeSearchDefMaxBytes",
                "codeSearchNodeMaxResults", "codeEditNodeMaxReplacements")
@@ -184,6 +185,8 @@ def validate_settings(data) -> dict:
         raise ValueError("Chat image max size must be at least 1 MB.")
     if result["compactAtPercent"] < 1 or result["compactAtPercent"] > 100:
         raise ValueError("Compact at percent must be between 1 and 100.")
+    if result["compactSummaryMaxChars"] < 1000:
+        raise ValueError("Compact summary max chars must be at least 1000.")
     if result["boardQueryLimit"] < 1:
         raise ValueError("Board query limit must be at least 1.")
     if result["boardSearchLimit"] < 1:

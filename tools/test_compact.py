@@ -113,6 +113,31 @@ class ToolFunctionTests(unittest.TestCase):
                          {"summary": "x" * MAX_SUMMARY_CHARS})
         self.assertNotIn("error", result)
 
+    def test_custom_cap_enforced_and_accepted(self):
+        # A caller-supplied cap (the resolved ``compactSummaryMaxChars``
+        # setting) replaces the default: over it is refused, at it OK.
+        result = compact("c1", lambda s: {},
+                         {"summary": "x" * 101}, max_chars=100)
+        self.assertIn("error", result)
+        self.assertIn("the cap is 100", result)
+        result = compact("c1", lambda s: {"stripped_chars": 0},
+                         {"summary": "x" * 100}, max_chars=100)
+        self.assertNotIn("error", result)
+
+    def test_missing_cap_falls_back_to_default(self):
+        # ``max_chars=None`` (the setting absent from a hand-built
+        # settings dict) must never break a turn: the default cap
+        # applies, unchanged.
+        result = compact("c1", lambda s: {},
+                         {"summary": "x" * (MAX_SUMMARY_CHARS + 1)},
+                         max_chars=None)
+        self.assertIn("error", result)
+        self.assertIn(str(MAX_SUMMARY_CHARS), result)
+        result = compact("c1", lambda s: {"stripped_chars": 0},
+                         {"summary": "x" * MAX_SUMMARY_CHARS},
+                         max_chars=None)
+        self.assertNotIn("error", result)
+
     def test_nothing_compactable_reports_error(self):
         def compact_fn(summary):
             raise ValueError("nothing to compact: no tool results stored "
@@ -317,6 +342,26 @@ class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
         outcome = _execute(TOOL_NAME, {"summary": "s"})
         self.assertIn("error", outcome.result)
         self.assertIn("not available", outcome.result)
+
+    def test_dispatch_honours_the_resolved_summary_cap(self):
+        # The dispatch kwarg carries the turn-resolved cap straight to
+        # the enforcement seam: over it is refused with the custom cap
+        # named, at it records normally.
+        self.store.add_message(self.chat_id, "tool", "result A",
+                               tool_call_id="A")
+        outcome = _execute(TOOL_NAME, {"summary": "x" * 101},
+                           chat_id=self.chat_id, compact_fn=self.compact_fn,
+                           compact_summary_max_chars=100)
+        self.assertIn("error", outcome.result)
+        self.assertIn("the cap is 100", outcome.result)
+        self.assertEqual(self.store.list_compactions(self.chat_id), [])
+        outcome = _execute(TOOL_NAME, {"summary": "x" * 100},
+                           chat_id=self.chat_id, compact_fn=self.compact_fn,
+                           compact_summary_max_chars=100)
+        self.assertNotIn("error", outcome.result)
+        self.assertEqual(
+            self.store.list_compactions(self.chat_id)[0]["tool_call_ids"],
+            ["A"])
 
     def test_metadata_labels_the_call(self):
         metadata = chat_tool_metadata(TOOL_NAME, {"summary": "s"})

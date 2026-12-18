@@ -90,6 +90,10 @@ DEFAULTS = {
     # turn pointing at the compact tool; loops and agents share the key
     # via ``shared/context_pressure.py``.
     "compactAtPercent": 80,
+    # Character cap on the compact tool's summary (tools/compact.py).
+    # The summary replaces the stripped tool results, so it must stay
+    # small; the cap mirrors the tool module's default (8000).
+    "compactSummaryMaxChars": 8000,
     "pollInterval": 0.25,
     "killGraceTimeout": 5.0,
     "taskkillTimeout": 10.0,

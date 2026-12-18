@@ -150,6 +150,30 @@ class DefaultSettingsTest(unittest.TestCase):
                 {"compactAtPercent": good})
             self.assertEqual(result["compactAtPercent"], good)
 
+    def test_compact_summary_max_chars_default(self):
+        """The compact summary cap defaults to the tool module's cap."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["compactSummaryMaxChars"], 8000)
+
+    def test_compact_summary_max_chars_must_be_int(self):
+        """compactSummaryMaxChars rejects non-int values."""
+        for bad in ("8000", True, 1.5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings(
+                    {"compactSummaryMaxChars": bad})
+
+    def test_compact_summary_max_chars_range(self):
+        """compactSummaryMaxChars must be at least 1000."""
+        for bad in (0, 999, -5):
+            with self.assertRaises(ValueError) as ctx:
+                loop_settings.validate_settings(
+                    {"compactSummaryMaxChars": bad})
+            self.assertIn("Compact summary max chars", str(ctx.exception))
+        for good in (1000, 8000, 64000):
+            result = loop_settings.validate_settings(
+                {"compactSummaryMaxChars": good})
+            self.assertEqual(result["compactSummaryMaxChars"], good)
+
     def test_search_setting_defaults(self):
         """The search knobs default to the tool constants."""
         defaults = loop_settings.default_settings()

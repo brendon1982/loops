@@ -46,6 +46,7 @@ from .tools_fn import (
     _load_compactions,
     _make_chat_rename_fn,
     _make_compact_fn,
+    _resolve_compact_summary_cap,
 )
 
 from shared.context_pressure import NudgeDecision
@@ -106,6 +107,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   search_context_lines: int = None,
                   search_max_matches: int = None,
                   search_line_max_chars: int = None,
+                  compact_summary_max_chars: int = None,
                   user_attachments: list = None,
                   user_messages: list = None,
                   drain_queued=None,
@@ -191,7 +193,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
             "compact_fn": _make_compact_fn(store, chat_id),
         }
+        # ``compact_summary_max_chars``: an explicit kwarg wins; without
+        # one the cap is resolved from this turn's ``compactSummaryMaxChars``
+        # setting (tolerant: missing/invalid resolves to ``None``), which
+        # keeps the compact tool module's default cap.
         optional = {
+            "compact_summary_max_chars": (
+                compact_summary_max_chars
+                if compact_summary_max_chars is not None
+                else _resolve_compact_summary_cap(settings)),
             "poll_interval": poll_interval,
             "kill_grace_timeout": kill_grace_timeout,
             "taskkill_timeout": taskkill_timeout,

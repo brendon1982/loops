@@ -5,8 +5,8 @@ Holds the factories that build the per-turn tool callables
 (:func:`_make_chat_rename_fn`, :func:`_make_compact_fn`) and the
 compaction/context-usage helpers they and :mod:`ralphman.chat_engine.turn`
 rely on (:func:`_compactable_tool_call_ids`, :func:`_compact_nudge_text`,
-:func:`_resolve_compact_at_percent`, :func:`_load_compactions`,
-:func:`_emit_context_usage`).
+:func:`_resolve_compact_at_percent`, :func:`_resolve_compact_summary_cap`,
+:func:`_load_compactions`, :func:`_emit_context_usage`).
 """
 
 from __future__ import annotations
@@ -183,6 +183,20 @@ def _resolve_compact_at_percent(settings: dict) -> int:
     """
     return shared_resolve_compact_at_percent(settings)
 
+
+
+def _resolve_compact_summary_cap(settings: dict) -> int | None:
+    """Return the ``compactSummaryMaxChars`` cap, or ``None`` for the default.
+
+    A positive ``int`` (bools excluded) resolves to itself; anything
+    else (missing, non-int, or non-positive) resolves to ``None`` so the
+    caller keeps the compact tool module's default cap. The engine must
+    never break a turn over a settings value.
+    """
+    value = settings.get("compactSummaryMaxChars")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
 
 
 def _load_compactions(store, chat_id: str) -> list:

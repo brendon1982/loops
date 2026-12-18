@@ -23,6 +23,7 @@ const SETTINGS = {
   maxTokens: 16384,
   contextWindow: 128000,
   compactAtPercent: 80,
+  compactSummaryMaxChars: 8000,
   pollInterval: 0.25,
   killGraceTimeout: 5,
   taskkillTimeout: 10,
@@ -74,6 +75,7 @@ describe("Settings view", () => {
       settingMaxTokens: dom.getElementById("setting-max-tokens"),
       settingContextWindow: dom.getElementById("setting-context-window"),
       settingCompactAtPercent: dom.getElementById("setting-compact-at-percent"),
+      settingCompactSummaryMaxChars: dom.getElementById("setting-compact-summary-max-chars"),
       settingPollInterval: dom.getElementById("setting-poll-interval"),
       settingKillGraceTimeout: dom.getElementById("setting-kill-grace-timeout"),
       settingTaskkillTimeout: dom.getElementById("setting-taskkill-timeout"),
@@ -576,6 +578,25 @@ describe("Settings view", () => {
   it("rejects a compact at percent outside 1-100", async () => {
     await expectRejected("settingCompactAtPercent", "101",
       "Compact at percent must be between 1 and 100.");
+  });
+
+  it("rejects a compact summary cap below 1000", async () => {
+    await expectRejected("settingCompactSummaryMaxChars", "999",
+      "Compact summary max chars must be at least 1000.");
+  });
+
+  it("sends compactSummaryMaxChars in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    expect(el.settingCompactSummaryMaxChars.value).toBe("8000");
+    el.settingCompactSummaryMaxChars.value = "12000";
+    const ok = await mod.save();
+    expect(ok).toBe(true);
+    expect(fetchMock.lastBody.compactSummaryMaxChars).toBe(12000);
   });
 
   it("accepts a progress prompt limit of exactly 1000", async () => {

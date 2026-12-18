@@ -69,6 +69,22 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(saved["compactAtPercent"], 65)
         self.assertEqual(store.load()["compactAtPercent"], 65)
 
+    def test_compact_summary_max_chars_roundtrip(self):
+        """compactSummaryMaxChars survives a save/load round-trip."""
+        store = loop_settings.SettingsStore(path=self.path)
+        saved = store.save({"compactSummaryMaxChars": 12000})
+        self.assertEqual(saved["compactSummaryMaxChars"], 12000)
+        self.assertEqual(store.load()["compactSummaryMaxChars"], 12000)
+
+    def test_legacy_settings_without_compact_summary_cap_load(self):
+        """A settings file predating the key loads with the default cap."""
+        legacy = {"model": "m1"}
+        store = loop_settings.SettingsStore(path=self.path)
+        saved = store.save(legacy)
+        self.assertNotIn("compactSummaryMaxChars", legacy)
+        self.assertEqual(saved["compactSummaryMaxChars"], 8000)
+        self.assertEqual(store.load()["compactSummaryMaxChars"], 8000)
+
     def test_save_writes_valid_json(self):
         store = loop_settings.SettingsStore(path=self.path)
         store.save({"maxSteps": 7})
