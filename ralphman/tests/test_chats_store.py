@@ -86,6 +86,23 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual(second["position"], 2.0)
         self.assertEqual(third["position"], 3.0)
 
+    def test_scoped_root_round_trips_and_defaults_to_null(self):
+        """A new chat has no scope (NULL = server default); set/clear round-trip."""
+        chat = self.store.create_chat("A")
+        self.assertIsNone(self.store.get_scoped_root(chat["id"]))
+        updated = self.store.set_scoped_root(chat["id"], "/work/alpha")
+        self.assertEqual(updated["scoped_root"], "/work/alpha")
+        self.assertEqual(self.store.get_scoped_root(chat["id"]), "/work/alpha")
+        # Clearing returns to the server-default scope.
+        self.store.set_scoped_root(chat["id"], None)
+        self.assertIsNone(self.store.get_scoped_root(chat["id"]))
+
+    def test_get_scoped_root_unknown_chat_raises(self):
+        with self.assertRaises(ChatNotFoundError):
+            self.store.get_scoped_root("nope")
+        with self.assertRaises(ChatNotFoundError):
+            self.store.set_scoped_root("nope", "/work/alpha")
+
     def test_list_chats_exposes_position_and_orders_by_it(self):
         a = self.store.create_chat("A")
         b = self.store.create_chat("B")

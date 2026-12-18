@@ -70,6 +70,17 @@ def _add_position_column(conn):
                      (float(index), row[0]))
 
 
+@migrations.migration(6, "add scoped_root column to chats catalogue")
+def _add_scoped_root_column(conn):
+    # The chat's workspace scope: the source root this chat belongs to.
+    # Nullable TEXT — NULL means "use the server default scope" (the
+    # resolved source root), so existing rows keep their server-scoped
+    # behavior with no backfill. The table lives in the catalogue
+    # database: the scope must be resolvable before the chat's own
+    # database exists.
+    migrations.add_column(conn, "chats", "scoped_root", "TEXT")
+
+
 @migrations.migration(5, "create chat_card_links table")
 def _create_chat_card_links_table(conn):
     # Many-to-many links between chats and board cards (goals and
@@ -198,7 +209,8 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
                                            _add_position_column,
                                            _create_chat_stop_flags_table,
-                                           _create_chat_card_links_table])
+                                           _create_chat_card_links_table,
+                                           _add_scoped_root_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
