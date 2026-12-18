@@ -13,6 +13,7 @@ instead of a rejection). The delivery replay lives in the sibling
 
 from __future__ import annotations
 
+import logging
 import sys
 import threading
 import time
@@ -26,6 +27,8 @@ try:
     from ralphman.chat_engine.context import _dangling_watch_calls
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     from chat_engine.context import _dangling_watch_calls
+
+logger = logging.getLogger("ralphman.watch-dispatcher")
 
 
 class DeliveryMixin:
@@ -139,6 +142,35 @@ class DeliveryMixin:
         # covered by the replay's call_id scan (see the replay
         # module).
         self._mark_delivered(sub)
+        # Success only: the degrade paths above leave the notification
+        # pending, so the banner must stay there.
+        self._emit_resumed(sub, target)
+
+    def _emit_resumed(self, sub: dict, target: dict) -> None:
+        """Publish ``watch_resumed`` on the chat's channel (best-effort).
+
+        The banner is a hint in BOTH directions (``watch_parked``
+        shows, ``watch_resumed`` hides); a missed event either way is
+        an accepted gap — the open/reconnect refetch reconciles. A
+        failed publish must never break the delivery.
+        """
+        payload = {"chatId": sub["chat_id"], "until": sub["condition"]}
+        # ``name`` is not stored; mirror watch_parked's (name/target/
+        # until) shape. Target: goal watches use the card row (``id``),
+        # feature watches carry it under ``feature_id``.
+        if sub.get("target_kind") == "goal":
+            payload["name"] = "goal_watch"
+        elif sub.get("target_kind"):
+            payload["name"] = "feature_watch"
+        if target:
+            target_id = target.get("id") or target.get("feature_id")
+            if target_id:
+                payload["target"] = target_id
+        try:
+            self.emit_fn(sub["chat_id"], "watch_resumed", payload)
+        except Exception:  # noqa: BLE001 - the banner is a hint
+            logger.debug("watch_resumed publish failed for chat %s",
+                         sub["chat_id"], exc_info=True)
 
     def _mark_delivered(self, sub: dict) -> None:
         """Record the delivery: set ``delivered_at`` on the row.
@@ -154,10 +186,9 @@ class DeliveryMixin:
                     "UPDATE watch_subscriptions SET delivered_at = ? "
                     "WHERE id = ?", (time.time(), sub["id"]))
         except Exception:  # noqa: BLE001 - the scan covers the gap
-            import logging
-            logging.getLogger("ralphman.watch-dispatcher").debug(
-                "watch dispatcher: could not record delivery for "
-                "subscription #%s", sub["id"], exc_info=True)
+            logger.debug("watch dispatcher: could not record delivery "
+                         "for subscription #%s", sub["id"],
+                         exc_info=True)
 
     def _remove_notification(self, sub: dict) -> None:
         """Remove the tool result appended by a failed delivery.

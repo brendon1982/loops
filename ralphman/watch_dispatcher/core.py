@@ -116,6 +116,26 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 logger = logging.getLogger("ralphman.watch-dispatcher")
 
 
+def _resolve_publish():
+    """The process-wide SSE publish callable (``events.bus.publish``).
+
+    ``events`` is a stdlib-only module; both import styles
+    (``ralphman`` on the path and ``ralphman/`` itself on the path)
+    resolve the same publish seam the turn engine uses for
+    ``watch_parked``. Idempotent: repeated calls just re-hit the
+    (cheap, cached) module import.
+    """
+    try:
+        import events as event_bus_module
+    except ImportError:  # pragma: no cover - the fallback
+        import os as _os
+        import sys as _sys
+        _sys.path.insert(0, _os.path.dirname(_os.path.dirname(
+            _os.path.abspath(__file__))))
+        import events as event_bus_module
+    return event_bus_module.bus.publish
+
+
 class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
                       ReplayMixin):
     """Evaluates pending watch subscriptions and fires them per chat.
@@ -131,7 +151,7 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
     """
 
     def __init__(self, board_store, chat_store, event_log=None,
-                 turn_manager=None, resume_fn=None,
+                 turn_manager=None, resume_fn=None, emit_fn=None,
                  poll_interval: float = POLL_INTERVAL,
                  health_bus=None, clock=None):
         ThreadedService.__init__(
@@ -153,6 +173,10 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
         # would pin the wrong manager.
         self._turn_manager = turn_manager
         self._resume_fn = resume_fn
+        # The chat-channel publish seam (see ``_emit_resumed`` in
+        # ``delivery.py``): ``emit_fn(chat_id, event_type, payload)``.
+        # ``None`` resolves lazily to the process-wide SSE bus.
+        self._emit_fn = emit_fn
         # Per-chat pending notification queues (serialization):
         # a notification whose chat has a turn in flight waits here and
         # is delivered when the turn completes.
@@ -197,6 +221,25 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
         if self._turn_manager is None:
             self._turn_manager = turn_manager_module.manager
         return self._turn_manager
+
+    @property
+    def emit_fn(self):
+        """The chat-channel publish seam, resolved lazily.
+
+        ``None`` (never injected) means production: publish onto the
+        process-wide SSE bus — the same channel ``watch_parked`` rides
+        (``events.bus.publish`` binds ``chatId`` on the envelope).
+        Tests inject a recorder instead of the global bus.
+        """
+        if self._emit_fn is None:
+            # Resolved outside any lock: the import touches
+            # ``sys.meta_path``, which ``logging``'s handler lock
+            # inverts on Windows. ``_resolve_publish`` is
+            # idempotent and assignment is atomic, so a double resolve
+            # only repeats the import.
+            self._emit_fn = _resolve_publish()
+        return self._emit_fn
+
 
     def _work_once(self) -> None:
         """The thread body: poll the durable queue, evaluate."""

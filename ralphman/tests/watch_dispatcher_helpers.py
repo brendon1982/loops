@@ -72,10 +72,22 @@ class WatchDispatcherFixtureMixin(BoardTemplateMixin):
         self._orig_stop_store = turn_manager_module.manager._stop_store
         turn_manager_module.manager._stop_store = self.chat_store
         self._fake_resume = fake_resume
+        # The chat-channel publish seam is injected as a recorder:
+        # every ``emit_fn(chat_id, event_type, payload)`` call lands in
+        # ``self.emitted``; no global SSE bus is touched by any test.
+        self.emitted = []
+        self.emit_lock = threading.Lock()
+
+        def record_emit(chat_id, event_type, payload):
+            with self.emit_lock:
+                self.emitted.append(
+                    (chat_id, event_type, dict(payload)))
+
         self.dispatcher = WatchDispatcher(
             self.store, self.chat_store, event_log=self.log,
             turn_manager=turn_manager_module.manager,
-            resume_fn=fake_resume, poll_interval=0.02)
+            resume_fn=fake_resume, emit_fn=record_emit,
+            poll_interval=0.02)
 
     def tearDown(self):
         self.dispatcher.stop()
