@@ -163,13 +163,32 @@ body read on demand; resources deeper). Agreed properties:
   feature worktree, run the full test suite against the reconciled
   state, and only then merge the feature branch INTO `master`. Master
   only ever receives merges that are known-good. This is what keeps
-  parallel features from colliding: independent features (no
-  `depends_on` between them) can run simultaneously and each
-  reconciles before merging out. A feature whose goals `depends_on`
-  another feature's *code* (not just its board state) is the exception
-  — it must start after the predecessor is merged, because its
-  worktree would otherwise be cut from stale master. (User decision,
-  2026-12-19.)
+  parallel features from colliding: independent features can run
+  simultaneously and each reconciles before merging out. (User
+  decision, 2026-12-19.)
+- **Cross-feature code dependencies are gated manually, not by the
+  scheduler.** `depends_on` links exist only between goals (cards),
+  not between features, and a goal being *done* means committed on its
+  feature branch — **not** merged to `master`. So when one feature's
+  work needs another feature's *code*, the scheduler will not gate it:
+  hold the dependent feature in draft / its goals in backlog until the
+  predecessor's branch is merged into `master`, or its worktree will be
+  cut from stale master. This is a practice we follow, not a platform
+  mechanism. (Verified 2026-12-19: `card_links` references cards only.)
+
+## Future enhancement: feature-level depends_on with shared worktrees
+
+Once the current work has landed, a coherent enhancement would be to
+introduce `depends_on` **between features** and upgrade the scheduler
+or the coordinator (whichever fits best) to manage a **shared worktree**
+across the linked feature group. The motivation is exactly the manual
+gate above: today a cross-feature code dependency relies on a human
+holding the dependent feature in draft until the predecessor merges.
+With feature-level links and a shared worktree, the dependent feature's
+goals would commit to the *same* branch as the predecessor, so there is
+no stale-base problem to begin with and the merge happens once for the
+whole chain. This is **not built** — it is recorded here so the idea is
+not lost. (User decision, 2026-12-19.)
 
 ## Phase 7 — UI scoping
 
