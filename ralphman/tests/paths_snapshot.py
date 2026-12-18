@@ -58,7 +58,8 @@ def _derive_path_attrs() -> tuple:
     read_only = {
         "os", "path", "abspath", "dirname", "join", "makedirs",
         "loop_settings", "board_module", "ChatStore", "BoardStore",
-        "SettingsStore", "instance_suffix",
+        "SettingsStore", "instance_suffix", "source_root",
+        "resolve_worktree_root",
         "close", "stop", "stop_hook",
         "__name__", "Exception", "debug", "getLogger",
         "logging", "scheduler_service", "stop_browser_heartbeat",

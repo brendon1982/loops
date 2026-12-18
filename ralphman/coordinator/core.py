@@ -81,20 +81,36 @@ from .health import (
     publish_coordinator_heartbeat,
     coordinator_health_data,
 )
+from .worktree_hooks import WorktreeMixin
 
 
-class Coordinator(FeatureStateMixin):
+class Coordinator(FeatureStateMixin, WorktreeMixin):
     """The feature lifecycle coordinator over a :class:`BoardStore`.
 
     ``settings_provider`` is a zero-argument callable returning the
     current settings dict (a test seam).
+
+    The worktree seams (all optional; production defaults come from
+    :mod:`ralphman.worktree`, :mod:`ralphman.source_root`, and
+    :data:`paths.WORKTREE_ROOT_DIR`) let tests inject fakes at every
+    external boundary — no real git in coordinator tests:
+
+    * ``source_base`` — override for the real source checkout base;
+    * ``worktree_root`` — override for the worktree root directory;
+    * ``worktree_create`` / ``worktree_remove`` — callables replacing
+      :func:`ralphman.worktree.create_worktree` /
+      :func:`ralphman.worktree.remove_worktree`;
+    * ``head_sha`` — callable returning the base checkout's HEAD sha.
     """
 
     def __init__(self, store, *, settings_provider=None,
                  board_path: str = None, workspace=None,
                  refresh_interval: float = None,
                  cancel_event: threading.Event = None,
-                 watch_sweep=None, health_bus=None):
+                 watch_sweep=None, health_bus=None,
+                 source_base=None, worktree_root=None,
+                 worktree_create=None, worktree_remove=None,
+                 head_sha=None):
         self.store = store
         # The health bus for the per-pass heartbeat (``None``
         # disables publishing); helpers live in :mod:`.health`.
@@ -109,6 +125,13 @@ class Coordinator(FeatureStateMixin):
         self._settings_provider = settings_provider or _default_settings
         self._board_path = board_path
         self._workspace = workspace
+        # Worktree lifecycle seams (see the class docstring); None
+        # keeps the production defaults from the helper modules.
+        self._source_base = source_base
+        self._worktree_root = worktree_root
+        self._worktree_create_fn = worktree_create
+        self._worktree_remove_fn = worktree_remove
+        self._head_sha_fn = head_sha
         self._refresh_interval = refresh_interval or REFRESH_INTERVAL
         self._cancel_event = cancel_event or threading.Event()
         self._thread: threading.Thread | None = None

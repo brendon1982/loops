@@ -171,6 +171,30 @@ def stop_feature(feature_id: str) -> tuple[bool, str]:
     return True, "Loop stop requested."
 
 
+def remove_feature_worktree(feature_id: str) -> tuple[bool, str]:
+    """EXPLICIT worktree removal for a feature (manual/API only).
+
+    Removal is never automatic: the merge agent may not have run when
+    a feature completes, and destroying the worktree then would lose
+    unmerged commits. This endpoint is the removal path; it delegates
+    to the coordinator (built via ``scheduler_service`` on first use).
+    A feature with no worktree is a successful no-op.
+    """
+    validate_feature_id(feature_id)
+    store = paths.get_board_store()
+    before = store.get_feature(feature_id)  # existence check -> 404
+    if paths.coordinator is None:
+        from scheduler_service import get_coordinator
+        get_coordinator()
+    updated = paths.coordinator.remove_feature_worktree(feature_id)
+    removed = before.get("worktree_path") and not updated.get(
+        "worktree_path")
+    _publish_board("feature_updated", {"feature": updated})
+    if removed:
+        return True, "Worktree removed."
+    return True, "Feature has no worktree."
+
+
 def feature_history(feature_id: str) -> list[dict]:
     """The feature's status history, oldest first.
 

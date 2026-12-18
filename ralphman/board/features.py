@@ -17,6 +17,16 @@ from ._common import (
 )
 
 
+class _Unset:
+    """Sentinel: "argument not passed" (distinct from an explicit None)."""
+
+    def __repr__(self):
+        return "<unset>"
+
+
+_UNSET = _Unset()
+
+
 class FeaturesMixin:
     """Feature CRUD, card scoping, and rollup."""
 
@@ -81,12 +91,22 @@ class FeaturesMixin:
 
     def update_feature(self, feature_id: str, title: str = None,
                        description: str = None, status: str = None,
-                       needs_attention: int = None) -> dict:
+                       needs_attention: int = None,
+                       worktree_path=_UNSET, branch=_UNSET,
+                       base_sha=_UNSET) -> dict:
         """Update a feature's editable fields. Returns the updated record.
 
         A ``status`` change appends a ``card_history`` row (the feature
         id as ``card_id``, ``reason`` ``status``); text edits refresh
         the feature's ``card_search`` index rows.
+
+        ``worktree_path`` / ``branch`` / ``base_sha`` (the Phase 5
+        feature-worktree triple) are keyword-only in practice; passing
+        ``None`` explicitly CLEARS the column (the worktree-removal
+        path needs that — a plain None default could not distinguish
+        "not passed" from "clear it"), while the private ``_UNSET``
+        sentinel means "not passed, leave alone". Callers must never
+        pass the sentinel themselves.
         """
         self.get_feature(feature_id)  # existence check
         sets = []
@@ -110,6 +130,13 @@ class FeaturesMixin:
         if needs_attention is not None:
             sets.append("needs_attention = ?")
             params.append(1 if int(needs_attention) else 0)
+        # The worktree triple: explicit None clears the column (the
+        # removal path), the sentinel leaves it untouched.
+        for name, value in (("worktree_path", worktree_path),
+                            ("branch", branch), ("base_sha", base_sha)):
+            if value is not _UNSET:
+                sets.append("%s = ?" % name)
+                params.append(value)
         if sets:
             sets.append("updated = ?")
             params.append(time.time())

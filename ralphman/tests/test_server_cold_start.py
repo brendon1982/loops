@@ -129,6 +129,10 @@ class PathResolutionTest(unittest.TestCase):
                 shutil.copytree(os.path.join(RALPHMAN_DIR, pkg),
                                 os.path.join(app_dir, pkg),
                                 ignore=shutil.ignore_patterns("__pycache__"))
+            # ``paths`` imports ``source_root`` beside it (the worktree
+            # root default resolves the source root, never a dist
+            # artifact's location).
+            shutil.copy(os.path.join(RALPHMAN_DIR, "source_root.py"), app_dir)
             for pkg in ("shared", "tools"):
                 shutil.copytree(os.path.join(REPO_ROOT, pkg),
                                 os.path.join(fake_root, pkg),

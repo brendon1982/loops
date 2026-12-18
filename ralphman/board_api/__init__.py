@@ -75,6 +75,7 @@ from .features import (  # noqa: F401  (re-exported public names)
     get_feature,
     list_features,
     move_feature,
+    remove_feature_worktree,
     stop_feature,
     update_feature,
 )

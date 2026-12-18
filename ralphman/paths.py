@@ -16,8 +16,10 @@ from chats import ChatStore
 
 try:
     from ralphman import board as board_module
+    from ralphman import source_root
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import board as board_module
+    import source_root
 
 # ``board`` may already be imported under its plain name (the server runs
 # with ralphman/ itself on sys.path); prefer that module object so the
@@ -34,6 +36,14 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
 ROOT_DIR = os.path.dirname(APP_DIR)          # workspace directory root (the checkout lives here)
 RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
+# Root for the per-feature git worktrees (Phase 5 feature worktrees):
+# the directory the coordinator creates feature worktrees under. It is
+# workspace-local next to the source checkout (resolve_worktree_root()
+# resolves the source root — never the dist artifact the server may
+# run from), not shared between workspaces, so each server instance
+# gets its own worktrees by default. configure() recomputes it like
+# the other location-derived constants.
+WORKTREE_ROOT_DIR = os.path.join(ROOT_DIR, ".worktrees")
 DATA_DIR = os.path.join(APP_DIR, "data")
 # The server's structured log file: written by the
 # RotatingFileHandler installed in ``logging_setup.setup_logging()``.
@@ -221,7 +231,7 @@ def get_settings_store() -> loop_settings.SettingsStore:
 
 
 def configure(root=None, instance=None, data_dir=None,
-              journal_mode=None):
+              journal_mode=None, worktree_root=None):
     """Point RalphMan at a workspace directory (and optional instance name).
 
     Recomputes the module-level path constants. With no arguments the
@@ -232,6 +242,12 @@ def configure(root=None, instance=None, data_dir=None,
     settings and chat databases). When ``None`` the module default
     ``APP_DIR/data`` is used, exactly as before. Tests pass a temp dir so
     they never write into the real data directory.
+
+    ``worktree_root`` relocates the directory the feature worktrees are
+    created under (:data:`WORKTREE_ROOT_DIR`); ``None`` keeps the default
+    resolved by :mod:`source_root` (``<source root>/.worktrees`` — the
+    source checkout, never a dist artifact). The coordinator's worktree
+    hooks read it from here.
 
     ``journal_mode`` is a test-only seam remembered for the lazily
     built stores (see ``tools/sqlite_conn.py``). ``None`` — the
@@ -244,7 +260,7 @@ def configure(root=None, instance=None, data_dir=None,
     point), so configuring a workspace never touches the board database.
     """
     global DATA_DIR
-    global STATIC_DIR, ROOT_DIR, RUNS_DIR, INSTANCE
+    global STATIC_DIR, ROOT_DIR, RUNS_DIR, WORKTREE_ROOT_DIR, INSTANCE
     global SERVER_LOG
     global CHAT_DB_FILE, chat_store, chat_journal_mode
     global settings_store
@@ -263,6 +279,11 @@ def configure(root=None, instance=None, data_dir=None,
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
     RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
+    # The whole decision lives in source_root.resolve_worktree_root:
+    # explicit relocation (the server's --worktree-root flag) wins; the
+    # default anchors at the resolved source checkout — never the dist
+    # artifact a server may run from.
+    WORKTREE_ROOT_DIR = source_root.resolve_worktree_root(worktree_root)
     INSTANCE = instance
     suffix = loop_settings.instance_suffix(instance)
     os.makedirs(DATA_DIR, exist_ok=True)

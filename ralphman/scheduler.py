@@ -38,8 +38,10 @@ after dependency gating; ``order_key(card) -> tuple`` replaces the
 ``(position, id)`` pick key (FIFO by feature position);
 ``queue_blocked() -> bool`` reports a global halt (any feature needs
 attention) — when True the pick returns None without consulting the
-per-card hooks; ``on_card_done`` / ``on_card_failed`` run inline on
-the scheduler thread right after the lifecycle move, so the
+per-card hooks; ``on_card_started`` runs inline right after the ``wip``
+moves and before the loop worker starts (the coordinator creates the
+feature's worktree there); ``on_card_done`` / ``on_card_failed`` run
+inline on the scheduler thread right after the lifecycle move, so the
 coordinator's rollup detection and attention flagging are immediate
 (no polling).
 
@@ -108,6 +110,7 @@ from scheduler_lifecycle import (  # noqa: F401
     apply_result,
     notify_done,
     notify_failed,
+    notify_started,
     run_in_worker,
     set_card_fields,
     stamp_inflight_card,
@@ -138,7 +141,7 @@ class Scheduler:
     def __init__(self, store, loop_runner, poll_interval: float = POLL_INTERVAL,
                  eligibility=None, order_key=None, on_card_done=None,
                  on_card_failed=None, health_bus=None,
-                 queue_blocked=None):
+                 queue_blocked=None, on_card_started=None):
         self.store = store
         self.loop_runner = loop_runner
         self.poll_interval = poll_interval
@@ -154,6 +157,9 @@ class Scheduler:
         self.order_key = order_key
         self.on_card_done = on_card_done
         self.on_card_failed = on_card_failed
+        # Fires right after the ``wip`` move, before the loop worker
+        # starts (the coordinator's feature-worktree hook).
+        self.on_card_started = on_card_started
         # Optional global-halt hook: when it reports the queue is
         # halted (any feature needs attention), the pick returns None
         # without consulting the per-card hooks.
@@ -413,6 +419,9 @@ class Scheduler:
         self.store.move_card(card_id, "wip", reason="scheduler")
         self._set_card_fields(card_id, started_at=time.time())
         publish_card_moved(self.store, card_id)
+        # Coordinator hook: the feature's worktree must exist BEFORE
+        # the loop worker starts reading its workspace.
+        self._notify_started(card)
         cancel_event = threading.Event()
         with self._lock:
             self._cancel_event = cancel_event
@@ -452,6 +461,10 @@ class Scheduler:
     def _run_in_worker(self, card: dict, cancel_event: threading.Event):
         """Run the loop runner on a worker thread (see :mod:`scheduler_lifecycle`)."""
         return run_in_worker(self, card, cancel_event)
+
+    def _notify_started(self, card: dict) -> None:
+        """Call the ``on_card_started`` hook (see :mod:`scheduler_lifecycle`)."""
+        notify_started(self, card)
 
     def _notify_done(self, card_id: str) -> None:
         """Call the ``on_card_done`` hook (see :mod:`scheduler_lifecycle`)."""

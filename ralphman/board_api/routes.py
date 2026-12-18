@@ -36,6 +36,7 @@ from .features import (
     get_feature,
     list_features,
     move_feature,
+    remove_feature_worktree,
     stop_feature,
     update_feature,
 )
@@ -194,6 +195,23 @@ def handle_board_post(handler, path: str, parsed) -> None:
             path[len("/api/board/features/"):-len("/stop")])
         try:
             ok, message = stop_feature(feature_id)
+        except board_module.FeatureNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("Feature not found"):
+                return handler._send_error_json(message, 404)
+            return handler._send_error_json(message, 409)
+        return handler._send_json({"ok": ok, "message": message},
+                                  200 if ok else 409)
+    if path.startswith("/api/board/features/") \
+            and path.endswith("/worktree/remove"):
+        # Explicit worktree removal — never automatic on feature
+        # status changes (unmerged commits would be destroyed).
+        feature_id = unquote(
+            path[len("/api/board/features/"):-len("/worktree/remove")])
+        try:
+            ok, message = remove_feature_worktree(feature_id)
         except board_module.FeatureNotFoundError as exc:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:

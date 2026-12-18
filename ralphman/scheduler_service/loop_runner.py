@@ -4,6 +4,24 @@ Extracted from the ``scheduler_service`` module (file-size split): the
 loop instruction resolver, the settings builder, the card-loop runner,
 and the shell detection helper. Path/store access goes through
 ``paths``.
+
+Workspace resolution (the dist/source seam)
+-------------------------------------------
+
+The loop's workspace directory is resolved per card from the card's
+FEATURE, never blindly from ``paths.ROOT_DIR``
+(:func:`resolve_workspace_directory`):
+
+1. the feature's ``worktree_path`` when it has one (the Phase 5
+   coordinator creates it when the feature's first goal enters
+   ``wip``); the worktree BASE is always the real source checkout
+   (:func:`ralphman.source_root.resolve_source_base`), never the dist
+   artifact;
+2. otherwise the resolved source checkout (``RALPH_SOURCE_ROOT`` ??
+   ``paths.ROOT_DIR`` — the rule is documented in
+   :mod:`ralphman.source_root`; the feature-less fallback is the
+   source checkout the launchers point at, so a dist-run server with
+   ``--root`` still loops against the real checkout).
 """
 
 from __future__ import annotations
@@ -116,13 +134,42 @@ def _build_loop_settings() -> _loop_settings.Settings:
     )
 
 
+def resolve_workspace_directory(card: dict) -> str:
+    """The workspace directory the loop for *card* runs in.
+
+    The card's feature's ``worktree_path`` when the feature has a
+    worktree; otherwise the resolved source checkout (see the module
+    docstring for the resolution rule). A vanished feature row falls
+    back to the source checkout — the loop must never fail on a
+    missing feature row.
+    """
+    feature_id = card.get("feature_id")
+    if feature_id:
+        try:
+            feature = paths.get_board_store().get_feature(feature_id)
+        except Exception:  # noqa: BLE001 - a vanished feature must not
+            # fail the loop; fall back to the source checkout.
+            import logging
+            logging.getLogger(__name__).warning(
+                "loop_runner: could not load feature %s for card %s; "
+                "falling back to the source checkout",
+                feature_id, card.get("id"), exc_info=True)
+        else:
+            worktree_path = feature.get("worktree_path")
+            if worktree_path:
+                return worktree_path
+    from source_root import resolve_source_base
+    return resolve_source_base()
+
+
 def _run_card_loop(card: dict, cancel_event: threading.Event):
     """Production loop runner: run the v2 loop engine for one card.
 
     Called by the scheduler on its worker thread. The card's goal text
     comes from its goal database; events go to the goal database via
-    :class:`ralphman.loop.sinks.SqliteEventSink`. Returns a
-    :class:`ralphman.loop.engine.LoopResult`.
+    :class:`ralphman.loop.sinks.SqliteEventSink`. The workspace is
+    resolved from the card's feature (:func:`resolve_workspace_directory`).
+    Returns a :class:`ralphman.loop.engine.LoopResult`.
     """
     from ralphman.loop.engine import run_loop
     from ralphman.loop.progress_store import ProgressStore
@@ -149,7 +196,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     shell, shell_kind, shell_label = _detect_chat_shell()
     return run_loop(
         goal_text=goal_text,
-        workspace=paths.ROOT_DIR,
+        workspace=resolve_workspace_directory(card),
         sink=sink,
         settings=_build_loop_settings(),
         cancel_event=cancel_event,

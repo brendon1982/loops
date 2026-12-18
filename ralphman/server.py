@@ -144,9 +144,13 @@ def main():
     parser.add_argument("--data-dir", default=None,
                         help="Data directory for pid/log/settings/chat "
                              "files (default: ralphman/data).")
+    parser.add_argument("--worktree-root", default=None,
+                        help="Directory the feature git worktrees are "
+                             "created under (default: <root>/.worktrees).")
     args = parser.parse_args()
     paths.configure(root=args.root, instance=args.instance,
-                    data_dir=args.data_dir)
+                    data_dir=args.data_dir,
+                    worktree_root=args.worktree_root)
     # Error logging foundation: configure the root logger to
     # write timestamped records to paths.SERVER_LOG (WARNING+ mirrored
     # to stderr) before any subsystem starts, so a background thread

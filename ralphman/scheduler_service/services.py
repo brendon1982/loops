@@ -227,6 +227,9 @@ def get_coordinator() -> coordinator_module.Coordinator:
         paths.coordinator = coordinator_module.Coordinator(
             store, board_path=paths.BOARD_DB_FILE,
             workspace=paths.ROOT_DIR,
+            # The worktree root the feature worktrees are created
+            # under (configurable via paths.configure(worktree_root=)).
+            worktree_root=paths.WORKTREE_ROOT_DIR,
             # Backstop: the housekeeping loop also sweeps the
             # watch dispatcher's pending subscriptions, so transitions
             # that bypassed the hooks still fire.
@@ -335,6 +338,11 @@ def _wire_coordinator_hooks(scheduler) -> None:
         return
     scheduler.on_card_done = coordinator.on_card_done
     scheduler.on_card_failed = coordinator.on_card_failed
+    # The worktree hook fires right after the ``wip`` move, before
+    # the loop worker starts (the loop's workspace comes from the
+    # feature's worktree; see scheduler_service.loop_runner).
+    scheduler.on_card_started = getattr(
+        coordinator, "on_card_started", None)
     scheduler.eligibility = coordinator.card_eligible
     scheduler.order_key = coordinator.feature_order_key
     scheduler.queue_blocked = coordinator.queue_blocked

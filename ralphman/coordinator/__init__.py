@@ -39,11 +39,13 @@ from .health import (
     publish_coordinator_heartbeat,
     coordinator_health_data,
 )
+from .worktree_hooks import WorktreeMixin
 
 __all__ = [
     "REFRESH_INTERVAL",
     "STOP_GRACE_TIMEOUT",
     "Coordinator",
+    "WorktreeMixin",
     "coordinator_health_data",
     "events_log",
     "publish_coordinator_heartbeat",

@@ -21,8 +21,10 @@ The cohesive area moved here:
 * :func:`run_in_worker` — runs the loop runner on a dedicated worker
   thread and waits for it, converting a raising runner into a
   :class:`FailedResult`;
-* :func:`notify_done` / :func:`notify_failed` — inline invocation of
-  the coordinator hooks after the lifecycle move;
+* :func:`notify_started` / :func:`notify_done` / :func:`notify_failed`
+  — inline invocation of the coordinator hooks around the lifecycle
+  moves (``on_card_started`` fires right after the ``wip`` move so the
+  coordinator can create the feature's worktree before the loop runs);
 * :class:`FailedResult` — the fallback result shape when the loop
   runner raised an exception.
 """
@@ -184,6 +186,24 @@ def run_in_worker(scheduler, card: dict, cancel_event: threading.Event):
                      card["id"], exc_info=exc)
         return FailedResult("%s: %s" % (type(exc).__name__, exc))
     return box.get("result")
+
+
+def notify_started(scheduler, card: dict) -> None:
+    """Call the ``on_card_started`` hook (worktree creation).
+
+    Runs inline on the scheduler thread right after the card moved to
+    ``wip`` and BEFORE the loop worker starts, so the coordinator can
+    create the feature's worktree before the loop reads its workspace.
+    A raising hook is logged, never fatal (the hook contract).
+    """
+    hook = scheduler.on_card_started
+    if hook is None:
+        return
+    try:
+        hook(card)
+    except Exception:  # noqa: BLE001 - the scheduler must stay alive
+        logger.warning("scheduler: on_card_started hook failed for card %s",
+                       card.get("id"), exc_info=True)
 
 
 def notify_done(scheduler, card_id: str) -> None:
