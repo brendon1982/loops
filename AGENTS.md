@@ -292,7 +292,7 @@ Semgrep runs in the same gate position, immediately after ruff:
 
 ## Vocabulary (workspace terminology)
 
-- The authoritative table lives in `docs/multi-workspace-plan.md`.
+- The authoritative table lives in `docs/multi-workspace-plan/01-decisions.md`.
   Summary: **workspace** is the user-facing unit (board + chats + one
   server instance + one code directory); **workspace directory** (or
   workspace root) is the source-code directory a server instance runs
