@@ -34,6 +34,7 @@ class DuplicateThresholds:
     legitimately repeats a command is not cut off too early.
     """
 
+    enabled: bool = True
     warn_at: int = DUPLICATE_WARN_AT
     block_at: int = DUPLICATE_BLOCK_AT
     stop_at: int = DUPLICATE_STOP_AT
@@ -74,6 +75,9 @@ def evaluate_call(state: DuplicateState | None, *,
     the iteration loop. Callers apply the decision (execute, append the
     warning/block text, inject the reflection, stop) themselves.
 
+    When ``thresholds.enabled`` is False the ladder is off entirely:
+    every call returns ``run``, regardless of state.
+
     Ladder (with the default 2/3/4 thresholds):
 
     * no state, or the last result differs -> ``run``
@@ -83,6 +87,8 @@ def evaluate_call(state: DuplicateState | None, *,
     """
     if thresholds is None:
         thresholds = DuplicateThresholds()
+    if not thresholds.enabled:
+        return DuplicateDecision(ACTION_RUN)
     if state is None:
         return DuplicateDecision(ACTION_RUN)
     attempts = state.same_count + state.blocked_count + 1

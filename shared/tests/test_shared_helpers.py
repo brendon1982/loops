@@ -79,6 +79,28 @@ class DuplicatesTests(unittest.TestCase):
             shared_duplicates.ACTION_RUN,
         )
 
+    def test_evaluate_call_disabled_ladder_always_runs(self):
+        thresholds = shared_duplicates.DuplicateThresholds(enabled=False)
+        # States that would warn, block, or stop with the enabled ladder.
+        for same_count in (1, 2, 3, 4, 6):
+            for blocked_count in (0, 2):
+                state = shared_duplicates.DuplicateState(
+                    last_result="r", same_count=same_count,
+                    blocked_count=blocked_count)
+                with self.subTest(same=same_count, blocked=blocked_count):
+                    decision = shared_duplicates.evaluate_call(
+                        state, thresholds=thresholds)
+                    self.assertEqual(decision.action,
+                                     shared_duplicates.ACTION_RUN)
+                    self.assertIsNone(decision.warning)
+                    self.assertIsNone(decision.block_text)
+        # None state still runs when disabled.
+        self.assertEqual(
+            shared_duplicates.evaluate_call(
+                None, thresholds=thresholds).action,
+            shared_duplicates.ACTION_RUN,
+        )
+
     def test_evaluate_call_does_not_mutate_state(self):
         state = shared_duplicates.DuplicateState(last_result="r", same_count=2)
         shared_duplicates.evaluate_call(state)
