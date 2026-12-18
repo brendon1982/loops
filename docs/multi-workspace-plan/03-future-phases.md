@@ -1,14 +1,11 @@
 # Future phases and open items
 
-## Phase 5 — Feature worktrees (NEXT — parked on the board)
+## Phase 5 — Feature worktrees (DONE — 2026-12-18)
 
-Kick-off procedure and goal list are in `00-status.md`. The board holds
-the feature as a draft with 5 chained goals: (1) features migration
-`worktree_path`/`branch`/`base_sha`; (2) git-worktree helper module
-(fixture-repo tests, explicit-path removal — `git worktree prune`
-cannot be trusted); (3) coordinator lifecycle hooks + loop-runner
-workspace resolution; (4) scanner exclusions + prompt update; (5)
-end-to-end validation.
+Landed as five chained goals on the board (commits `1e348b0`,
+`acd9b79`, `65fc71e`, `56ce330`, `a302400`); the end-to-end
+validation record is `04-validation.md`. The spec below is kept as
+the design record.
 
 Spec detail:
 
@@ -40,8 +37,8 @@ copy. Requirements:
   `--root <source checkout>` (commit 992f554); Phase 5 supersedes it
   by making the base explicit in the worktree/feature model.
 
-Phase 5 does not strictly depend on the data-hierarchy work — the
-absolute-board-path invariant (decision 6) already holds. It runs
+Phase 5 did not strictly depend on the data-hierarchy work — the
+absolute-board-path invariant (decision 6) already held. It ran
 against the current single-workspace setup and gets parameterized by
 registry entry later.
 
@@ -102,7 +99,7 @@ action, not after.
   source checkout — the disaster-recovery fallback. Source is never
   blocked by a broken dist. An off-machine backup of the data folder
   exists for data disaster recovery.
-- **Kicking off Phase 5**: flip the feature to running and move all 5
-  goals to todo at once (see `00-status.md`). No server shutdown
-  needed; the Phase 5 validation uses scratch ports and never touches the
-  live server's data dir.
+- **Phase 5 is complete**; its validation ran on a scratch instance
+  (scratch port, scratch data dir, scratch fixture repo) and never
+  touched the live server's data dir. The scratch-port discipline is
+  the pattern for any future phase validation.

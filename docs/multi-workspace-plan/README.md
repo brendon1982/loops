@@ -15,16 +15,15 @@ writer per data dir).
 | `00-status.md` | Current state: what's done, what's next, verified setup, operational gotchas | **Always first.** Start here. |
 | `01-decisions.md` | Settled vocabulary + the 10 design decisions | Before proposing changes to the design — decisions are settled; don't relitigate them. |
 | `02-history.md` | Phase 0/1/2/3-pre detail: exercises, findings, validation records | Only for historical context — these phases are DONE. |
-| `03-future-phases.md` | Phase 5 (feature worktrees) spec, Phase 6, 7, superseded 3/4, open items, manual steps | When working on Phase 5 or planning what comes after. |
+| `03-future-phases.md` | Phase 5 (feature worktrees) spec — done, kept as design record; Phase 6, 7, superseded 3/4, open items, manual steps | When working on Phase 6 or planning what comes after. |
+| `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
 
 ## Summary of where things stand
 
 - **Done**: Phase 0 (dev worktree exercise), Phase 1 (terminology
   pass), Phase 2 (control plane + registry), Phase 3-pre (distribution
-  seed — launch from `dist/`).
-- **In progress / next**: Phase 5 (feature worktrees) — parked on the
-  board as a draft feature with 5 chained goals; kick it off per
-  `00-status.md`.
-- **Later**: Phase 6 (chat scope swap), merge-chat exploration
+  seed — launch from `dist/`), Phase 5 (feature worktrees — validated
+  end to end; record in `04-validation.md`).
+- **Next**: Phase 6 (chat scope swap), then merge-chat exploration
   (user-driven), Phase 7 (UI scoping). Old Phases 3/4 (data hierarchy +
   move script) were superseded by the distribution model.

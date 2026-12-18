@@ -1,4 +1,4 @@
-# Current status (updated 2026-12-19)
+# Current status (updated 2026-12-19; Phase 5 completed 2026-12-18)
 
 ## Verified transitional setup (the live operating model)
 
@@ -8,9 +8,16 @@
   Verified live via the process command line and `/api/status`
   (`workspace_directory` = source checkout).
 - **Consequence**: loops resolve their workspace to the **source
-  checkout** (loop_runner passes `paths.ROOT_DIR`), so loop file work
-  lands in source even though the runtime code is the dist copy. The
-  dist copy is a rebuildable throwaway; `build_dist.py` wipes it.
+  checkout**, so loop file work lands in source even though the runtime
+  code is the dist copy. The dist copy is a rebuildable throwaway;
+  `build_dist.py` wipes it.
+- **Since Phase 5** the resolution is explicit in code: a `source_root`
+  resolver establishes the real checkout (launcher `RALPH_SOURCE_ROOT`
+  env wins, else the `--root` value), features get a worktree on
+  first-goal-wip, and the loop runner resolves each card's workspace
+  from its feature's `worktree_path` (fallback: the resolved source
+  root). `--worktree-root` relocates where worktrees are created. See
+  `03-future-phases.md` (spec) and `04-validation.md` (evidence).
 - The **source checkout remains the disaster-recovery launch path**:
   if the dist launch ever breaks, run the server from source. Source
   is never blocked by a broken dist.
@@ -31,30 +38,26 @@
 | 2 — Control plane + registry | Done (4 goals) |
 | 3-pre — Distribution seed | Done (4 goals); bridge launcher since proven live |
 | 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`) |
-| **5 — Feature worktrees** | **Parked: draft feature on the board, 5 goals chained 1→5** |
-| 6 — Chat scope swap | Not started |
+| **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
+| 6 — Chat scope swap | Not started — next up |
 | 7 — UI scoping | Not started |
 
-## How to kick off Phase 5 (the next work)
+## Phase 5 outcome (done)
 
-The board holds feature **"Phase 5: feature worktrees"** (draft) with
-5 goals in backlog, chained with depends_on:
+All five goals landed (commits `1e348b0`, `acd9b79`, `65fc71e`,
+`56ce330`, `a302400`): features carry the `worktree_path`/`branch`/
+`base_sha` triple; the coordinator creates the worktree when a
+feature's first goal enters wip; cleanup is explicit-only via the
+board API (a feature status change never removes it); scanners and
+the loop prompt are worktree-aware; and the end-to-end validation
+from a dist-launched server passed all checks (record:
+`04-validation.md`).
 
-1. Features migration: `worktree_path`/`branch`/`base_sha` columns
-2. Git-worktree helper module (fixture-repo tests)
-3. Coordinator lifecycle hooks + loop-runner workspace resolution
-   (includes the dist/source seam fix)
-4. Scanner exclusions + loop prompt update
-5. End-to-end validation from a dist-launched server
-
-Kick-off procedure: flip the feature to `running`, then move **all
-five goals to `todo` at once**. The depends_on chain guarantees
-execution order — never promote them one at a time. (Backlog cards are
-not schedulable; todo cards are queued and skipped until dependencies
-are done.)
-
-The full Phase 5 spec, including the dist/source seam requirements, is
-in `03-future-phases.md`.
+One incident worth remembering: a loop run crashed mid-goal with an
+internal harness `IndexError` and the card failed; the in-progress
+work survived in the working tree, and the retry (steered via a card
+comment) completed it — uncommitted loop work is recoverable across
+a crash.
 
 ## Operational gotchas (verified, don't re-discover)
 
@@ -71,3 +74,6 @@ in `03-future-phases.md`.
   relative paths (verify via shell); PowerShell `$` vars get stripped
   in shell commands (use a `.ps1` file); `%ERRORLEVEL%` is unreliable
   after a cmd pipe.
+- Bare `python` on PATH can resolve to `dist/.venv`; for ad-hoc
+  interpreter work use the system Python explicitly (the canonical
+  test entry point `run_tests.py` handles the environment itself).
