@@ -79,7 +79,11 @@ logger = logging.getLogger("ralphman.log-exporter")
 #: How long the exporter thread sleeps between flush passes.
 POLL_INTERVAL = 2.0
 
-#: Default target root for exported runs (``<workspace>/.ralph``).
+#: Default target root for exported runs. Only used when a caller does
+#: not pass ``target_root``; production always passes
+#: ``paths.RUNS_DIR``, which lives under the data dir (decision 10).
+#: This fallback keeps the legacy source-root location for direct
+#: LogExporter constructions that skip the paths module.
 DEFAULT_TARGET_ROOT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".ralph")
 

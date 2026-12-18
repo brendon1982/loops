@@ -35,7 +35,6 @@ if board_module is not globals().get("board"):
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
 ROOT_DIR = os.path.dirname(APP_DIR)          # workspace directory root (the checkout lives here)
-RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
 # Root for the per-feature git worktrees (Phase 5 feature worktrees):
 # the directory the coordinator creates feature worktrees under. It is
 # workspace-local next to the source checkout (resolve_worktree_root()
@@ -45,6 +44,13 @@ RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
 # the other location-derived constants.
 WORKTREE_ROOT_DIR = os.path.join(ROOT_DIR, ".worktrees")
 DATA_DIR = os.path.join(APP_DIR, "data")
+# The goal-log export tree (the Logs view): run folders mirrored out of
+# the goal databases by the log exporter. It lives in the data dir, not
+# next to the source checkout (decision 10): run artifacts belong to the
+# workspace's data location, so two checkouts sharing a data dir export
+# into the same tree and relocating the checkout never orphans history.
+# ``configure()`` recomputes it alongside the other data-dir files.
+RUNS_DIR = os.path.join(DATA_DIR, ".ralph")
 # The server's structured log file: written by the
 # RotatingFileHandler installed in ``logging_setup.setup_logging()``.
 # ``configure()`` recomputes it alongside the other data-dir files.
@@ -278,7 +284,11 @@ def configure(root=None, instance=None, data_dir=None,
     STATIC_DIR = os.path.join(APP_DIR, "static")
     DATA_DIR = os.path.abspath(data_dir) if data_dir else os.path.join(APP_DIR, "data")
     ROOT_DIR = os.path.abspath(root) if root else os.path.dirname(APP_DIR)
-    RUNS_DIR = os.path.join(ROOT_DIR, ".ralph")
+    # The export tree follows the data dir, not the source root: after
+    # the DATA_DIR makedirs below guarantees the parent exists, the tree
+    # itself is materialized so the Logs view always has a root to list
+    # even before the exporter's first pass.
+    RUNS_DIR = os.path.join(DATA_DIR, ".ralph")
     # The whole decision lives in source_root.resolve_worktree_root:
     # explicit relocation (the server's --worktree-root flag) wins; the
     # default anchors at the resolved source checkout — never the dist
@@ -287,6 +297,7 @@ def configure(root=None, instance=None, data_dir=None,
     INSTANCE = instance
     suffix = loop_settings.instance_suffix(instance)
     os.makedirs(DATA_DIR, exist_ok=True)
+    os.makedirs(RUNS_DIR, exist_ok=True)
     SERVER_LOG = os.path.join(DATA_DIR, "server%s.log" % suffix)
     CHAT_DB_FILE = os.path.join(DATA_DIR, "chats%s.db" % suffix)
     # Close the previous store's cached per-chat connections before

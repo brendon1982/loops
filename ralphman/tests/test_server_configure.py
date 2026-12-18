@@ -99,17 +99,33 @@ class ConfigureTest(unittest.TestCase):
         paths.APP_DIR = sandbox_app
         paths.configure()
         self.assertEqual(paths.ROOT_DIR, os.path.dirname(sandbox_app))
+        # The export tree follows the data dir (decision 10), not the
+        # source root: the user never sees run artifacts in the checkout.
         self.assertEqual(paths.RUNS_DIR,
-                         os.path.join(paths.ROOT_DIR, ".ralph"))
+                         os.path.join(paths.DATA_DIR, ".ralph"))
         # The real data directory must never be touched.
         self.assertTrue(paths.DATA_DIR.startswith(self.tmpdir))
 
-    def test_root_sets_workspace_relative_paths(self):
-        paths.configure(root=self.tmpdir,
-                         data_dir=os.path.join(self.tmpdir, "data"))
+    def test_root_does_not_move_runs_dir(self):
+        # ``--root`` relocates the workspace (source) root; RUNS_DIR is
+        # data-derived and must not follow it (decision 10).
+        data_dir = os.path.join(self.tmpdir, "data")
+        paths.configure(root=self.tmpdir, data_dir=data_dir)
         self.assertEqual(paths.ROOT_DIR, os.path.abspath(self.tmpdir))
-        self.assertEqual(paths.RUNS_DIR,
-                         os.path.join(self.tmpdir, ".ralph"))
+        self.assertEqual(paths.RUNS_DIR, os.path.join(data_dir, ".ralph"))
+
+    def test_runs_dir_is_recomputed_and_materialized_by_configure(self):
+        # Every configure() call repoints RUNS_DIR at the current data
+        # dir and creates the tree, so the Logs view has a root to list
+        # even before the exporter's first pass.
+        first = os.path.join(self.tmpdir, "data-a")
+        second = os.path.join(self.tmpdir, "data-b")
+        paths.configure(data_dir=first)
+        self.assertEqual(paths.RUNS_DIR, os.path.join(first, ".ralph"))
+        self.assertTrue(os.path.isdir(paths.RUNS_DIR))
+        paths.configure(data_dir=second)
+        self.assertEqual(paths.RUNS_DIR, os.path.join(second, ".ralph"))
+        self.assertTrue(os.path.isdir(paths.RUNS_DIR))
 
     def test_default_instance_keeps_unsuffixed_files(self):
         paths.configure(root=self.tmpdir,

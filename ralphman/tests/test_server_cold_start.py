@@ -98,7 +98,7 @@ _PATH_PROBE_CODE = (
     "assert paths.STATIC_DIR == os.path.join(app, 'static')\n"
     "assert paths.DATA_DIR == os.path.join(app, 'data')\n"
     "assert paths.ROOT_DIR == root\n"
-    "assert paths.RUNS_DIR == os.path.join(root, '.ralph')\n"
+    "assert paths.RUNS_DIR == os.path.join(paths.DATA_DIR, '.ralph')\n"
     "assert paths.SERVER_LOG == os.path.join(paths.DATA_DIR, 'server.log')\n"
     "assert os.path.isdir(paths.DATA_DIR)\n"
 )

@@ -442,8 +442,9 @@ def get_log_exporter() -> log_exporter_module.LogExporter:
     """Return the module-level LogExporter, constructing it on first use.
 
     The exporter is a daemon thread inside this process, wired with the
-    real board store and the workspace's ``.ralph`` directory. Tests may
-    replace ``paths.log_exporter`` directly.
+    real board store and the data dir's ``.ralph`` directory
+    (``paths.RUNS_DIR``, decision 10). Tests may replace
+    ``paths.log_exporter`` directly.
     """
     if paths.log_exporter is None:
         # The exporter publishes its per-pass health heartbeat onto

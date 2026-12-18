@@ -175,8 +175,9 @@ concepts for a later "full distribution" phase:
 - Persisted paths become workspace-relative. `cards.goal_db` is
   already relocation-resilient via resolve-at-read: the stored column
   is a hint, and the canonical path is derived from the card id under
-  the current data dir (see `01-decisions.md`). `.ralph`/log/lock
-  paths derive from the data location (decision 10).
+  the current data dir (see `01-decisions.md`). The `.ralph` export
+  tree and the log/lock paths now derive from the data location
+  (decision 10; classification table in `docs/paths-derivation.md`).
   `features.worktree_path` follows the same resolve-at-read pattern:
   a stored path whose directory no longer exists is re-derived from
   the feature id under the CURRENT worktree root (read-side only; the

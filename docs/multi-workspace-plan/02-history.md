@@ -31,7 +31,7 @@ Friction identified (all since addressed in Phase 2):
 3. Data dir was invisible at runtime → reported by `/api/status`.
 4. Chat/loop prompts didn't state the workspace root → `workspace_note`
    render-time injection landed (commit 0ce6292).
-5. `.ralph/` follows the code checkout → decision 10 (later phase).
+5. `.ralph/` followed the code checkout → fixed by decision 10 (now derives from the data dir; see `docs/paths-derivation.md`).
 6. `--instance` decoupled from isolation → control plane sets it.
 
 ## Phase 1 — Terminology pass
