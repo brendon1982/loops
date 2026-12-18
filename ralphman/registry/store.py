@@ -18,6 +18,13 @@ to HTTP 400/409 by the route layer):
   from every other entry's);
 * ``worktree_root`` is optional; empty means the worktree feature is
   disabled for this workspace. When set it must be an absolute path;
+* ``dist_dir`` is optional (the distribution artifact whose server.py
+  launches the instance); empty means the control plane's own checkout
+  runs it. When set it must be an absolute path;
+* ``launch_command`` is optional (the argv the instance is launched
+  with, as space-separated tokens); empty means the derived command is
+  used (see :func:`ralphman.registry.launch.default_launch_command`).
+  When set it must be a non-blank string;
 * ``port`` must be an integer in the valid TCP range.
 
 Timestamps come from the clock seam (``clock.now()``); tests inject a
@@ -64,8 +71,15 @@ MAX_PORT = 65535
 #: lookup path is treated as "not found".
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
+#: The launch-command template is split into argv with shlex (POSIX
+#: rules), so quote characters would be re-interpreted as shell-style
+#: quoting and change the tokenisation; reject them at validation time
+#: so the stored template and the spawned argv cannot diverge.
+_QUOTE_RE = re.compile(r'["\']')
+
 _COLUMNS = ("id", "name", "workspace_directory", "data_dir",
-            "worktree_root", "port", "created", "updated")
+            "worktree_root", "dist_dir", "launch_command", "port",
+            "created", "updated")
 
 
 class RegistryError(ValueError):
@@ -163,7 +177,8 @@ class RegistryStore:
     # -- writes -------------------------------------------------------------
 
     def create_entry(self, name, workspace_directory, data_dir,
-                     worktree_root=None, port=None) -> dict:
+                     worktree_root=None, dist_dir=None,
+                     launch_command=None, port=None) -> dict:
         """Validate and insert one registry entry; returns the record.
 
         Raises:
@@ -172,17 +187,20 @@ class RegistryStore:
                 (:class:`DuplicateEntryError`).
         """
         values = self._validate(name, workspace_directory, data_dir,
-                                worktree_root, port, exclude_id=None)
+                                worktree_root, dist_dir, launch_command,
+                                port, exclude_id=None)
         entry_id = uuid.uuid4().hex
         now = self._clock.now()
         try:
             with self._db() as conn:
                 conn.execute(
                     "INSERT INTO workspaces (id, name, workspace_directory, "
-                    "data_dir, worktree_root, port, created, updated) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "data_dir, worktree_root, dist_dir, launch_command, "
+                    "port, created, updated) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (entry_id, values["name"], values["workspace_directory"],
                      values["data_dir"], values["worktree_root"],
+                     values["dist_dir"], values["launch_command"],
                      values["port"], now, now))
         except sqlite3.IntegrityError as exc:
             # The store-level pre-write checks normally catch this;
@@ -193,12 +211,15 @@ class RegistryStore:
 
     def update_entry(self, workspace_id: str, name=None,
                      workspace_directory=None, data_dir=None,
-                     worktree_root=None, port=None) -> dict:
+                     worktree_root=None, dist_dir=None,
+                     launch_command=None, port=None) -> dict:
         """Apply the supplied fields to one entry; returns the record.
 
         ``None`` means "leave this field unchanged" for every field.
         ``worktree_root=""`` (empty string) explicitly disables the
-        worktree feature — it is a value, not "unchanged".
+        worktree feature; ``dist_dir=""`` and ``launch_command=""``
+        explicitly return the entry to the derived defaults — all three
+        are values, not "unchanged".
 
         Raises:
             WorkspaceNotFoundError: if the id does not exist.
@@ -214,18 +235,23 @@ class RegistryStore:
             "data_dir": existing["data_dir"] if data_dir is None else data_dir,
             "worktree_root": (existing["worktree_root"] if worktree_root
                               is None else worktree_root),
+            "dist_dir": existing["dist_dir"] if dist_dir is None else dist_dir,
+            "launch_command": (existing["launch_command"] if launch_command
+                               is None else launch_command),
             "port": existing["port"] if port is None else port,
         }
         values = self._validate(merged["name"], merged["workspace_directory"],
                                 merged["data_dir"], merged["worktree_root"],
+                                merged["dist_dir"], merged["launch_command"],
                                 merged["port"], exclude_id=workspace_id)
         with self._db() as conn:
             conn.execute(
                 "UPDATE workspaces SET name = ?, workspace_directory = ?, "
-                "data_dir = ?, worktree_root = ?, port = ?, updated = ? "
-                "WHERE id = ?",
+                "data_dir = ?, worktree_root = ?, dist_dir = ?, "
+                "launch_command = ?, port = ?, updated = ? WHERE id = ?",
                 (values["name"], values["workspace_directory"],
                  values["data_dir"], values["worktree_root"],
+                 values["dist_dir"], values["launch_command"],
                  values["port"], self._clock.now(), workspace_id))
         return self.get_entry(workspace_id)
 
@@ -256,7 +282,7 @@ class RegistryStore:
     # -- validation ---------------------------------------------------------
 
     def _validate(self, name, workspace_directory, data_dir, worktree_root,
-                  port, exclude_id=None) -> dict:
+                  dist_dir, launch_command, port, exclude_id=None) -> dict:
         """Validate one entry's fields; returns the normalised values.
 
         ``exclude_id`` lets the uniqueness checks ignore one entry (the
@@ -278,6 +304,25 @@ class RegistryStore:
                 worktree_root = ""
         else:
             worktree_root = ""
+        if dist_dir is not None:
+            if not isinstance(dist_dir, str):
+                raise RegistryError("dist_dir must be a string.")
+            if dist_dir.strip():
+                dist_dir = self._validate_path(dist_dir, "dist_dir")
+            else:
+                dist_dir = ""
+        else:
+            dist_dir = ""
+        if launch_command is None:
+            launch_command = ""
+        elif not isinstance(launch_command, str):
+            raise RegistryError("launch_command must be a string.")
+        launch_command = launch_command.strip()
+        if not launch_command:
+            launch_command = ""
+        elif _QUOTE_RE.search(launch_command):
+            raise RegistryError(
+                "launch_command must not contain double-quote characters.")
         if not isinstance(port, int) or isinstance(port, bool):
             raise RegistryError("port must be an integer.")
         if not (MIN_PORT <= port <= MAX_PORT):
@@ -289,6 +334,8 @@ class RegistryStore:
             "workspace_directory": workspace_directory,
             "data_dir": data_dir,
             "worktree_root": worktree_root,
+            "dist_dir": dist_dir,
+            "launch_command": launch_command,
             "port": port,
         }
 

@@ -43,6 +43,8 @@ function createWorkspacesModule(deps) {
     workspaceDirectory: byId("workspace-directory"),
     dataDir: byId("workspace-data-dir"),
     worktreeRoot: byId("workspace-worktree-root"),
+    distDir: byId("workspace-dist-dir"),
+    launchCommand: byId("workspace-launch-command"),
     port: byId("workspace-port"),
     save: byId("btn-workspace-save"),
     cancel: byId("btn-workspace-cancel"),
@@ -106,6 +108,12 @@ function createWorkspacesModule(deps) {
         h("span", { text: "port: " + entry.port }),
         entry.worktree_root
           ? h("span", { text: "worktree: " + entry.worktree_root })
+          : null,
+        entry.dist_dir
+          ? h("span", { text: "dist: " + entry.dist_dir })
+          : null,
+        entry.launch_command
+          ? h("span", { text: "launch: " + entry.launch_command })
           : null));
     // The status badge: running shows the pid; stopped/unknown do not.
     const statusText = running && status.pid
@@ -257,6 +265,8 @@ function createWorkspacesModule(deps) {
       el.workspaceDirectory.value = "";
       el.dataDir.value = "";
       el.worktreeRoot.value = "";
+      el.distDir.value = "";
+      el.launchCommand.value = "";
       el.port.value = "";
       el.save.textContent = "Add";
       return;
@@ -266,6 +276,8 @@ function createWorkspacesModule(deps) {
     el.workspaceDirectory.value = entry.workspace_directory;
     el.dataDir.value = entry.data_dir;
     el.worktreeRoot.value = entry.worktree_root || "";
+    el.distDir.value = entry.dist_dir || "";
+    el.launchCommand.value = entry.launch_command || "";
     el.port.value = String(entry.port);
     el.save.textContent = "Save";
   }
@@ -301,6 +313,13 @@ function createWorkspacesModule(deps) {
     if (!/^\//.test(dataDir) && !/^[A-Za-z]:/.test(dataDir)) {
       return "Data directory must be an absolute path.";
     }
+    const distDir = el.distDir.value.trim();
+    if (distDir && !/^\//.test(distDir) && !/^[A-Za-z]:/.test(distDir)) {
+      return "Dist directory must be an absolute path.";
+    }
+    if (el.launchCommand.value.includes('"')) {
+      return "Launch command must not contain double-quote characters.";
+    }
     const port = Number(el.port.value);
     if (!Number.isInteger(port)) return "Port must be an integer.";
     return "";
@@ -318,6 +337,17 @@ function createWorkspacesModule(deps) {
     const worktreeRoot = el.worktreeRoot.value.trim();
     if (worktreeRoot || state.form !== NEW_FORM) {
       payload.worktree_root = worktreeRoot;
+    }
+    // Same rule for the optional dist location and launch command:
+    // omitted on a fresh create when unset, sent (possibly "" to clear)
+    // on update.
+    const distDir = el.distDir.value.trim();
+    if (distDir || state.form !== NEW_FORM) {
+      payload.dist_dir = distDir;
+    }
+    const launchCommand = el.launchCommand.value.trim();
+    if (launchCommand || state.form !== NEW_FORM) {
+      payload.launch_command = launchCommand;
     }
     return payload;
   }

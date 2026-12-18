@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Schema migrations for the control plane's workspace registry database.
 
-Single table (``workspaces``), single migration. The table lives in the
+Single table (``workspaces``), two migrations. The table lives in the
 control plane's OWN database — the registry store's SQLite file under the
 control plane's data dir — never inside any workspace's data location:
 the control plane owns no board/chat/goal data (see the multi-workspace
@@ -24,6 +24,11 @@ try:
     from ralphman import migrations
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations
+
+try:
+    from ralphman.migrations.helpers import add_column
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from migrations.helpers import add_column
 
 
 @migrations.migration(1, "create workspaces registry table")
@@ -58,7 +63,23 @@ def _create_workspaces_table(conn):
 
 
 #: The registry database schema. One row per registry entry.
+@migrations.migration(2, "add dist location and launch command to workspaces")
+def _add_dist_and_launch_columns(conn):
+    # The final multi-workspace layout, described per entry: the dist
+    # location (the distribution artifact whose server.py launches the
+    # instance; empty string = the control plane's own checkout runs
+    # it) and the launch command template (the argv the instance is
+    # launched with; empty string = the derived command built from the
+    # entry's own fields). Additive with defaults: existing entries
+    # keep working through the derivation fallbacks.
+    add_column(conn, "workspaces", "dist_dir",
+               "TEXT NOT NULL DEFAULT ''")
+    add_column(conn, "workspaces", "launch_command",
+               "TEXT NOT NULL DEFAULT ''")
+
+
+#: The registry database schema. One row per registry entry.
 WORKSPACE_REGISTRY_SCHEMA = migrations.Schema(
-    "workspace-registry", [_create_workspaces_table])
+    "workspace-registry", [_create_workspaces_table, _add_dist_and_launch_columns])
 
 migrations.register(WORKSPACE_REGISTRY_SCHEMA)

@@ -2,11 +2,13 @@
 """The control plane's workspace registry: store package.
 
 The registry is the control plane's one persistent surface — a record
-of every workspace this machine knows about (name, workspace
-directory, data location, optional worktree root, port). The control
-plane deliberately owns NO board/chat/goal data; those stay in each
-workspace's own server (see the multi-workspace plan's settled
-topology decision).
+of every workspace this machine knows about: its final layout (name,
+workspace directory, data location, optional dist location, optional
+launch command template, optional worktree root, port). The drift
+check (:mod:`~ralphman.registry.drift`) compares a declared layout
+against the filesystem. The control plane deliberately owns NO
+board/chat/goal data; those stay in each workspace's own server (see
+the multi-workspace plan's settled topology decision).
 
 The package re-exports the store's public API so callers can use
 either spelling::
@@ -17,14 +19,18 @@ either spelling::
 The store lives in :mod:`~ralphman.registry.store`; the HTTP routes
 live in :mod:`~ralphman.registry.routes`; instance supervision (launch /
 status / stop of the workspace server processes) lives in
-:mod:`~ralphman.registry.launch`; the schema migrations live in
+:mod:`~ralphman.registry.launch`; the declared-layout drift check lives
+in :mod:`~ralphman.registry.drift`; the schema migrations live in
 :mod:`ralphman.migrations.registry_migrations`.
 """
 
+from .drift import check_entry_drift, check_registry_drift
 from .launch import (
     STOP_GRACE_SECONDS,
     LaunchManager,
     build_launch_command,
+    default_server_root,
+    derive_launch_command,
     spawn_detached,
 )
 from .routes import (
@@ -49,7 +55,11 @@ from .store import (
 
 __all__ = [
     "build_launch_command",
+    "check_entry_drift",
+    "check_registry_drift",
     "DEFAULT_DB_FILENAME",
+    "default_server_root",
+    "derive_launch_command",
     "DuplicateEntryError",
     "get_launch_manager",
     "get_registry_store",

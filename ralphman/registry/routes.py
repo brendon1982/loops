@@ -15,7 +15,10 @@ so reconfiguring the data dir (``paths.configure()``) is honoured — the
 same resolution discipline the board/chat routes follow.
 
 Instance supervision lives in :mod:`~ralphman.registry.launch` and is
-exposed under ``/api/workspaces/<id>/start|stop|status``. Deleting an
+exposed under ``/api/workspaces/<id>/start|stop|status``. The drift
+check (``/api/workspaces/<id>/drift``, and the registry-wide
+``/api/workspaces/drift``) compares an entry's declared layout against
+the filesystem — see :mod:`~ralphman.registry.drift`. Deleting an
 entry while its instance is running is refused with 409: the launch
 manager's running-check gates the delete (see ``handle_registry_delete``).
 """
@@ -35,6 +38,7 @@ logger = logging.getLogger(__name__)
 # writes to the real data directory instead of the configured one.
 import paths
 
+from .drift import check_entry_drift, check_registry_drift
 from .store import (
     DuplicateEntryError,
     RegistryError,
@@ -51,17 +55,20 @@ __all__ = [
     "handle_registry_delete",
     "handle_workspace_instance_get",
     "handle_workspace_instance_post",
+    "handle_registry_drift_get",
 ]
 
 #: URL prefixes of the instance-supervision sub-routes.
 _STATUS_SUBPATH = "/status"
 _START_SUBPATH = "/start"
 _STOP_SUBPATH = "/stop"
+_DRIFT_SUBPATH = "/drift"
 
 #: Fields a create/update body may carry. ``id``, ``created`` and
 #: ``updated`` are store-owned and never accepted from a request body.
 _UPDATABLE_FIELDS = ("name", "workspace_directory", "data_dir",
-                     "worktree_root", "port")
+                     "worktree_root", "dist_dir", "launch_command",
+                     "port")
 
 
 def get_launch_manager():
@@ -132,15 +139,39 @@ def _validate_field_types(body: dict, strict: bool) -> None:
 
 
 def handle_registry_get(handler, path: str, parsed) -> None:
-    """Serve GET /api/workspaces and /api/workspaces/<id>."""
+    """Serve GET /api/workspaces, /api/workspaces/drift, /<id>."""
     store = get_registry_store()
     if path == "/api/workspaces":
         return handler._send_json({"workspaces": store.list_entries()})
-    workspace_id = unquote(path[len("/api/workspaces/"):])
+    remainder = unquote(path[len("/api/workspaces/"):])
+    if remainder == "drift":
+        # Registry-wide drift check: the entry ids are 32-hex, so
+        # "drift" can never be a real id — check it before the id
+        # lookup so the aggregate endpoint stays reachable.
+        return handler._send_json(check_registry_drift(store.list_entries()))
     try:
-        return handler._send_json(store.get_entry(workspace_id))
+        return handler._send_json(store.get_entry(remainder))
     except WorkspaceNotFoundError as exc:
         return handler._send_error_json(str(exc), 404)
+
+
+def handle_registry_drift_get(handler, path: str, parsed) -> None:
+    """Serve GET /api/workspaces/<id>/drift (one entry's drift report).
+
+    The report shape comes from :func:`~ralphman.registry.drift.
+    check_entry_drift`: verdict ``ok``/``drift``, the findings, and the
+    checked paths. A 404 means the entry does not exist — drift itself
+    is always a 200 payload, never an error status.
+    """
+    store = get_registry_store()
+    workspace_id, subpath = _split_instance_subpath(path)
+    if subpath != _DRIFT_SUBPATH:
+        return handler._send_error_json("Not found", 404)
+    try:
+        entry = store.get_entry(workspace_id)
+    except WorkspaceNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    return handler._send_json(check_entry_drift(entry))
 
 
 def handle_registry_post(handler, path: str, parsed) -> None:
@@ -154,6 +185,8 @@ def handle_registry_post(handler, path: str, parsed) -> None:
             workspace_directory=body.get("workspace_directory"),
             data_dir=body.get("data_dir"),
             worktree_root=body.get("worktree_root"),
+            dist_dir=body.get("dist_dir"),
+            launch_command=body.get("launch_command"),
             port=body.get("port"))
         return handler._send_json(entry, 201)
     except DuplicateEntryError as exc:

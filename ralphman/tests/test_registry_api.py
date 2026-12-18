@@ -3,9 +3,12 @@
 
 Covers the full lifecycle through ``/api/workspaces[/<id>]`` on the
 real ``RalphManHandler``: list, create, get, partial update, delete;
-plus the validation-to-status mapping (400 for relative paths, bad
-ports, missing name, unknown fields, malformed JSON; 409 for duplicate
-name / data dir; 404 for unknown ids) and worktree_root set/disable.
+the final-layout fields (dist location, launch command template) set /
+cleared / validated; the drift check endpoints (per-entry and
+registry-wide); plus the validation-to-status mapping (400 for relative
+paths, bad ports, missing name, unknown fields, malformed JSON; 409 for
+duplicate name / data dir; 404 for unknown ids) and worktree_root
+set/disable.
 
 The handler resolves the registry store through ``paths`` at request
 time, so each test's path configuration (fresh temp dir, via the
@@ -167,6 +170,111 @@ class RegistryApiTest(PathsTemplateMixin, unittest.TestCase):
 
         status, _ = _request(self.base + "/api/workspaces/" + entry_id)
         self.assertEqual(status, 404)
+
+    # -- final-layout fields: dist location + launch command -------------------
+
+    def test_dist_dir_and_launch_command_round_trip(self):
+        dist = os.path.join(self.tmpdir, "dist")
+        created = self._create(dist_dir=dist,
+                               launch_command="python server.py --root .")
+        self.assertEqual(created["dist_dir"], dist)
+        self.assertEqual(created["launch_command"],
+                         "python server.py --root .")
+        status, updated = _request(
+            self.base + "/api/workspaces/" + created["id"], "PUT",
+            {"dist_dir": "", "launch_command": ""})
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["dist_dir"], "")
+        self.assertEqual(updated["launch_command"], "")
+
+    def test_post_relative_dist_dir_rejected(self):
+        status, body = _request(self.base + "/api/workspaces", "POST",
+                                {"name": "rel-dist",
+                                 "workspace_directory": self.tmpdir,
+                                 "data_dir": os.path.join(self.tmpdir, "d"),
+                                 "dist_dir": "relative/dist",
+                                 "port": 8100})
+        self.assertEqual(status, 400)
+        self.assertIn("absolute", body.get("error", ""))
+
+    def test_post_quoted_launch_command_rejected(self):
+        status, _ = _request(self.base + "/api/workspaces", "POST",
+                             {"name": "quoted",
+                              "workspace_directory": self.tmpdir,
+                              "data_dir": os.path.join(self.tmpdir, "d"),
+                              "launch_command": 'python "server.py"',
+                              "port": 8100})
+        self.assertEqual(status, 400)
+
+    # -- drift check endpoints ---------------------------------------------------
+
+    def test_drift_ok_for_a_declared_layout_that_exists(self):
+        ws = os.path.join(self.tmpdir, "alpha")
+        data = os.path.join(self.tmpdir, "alpha-data")
+        os.makedirs(ws)
+        os.makedirs(data)
+        created = self._create(workspace_directory=ws, data_dir=data)
+        status, report = _request(
+            self.base + "/api/workspaces/" + created["id"] + "/drift")
+        self.assertEqual(status, 200)
+        self.assertEqual(report["verdict"], "ok")
+        self.assertEqual(report["findings"], [])
+        self.assertEqual(report["workspace_id"], created["id"])
+
+    def test_drift_reports_missing_declared_paths(self):
+        created = self._create()  # directories never created on disk
+        status, report = _request(
+            self.base + "/api/workspaces/" + created["id"] + "/drift")
+        self.assertEqual(status, 200)  # drift is a payload, not an error
+        self.assertEqual(report["verdict"], "drift")
+        joined = " ".join(report["findings"])
+        self.assertIn("workspace_directory", joined)
+        self.assertIn("data_dir", joined)
+
+    def test_drift_unchecked_for_unset_optional_fields(self):
+        ws = os.path.join(self.tmpdir, "alpha")
+        data = os.path.join(self.tmpdir, "alpha-data")
+        os.makedirs(ws)
+        os.makedirs(data)
+        created = self._create(workspace_directory=ws, data_dir=data,
+                               dist_dir="", launch_command="")
+        status, report = _request(
+            self.base + "/api/workspaces/" + created["id"] + "/drift")
+        self.assertEqual(status, 200)
+        self.assertEqual(report["verdict"], "ok")
+
+    def test_drift_for_unknown_id_returns_404(self):
+        status, _ = _request(
+            self.base + "/api/workspaces/" + UNKNOWN_ID + "/drift")
+        self.assertEqual(status, 404)
+
+    def test_aggregate_drift_covers_every_entry(self):
+        ws = os.path.join(self.tmpdir, "alpha")
+        data = os.path.join(self.tmpdir, "alpha-data")
+        os.makedirs(ws)
+        os.makedirs(data)
+        ok_entry = self._create(workspace_directory=ws, data_dir=data)
+        self._create(name="beta",
+                     workspace_directory=os.path.join(self.tmpdir, "beta"),
+                     data_dir=os.path.join(self.tmpdir, "beta-data"))
+        status, report = _request(self.base + "/api/workspaces/drift")
+        self.assertEqual(status, 200)
+        self.assertEqual(report["verdict"], "drift")  # beta's paths absent
+        self.assertEqual(report["checked"], 2)
+        by_id = {entry["workspace_id"]: entry for entry in report["entries"]}
+        self.assertEqual(by_id[ok_entry["id"]]["verdict"], "ok")
+        drifted = [e for e in report["entries"]
+                   if e["workspace_id"] != ok_entry["id"]]
+        self.assertEqual(len(drifted), 1)
+        self.assertEqual(drifted[0]["verdict"], "drift")
+        self.assertEqual(drifted[0]["name"], "beta")
+
+    def test_aggregate_drift_ok_on_an_empty_registry(self):
+        status, report = _request(self.base + "/api/workspaces/drift")
+        self.assertEqual(status, 200)
+        self.assertEqual(report["verdict"], "ok")
+        self.assertEqual(report["checked"], 0)
+        self.assertEqual(report["entries"], [])
 
     def test_worktree_root_set_and_disabled(self):
         created = self._create(worktree_root=os.path.join(self.tmpdir, "wt"))

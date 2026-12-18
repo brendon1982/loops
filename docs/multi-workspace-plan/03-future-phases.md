@@ -42,6 +42,21 @@ absolute-board-path invariant (decision 6) already held. It ran
 against the current single-workspace setup and gets parameterized by
 registry entry later.
 
+## Phase 2 follow-up — registry describes the final layout (DONE)
+
+Each registry entry now fully declares the target layout: workspace
+directory (the source checkout), data location (the relocated data
+dir), optional dist location, and optional launch command. The launch
+manager runs the declared command verbatim when set, else derives the
+`--root`/`--data-dir` form (the derived command is what keeps the
+override switches meaningful — see the standing rules below). After
+the manual relocation move, the entry's declaration is verified
+against the filesystem with `tools/check_registry_drift.py` (CLI) or
+the `/api/workspaces/<id>/drift` endpoints; drift means the declared
+paths no longer match reality. Entries predating the new fields keep
+working — the fields are optional with derived defaults, so old rows
+need no migration action.
+
 ## Phase 6 — Chat scope swap
 
 `set_workspace_scope(path)` tool: mutates the chat's scoped root
@@ -254,6 +269,12 @@ action, not after.
   source checkout — the disaster-recovery fallback. Source is never
   blocked by a broken dist. An off-machine backup of the data folder
   exists for data disaster recovery.
+- **After relocating the live data dir** (manual step, `06-data-relocation.md`):
+  update the registry entry's data location in the switcher, then run
+  `python tools/check_registry_drift.py` — exit 0 confirms the entry's
+  declared layout (workspace directory, data location, dist location)
+  matches the filesystem. A non-zero exit lists exactly which declared
+  path drifted.
 - **Phase 5 is complete**; its validation ran on a scratch instance
   (scratch port, scratch data dir, scratch fixture repo) and never
   touched the live server's data dir. The scratch-port discipline is

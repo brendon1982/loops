@@ -2,11 +2,12 @@
 """Unit tests for the instance launch manager (fake spawner only).
 
 Covers the process-supervision surface of the control plane without
-booting any real server: launch command construction (all four flags),
-status transitions (running/stopped, external death reaping), the stop
-path (graceful first, kill as fallback), the delete-refusal probe
-(``is_running``), and the launcher log in the ``ralphman-launch.log``
-evidence format.
+booting any real server: launch command construction (the derived
+final-layout command, the declared command template, and the dist /
+control-plane server-root resolution), status transitions
+(running/stopped, external death reaping), the stop path (graceful
+first, kill as fallback), the delete-refusal probe (``is_running``),
+and the launcher log in the ``ralphman-launch.log`` evidence format.
 
 Every boundary is injected: the spawner is a fake (no ``Popen`` ever
 runs), the clock is a ``FakeClock``, and ``pid_is_alive`` is patched so
@@ -184,6 +185,44 @@ class LaunchManagerTest(unittest.TestCase):
         self.assertIn("--data-dir D:/b-data", joined)
         self.assertIn("--instance beta", joined)
         self.assertIn("--port 9000", joined)
+
+    def test_derived_command_uses_the_declared_dist_location(self):
+        entry = dict(ENTRY, dist_dir="D:/dist/ralphman")
+        argv = launch.derive_launch_command(entry)
+        self.assertEqual(argv[1],
+                         os.path.join("D:/dist/ralphman", "server.py"))
+        self.assertEqual(argv[0], "python")
+
+    def test_declared_launch_command_wins_and_is_split_with_shlex(self):
+        entry = dict(ENTRY,
+                     launch_command="python C:/dist/ralphman/server.py "
+                                    "--root C:/elsewhere --port 9999")
+        argv = launch.derive_launch_command(entry)
+        self.assertEqual(argv, [
+            "python", "C:/dist/ralphman/server.py",
+            "--root", "C:/elsewhere", "--port", "9999",
+        ])
+        # The derived flags must NOT be appended on top of a template.
+        self.assertNotIn("--data-dir", argv)
+        self.assertNotIn("--instance", argv)
+
+    def test_blank_launch_command_falls_back_to_derivation(self):
+        # Entries created before the field existed carry the empty
+        # default: derivation must still apply.
+        for blank in ("", "   ", None):
+            with self.subTest(launch_command=blank):
+                entry = dict(ENTRY, launch_command=blank)
+                self.assertEqual(build_launch_command(entry),
+                                 build_launch_command(dict(ENTRY)))
+
+    def test_default_server_root_falls_back_to_the_control_plane_checkout(self):
+        root = launch.default_server_root(ENTRY)
+        # The control plane's own checkout: the directory holding
+        # server.py, i.e. the parent of the ralphman package.
+        self.assertTrue(os.path.isfile(os.path.join(root, "server.py")))
+        self.assertEqual(
+            launch.default_server_root(dict(ENTRY, dist_dir="D:/dist")),
+            "D:/dist")
 
     # -- status transitions ----------------------------------------------------
 

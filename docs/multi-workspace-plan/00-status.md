@@ -29,13 +29,44 @@
   design: the launcher's thin wrapper parent spawns the real listening
   server as a child in its own process group. Neither is a stray.
 
+## Registered final layout (the target the registry now describes)
+
+A registry entry fully declares the final multi-workspace layout, so
+the relocated setup is discoverable and launchable from the control
+plane:
+
+- **workspace directory** — the ralphman source checkout: a normal
+  code workspace, like any other repo the user works on;
+- **data location** — wherever the user relocated the data (arbitrary
+  path; see `06-data-relocation.md`);
+- **dist location** (optional) — the distribution artifact the
+  instance runs from; unset means the control plane's own checkout;
+- **launch command** (optional) — the declared argv; when unset, the
+  control plane derives `python <server.py> --root <workspace dir>
+  --data-dir <data location> --instance <name> --port <port>`.
+
+The switcher shows each entry's declared directories (and the launch
+command when set), and the launch manager starts an instance with the
+declared command verbatim when one is declared. Verification after a
+relocation (sibling manual step): compare the entry's declaration
+against reality with `tools/check_registry_drift.py` (or the
+`/api/workspaces/<id>/drift` and `/api/workspaces/drift` endpoints)
+— exit 0 means the declared layout matches the filesystem.
+
+**The override switches stay.** `--root` / `RALPH_SOURCE_ROOT` are
+maintained indefinitely per user decision (they only become redundant
+once the control plane is fully done, far future); `--root` is the
+workspace-directory designation, and the env-wins-else-flag resolution
+is unchanged. The bridge launcher is likewise kept — it remains the
+live launch path until the relocation move happens.
+
 ## Phase completion state
 
 | Phase | State |
 |---|---|
 | 0 — Dev worktree exercise | Done (findings in `02-history.md`) |
 | 1 — Terminology pass | Done |
-| 2 — Control plane + registry | Done (4 goals) |
+| 2 — Control plane + registry | Done (4 goals + follow-up: entries describe the final layout — data location, workspace dir, dist location, launch command; drift check `tools/check_registry_drift.py` + drift API endpoints) |
 | 3-pre — Distribution seed | Done (4 goals); bridge launcher since proven live |
 | 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`); move mechanics now delivered as `tools/relocate_data.py` + `06-data-relocation.md` (validated on copies; live move is a manual user step) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |

@@ -2,8 +2,12 @@
 """Instance supervision: launching, status, and stopping workspace servers.
 
 The control plane launches one ``server.py`` process per workspace from
-a registry entry, from ITS OWN checkout (the platform code lives here;
-the workspace directory only needs to exist as the ``--root`` target).
+a registry entry. The launch command is the entry's declared template
+when it carries one; otherwise it is derived from the entry's final
+layout: the server script comes from the entry's dist location (else
+the control plane's own checkout — the platform code lives here), the
+workspace directory is the ``--root`` target, and the data location is
+the ``--data-dir`` target.
 Each instance is launched detached (its own process group on Windows,
 ``CREATE_NEW_PROCESS_GROUP``) so killing the control plane cannot orphan
 the instance trees and stopping one instance cannot signal its siblings
@@ -62,17 +66,26 @@ def _timestamp() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def build_launch_command(entry: dict) -> list:
-    """Build the argv that launches one workspace server.
+def derive_launch_command(entry: dict) -> list:
+    """Derive the argv that launches one workspace server from its entry.
 
-    The server runs from the control plane's own checkout (the
-    directory holding ``server.py``); the workspace directory is passed
-    via ``--root``. ``--instance`` is always the entry name so the
-    instance's pid/log/settings filenames identify the workspace.
+    The command template the entry declares (``launch_command``, a
+    space-separated token string, split with shlex POSIX rules) wins
+    when set. Empty (the default for entries created before the field
+    existed) falls back to the derived final-layout command:
+    ``python <server.py> --root <workspace directory> --data-dir <data
+    location> --instance <name> --port <port>``. The server script
+    comes from the entry's dist location when set, else from the
+    control plane's own checkout (the directory holding ``server.py``).
+
+    ``--instance`` is always the entry name in the derived command so
+    the instance's pid/log/settings filenames identify the workspace.
     """
-    server_py = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "server.py")
+    declared = (entry.get("launch_command") or "").strip()
+    if declared:
+        import shlex
+        return shlex.split(declared)
+    server_py = os.path.join(default_server_root(entry), "server.py")
     return [
         "python", server_py,
         "--root", entry["workspace_directory"],
@@ -80,6 +93,23 @@ def build_launch_command(entry: dict) -> list:
         "--instance", entry["name"],
         "--port", str(entry["port"]),
     ]
+
+
+def default_server_root(entry: dict) -> str:
+    """The directory holding the server.py used when nothing is declared.
+
+    The entry's dist location when set (the distribution artifact's
+    ``ralphman/`` directory), else the control plane's own checkout.
+    """
+    dist_dir = (entry.get("dist_dir") or "").strip()
+    if dist_dir:
+        return dist_dir
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def build_launch_command(entry: dict) -> list:
+    """Build the argv that launches one workspace server (see above)."""
+    return derive_launch_command(entry)
 
 
 def spawn_detached(argv: list) -> subprocess.Popen:

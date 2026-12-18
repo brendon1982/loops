@@ -42,15 +42,16 @@ def _is_instance_subpath(path: str) -> bool:
     """Whether a ``/api/workspaces/...`` path targets an instance route.
 
     The instance-supervision sub-paths (``<id>/start``, ``<id>/stop``,
-    ``<id>/status``) belong to the launch manager's routes; the plain
-    entry paths belong to the registry CRUD routes.
+    ``<id>/status``) belong to the launch manager's routes and
+    ``<id>/drift`` to the drift check; the plain entry paths belong to
+    the registry CRUD routes.
     """
     prefix = "/api/workspaces/"
     if not path.startswith(prefix):
         return False
     remainder = path[len(prefix):]
     return "/" in remainder and remainder.split("/", 1)[1] in (
-        "start", "stop", "status")
+        "start", "stop", "status", "drift")
 
 
 # --------------------------------------------------------------------------
@@ -201,6 +202,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return self._send_json(scheduler_service.scheduler_status())
         if path == "/api/workspaces" or path.startswith("/api/workspaces/"):
             if _is_instance_subpath(path):
+                if path.endswith("/drift"):
+                    return registry_routes.handle_registry_drift_get(
+                        self, path, parsed)
                 return registry_routes.handle_workspace_instance_get(
                     self, path, parsed)
             return registry_routes.handle_registry_get(self, path, parsed)

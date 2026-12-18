@@ -2,12 +2,14 @@
 """Tests for the control plane's workspace registry store.
 
 Covers: the CRUD round-trip with clock-seam timestamps, every
-validation rule (name, absolute paths, port range, worktree_root
-handling), the uniqueness rules (name case-insensitive, data dir via
-normcase) with the update-path exclusion, the not-found / malformed-id
-paths, and the migration step-up for the ``workspace-registry`` schema
-(a database stamped at version 0 upgrades to the current version on
-store construction).
+validation rule (name, absolute paths, port range, worktree_root /
+dist_dir / launch_command handling), the uniqueness rules (name
+case-insensitive, data dir via normcase) with the update-path
+exclusion, the not-found / malformed-id paths, and the migration
+step-ups for the ``workspace-registry`` schema (a database stamped at
+version 0 upgrades to the current version on store construction, and a
+database at version 1 upgrades through the additive dist/launch
+migration with its pre-existing rows readable at the new defaults).
 
 Every database lives in a per-test temp dir; the real data directory
 is never touched.
@@ -98,6 +100,8 @@ class RegistryStoreTestCase(unittest.TestCase):
         self.assertEqual(created["name"], "alpha")
         self.assertEqual(created["port"], 8100)
         self.assertEqual(created["worktree_root"], "")
+        self.assertEqual(created["dist_dir"], "")
+        self.assertEqual(created["launch_command"], "")
         fetched = self.store.get_entry(created["id"])
         self.assertEqual(fetched, created)
         listed = self.store.list_entries()
@@ -136,6 +140,52 @@ class RegistryStoreTestCase(unittest.TestCase):
         self.assertEqual(updated["worktree_root"],
                          os.path.join(self.tmpdir, "wt"))
         self.assertEqual(updated["port"], 8300)
+
+    def test_dist_and_launch_command_round_trip(self):
+        dist = os.path.join(self.tmpdir, "dist")
+        entry = self._entry(dist_dir=dist,
+                            launch_command="python server.py --root .")
+        self.assertEqual(entry["dist_dir"], dist)
+        self.assertEqual(entry["launch_command"],
+                         "python server.py --root .")
+        fetched = self.store.get_entry(entry["id"])
+        self.assertEqual(fetched["dist_dir"], dist)
+        self.assertEqual(fetched["launch_command"],
+                         "python server.py --root .")
+
+    def test_empty_string_clears_dist_and_launch_to_derived_defaults(self):
+        entry = self._entry(
+            dist_dir=os.path.join(self.tmpdir, "dist"),
+            launch_command="python server.py")
+        cleared = self.store.update_entry(entry["id"], dist_dir="",
+                                          launch_command="")
+        self.assertEqual(cleared["dist_dir"], "")
+        self.assertEqual(cleared["launch_command"], "")
+        # ``None`` means "unchanged"; it must not re-clear them.
+        unchanged = self.store.update_entry(entry["id"], port=8450)
+        self.assertEqual(unchanged["dist_dir"], "")
+        self.assertEqual(unchanged["launch_command"], "")
+
+    def test_dist_dir_must_be_absolute_when_set(self):
+        with self.assertRaises(RegistryError):
+            self._entry(dist_dir="relative/dist")
+        with self.assertRaises(RegistryError):
+            self._entry(dist_dir=42)
+        # Empty is the legal "not set" value (derived default applies).
+        self.assertEqual(self._entry(dist_dir="")["dist_dir"], "")
+
+    def test_launch_command_must_be_a_quote_free_string(self):
+        for bad in (42, ["python"], {"a": "b"}):
+            with self.subTest(launch_command=bad):
+                with self.assertRaises(RegistryError):
+                    self._entry(launch_command=bad)
+        for bad in ('python "server.py"', "python 'server.py'"):
+            with self.subTest(launch_command=bad):
+                with self.assertRaises(RegistryError):
+                    self._entry(launch_command=bad)
+        # Blank normalises to the derived-default empty string.
+        self.assertEqual(self._entry(launch_command="   ")
+                         ["launch_command"], "")
 
     def test_worktree_root_empty_string_disables_the_feature(self):
         entry = self._entry(worktree_root=os.path.join(self.tmpdir, "wt"))
@@ -258,10 +308,15 @@ class RegistryStoreTestCase(unittest.TestCase):
             self.assertEqual(_tables(conn), ["workspaces"])
             self.assertIn("workspaces_name_unique", _indexes(conn))
             self.assertIn("workspaces_data_dir_unique", _indexes(conn))
-            self.assertEqual(
-                _columns(conn, "workspaces"),
-                ["id", "name", "workspace_directory", "data_dir",
-                 "worktree_root", "port", "created", "updated"])
+            columns = _columns(conn, "workspaces")
+            self.assertEqual(columns[:5],
+                             ["id", "name", "workspace_directory",
+                              "data_dir", "worktree_root"])
+            # Migration 2's additive columns land at the end of the
+            # table (ALTER TABLE ... ADD COLUMN appends).
+            self.assertEqual(columns[5:],
+                             ["port", "created", "updated",
+                              "dist_dir", "launch_command"])
         finally:
             conn.close()
 
@@ -298,7 +353,7 @@ class RegistryStoreTestCase(unittest.TestCase):
         try:
             self.assertEqual(schema.current_version(conn),
                              schema.latest_version)
-            self.assertEqual(_user_version(conn), 1)
+            self.assertEqual(_user_version(conn), schema.latest_version)
             self.assertEqual(_tables(conn), ["workspaces"])
             self.assertIn("workspaces_name_unique", _indexes(conn))
             self.assertIn("workspaces_data_dir_unique", _indexes(conn))
@@ -311,6 +366,78 @@ class RegistryStoreTestCase(unittest.TestCase):
             data_dir=os.path.join(self.tmpdir, "u-data"), port=8500)
         self.assertEqual(store.get_entry(entry["id"])["name"],
                          "after-upgrade")
+
+    def test_step_up_from_version_one_adds_the_new_columns(self):
+        """A version-1 database upgrades through migration 2 on construction.
+
+        The pre-existing row (inserted through raw SQL with the v1
+        column set, before the new columns existed) must survive the
+        upgrade and read back with the new fields at their defaults —
+        the backward-compatibility guarantee for entries created before
+        the fields existed.
+        """
+        schema = migrations.get_schema(_SCHEMA_NAME)
+        legacy_path = os.path.join(self.tmpdir, "legacy-v1.db")
+        conn = migrations.connect(legacy_path, journal_mode="OFF")
+        try:
+            # Migration 1's table, created directly (the store always
+            # migrates on construction, so a v1 database can only be
+            # built by hand — exactly the pre-existing state).
+            conn.execute(
+                """CREATE TABLE workspaces (
+                       id TEXT PRIMARY KEY,
+                       name TEXT NOT NULL,
+                       workspace_directory TEXT NOT NULL,
+                       data_dir TEXT NOT NULL,
+                       worktree_root TEXT NOT NULL DEFAULT '',
+                       port INTEGER NOT NULL,
+                       created REAL NOT NULL,
+                       updated REAL NOT NULL
+                   )""")
+            conn.execute("CREATE UNIQUE INDEX workspaces_name_unique "
+                         "ON workspaces (name)")
+            conn.execute("CREATE UNIQUE INDEX workspaces_data_dir_unique "
+                         "ON workspaces (data_dir)")
+            conn.execute(
+                "INSERT INTO workspaces (id, name, workspace_directory, "
+                "data_dir, worktree_root, port, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("0123456789abcdef0123456789abcdef", "legacy",
+                 os.path.join(self.tmpdir, "legacy-ws"),
+                 os.path.join(self.tmpdir, "legacy-data"), "", 8600,
+                 900.0, 900.0))
+            conn.execute("PRAGMA user_version = 1")
+        finally:
+            conn.close()
+
+        store = RegistryStore(legacy_path, journal_mode="OFF",
+                              clock=self.clock)
+        conn = migrations.connect(legacy_path, journal_mode="OFF")
+        try:
+            self.assertEqual(schema.current_version(conn),
+                             schema.latest_version)
+            self.assertEqual(_user_version(conn), schema.latest_version)
+            columns = _columns(conn, "workspaces")
+            self.assertEqual(columns[:5],
+                             ["id", "name", "workspace_directory",
+                              "data_dir", "worktree_root"])
+            # Migration 2's additive columns land at the end of the
+            # table (ALTER TABLE ... ADD COLUMN appends).
+            self.assertEqual(columns[5:],
+                             ["port", "created", "updated",
+                              "dist_dir", "launch_command"])
+        finally:
+            conn.close()
+        # The pre-existing entry is readable with the new defaults.
+        entry = store.get_entry("0123456789abcdef0123456789abcdef")
+        self.assertEqual(entry["name"], "legacy")
+        self.assertEqual(entry["dist_dir"], "")
+        self.assertEqual(entry["launch_command"], "")
+        # And fully updatable.
+        updated = store.update_entry(entry["id"],
+                                     dist_dir=os.path.join(self.tmpdir, "d"))
+        self.assertEqual(updated["dist_dir"],
+                         os.path.join(self.tmpdir, "d"))
 
 
 if __name__ == "__main__":

@@ -185,6 +185,26 @@ describe("Workspaces switcher view", () => {
     expect(beta.textContent).not.toContain("worktree:");
   });
 
+  it("renders dist and launch lines only when the entry declares them", async () => {
+    // w1 declares a dist location and a launch command; w2 declares
+    // neither (its fixture entry predates the fields — undefined must
+    // render no line, not "undefined").
+    const list = workspacesFixture();
+    list.workspaces[0].dist_dir = "C:\\dist\\alpha";
+    list.workspaces[0].launch_command = "python server.py --port 8001";
+    setup({ list });
+    await mod.refresh();
+    await flush();
+    const rowsById = Object.fromEntries(
+      rows().map((li) => [li.dataset.id, li]));
+    expect(rowsById.w1.textContent).toContain("dist: C:\\dist\\alpha");
+    expect(rowsById.w1.textContent)
+      .toContain("launch: python server.py --port 8001");
+    expect(rowsById.w2.textContent).not.toContain("dist:");
+    expect(rowsById.w2.textContent).not.toContain("launch:");
+    expect(rowsById.w2.textContent).not.toContain("undefined");
+  });
+
   it("shows the live status badge with the pid on running rows", async () => {
     setup();
     await mod.refresh();
@@ -446,6 +466,9 @@ describe("Workspaces switcher view", () => {
     dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
     dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";
     dom.getElementById("workspace-port").value = "8003";
+    dom.getElementById("workspace-dist-dir").value = "C:\\dist\\gamma";
+    dom.getElementById("workspace-launch-command")
+      .value = "python server.py --port 8003";
     dom.getElementById("btn-workspace-save").click();
     await flush(); await flush(); await flush();
     const creates = fetchMock.calls
@@ -458,6 +481,9 @@ describe("Workspaces switcher view", () => {
     expect(sent.port).toBe(8003);
     // A create with no worktree root omits the field entirely.
     expect("worktree_root" in sent).toBe(false);
+    // Declared optionals are carried through on create.
+    expect(sent.dist_dir).toBe("C:\\dist\\gamma");
+    expect(sent.launch_command).toBe("python server.py --port 8003");
     // The form closes after a successful submit.
     expect(form.hidden).toBeTruthy();
   });
@@ -532,6 +558,85 @@ describe("Workspaces switcher view", () => {
     expect(puts).toHaveLength(1);
     const sent = JSON.parse(puts[0].options.body);
     expect(sent.worktree_root).toBe("");
+  });
+
+  it("the form's optional dist/launch fields are blank on a fresh create", async () => {
+    setup();
+    mod.openAddForm();
+    expect(dom.getElementById("workspace-dist-dir").value).toBe("");
+    expect(dom.getElementById("workspace-launch-command").value).toBe("");
+  });
+
+  it("a create with unset optionals omits dist_dir and launch_command", async () => {
+    setup({ extraRoutes: [
+      { method: "POST", url: "/api/workspaces", status: 201,
+        body: Object.assign({}, workspacesFixture().workspaces[0],
+          { id: "w3", name: "gamma", port: 8003 }) },
+    ] });
+    dom.getElementById("btn-add-workspace").click();
+    dom.getElementById("workspace-name").value = "gamma";
+    dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
+    dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";
+    dom.getElementById("workspace-port").value = "8003";
+    dom.getElementById("btn-workspace-save").click();
+    await flush(); await flush(); await flush();
+    const creates = fetchMock.calls
+      .filter((c) => c.method === "POST" && c.url === "/api/workspaces");
+    expect(creates).toHaveLength(1);
+    const sent = JSON.parse(creates[0].options.body);
+    expect("dist_dir" in sent).toBe(false);
+    expect("launch_command" in sent).toBe(false);
+  });
+
+  it("edit pre-fills and submits dist_dir and launch_command, clearing on empty", async () => {
+    const fixture = workspacesFixture();
+    fixture.workspaces[1].dist_dir = "C:\\dist\\beta";
+    fixture.workspaces[1].launch_command = "python server.py";
+    setup({ extraRoutes: [
+      { method: "PUT", url: /\/api\/workspaces\/w2$/,
+        body: fixture.workspaces[1] },
+    ] });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(fixture.workspaces[1]);
+    expect(dom.getElementById("workspace-dist-dir").value)
+      .toBe("C:\\dist\\beta");
+    expect(dom.getElementById("workspace-launch-command").value)
+      .toBe("python server.py");
+    // Clearing both fields disables them on update ("" is the store's
+    // clear rule, not an omission).
+    dom.getElementById("workspace-dist-dir").value = "";
+    dom.getElementById("workspace-launch-command").value = "";
+    dom.getElementById("btn-workspace-save").click();
+    await flush(); await flush(); await flush();
+    const puts = fetchMock.calls.filter((c) => c.method === "PUT");
+    expect(puts).toHaveLength(1);
+    const sent = JSON.parse(puts[0].options.body);
+    expect(sent.dist_dir).toBe("");
+    expect(sent.launch_command).toBe("");
+  });
+
+  it("the form validates the optional fields' shape client-side", async () => {
+    setup();
+    mod.openAddForm();
+    dom.getElementById("workspace-name").value = "gamma";
+    dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
+    dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";
+    dom.getElementById("workspace-port").value = "8003";
+    dom.getElementById("workspace-dist-dir").value = "relative/dist";
+    dom.getElementById("btn-workspace-save").click();
+    await flush();
+    expect(message().textContent).toContain("Dist directory");
+    expect(message().textContent).toContain("absolute path");
+    dom.getElementById("workspace-dist-dir").value = "C:\\dist\\gamma";
+    dom.getElementById("workspace-launch-command")
+      .value = 'python "server.py"';
+    dom.getElementById("btn-workspace-save").click();
+    await flush();
+    expect(message().textContent).toContain("double-quote");
+    expect(fetchMock.calls
+      .filter((c) => c.method === "POST" && c.url === "/api/workspaces"))
+      .toHaveLength(0);
   });
 
   it("a failed create surfaces the server's validation message", async () => {

@@ -216,6 +216,24 @@ class RegistryLaunchApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertIn("--instance alpha", joined)
         self.assertIn("--port 8123", joined)
 
+    def test_start_uses_the_declared_launch_command_when_set(self):
+        entry = self._create(
+            launch_command="python C:/dist/ralphman/server.py "
+                           "--root C:/declared --port 9999")
+        proc = _FakeProc(pid=4242, alive=True)
+        self.spawner.proc = proc
+        self._alive_pids.add(4242)
+        status, body = _request(self._instance_url(entry["id"], "start"),
+                                "POST")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(len(self.spawner.argvs), 1)
+        # The declared template wins verbatim (shlex-split); the derived
+        # flags are not appended on top of it.
+        self.assertEqual(self.spawner.argvs[0], [
+            "python", "C:/dist/ralphman/server.py",
+            "--root", "C:/declared", "--port", "9999",
+        ])
+
     def test_start_refuses_double_launch_while_running(self):
         entry = self._create()
         self.spawner.proc = _FakeProc(pid=4242, alive=True)
