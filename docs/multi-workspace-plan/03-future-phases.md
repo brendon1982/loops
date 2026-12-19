@@ -235,10 +235,12 @@ python control_plane.py [--port 8100] [--data-dir DIR]
   and launch machinery live* (decision 1 keeps all board/chat/
   coordinator/scheduler machinery per-server).
 
-Deliberate remainder: the workspace servers still serve their own
-`/api/workspaces*` routes, so both paths work until the registry
-routes are switched over to the control plane only (a separate, later
-goal).
+The switcher extraction completed the split: workspace servers no
+longer route any `/api/workspaces*` path (every registry verb 404s
+there), and the control plane UI navigates to a running workspace's
+UI on its port instead of proxying it — the workspace UI ships no
+switcher view. The control plane is now the single cross-workspace
+navigation surface.
 
 Sequencing honored: this landed **before** the data-directory
 relocation manual step, so the relocated workspace can be registered

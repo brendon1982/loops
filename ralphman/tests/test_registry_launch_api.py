@@ -2,7 +2,9 @@
 """HTTP-level tests for the instance-supervision API (fake spawner only).
 
 Covers ``/api/workspaces/<id>/start|stop|status`` and the delete-refusal
-gate through the real ``RalphManHandler``: starting an instance, reading
+gate through the control plane's real handler
+(``ControlPlaneHandler`` — instance supervision is control-plane-only):
+starting an instance, reading
 its status, stopping it, refusing a delete while the instance runs, and
 allowing the delete once it is stopped. No real server is ever booted —
 the launch manager is injected through ``paths.launch_manager`` built on
@@ -38,9 +40,9 @@ sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
+import control_plane  # noqa: E402
 import paths  # noqa: E402
 import registry.launch as launch  # noqa: E402
-import server  # noqa: E402
 from registry.launch import LaunchManager  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -118,7 +120,7 @@ class RegistryLaunchApiTest(PathsTemplateMixin, unittest.TestCase):
         # time, so each test's injected manager and fresh paths config
         # are honoured by the shared server.
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0),
-                                        server.RalphManHandler)
+                                        control_plane.ControlPlaneHandler)
         cls.base = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
         cls.thread = threading.Thread(
             target=cls.httpd.serve_forever,

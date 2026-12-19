@@ -12,9 +12,10 @@ on a real loopback HTTP server:
 * board/chat/scheduler/settings/events/health endpoints are 404 —
   the control plane never serves them;
 * ``/`` and ``/index.html`` serve the assembled control-plane shell;
-* ``main()`` configures the data dir, takes the data-dir lock, binds
-  the server class with the control-plane handler, and stops the
-  launched instances on shutdown.
+* a plain workspace server answers no registry path on any verb.
+
+The ``main()`` entry-point behavior is covered separately in
+``control_plane_main_test.py``.
 
 No real server is ever booted as an instance: the launch manager is
 injected through ``paths.launch_manager`` built on a fake spawner and a
@@ -26,7 +27,6 @@ Run with:  python -m unittest ralphman.tests.test_control_plane -v
 
 from __future__ import annotations
 
-import atexit
 import json
 import os
 import shutil
@@ -47,7 +47,6 @@ sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import control_plane  # noqa: E402
-import logging_setup  # noqa: E402
 import paths  # noqa: E402
 import registry.launch as launch  # noqa: E402
 import server_handler  # noqa: E402
@@ -347,135 +346,57 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
         self.assertIn(b"createWorkspacesModule", raw)
 
 
-class ControlPlaneMainTest(unittest.TestCase):
-    """``main()``: data-dir configuration, the lock, and shutdown."""
+class WorkspaceServerRetiresRegistryRoutesTest(PathsTemplateMixin,
+                                               unittest.TestCase):
+    """A workspace server answers ``/api/workspaces*`` with 404.
 
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-cp-main-")
-        self._saved = snapshot_paths()
-        self._orig_serve = server_handler.RalphManServer
-        self._orig_sigterm = signal.getsignal(signal.SIGTERM)
-        # main() registers an atexit backstop per call; the registry it
-        # appends to is private, so unregister the exact callback after
-        # the test instead of trying to snapshot the list.
-        self._atexit_backstops = []
-        self._orig_atexit_register = atexit.register
+    The registry and supervision routes belong to the control plane;
+    the workspace server's handler routes no registry paths at all, so
+    every method falls through to its generic 404. These tests boot a
+    plain ``server_handler.RalphManHandler`` (no store, no launch
+    manager — the routes must 404 before any resolution could happen)
+    and probe each registry verb.
+    """
 
-        def _recording_register(func, *args):
-            self._atexit_backstops.append((func, args))
-            return self._orig_atexit_register(func, *args)
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()  # class-level board template (harness)
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0),
+                                        server_handler.RalphManHandler)
+        cls.base = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
+        cls.thread = threading.Thread(
+            target=cls.httpd.serve_forever,
+            kwargs={"poll_interval": TEST_POLL_INTERVAL},
+            daemon=True)
+        cls.thread.start()
 
-        atexit.register = _recording_register
-        # main() calls setup_logging(), which would attach a
-        # RotatingFileHandler to the root logger; snapshot the logging
-        # state so nothing leaks into other tests.
-        import logging
-        self._logging = logging
-        self._orig_handlers = list(logging.getLogger().handlers)
-        self._orig_level = logging.getLogger().level
-        self._orig_configured = logging_setup._configured
-        self._orig_excepthook = threading.excepthook
-        logging_setup.reset_logging()
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=5)
+        super().tearDownClass()  # remove the class template dir
 
-    def tearDown(self):
-        import logging
-        for handler in list(logging.getLogger().handlers):
-            if handler not in self._orig_handlers:
-                try:
-                    handler.close()
-                except Exception:  # noqa: BLE001 - best-effort cleanup
-                    pass
-        root = logging.getLogger()
-        for handler in list(root.handlers):
-            root.removeHandler(handler)
-        for handler in self._orig_handlers:
-            root.addHandler(handler)
-        root.setLevel(self._orig_level)
-        logging_setup._configured = self._orig_configured
-        threading.excepthook = self._orig_excepthook
-        atexit.register = self._orig_atexit_register
-        for func, _args in self._atexit_backstops:
-            try:
-                atexit.unregister(func)
-            except ValueError:
-                pass  # never registered (the recorder replaced register)
-        if paths.chat_store is not None:
-            paths.chat_store.close()
-        restore_paths(self._saved)
-        server_handler.RalphManServer = self._orig_serve
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
-
-    def _run_main(self, argv):
-        captured = {}
-        self._captured = captured
-
-        class FakeServer:
-            def __init__(self, address, handler):
-                captured["address"] = address
-                captured["handler"] = handler
-
-            def serve_forever(self):
-                raise KeyboardInterrupt
-
-        server_handler.RalphManServer = FakeServer
-        old_argv = sys.argv
-        sys.argv = ["control_plane.py"] + argv
-        try:
-            return control_plane.main()
-        finally:
-            sys.argv = old_argv
-            # main() registered an atexit backstop for this run; drop it
-            # so it cannot fire against this test's (now removed) state.
-            for func, _args in self._atexit_backstops:
-                try:
-                    atexit.unregister(func)
-                except ValueError:
-                    pass
-            self._atexit_backstops.clear()
-
-    def test_main_configures_data_dir_binds_and_releases(self):
-        data_dir = os.path.join(self.tmpdir, "cp-data")
-        # The launched-instance shutdown path: the manager's shutdown()
-        # is recorded, never allowed to spawn or stop a real process.
-        stopped = []
-
-        class RecordingManager:
-            def shutdown(self, entries):
-                stopped.extend(entries)
-
-        self._saved_manager = paths.launch_manager
-        paths.launch_manager = RecordingManager()
-        try:
-            result = self._run_main(["--data-dir", data_dir])
-        finally:
-            paths.launch_manager = self._saved_manager
-        self.assertEqual(result, 0)
-        captured = self._captured
-        self.assertEqual(captured["address"], ("127.0.0.1", 8100))
-        self.assertIs(captured["handler"], control_plane.ControlPlaneHandler)
-        # The data dir was configured and locked: the registry's
-        # resolution target is the control plane's own data dir.
-        self.assertEqual(paths.DATA_DIR, os.path.abspath(data_dir))
-        self.assertTrue(os.path.isdir(data_dir))
-        # The lock is released after main() returns (a second control
-        # plane can take the same data dir immediately).
-        import data_dir_lock
-        lock = data_dir_lock.acquire_data_dir_lock()
-        try:
-            self.assertIsNotNone(lock)
-        finally:
-            data_dir_lock.release_data_dir_lock(lock)
-
-    def test_main_refuses_a_second_control_plane_on_the_same_data_dir(self):
-        data_dir = os.path.join(self.tmpdir, "cp-data")
-        import data_dir_lock
-        lock = data_dir_lock.acquire_data_dir_lock(data_dir)
-        try:
-            result = self._run_main(["--data-dir", data_dir])
-        finally:
-            data_dir_lock.release_data_dir_lock(lock)
-        self.assertEqual(result, 1)
+    def test_registry_paths_are_404_on_every_verb(self):
+        fake_id = "0123456789abcdef0123456789abcdef"
+        probes = [
+            ("GET", "/api/workspaces"),
+            ("GET", "/api/workspaces/" + fake_id),
+            ("GET", "/api/workspaces/" + fake_id + "/status"),
+            ("GET", "/api/workspaces/" + fake_id + "/drift"),
+            ("GET", "/api/workspaces/drift"),
+            ("GET", "/api/workspaces-status"),
+            ("POST", "/api/workspaces"),
+            ("POST", "/api/workspaces/" + fake_id + "/start"),
+            ("POST", "/api/workspaces/" + fake_id + "/stop"),
+            ("PUT", "/api/workspaces/" + fake_id),
+            ("DELETE", "/api/workspaces/" + fake_id),
+        ]
+        for method, path in probes:
+            with self.subTest(method=method, path=path):
+                status, _raw = _request(self.base + path, method,
+                                        {} if method == "POST" else None)
+                self.assertEqual(status, 404,
+                                 "%s %s" % (method, path))
 
 
-if __name__ == "__main__":
-    unittest.main()

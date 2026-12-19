@@ -4,17 +4,22 @@
 // the registry rows (identity fields, live status badge + pid), the
 // actions (add / edit / delete / start / stop against mocked API
 // responses), the confirm-before-destructive prompts, the surfaced
-// delete refusal while an instance runs, and the link-out button on
-// running rows.
+// delete refusal while an instance runs, and the navigation to a
+// running workspace's UI on its port.
 //
-// The endpoints are the control plane's real routes
-// (/api/workspaces CRUD + /start|stop|status); the backend side is
-// covered by the Python registry tests.
+// The page is the control plane's real shell (control_plane.html with
+// the control partials) and it loads the control plane's real script
+// set (control_foot.html); the endpoints are the control plane's real
+// routes (/api/workspaces CRUD + /start|stop|status). The backend side
+// is covered by the Python registry tests.
 
 const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = require("./harness.js");
-const { loadClientModules, assembleIndexHtml } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const { loadClientModules, STATIC_JS, assembleControlHtml } = require("./load.js");
 
-const INDEX_HTML = assembleIndexHtml();
+const CONTROL_HTML = assembleControlHtml();
 
 // Two registry entries in the /api/workspaces list shape: one with a
 // worktree root set, one without.
@@ -57,14 +62,21 @@ function statusFixture(overrides) {
 }
 
 describe("Workspaces switcher view", () => {
-  let dom, ctx, mod, fetchMock;
+  let dom, ctx, mod, fetchMock, deps;
 
   // The default fetch mock: the two-entry list, w1 running, w2 stopped.
   // Individual tests may replace specific routes before setup.
+  // The control plane's script set, mirrored from control_foot.html.
+  // tool-bubble.js rides along: the shared exports block references its
+  // ToolBubbleElement unconditionally, and customElements.define is
+  // harmless without a <tool-bubble> element in the page.
+  const CONTROL_SCRIPTS = ["api.js", "dom.js", "icons.js", "format.js",
+    "registry.js", "tool-bubble.js", "confirm.js", "nav.js", "workspaces.js"];
+
   function setup(options) {
     const opts = options || {};
-    dom = buildDom(INDEX_HTML);
-    ctx = loadClientModules();
+    dom = buildDom(CONTROL_HTML);
+    ctx = loadClientModules(CONTROL_SCRIPTS);
     ctx.document = dom;
     const routes = [
       { method: "GET", url: "/api/workspaces",
@@ -79,11 +91,37 @@ describe("Workspaces switcher view", () => {
     ];
     for (const route of (opts.extraRoutes || [])) routes.push(route);
     fetchMock = installFetch(routes);
-    mod = ctx.createWorkspacesModule({
-      api: ctx.api,
-      confirm: opts.confirm || (() => Promise.resolve(true)),
-    });
-    mod.wire();
+    // Boot the control plane's real bootstrap (control_main.js): it
+    // constructs, wires and initially refreshes every registered view
+    // and builds the nav, exactly as the real page does. The module
+    // under test is the instance the bootstrap constructed, so the
+    // tests drive the same object the real page runs — wiring a
+    // second instance would double every handler. Capture the deps
+    // the bootstrap hands to the view factories by wrapping the
+    // registry entry's factory before control_main runs (same
+    // technique as main.test.js). The deps object is shared by every
+    // view, so the test confirm fn rides on it; the real
+    // <confirm-dialog> element stays untouched (its own behavior is
+    // confirm.test.js's job).
+    const entry = ctx.getViewRegistry()
+      .find((e) => e.name === "workspaces");
+    expect(entry).toBeTruthy();
+    const realFactory = entry.factory;
+    let bootedModule = null;
+    entry.factory = function (factoryDeps) {
+      deps = factoryDeps;
+      deps.confirm = opts.confirm
+        || ((text) => { confirmCalls.push(text); return Promise.resolve(true); });
+      bootedModule = realFactory(factoryDeps);
+      return bootedModule;
+    };
+    const controlMain = fs.readFileSync(
+      path.join(STATIC_JS, "control_main.js"), "utf-8");
+    vm.runInContext(controlMain, ctx, { filename: "control_main.js" });
+    expect(deps).toBeTruthy();
+    expect(bootedModule).toBeTruthy();
+    // The module under test is the instance the bootstrap constructed.
+    mod = bootedModule;
     // The form's submit handler only fires through a real form-submit
     // event (a button click alone does not dispatch one, even in a
     // browser); wire the test save button to dispatch it, mirroring
@@ -119,7 +157,10 @@ describe("Workspaces switcher view", () => {
     return dom.getElementById("workspaces-message");
   }
 
-  // The confirm dialogue's answer, recorded by the injected confirm fn.
+  // The confirm dialogue's answer, recorded by the deps' confirm fn.
+  // setup() wires opts.confirm into the deps it captures; a test that
+  // declares confirmStub passes its fn as opts.confirm.
+  let confirmCalls = [];
   function confirmStub(answer) {
     const calls = [];
     return {
@@ -130,12 +171,11 @@ describe("Workspaces switcher view", () => {
 
   // -- nav / registration ---------------------------------------------------
 
-  it("the side menu has a Workspaces button before Settings", () => {
+  it("the side menu has the Workspaces button as the switcher view", () => {
     setup();
     const views = dom.querySelectorAll("nav.side-nav button")
       .map((b) => b.dataset.view);
-    expect(views).toContain("workspaces");
-    expect(views.indexOf("workspaces")).toBe(views.indexOf("settings") - 1);
+    expect(views).toEqual(["workspaces"]);
   });
 
   it("the view registry includes the workspaces view with its container id", () => {
@@ -147,21 +187,12 @@ describe("Workspaces switcher view", () => {
     expect(typeof entry.meta.onShow).toBe("function");
   });
 
-  it("clicking the Workspaces button shows the switcher", () => {
+  it("the switcher view is shown on boot (the only view the page serves)", () => {
     setup();
-    const nav = ctx.createNavModule({
-      el: {
-        views: Object.fromEntries(ctx.getViewRegistry()
-          .map((e) => [e.name, dom.getElementById(e.meta.viewId)])),
-        navButtons: dom.querySelectorAll("nav.side-nav button"),
-      },
-    });
-    nav.wire();
-    const btn = dom.querySelectorAll("nav.side-nav button")
-      .find((b) => b.dataset.view === "workspaces");
-    btn.click();
     expect(dom.getElementById("workspaces-view").hidden).toBeFalsy();
-    expect(nav.active()).toBe("workspaces");
+    const active = dom.querySelectorAll("nav.side-nav button")
+      .find((b) => b.hasClass("active"));
+    expect(active.dataset.view).toBe("workspaces");
   });
 
   // -- rendering -----------------------------------------------------------
@@ -262,15 +293,19 @@ describe("Workspaces switcher view", () => {
       { method: "GET", url: "/api/workspaces", status: 500,
         body: { error: "registry down" } },
     ]);
+    // Let the boot refreshes (nav onShow + meta refresh) settle first:
+    // they end with setMessage("") and would otherwise clear the error
+    // message this test sets, racing with it.
+    await flush();
     await mod.refresh();
     await flush();
     expect(message().textContent).toContain("registry down");
     expect(message().hasClass("error")).toBeTruthy();
   });
 
-  // -- link-out -----------------------------------------------------------
+  // -- navigation to the workspace UI --------------------------------------
 
-  it("shows a link-out to the server UI on running rows only", async () => {
+  it("shows the open button on running rows only", async () => {
     setup();
     await mod.refresh();
     await flush();
@@ -279,17 +314,27 @@ describe("Workspaces switcher view", () => {
     const beta = list.find((li) => li.dataset.id === "w2");
     const openAlpha = button(alpha, "workspace-row-open");
     const openBeta = button(beta, "workspace-row-open");
-    expect(openAlpha.tagName).toBe("A");
+    // The open action is a same-tab navigation (window.location.assign),
+    // not a new tab: the user lands IN the workspace's UI.
+    expect(openAlpha.tagName).toBe("BUTTON");
     expect(openAlpha.hidden).toBeFalsy();
-    // The fake location has no hostname; the module falls back to the
-    // loopback host.
-    expect(openAlpha.attributes.href).toBe("http://127.0.0.1:8001");
-    expect(openAlpha.attributes.target).toBe("_blank");
-    // A stopped row hides the link-out: there is no UI to get into.
+    // A stopped row hides the open button: there is no UI to get into.
     expect(openBeta.hidden).toBeTruthy();
   });
 
-  it("the link-out carries aria-label and title (icon-only convention)", async () => {
+  it("the open button navigates to the workspace's UI on its port", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    button(alpha, "workspace-row-open").click();
+    // The fake location has no hostname; the module falls back to the
+    // loopback host. The status payload's port wins over the entry's.
+    expect(ctx.window.location.assigned)
+      .toEqual(["http://127.0.0.1:8001"]);
+  });
+
+  it("the open button carries aria-label and title (icon-only convention)", async () => {
     setup();
     await mod.refresh();
     await flush();
@@ -490,6 +535,9 @@ describe("Workspaces switcher view", () => {
 
   it("the form validates required fields and absolute paths client-side", async () => {
     setup();
+    // Let the boot refreshes settle: they end with setMessage("") and
+    // would otherwise race with the validation messages below.
+    await flush();
     mod.openAddForm();
     dom.getElementById("btn-workspace-save").click();
     await flush();
@@ -618,6 +666,9 @@ describe("Workspaces switcher view", () => {
 
   it("the form validates the optional fields' shape client-side", async () => {
     setup();
+    // Let the boot refreshes settle: they end with setMessage("") and
+    // would otherwise race with the validation messages below.
+    await flush();
     mod.openAddForm();
     dom.getElementById("workspace-name").value = "gamma";
     dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
@@ -639,11 +690,38 @@ describe("Workspaces switcher view", () => {
       .toHaveLength(0);
   });
 
+  it("a running row's identity-block click navigates to its UI", async () => {
+    // w1 is the running entry in the default fixture.
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    alpha.querySelector(".workspace-row-meta")
+      .dispatchEvent({ type: "click", preventDefault() {} });
+    expect(ctx.window.location.assigned)
+      .toEqual(["http://127.0.0.1:8001"]);
+  });
+
+  it("a stopped row's identity block is inert", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const beta = rows().find((li) => li.dataset.id === "w2");
+    // w2 is stopped: there is no UI to navigate into, so a click on
+    // the identity block does nothing.
+    beta.querySelector(".workspace-row-meta")
+      .dispatchEvent({ type: "click", preventDefault() {} });
+    expect(ctx.window.location.assigned).toEqual([]);
+  });
+
   it("a failed create surfaces the server's validation message", async () => {
     setup({ extraRoutes: [
       { method: "POST", url: "/api/workspaces", status: 409,
         body: { error: "A workspace named 'gamma' already exists." } },
     ] });
+    // Let the boot refreshes settle: they end with setMessage("") and
+    // would otherwise race with the error message this test checks.
+    await flush();
     mod.openAddForm();
     dom.getElementById("workspace-name").value = "gamma";
     dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";

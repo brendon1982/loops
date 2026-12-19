@@ -13,6 +13,19 @@ const { createShimWindow } = require("./dom-shim.js");
 const STATIC_JS = path.join(__dirname, "..", "static", "js");
 const STATIC_DIR = path.join(__dirname, "..", "static");
 
+// Assembles static/control_plane.html the same way control_plane.py's
+// index render does (same partial markers):
+function assembleControlHtml() {
+  const template = fs.readFileSync(
+    path.join(STATIC_DIR, "control_plane.html"), "utf-8");
+  return template.replace(/<!--\s*partial:\s*([^\s>]+?)\s*-->/g, (match, name) => {
+    if (name.includes("..") || name.includes("/") || name.includes("\\")) {
+      throw new Error("Invalid partial name: " + name);
+    }
+    return fs.readFileSync(path.join(STATIC_DIR, "partials", name), "utf-8");
+  });
+}
+
 // Assembles static/index.html the same way server.py `_render_index` does:
 // each `<!-- partial: NAME -->` marker is replaced with the contents of
 // static/partials/NAME. Tests must see the assembled page, not the skeleton.
@@ -26,7 +39,7 @@ function assembleIndexHtml() {
   });
 }
 
-function loadClientModules() {
+function loadClientModules(files) {
   const context = {
     console,
     // Resolve fetch lazily so installFetch() can swap it after load.
@@ -34,7 +47,9 @@ function loadClientModules() {
     document: null,   // tests install their own fake DOM before booting
     // Minimal fake location so nav.js can sync the active view to the URL
     // hash. Tests can override `hash` before booting to simulate deep links.
-    location: { hash: "" },
+    // `hostname` feeds workspaces.js's URL builder (it falls back to the
+    // loopback host when empty).
+    location: { hash: "", hostname: "" },
     // Minimal fake window: main.js registers a pagehide listener on it to
     // close the event stream. Tests can inspect `window.listeners`.
     window: {
@@ -47,6 +62,13 @@ function loadClientModules() {
       open(url, target) {
         this.opened.push({ url, target });
         return null;
+      },
+      // The switcher navigates via window.location.assign; record the
+      // calls so tests can assert on the navigated URL.
+      location: {
+        hostname: "",
+        assigned: [],
+        assign(url) { this.assigned.push(url); },
       },
     },
     // Tests install their own fake EventSource before booting main.js;
@@ -117,31 +139,50 @@ function loadClientModules() {
   context.marked = vm.runInContext("marked", vendorCtx);
   context.DOMPurify = vm.runInContext("DOMPurify", vendorCtx);
   vm.createContext(context);
-  for (const file of ["api.js", "dom.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
+  // The default is the workspace server's full module set (foot.html),
+  // minus workspaces.js: the switcher is control-plane-only now. Callers
+  // pass an explicit file list to mirror another page's script tags
+  // (e.g. control_foot.html for the control plane's page).
+  const MODULES = files || ["api.js", "dom.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
                       "tool-bubble.js", "log-renderer.js", "nav.js", "events.js",
                       "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
                       "board-feature-dialog.js", "instance-indicator.js",
                       "board.js",
                       "runs.js", "events-view.js", "health-view.js",
-                      "workspaces.js", "settings.js"]) {
+                      "settings.js"];
+  for (const file of MODULES) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
   }
-  vm.runInContext(
-    "Object.assign(__exports, { api, h, renderList, renderListInto, clear, setTemplate, byId, " +
-    "isNode, logClientError, icon, " +
-    "domSetMessage, isAtBottom, scrollBottom, SCROLL_BOTTOM_THRESHOLD, textNode, renderEmpty, makeToggle, setHidden, " +
-    "createConfirmElement, ToolBubbleElement, " +
-    "formatTokens, formatDurationSeconds, formatDate, truncate, metaLine, " +
-    "renderMarkdown, marked, DOMPurify, " +
-    "toolCallHint, toolCallSummary, toolCallDetail, parseUsage, formatUsageText, usageTooltip, " +
-    "buildLogEventNode, logNoteText, logEventLabel, logEventBody, " +
-    "createNavModule, createEventStream, createChatModule, createChatListModule, createChatStreamModule, createWindowListModule, createChatWindowModule, createChatMessagesModule, createChatAttachmentsModule, createChatQueueModule, " +
-    "createBoardModule, createBoardActionMenuModule, createRunsModule, createEventsViewModule, createHealthViewModule, createWorkspacesModule, createSettingsModule, " +
-    "registerView, getViewRegistry, createInstanceIndicatorModule });",
-    context);
+  // Export the top-level symbols the loaded modules actually declare.
+  // The candidate list below covers every module's public surface;
+  // names belonging to modules NOT in this run (e.g. the chat modules
+  // when only the control plane's script set loads) are filtered out by
+  // checking the declaration in the source files, so a partial load
+  // never throws "X is not defined".
+  const CANDIDATES = ["api", "h", "renderList", "renderListInto", "clear", "setTemplate", "byId",
+    "isNode", "logClientError", "icon",
+    "domSetMessage", "isAtBottom", "scrollBottom", "SCROLL_BOTTOM_THRESHOLD", "textNode", "renderEmpty", "makeToggle", "setHidden",
+    "createConfirmElement", "ToolBubbleElement",
+    "formatTokens", "formatDurationSeconds", "formatDate", "truncate", "metaLine",
+    "renderMarkdown", "marked", "DOMPurify",
+    "toolCallHint", "toolCallSummary", "toolCallDetail", "parseUsage", "formatUsageText", "usageTooltip",
+    "buildLogEventNode", "logNoteText", "logEventLabel", "logEventBody",
+    "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatAttachmentsModule", "createChatQueueModule",
+    "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createWorkspacesModule", "createSettingsModule",
+    "registerView", "getViewRegistry", "createInstanceIndicatorModule"];
+  const declared = new Set();
+  const declRe = /^\s*(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/gm;
+  for (const file of MODULES) {
+    const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
+    let m;
+    while ((m = declRe.exec(code)) !== null) declared.add(m[1]);
+  }
+  const present = CANDIDATES.filter((name) => declared.has(name));
+  vm.runInContext("Object.assign(__exports, { " +
+    present.join(", ") + " });", context);
   return Object.assign(context, context.__exports);
 }
 
 module.exports = { loadClientModules, STATIC_JS, STATIC_DIR, assembleIndexHtml,
-  FakeResizeObserver };
+  assembleControlHtml, FakeResizeObserver };

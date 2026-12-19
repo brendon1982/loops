@@ -184,7 +184,9 @@ describe("page load state", () => {
         expect(tag).toContain("hidden");
       }
     }
-    expect(count).toBe(7);
+    // Six views: the workspaces switcher view is control-plane-only
+    // and no longer ships in the workspace UI's index HTML.
+    expect(count).toBe(6);
   });
 });
 
@@ -205,9 +207,10 @@ describe("button cluster styling", () => {
     // The board view contributes three clusters (header system controls,
     // feature dialog header, goal dialog header); the chat view header
     // contributes one (context meter + Delete Chat); the health view
-    // header contributes one (verdict badge + Refresh); the workspaces
-    // view contributes two (header Add button + form buttons).
-    expect(matches.length).toBe(8);
+    // header contributes one (verdict badge + Refresh). The workspaces
+    // view's two clusters are control-plane-only and no longer ship
+    // in the workspace UI's index HTML.
+    expect(matches.length).toBe(6);
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();
   });
 });

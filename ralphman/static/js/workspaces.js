@@ -5,7 +5,9 @@
 // manages it (add / edit / delete / start / stop). Deliberately NOT a
 // board/chats view: each workspace server serves its own full UI, and
 // this screen's whole job is getting the user into the right instance
-// (the link-out button on a running row) or into supervision.
+// (a running row navigates to that workspace's UI on its port) or into
+// supervision. Control-plane only: the workspace server's page does
+// not load this module and its nav has no Workspaces button.
 //
 // Data flow: one refresh fetches /api/workspaces (the registry list)
 // and the per-instance status endpoints together; the list is keyed by
@@ -51,6 +53,16 @@ function createWorkspacesModule(deps) {
     message: byId("workspaces-message"),
   };
 
+  // The navigation seam: window.location is not always available (the
+  // JS test context provides only a window.open recorder), so the
+  // assign goes through a guard the tests can drive.
+  function navigateTo(url) {
+    if (url && typeof window !== "undefined" && window.location
+        && typeof window.location.assign === "function") {
+      window.location.assign(url);
+    }
+  }
+
   // Registry entries and instance statuses, keyed by entry id. The
   // form edits one entry at a time: null = closed, an entry id = edit,
   // the NEW sentinel = create.
@@ -86,9 +98,10 @@ function createWorkspacesModule(deps) {
   }
 
   // One registry entry as a row: the identity block (name, directories,
-  // port, worktree root) and the action cluster (status badge + pid,
-  // link-out, start/stop, edit, delete). Built once per entry id; later
-  // renders call update() to mutate the node in place.
+  // port, worktree root — clickable navigation to a running instance's
+  // UI) and the action cluster (status badge + pid, open, start/stop,
+  // edit, delete). Built once per entry id; later renders call update()
+  // to mutate the node in place.
   function buildRow(entry) {
     const node = h("li", { class: "workspace-row", dataset: { id: entry.id } });
     updateRow(node, entry);
@@ -100,7 +113,7 @@ function createWorkspacesModule(deps) {
     const status = state.statuses[entry.id] || {};
     const running = status.status === "running";
     // The identity block: the name on top, the record fields beneath.
-    const meta = h("div", { class: "workspace-row-meta" },
+    const meta = h("div", { class: "workspace-row-meta"},
       h("div", { class: "workspace-row-name", text: entry.name }),
       h("div", { class: "meta workspace-row-dirs" },
         h("span", { text: "workspace: " + entry.workspace_directory }),
@@ -124,22 +137,12 @@ function createWorkspacesModule(deps) {
         + (running ? "running" : "stopped"),
       text: statusText,
     });
-    // The action cluster: the link-out button (running rows only —
-    // the switcher's whole job is getting into the right instance),
-    // then start/stop, edit, delete. Icon-only buttons carry
-    // title + aria-label; the svg is aria-hidden (icons.js rule).
-    const open = h("a", {
-      class: "workspace-row-open icon-only",
-      hidden: !running,
-      html: icon("arrow-top-right-on-square", { size: "sm" }),
-    });
-    // href/target/rel are real link attributes, not DOM properties.
-    open.setAttribute("href", workspaceServerUrl(entry, status));
-    open.setAttribute("target", "_blank");
-    open.setAttribute("rel", "noopener");
-    open.setAttribute("title", "Open this workspace's UI in a new tab");
-    open.setAttribute("aria-label",
-      "Open " + entry.name + "'s UI in a new tab");
+    // The whole identity block is the primary navigation action on a
+    // running row: clicking it (or the row's explicit open button)
+    // navigates to that workspace's UI on its port. The action cluster
+    // keeps the open button plus start/stop, edit, delete. Icon-only
+    // buttons carry title + aria-label; the svg is aria-hidden
+    // (icons.js rule).
     const startBtn = h("button", {
       type: "button",
       class: "icon-only",
@@ -175,10 +178,26 @@ function createWorkspacesModule(deps) {
     deleteBtn.setAttribute("title",
       "Forget this workspace (its data is kept)");
     deleteBtn.setAttribute("aria-label", "Delete " + entry.name);
+    // The explicit open button: same navigation as clicking the row.
+    const open = h("button", {
+      type: "button",
+      class: "workspace-row-open icon-only",
+      hidden: !running,
+      html: icon("arrow-top-right-on-square", { size: "sm" }),
+      on: { click: () => { openWorkspace(entry, status); } },
+    });
+    open.setAttribute("title", "Open this workspace's UI");
+    open.setAttribute("aria-label", "Open " + entry.name + "'s UI");
+    const actions = h("div", { class: "workspace-row-actions" },
+      badge, open, startBtn, stopBtn, editBtn, deleteBtn);
+    // A running row navigates to its UI when the user clicks anywhere
+    // on the identity block; a stopped row's block is inert.
+    if (running) {
+      meta.addEventListener("click",
+        () => { openWorkspace(entry, status); });
+    }
     node.appendChild(h("div", { class: "workspace-row-content" },
-      meta,
-      h("div", { class: "workspace-row-actions" },
-        badge, open, startBtn, stopBtn, editBtn, deleteBtn)));
+      meta, actions));
   }
 
   // -- data ----------------------------------------------------------------
@@ -406,8 +425,15 @@ function createWorkspacesModule(deps) {
     el.cancel.addEventListener("click", closeForm);
   }
 
+  // Navigation helpers (exposed for tests): the URL builder and the
+  // row/primary-action navigation.
+  function openWorkspace(entry, entryStatus) {
+    navigateTo(workspaceServerUrl(entry, entryStatus));
+  }
+
   return { refresh, wire, openAddForm, openEditForm, closeForm,
-           start, stop, remove, submitForm, state, el };
+           start, stop, remove, submitForm, state, el,
+           workspaceServerUrl, openWorkspace };
 }
 
 // Registration (registry.js): the switcher loads the registry when

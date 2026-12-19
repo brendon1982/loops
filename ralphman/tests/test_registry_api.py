@@ -2,7 +2,8 @@
 """HTTP-level tests for the control plane's workspace registry API.
 
 Covers the full lifecycle through ``/api/workspaces[/<id>]`` on the
-real ``RalphManHandler``: list, create, get, partial update, delete;
+control plane's real handler (``ControlPlaneHandler`` — the registry
+API is control-plane-only): list, create, get, partial update, delete;
 the final-layout fields (dist location, launch command template) set /
 cleared / validated; the drift check endpoints (per-entry and
 registry-wide); plus the validation-to-status mapping (400 for relative
@@ -38,8 +39,8 @@ sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
+import control_plane  # noqa: E402
 import paths  # noqa: E402
-import server  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import PathsTemplateMixin  # noqa: E402
@@ -78,7 +79,7 @@ class RegistryApiTest(PathsTemplateMixin, unittest.TestCase):
         # test's path configuration (fresh temp dir, fresh store) is
         # honoured by the shared server.
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0),
-                                        server.RalphManHandler)
+                                        control_plane.ControlPlaneHandler)
         cls.base = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
         cls.thread = threading.Thread(
             target=cls.httpd.serve_forever,

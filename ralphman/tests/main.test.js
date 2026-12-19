@@ -90,9 +90,6 @@ describe("main.js wiring", () => {
         body: { chats: [{ id: "c1", title: "First" }] } },
       { method: "GET", url: "/api/chats/c1",
         body: { id: "c1", title: "First", messages: [] } },
-      // Boot refreshes every registered view, including the control
-      // plane's switcher list.
-      { method: "GET", url: "/api/workspaces", body: { workspaces: [] } },
       { method: "GET", url: "/api/board/features", body: { features: [] } },
       { method: "GET", url: "/api/scheduler/status",
         body: { running: false, currentCardId: null } },
@@ -148,9 +145,11 @@ describe("main.js wiring", () => {
     // Array.from (not registry.map) so the array is built in this realm:
     // registry.map would use the vm context's Array.prototype.map and
     // return a cross-realm array that deepStrictEqual rejects.
+    // The switcher (workspaces) view is control-plane-only; the
+    // workspace UI registers no workspaces entry.
     const names = Array.from(registry, (e) => e.name).sort();
     expect(names).toEqual(["board", "chat", "events", "health",
-      "logs", "settings", "workspaces"]);
+      "logs", "settings"]);
     for (const entry of registry) {
       expect(typeof entry.factory).toBe("function");
       expect(typeof entry.meta.viewId).toBe("string");
@@ -162,7 +161,6 @@ describe("main.js wiring", () => {
     expect(byName.logs.meta.viewId).toBe("logs-view");
     expect(byName.settings.meta.viewId).toBe("settings-view");
     expect(byName.health.meta.viewId).toBe("health-view");
-    expect(byName.workspaces.meta.viewId).toBe("workspaces-view");
   });
 
   it("registers only the chat module's internal interval, no registration intervals", () => {

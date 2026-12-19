@@ -6,8 +6,10 @@ Moved out of ``server.py`` so that module stays a thin entry point:
 loop-settings helpers defined here) and keeps ``main()`` and the
 shutdown backstops. The handler itself is a pure router — every route
 delegates to a focused module (paths, scheduler_service, board_api,
-sse, chat_api_routes, goals_api, registry.routes, index_render) and
-only static-file assembly and the settings helpers live here.
+sse, chat_api_routes, goals_api, index_render) and only static-file
+assembly and the settings helpers live here. The workspace registry
+(`/api/workspaces*`) is NOT routed here: it belongs to the control
+plane (control_plane.py); registry paths 404 on a workspace server.
 """
 
 from __future__ import annotations
@@ -26,7 +28,6 @@ import goals_api
 import health_api
 import index_render
 import paths
-import registry.routes as registry_routes
 import scheduler_service
 import static_files
 import status_api
@@ -36,22 +37,6 @@ import sse
 #: legitimately carry larger payloads (the chat messages route, which
 #: accepts base64 image attachments) pass an explicit ``max_bytes``.
 MAX_FILE_SIZE = goals_api.MAX_FILE_SIZE
-
-
-def _is_instance_subpath(path: str) -> bool:
-    """Whether a ``/api/workspaces/...`` path targets an instance route.
-
-    The instance-supervision sub-paths (``<id>/start``, ``<id>/stop``,
-    ``<id>/status``) belong to the launch manager's routes and
-    ``<id>/drift`` to the drift check; the plain entry paths belong to
-    the registry CRUD routes.
-    """
-    prefix = "/api/workspaces/"
-    if not path.startswith(prefix):
-        return False
-    remainder = path[len(prefix):]
-    return "/" in remainder and remainder.split("/", 1)[1] in (
-        "start", "stop", "status", "drift")
 
 
 # --------------------------------------------------------------------------
@@ -200,14 +185,9 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return self._send_json(status_api.instance_status(self.server))
         if path == "/api/scheduler/status":
             return self._send_json(scheduler_service.scheduler_status())
-        if path == "/api/workspaces" or path.startswith("/api/workspaces/"):
-            if _is_instance_subpath(path):
-                if path.endswith("/drift"):
-                    return registry_routes.handle_registry_drift_get(
-                        self, path, parsed)
-                return registry_routes.handle_workspace_instance_get(
-                    self, path, parsed)
-            return registry_routes.handle_registry_get(self, path, parsed)
+        # /api/workspaces* is deliberately absent: the registry and
+        # supervision routes belong to the control plane (control_plane.py);
+        # a workspace server answers them with the 404 below.
         if path == "/api/chats" or path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_get(self, path, parsed)
         if path == "/api/runs" or path.startswith("/api/runs/"):
@@ -301,12 +281,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/chats" \
                 or parsed.path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_post(self, parsed.path, parsed)
-        if parsed.path == "/api/workspaces":
-            return registry_routes.handle_registry_post(self, parsed.path,
-                                                        parsed)
-        if _is_instance_subpath(parsed.path):
-            return registry_routes.handle_workspace_instance_post(
-                self, parsed.path, parsed)
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):
@@ -315,9 +289,6 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return board_api.handle_feature_put(self, parsed.path, parsed)
         if parsed.path.startswith("/api/board/cards/"):
             return board_api.handle_board_put(self, parsed.path, parsed)
-        if parsed.path.startswith("/api/workspaces/"):
-            return registry_routes.handle_registry_put(self, parsed.path,
-                                                       parsed)
         return self._send_error_json("Not found", 404)
 
     def do_DELETE(self):
@@ -340,7 +311,4 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return board_api.handle_board_delete(self, parsed.path, parsed)
         if parsed.path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_delete(self, parsed.path, parsed)
-        if parsed.path.startswith("/api/workspaces/"):
-            return registry_routes.handle_registry_delete(self, parsed.path,
-                                                          parsed)
         return self._send_error_json("Not found", 404)

@@ -118,10 +118,32 @@ class ControlPlaneHandler(server_handler.RalphManHandler):
         if not path.startswith("/api/workspaces"):
             return False
         if self.command == "GET":
+            # Per-entry sub-paths route to their dedicated handlers;
+            # ``/drift`` and everything else under the prefix is the
+            # registry-wide drift check / list / get.
+            prefix = "/api/workspaces/"
+            remainder = path[len(prefix):] if path.startswith(prefix) else ""
+            if "/" in remainder:
+                sub = remainder.split("/", 1)[1]
+                if sub == "drift":
+                    registry_routes.handle_registry_drift_get(
+                        self, path, None)
+                    return True
+                if sub == "status":
+                    registry_routes.handle_workspace_instance_get(
+                        self, path, None)
+                    return True
             registry_routes.handle_registry_get(self, path, None)
             return True
         if self.command == "POST":
-            if server_handler._is_instance_subpath(path):
+            # Instance-supervision sub-paths (``<id>/start``,
+            # ``<id>/stop``) belong to the launch manager's routes;
+            # every other path under the prefix is registry CRUD.
+            prefix = "/api/workspaces/"
+            remainder = path[len(prefix):] if path.startswith(prefix) else ""
+            is_instance = "/" in remainder and remainder.split("/", 1)[1] in (
+                "start", "stop")
+            if is_instance:
                 registry_routes.handle_workspace_instance_post(
                     self, path, None)
             else:

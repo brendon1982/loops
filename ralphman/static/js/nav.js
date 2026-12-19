@@ -56,7 +56,6 @@ function createNavModule(deps) {
     logs: "document-text",
     events: "bolt",
     health: "heart",
-    workspaces: "server-stack",
     settings: "cog-6-tooth",
   };
 
