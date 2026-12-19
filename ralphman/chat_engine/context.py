@@ -368,8 +368,12 @@ def build_chat_messages(history: list[dict], settings: dict = None,
             entry["tool_call_id"] = message["tool_call_id"]
         messages.append(entry)
     return messages
-class TurnCancelled(Exception):
-    """Raised inside :func:`run_chat_turn` when the turn is cancelled."""
+# The cancel-context exception lives in :mod:`ralphman.chat_engine.cancel`
+# (extracted so the message builder and the cancel semantics are
+# cohesive modules). Re-exported here so every existing
+# ``from chat_engine.context import TurnCancelled`` call site keeps working.
+from ralphman.chat_engine.cancel import TurnCancelled  # noqa: F401,E402
+
 
 
 #: The tool names that park the turn (watch parking): a call to one of
@@ -425,12 +429,12 @@ def _orphan_tool_calls(history: list[dict]) -> list[dict]:
     The complement of :func:`_dangling_watch_calls` over
     :func:`_dangling_calls`: a dangling call to a tool that never parks
     the turn. A well-formed history never contains one — the batch
-    executor persists a result for every non-watch call — but a
-    cancellation between persisting the announced assistant message and
-    running the batch (a user Stop mid-batch is the deterministic
-    producer) leaves exactly this shape behind. The turn-start guard
-    resolves them before the first model call: an unrepaired orphan
-    makes every later API view malformed.
+    executor persists a result for every non-watch call, and the cancel
+    path persists interruption placeholders for every announced call a
+    cancelled batch never answered. A leak path that still produces
+    this shape (a crash mid-cancel, a lost shutdown generation) is
+    repaired by the turn-start guard before the first model call: an
+    unrepaired orphan makes every later API view malformed.
     """
     return [call for call in _dangling_calls(history)
             if not is_watch_tool((call.get("function") or {}).get("name", ""))]

@@ -107,10 +107,42 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
         # real tool result against the original call_id when the watch
         # fires, then starts the resume turn.
         parked = False
+        # Cancel persistence: the call ids of this batch already
+        # answered by a persisted result. The cancel checks below (the
+        # between-calls check and the in-flight tool's cancel_check)
+        # raise TurnCancelled from arbitrary points; on the way out
+        # every announced call without a result is interrupted — the
+        # cancel path persists a placeholder for each so the stored
+        # transcript never keeps a dangling announcement.
+        executed_ids: set = set()
+
+        def _cancel(exc=None):
+            """Raise TurnCancelled carrying this batch's cancel context.
+
+            ``exc`` is a pre-built exception (e.g. the in-flight
+            cancel's own message) whose cancel context is filled in
+            from this batch; without one, a plain turn-cancelled
+            exception is raised. The ``turn_cancelled`` event is
+            published here exactly as it always was (the loop-top
+            cancel check lived inside this module before the batch
+            executor was extracted): a duplicate event when the
+            in-flight cancel lands while one was already published
+            is a pre-existing property of that path, and the
+            transcript order is unaffected either way.
+            """
+            emit("turn_cancelled", {"chatId": chat_id})
+            if exc is not None:
+                exc.announced = tool_calls
+                exc.executed_ids = set(executed_ids)
+                raise exc
+            raise _TurnCancelled(
+                "Turn cancelled.",
+                announced=tool_calls,
+                executed_ids=executed_ids)
+
         for call in tool_calls:
             if should_cancel():
-                emit("turn_cancelled", {"chatId": chat_id})
-                raise _TurnCancelled("Turn cancelled.")
+                _cancel()
             call_id = call.get("id")
             name = call.get("function", {}).get("name", "")
             # The image payloads for this call's outcome (reset per
@@ -160,15 +192,52 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         blocked_targets.append(
                             str(metadata.get("path") or "") or None)
                 else:
-                    outcome = _execute_tool(
-                        name, arguments,
-                        workspace=workspace, shell=shell,
-                        shell_kind=shell_kind,
-                        timeout=command_timeout,
-                        max_output=max_output,
-                        cancel_check=should_cancel,
-                        **tool_kwargs_fn(call_id),
-                    )
+                    # The in-flight cancel: a tool that observes the
+                    # cancel check (run_command kills its subprocess
+                    # tree) polls it from deep inside execution; the
+                    # check returning True is the signal for the tool
+                    # to kill its subprocess and unwind. The poll
+                    # mirrors ``should_cancel`` exactly, except that
+                    # a True answer additionally raises from the tool's
+                    # frame as the engine's TurnCancelled carrying
+                    # what was announced and what already ran — the
+                    # tool cannot persist the batch's context itself,
+                    # so the exception must ride out through the
+                    # batch's cancel handler.
+                    def _inflight_cancel():
+                        if should_cancel():
+                            _cancel(_TurnCancelled(
+                                "Tool cancelled mid-execution."))
+                        return False
+
+                    try:
+                        outcome = _execute_tool(
+                            name, arguments,
+                            workspace=workspace, shell=shell,
+                            shell_kind=shell_kind,
+                            timeout=command_timeout,
+                            max_output=max_output,
+                            cancel_check=_inflight_cancel,
+                            **tool_kwargs_fn(call_id),
+                        )
+                    except _TurnCancelled:
+                        raise
+                    except Exception:
+                        # The flag may have landed during a tool that
+                        # observes cancellation by raising instead of
+                        # returning False (e.g. ``asyncio.Cancelled
+                        # Error`` under a cooperative shutdown). The
+                        # flag is the only cancel trigger: when it is
+                        # set, convert the tool's unwind into the
+                        # batch's TurnCancelled so the cancel path
+                        # persists the batch context; any other tool
+                        # failure rides out unchanged.
+                        if should_cancel():
+                            _cancel(_TurnCancelled(
+                                "Tool cancelled mid-execution."))
+                        raise
+
+                    result = outcome.result
                     result = outcome.result
                     # The tool's image payloads (currently only
                     # ``read_image`` produces them) ride alongside
@@ -209,6 +278,7 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             # transcript is untouched - only the in-memory API view
             # changes.
             if name == "compact" and not result.startswith("error:"):
+                executed_ids.add(call_id)
                 if images:
                     add_message("tool", result, tool_call_id=call_id,
                                 attachments=images)
@@ -242,6 +312,7 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             # persisted like any other message (watch results are not
             # persisted - see the park branch above).
             if not is_watch_tool(name):
+                executed_ids.add(call_id)
                 if images:
                     add_message("tool", result, tool_call_id=call_id,
                                 attachments=images)

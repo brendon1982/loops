@@ -5,8 +5,15 @@ The former single module ``ralphman/chat_engine.py`` was split into:
 
 * :mod:`ralphman.chat_engine.context` — prompt constants,
   :func:`chat_system_prompt`, :func:`api_key_from_env`,
-  :func:`stripped_tool_call_ids`, :func:`build_chat_messages`,
-  :class:`TurnCancelled`, and the watch/context-resolution helpers;
+  :func:`stripped_tool_call_ids`, :func:`build_chat_messages`, and
+  the watch/context-resolution helpers;
+* :mod:`ralphman.chat_engine.cancel` — :class:`TurnCancelled`, the
+  cancel-context exception carrying the interrupted tool-call ids;
+* :mod:`ralphman.chat_engine.repair` — the turn-start orphan guard.
+* :mod:`ralphman.chat_engine.scope` — the per-turn workspace scope
+  resolution (``scoped_root`` freshness);
+* :mod:`ralphman.chat_engine.watch` — the ``watch_parked`` event
+  payload built from the parked turn's history;
 * :mod:`ralphman.chat_engine.tools_fn` — the per-turn tool-callable
   factories (:func:`_make_chat_rename_fn`, :func:`_make_workspace_scope_fn`,
 :func:`_make_compact_fn`) and

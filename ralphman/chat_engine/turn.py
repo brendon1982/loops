@@ -17,7 +17,6 @@ import json
 import logging
 import os
 import sys
-from pathlib import Path
 
 # The Ralph loop package and the tools registries live in the workspace
 # root (the parent of ralphman/) — three levels up — for the server runs.
@@ -26,19 +25,23 @@ _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
+from .cancel import TurnCancelled
 from .context import (
     CHAT_DUPLICATE_BLOCK_AT,
     CHAT_DUPLICATE_STOP_AT_DEFAULT,
     CHAT_DUPLICATE_WARN_AT,
-    TurnCancelled,
     _dangling_watch_calls,
     api_key_from_env,
     build_chat_messages,
     resolve_chat_context,
 )
-from .repair import repair_orphan_tool_calls
+from .repair import (
+    INTERRUPTED_CALL_RESULT,
+    repair_orphan_tool_calls,
+)
 from .tool_batch import make_batch_executor
-from .tools_fn import (
+from .tools_fn import (  # noqa: F401 - re-exported via this module
+
     _compact_nudge_text,
     _compactable_tool_call_ids,
     _emit_context_usage,
@@ -50,82 +53,14 @@ from shared.context_pressure import NudgeDecision
 
 from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 
+# _resolve_turn_workspace (the per-turn scope resolution) lives in
+# :mod:`ralphman.chat_engine.scope`; re-exported here so the existing
+# ``from chat_engine.turn import _resolve_turn_workspace`` call sites
+# keep working.
+from .scope import _resolve_turn_workspace  # noqa: F401
+from .watch import _watch_parked_payload
+
 logger = logging.getLogger("ralphman.chat_engine.turn")
-
-
-def _watch_parked_payload(chat_id: str, history: list[dict]) -> dict:
-    """The ``watch_parked`` payload: what the parked turn is waiting for.
-
-    Reads the dangling watch call from the persisted history (the same
-    shape :mod:`chat_api_watch`'s pending guard uses) and parses its
-    arguments into structured fields the client can render. Degrades
-    gracefully: an unreadable history or unparseable arguments yield
-    placeholder values — the park itself already happened, and the
-    banner must not lose the event over metadata.
-    """
-    payload = {"chatId": chat_id, "name": "watch", "target": "?",
-               "until": "?"}
-    try:
-        dangling = _dangling_watch_calls(history)
-    except Exception:  # noqa: BLE001 - metadata must never break the park
-        logger.debug("watch-parked inspection failed for chat %s",
-                     chat_id, exc_info=True)
-        return payload
-    if not dangling:
-        return payload
-    call = dangling[0]
-    function = call.get("function") or {}
-    payload["name"] = function.get("name", "watch")
-    try:
-        arguments = json.loads(function.get("arguments") or "{}")
-    except (TypeError, ValueError):
-        arguments = {}
-    if isinstance(arguments, dict):
-        payload["target"] = (arguments.get("goal_id")
-                             or arguments.get("feature_id") or "?")
-        payload["until"] = (arguments.get("until") or "?")
-    return payload
-
-
-def _resolve_turn_workspace(store, chat_id: str, workspace) -> Path:
-    """The turn's effective workspace: the chat's scope when it holds.
-
-    The chat's ``scoped_root`` is re-read through the store at every
-    turn start — the same freshness pattern as the guidance section —
-    so a scope swap takes effect on the NEXT turn without a restart
-    (``set_workspace_scope`` only writes the column; mid-turn tool
-    calls keep the scope this turn resolved with).
-
-    ``NULL`` scope (or no ``get_scoped_root`` seam) keeps ``workspace``
-    exactly as passed — the caller's server default. A non-NULL scope
-    replaces it ONLY while the directory still exists; a stale path
-    degrades gracefully back to the server default, logged at debug.
-
-    The scope is not a sandbox: it moves the roots the file/code tools
-    and ``run_command`` resolve against (requirement 2 — the effective
-    scope flows through the SAME workspace parameter), while board/goal
-    tools resolve their own server-side paths and are unaffected.
-    """
-    path = Path(workspace)
-    getter = getattr(store, "get_scoped_root", None)
-    if getter is None:
-        return path
-    try:
-        scoped_root = getter(chat_id)
-    except Exception:  # noqa: BLE001 - scope read must never break a turn
-        logger.debug("scoped_root read failed for chat %s; using %s",
-                     chat_id, path, exc_info=True)
-        return path
-    if not scoped_root:
-        return path
-    candidate = Path(scoped_root)
-    if candidate.is_dir():
-        return candidate
-    # Settled: staleness stays out of the chat; the debug log records it.
-    logger.debug(
-        "chat %s scope %s no longer exists; falling back to %s",
-        chat_id, scoped_root, path)
-    return path
 
 
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
@@ -163,6 +98,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     at the loop top and between tool calls — a True there stops the
     turn and raises :class:`TurnCancelled` (a ``cancel_check`` callable
     is passed to tool execution too, killing in-flight subprocesses).
+    A cancel that lands mid tool batch persists an interruption
+    placeholder result for every announced call the batch never
+    answered, so the stored transcript stays well-formed the moment
+    the turn ends (the turn-start orphan guard remains the repair net
+    for other leak paths).
 
     Before the first model call the turn-start orphan guard runs
     (:func:`chat_engine.repair.repair_orphan_tool_calls`): dangling
@@ -270,6 +210,34 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         message = store.add_message(chat_id, role, content, **kwargs)
         emit("message", dict(message, chatId=chat_id))
         return message
+
+    def _persist_cancellations(exc) -> None:
+        """Persist interrupted tool results when a turn is stopped.
+
+        The cancel context on :class:`TurnCancelled` names the calls
+        that never got a result (announced but not executed before the
+        cancel landed): each is persisted with the interruption
+        placeholder via ``store.add_message`` — NOT through ``_add`` —
+        so the stored transcript is well-formed the moment the turn
+        ends without emitting extra ``message`` events: the cancel
+        event already told subscribers the turn ended, and the
+        placeholders are bookkeeping for the next turn, not user-
+        visible chat messages (the turn-start repair in
+        :mod:`chat_engine.repair` persists its placeholders the same
+        quiet way). The cancel path itself is the deterministic producer
+        (a user Stop between the announce and the batch); the
+        turn-start orphan guard stays as the repair net for any other
+        leak path. Watch calls are the parking signal and are never
+        touched (``interrupted_ids`` excludes them by design: watch
+        calls in a batch park the turn, which never cancels).
+        """
+        interrupted = getattr(exc, "interrupted_ids", None) or []
+        for call_id in interrupted:
+            store.add_message(chat_id, "tool", INTERRUPTED_CALL_RESULT,
+                              tool_call_id=call_id)
+            logger.info(
+                "chat %s: persisted interruption placeholder for tool "
+                "call %s (turn cancelled mid-batch)", chat_id, call_id)
 
     def _inject_queued() -> int:
         """Deliver one batch of mid-turn queued messages. True if any.
@@ -390,6 +358,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # (warn -> block -> reflect -> stop at the configured threshold).
     while True:
         if should_cancel():
+            # Loop-top cancel: no batch was announced for THIS round;
+            # any danglers belong to an earlier turn and stay with the
+            # turn-start orphan guard.
             emit("turn_cancelled", {"chatId": chat_id})
             raise TurnCancelled("Turn cancelled.")
         # Mid-turn injection boundary: queued messages picked up at the
@@ -439,7 +410,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             # The batch executor (extracted module) runs the whole
             # batch; ``state_box`` carries the compaction list the
             # executor may have refreshed mid-batch.
-            outcome = run_batch(tool_calls)
+            try:
+                outcome = run_batch(tool_calls)
+            except TurnCancelled as exc:
+                # Cancel-path persistence: every announced call the
+                # batch never answered gets a durable interruption
+                # placeholder before the exception leaves the turn.
+                _persist_cancellations(exc)
+                raise
             # The executor may have refreshed the compaction cell
             # mid-batch (a compact call); carry it into the loop's
             # nudge check and any API-view rebuild.
