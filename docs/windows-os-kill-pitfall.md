@@ -82,7 +82,8 @@ lifecycle. A failed open is reported as "unknown/alive", never as
   `ralphman-launch.log`; a launch line with no matching exit line means
   a hard external kill, while a `^C` traceback means a console signal.
   The two signatures are distinct — check which one you have before
-  theorising. (The source-tree `ralphman.cmd`/`ralphman.sh` wrappers
-  were removed once the control plane became the launch path; the
-  control plane writes its own `<instance>-launch.log` in the same
-  evidence format, and `build_dist.py` still emits a dist launcher.)
+  theorising. (The `ralphman.cmd`/`ralphman.sh` wrappers were removed
+  once the control plane became the launch path — first the source-tree
+  ones, then the dist ones `build_dist.py` used to emit; the build now
+  emits no launcher scripts. The control plane writes its own
+  `<instance>-launch.log` in the same evidence format.)
