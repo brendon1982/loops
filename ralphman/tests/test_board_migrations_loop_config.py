@@ -60,7 +60,7 @@ class LoopConfigDropTests(BoardMigrationsTestCase):
 
             schema.migrate(conn)
             self.assertEqual(_user_version(conn), schema.latest_version)
-            self.assertEqual(schema.latest_version, 22)
+            self.assertEqual(schema.latest_version, 23)
             self.assertNotIn("loop_config", _tables(conn))
         finally:
             conn.close()
@@ -79,14 +79,14 @@ class LoopConfigDropTests(BoardMigrationsTestCase):
             conn.execute("PRAGMA user_version = 21")
             schema.migrate(conn)
             self.assertNotIn("loop_config", _tables(conn))
-            self.assertEqual(_user_version(conn), 22)
+            self.assertEqual(_user_version(conn), 23)
         finally:
             conn.close()
 
     def test_fresh_database_never_creates_the_table(self):
         # A fresh database runs every migration from 0: the table is
-        # created by migration 8 and dropped again by 22, so it never
-        # exists on a fully migrated fresh database.
+        # created by migration 8 and dropped again by migration 22,
+        # so it never exists on a fully migrated fresh database.
         schema = board_migrations.BOARD_SCHEMA
         conn = self._connect()
         try:

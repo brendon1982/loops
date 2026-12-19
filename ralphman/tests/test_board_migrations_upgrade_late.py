@@ -33,8 +33,11 @@ from ralphman.migrations.board_schema_migrations import (  # noqa: E402
 
 class BoardSchemaLateTests(BoardMigrationsTestCase):
     def test_step_up_from_version_10(self):
-        """A database at v10 (pre-pipeline) steps up and gains the
-        pipeline tables — with existing card data untouched."""
+        """A database at v10 (pre-pipeline) steps up: the pipeline
+        tables are created mid-migration (migration 11) and dropped
+        again by the retired-pipeline drop (migration 23), so the
+        fully migrated database never carries them — with existing
+        card data untouched."""
         schema = board_migrations.BOARD_SCHEMA
         conn = self._connect()
         try:
@@ -52,38 +55,18 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                 "position, created, updated) "
                 "VALUES ('c1', 'Old card', '', 'todo', 1.0, 1.0, 1.0)")
 
-            # Step up with the full schema: the pipeline migration runs.
-            schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            # Step up partway (through migration 11): the pipeline
+            # tables exist and are usable (a run, a step, an event,
+            # and a proposal round-trip; the proposal status CHECK
+            # rejects unknown statuses).
+            through_eleven = migrations.Schema(
+                "board", schema.migrations[:11])
+            through_eleven.migrate(conn)
+            self.assertEqual(through_eleven.current_version(conn), 11)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
             self.assertIn("goal_proposals", _tables(conn))
-            self.assertEqual(_columns(conn, "pipeline_runs"), [
-                "id", "feature_id", "round", "status", "started",
-                "finished", "outcome"])
-            self.assertEqual(_columns(conn, "pipeline_steps"), [
-                "id", "run_id", "name", "system_prompt", "status",
-                "started", "finished", "tokens", "steps", "error"])
-            self.assertEqual(_columns(conn, "pipeline_events"), [
-                "seq", "run_id", "step_id", "iteration", "kind", "step",
-                "payload", "created"])
-            self.assertEqual(_columns(conn, "goal_proposals"), [
-                "id", "feature_id", "run_id", "title", "body",
-                "rationale", "status", "created", "materialized_card_id"])
-            for index in ("idx_pipeline_runs_feature_id",
-                          "idx_pipeline_steps_run_id",
-                          "idx_pipeline_events_run_id",
-                          "idx_goal_proposals_feature_id",
-                          "idx_goal_proposals_run_id"):
-                self.assertIn(index, _indexes(conn))
-            # The pre-existing card is untouched.
-            row = conn.execute(
-                "SELECT id, title FROM cards WHERE id = 'c1'").fetchone()
-            self.assertEqual(tuple(row), ("c1", "Old card"))
-            # The tables are usable: a run, a step, an event, and a
-            # proposal round-trip; the proposal status CHECK rejects
-            # unknown statuses.
             conn.execute(
                 "INSERT INTO pipeline_runs (feature_id, round, status, "
                 "started) VALUES ('f1', 1, 'running', 1.0)")
@@ -109,6 +92,24 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
                     "INSERT INTO goal_proposals (feature_id, run_id, "
                     "title, status, created) "
                     "VALUES ('f1', ?, 'Bad', 'nope', 1.0)", (run_id,))
+
+            # Step up the rest: the drop migration (23) removes the
+            # tables and their indexes, seeded rows included.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 23)
+            for dead in ("pipeline_runs", "pipeline_steps",
+                         "pipeline_events", "goal_proposals"):
+                self.assertNotIn(dead, _tables(conn))
+            for dead in ("idx_pipeline_runs_feature_id",
+                         "idx_pipeline_steps_run_id",
+                         "idx_pipeline_events_run_id",
+                         "idx_goal_proposals_feature_id",
+                         "idx_goal_proposals_run_id"):
+                self.assertNotIn(dead, _indexes(conn))
+            # The pre-existing card is untouched.
+            row = conn.execute(
+                "SELECT id, title FROM cards WHERE id = 'c1'").fetchone()
+            self.assertEqual(tuple(row), ("c1", "Old card"))
         finally:
             conn.close()
 
@@ -133,7 +134,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the event-queue migration
             # (and the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
@@ -187,7 +188,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the watch migration (and
             # the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
@@ -251,7 +252,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the cancelled-status
             # migration runs (the table rebuild).
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
                 "status", "created", "fired_at", "call_id", "delivered_at"])
@@ -305,7 +306,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the flag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created",
                 "send_to_loop"])
@@ -354,7 +355,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the trigger migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             triggers = [r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'")]
             self.assertIn("cards_require_feature_parent", triggers)
@@ -404,7 +405,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             triggers = [r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'")]
             self.assertIn("cards_require_feature_parent", triggers)

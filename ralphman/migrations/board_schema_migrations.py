@@ -13,9 +13,10 @@ the :mod:`migrations` registry:
   relations table, the ``card_comments`` annotation table, the
   single-row ``loop_config`` table (created by migration 8, dropped
   by migration 22 after the loop prompt collapsed to the ``loopPrompt``
-  setting), the review pipeline tables
+  setting), the retired review pipeline tables
   (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
-  ``goal_proposals``), the durable event queue tables (``events_log``,
+  ``goal_proposals`` — created by migration 11, dropped by
+  migration 23), the durable event queue tables (``events_log``,
   ``event_cursors``), the ``watch_subscriptions`` table, and the
   ``events_log.type`` column plus the ``dead_letter`` table;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
@@ -36,7 +37,8 @@ The DDL is split across sibling modules (no file over 500 lines):
   worktree columns ``branch`` / ``base_sha``);
 * :mod:`ralphman.migrations.board_drop_migrations` — the table drops
   (board migration 22: dropping the ``loop_config`` table after the
-  loop prompt collapsed to the ``loopPrompt`` setting).
+  loop prompt collapsed to the ``loopPrompt`` setting; board migration
+  23: dropping the retired review-pipeline tables).
 
 This module combines both halves into the ``BOARD_SCHEMA`` list and
 re-exports the late module's public names (``UNFILED_FEATURE_TITLE``
@@ -194,6 +196,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _refresh_stale_loop_prompt,
     _board_feature._add_feature_worktree_columns,
     _board_drop._drop_loop_config_table,
+    _board_drop._drop_pipeline_tables,
 ])
 
 migrations.register(BOARD_SCHEMA)

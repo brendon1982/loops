@@ -37,20 +37,23 @@ class BoardSchemaTests(BoardMigrationsTestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             # FTS5 creates shadow tables (card_search_data, _idx, ...);
             # filter them out so the assertion covers user tables only.
             self.assertEqual(
                 [t for t in _tables(conn) if not t.startswith("card_search_")],
                 ["card_comments", "card_history", "card_links",
                  "card_search", "card_tags", "cards", "dead_letter",
-                 "event_cursors", "events_log", "features",
-                 "goal_proposals", "pipeline_events",
-                 "pipeline_runs", "pipeline_steps", "tags",
+                 "event_cursors", "events_log", "features", "tags",
                  "watch_subscriptions"])
             # loop_config was created by migration 8 and dropped by
-            # migration 22; a fresh database never carries it.
+            # migration 22, and the retired pipeline tables were
+            # created by migration 11 and dropped by migration 23; a
+            # fresh database never carries any of them.
             self.assertNotIn("loop_config", _tables(conn))
+            for dead in ("pipeline_runs", "pipeline_steps",
+                         "pipeline_events", "goal_proposals"):
+                self.assertNotIn(dead, _tables(conn))
             self.assertEqual(_columns(conn, "features"), [
                 "id", "title", "description", "status", "position",
                 "needs_attention", "worktree_path",
@@ -76,18 +79,13 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             ])
             self.assertIn("idx_card_history_card_id", _indexes(conn))
             self.assertIn("idx_cards_feature_id", _indexes(conn))
-            self.assertEqual(_columns(conn, "pipeline_runs"), [
-                "id", "feature_id", "round", "status", "started",
-                "finished", "outcome"])
-            self.assertEqual(_columns(conn, "pipeline_steps"), [
-                "id", "run_id", "name", "system_prompt", "status",
-                "started", "finished", "tokens", "steps", "error"])
-            self.assertEqual(_columns(conn, "pipeline_events"), [
-                "seq", "run_id", "step_id", "iteration", "kind", "step",
-                "payload", "created"])
-            self.assertEqual(_columns(conn, "goal_proposals"), [
-                "id", "feature_id", "run_id", "title", "body",
-                "rationale", "status", "created", "materialized_card_id"])
+            # The dropped pipeline tables left no indexes behind.
+            for dead in ("idx_pipeline_runs_feature_id",
+                         "idx_pipeline_steps_run_id",
+                         "idx_pipeline_events_run_id",
+                         "idx_goal_proposals_feature_id",
+                         "idx_goal_proposals_run_id"):
+                self.assertNotIn(dead, _indexes(conn))
             # The durable event row carries the event type in
             # its own column, and the dead-letter table exists.
             self.assertEqual(_columns(conn, "events_log"), [
@@ -100,12 +98,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
                 "status", "created", "fired_at", "call_id", "delivered_at"])
-            for index in ("idx_pipeline_runs_feature_id",
-                          "idx_pipeline_steps_run_id",
-                          "idx_pipeline_events_run_id",
-                          "idx_goal_proposals_feature_id",
-                          "idx_goal_proposals_run_id",
-                          "idx_events_log_created",
+            for index in ("idx_events_log_created",
                           "idx_dead_letter_consumer",
                           "idx_watch_subscriptions_target",
                           "idx_watch_subscriptions_chat_id"):
@@ -126,7 +119,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
         finally:
             conn.close()
@@ -144,7 +137,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the FTS5 migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("card_search", _tables(conn))
             # The FTS table is usable: insert and match a row.
             conn.execute(
@@ -171,7 +164,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the tag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("tags", _tables(conn))
             self.assertIn("card_tags", _tables(conn))
             # card_tags.card_id is deliberately NOT a foreign key.
@@ -201,7 +194,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the link migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("card_links", _tables(conn))
             self.assertEqual(_columns(conn, "card_links"), [
                 "id", "from_id", "to_id", "kind", "created"])
@@ -241,7 +234,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the comment migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("card_comments", _tables(conn))
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created",
@@ -289,7 +282,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             # Step up the rest: the drop migration (22) removes the
             # table, seeded row included.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertNotIn("loop_config", _tables(conn))
         finally:
             conn.close()
@@ -315,7 +308,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the feature migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertIn("features", _tables(conn))
             self.assertEqual(_columns(conn, "features"), [
                 "id", "title", "description", "status", "position",
@@ -374,7 +367,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             # Step up with the full schema: the worktree-columns
             # migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 22)
+            self.assertEqual(schema.current_version(conn), 23)
             self.assertEqual(_columns(conn, "features"), [
                 "id", "title", "description", "status", "position",
                 "needs_attention", "worktree_path",

@@ -9,10 +9,7 @@ now live in
 the later board migrations:
 
 * 9-10: the ``features`` table and ``cards.feature_id``;
-* 11: the review pipeline tables (``pipeline_runs``, ``pipeline_steps``,
-  ``pipeline_events``, ``goal_proposals``) — legacy/unused since the
-  pipeline was removed, but the tables stay so existing databases
-  migrate cleanly;
+* 11: the review pipeline tables (dropped by migration 23);
 * 12: the durable event queue (``events_log`` / ``event_cursors``);
 * 13-16: ``watch_subscriptions`` and its status/delivery columns;
 * 14: ``events_log.type`` and the ``dead_letter`` table;
@@ -182,7 +179,10 @@ def _create_event_queue_tables(conn):
 
 @migrations.migration(11, "create pipeline tables")
 def _create_pipeline_tables(conn):
-    # The review pipeline storage. ``pipeline_runs`` is one
+    # The review pipeline storage. (Retired: the review pipeline was
+    # removed from the system; this migration stays registered for the
+    # step-up history and migration 23 in board_drop_migrations drops
+    # the tables.) ``pipeline_runs`` is one
     # row per pipeline run over a feature (a run executes the whole
     # review pipeline); ``pipeline_steps`` is one row per step within a
     # run, carrying a snapshot of the step config (name + system prompt)
