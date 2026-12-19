@@ -139,8 +139,9 @@ def main():
                         help="Workspace directory to manage "
                              "(default: the directory containing ralphman).")
     parser.add_argument("--instance", default=None,
-                        help="Instance name; suffixes the pid/log/settings "
-                             "files so multiple servers can run side by side.")
+                        help="Instance name; suffixes the chat/board/settings "
+                             "files and server log so multiple servers can run "
+                             "side by side.")
     parser.add_argument("--data-dir", default=None,
                         help="Data directory for pid/log/settings/chat "
                              "files (default: ralphman/data).")

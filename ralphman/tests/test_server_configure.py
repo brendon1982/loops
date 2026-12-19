@@ -133,6 +133,30 @@ class ConfigureTest(unittest.TestCase):
         self.assertIsNone(paths.INSTANCE)
         self.assertEqual(paths.settings_store.path,
                          os.path.join(paths.DATA_DIR, "settings.json"))
+        self.assertEqual(paths.BOARD_DB_FILE,
+                         os.path.join(paths.DATA_DIR, "board.db"))
+
+    def test_goal_db_path_ignores_instance_suffix(self):
+        # Goal databases are deliberately NOT instanced: card IDs are
+        # globally unique, so per-card goal files cannot collide across
+        # instances sharing a data dir.
+        # Import the board package through the ralphman package so its
+        # ``_common`` consults the same ``paths`` copy this test configures.
+        try:
+            from ralphman import board as board_module
+        except ImportError:  # running with ralphman/ itself on sys.path
+            import board as board_module
+        data_dir = os.path.join(self.tmpdir, "data")
+        paths.configure(root=self.tmpdir, instance="beta", data_dir=data_dir)
+        # ``goal_db_path`` resolves DATA_DIR at call time through the
+        # already-imported paths twin, so the configuration above
+        # (bare twin, configured by every other test in this class)
+        # is what it consults.
+        goal_path = board_module.goal_db_path("abc123")
+        self.assertEqual(os.path.basename(goal_path), "goal-abc123.db")
+        self.assertNotIn("beta", os.path.basename(goal_path))
+        self.assertEqual(os.path.dirname(goal_path),
+                         os.path.join(data_dir, "goals"))
 
     def test_instance_suffixes_runtime_files(self):
         paths.configure(root=self.tmpdir, instance="beta",
@@ -140,6 +164,8 @@ class ConfigureTest(unittest.TestCase):
         self.assertEqual(paths.INSTANCE, "beta")
         self.assertEqual(paths.settings_store.path,
                          os.path.join(paths.DATA_DIR, "settings-beta.json"))
+        self.assertEqual(paths.BOARD_DB_FILE,
+                         os.path.join(paths.DATA_DIR, "board-beta.db"))
 
     def test_instances_do_not_share_paths(self):
         paths.configure(root=self.tmpdir, instance="alpha",
@@ -181,6 +207,8 @@ class ConfigureTest(unittest.TestCase):
                          os.path.join(data_dir, "settings-beta.json"))
         self.assertEqual(paths.CHAT_DB_FILE,
                          os.path.join(data_dir, "chats-beta.db"))
+        self.assertEqual(paths.BOARD_DB_FILE,
+                         os.path.join(data_dir, "board-beta.db"))
 
     def test_journal_mode_seam_defaults_to_wal(self):
         # Production default: no journal_mode argument at all. Both the

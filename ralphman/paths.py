@@ -78,6 +78,12 @@ settings_store = None
 # abstraction. Like the other stores it is built lazily (see
 # get_board_store()); configure() only recomputes the path and clears
 # the store so a reconfigured server resolves the new target on demand.
+# Computed with the default (no-instance) suffix so the import-time
+# value matches what configure() would recompute with no arguments.
+# Instancing contract: the board, chat, settings, and server-log files
+# carry the --instance suffix; goal databases (goals/goal-<card_id>.db)
+# deliberately do NOT — card IDs are globally unique, so per-card goal
+# files cannot collide across instances sharing a data dir.
 BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
 board_store = None
 
@@ -390,7 +396,10 @@ def configure(root=None, instance=None, data_dir=None,
     # launcher logs live inside the data dir, so the new target gets a
     # fresh manager on next access (lazy construction).
     launch_manager = None
-    BOARD_DB_FILE = os.path.join(DATA_DIR, "board.db")
+    # The board catalogue carries the instance suffix like the chat,
+    # settings, and server-log files; goal databases stay unsuffixed
+    # (see the BOARD_DB_FILE comment above).
+    BOARD_DB_FILE = os.path.join(DATA_DIR, "board%s.db" % suffix)
     # No board store is built here: get_board_store() constructs it
     # lazily on first use (migrating at that point), so configure()
     # never touches the board database. Clearing the slot drops the
