@@ -108,6 +108,29 @@
   color: var(--muted);
 }
 
+/* The form screen's header: the title is the back affordance and
+   sits at the RIGHT end of the header (the message span, when
+   visible, takes the left). */
+.workspace-form-header {
+  justify-content: flex-end;
+}
+
+/* The title-as-back-affordance: a button carrying the h2, styled to
+   read as a plain title (no button chrome) with a hover hint that it
+   is clickable. The h2 inside keeps its own margins neutral. */
+.workspace-form-title-button {
+  background: none;
+  border: none;
+  padding: 0;
+  filter: none;
+  cursor: pointer;
+}
+
+.workspace-form-title-button:hover .workspace-form-title {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 /* The form title sits above the sections, matching the section
    headings' weight without the settings-section underline. */
 .workspace-form-title {

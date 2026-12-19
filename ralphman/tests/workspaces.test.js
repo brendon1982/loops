@@ -791,6 +791,39 @@ describe("Workspaces switcher view", () => {
     expect(listScreen().hidden).toBeFalsy();
   });
 
+  it("the title is the back affordance and the header places it right", async () => {
+    // The screen title doubles as the back affordance: a button
+    // wrapping the h2 (not a separate Back button), and the header
+    // carries the class that right-aligns it.
+    setup();
+    mod.openAddForm();
+    const back = dom.getElementById("btn-workspace-back");
+    expect(back).toBeTruthy();
+    // The harness's element querySelectorAll does not support tag
+    // selectors; check the child directly instead.
+    expect(back.children.length).toBe(1);
+    expect(back.children[0].tagName).toBe("H2");
+    // The harness DOM has no closest(): walk the parents by hand.
+    const header = back;
+    let node = back;
+    while (node && !(node.hasClass && node.hasClass("panel-header"))) {
+      node = node.parentNode;
+    }
+    expect(node).toBeTruthy();
+    expect(node.hasClass("workspace-form-header")).toBeTruthy();
+    // No standalone "Back" text button remains: the header's only
+    // button is the title-as-back-affordance itself.
+    expect(node.querySelectorAll("button")).toHaveLength(1);
+    expect(node.querySelectorAll("button")[0]).toBe(back);
+  });
+
+  it("Cancel carries the danger treatment", () => {
+    // Cancel discards the form's edits, so it reads as destructive.
+    setup();
+    const cancel = dom.getElementById("btn-workspace-cancel");
+    expect(cancel.classList.contains("danger")).toBeTruthy();
+  });
+
   it("the back affordance closes the form view through cancelForm", async () => {
     const confirm = confirmStub(true);
     setup({ confirm: confirm.fn });

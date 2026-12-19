@@ -23,11 +23,17 @@
        funnels through the unsaved-changes confirmation. -->
   <section id="workspace-form-view" class="view view-single" hidden>
     <div class="panel">
-      <div class="panel-header">
-        <button id="btn-workspace-back" type="button"
-                  title="Back to the workspace list">Back</button>
-        <h2 id="workspace-form-title" class="workspace-form-title">Add workspace</h2>
+      <div class="panel-header workspace-form-header">
         <span id="workspace-form-message" class="message" hidden></span>
+        <!-- The screen title IS the back affordance (click to return
+             to the list, routed through the unsaved-changes confirm):
+             a plain h2 would read as a label, so it is a button
+             styled to look like a title. -->
+        <button id="btn-workspace-back" type="button"
+                  class="workspace-form-title-button"
+                  title="Back to the workspace list">
+          <h2 id="workspace-form-title" class="workspace-form-title">Add workspace</h2>
+        </button>
       </div>
       <form id="workspace-form" class="workspace-form settings-form" hidden>
         <!-- Edit mode only: the supervision-impact reminder the module
@@ -72,7 +78,10 @@
         </section>
         <div class="btn-cluster workspace-form-actions">
           <button id="btn-workspace-save" type="submit">Add</button>
-          <button id="btn-workspace-cancel" type="button">Cancel</button>
+          <!-- Cancel discards the form's edits, so it carries the
+               danger treatment like every other destructive action. -->
+          <button id="btn-workspace-cancel" type="button"
+                  class="danger">Cancel</button>
         </div>
       </form>
     </div>
