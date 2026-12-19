@@ -15,6 +15,10 @@
 // Destructive actions (delete, stop) confirm through the in-app
 // confirmation dialogue first. The control plane's refusal to delete a
 // workspace whose instance is running (409) is surfaced verbatim.
+//
+// Screens: the add/edit form is its OWN screen (#workspace-form-view,
+// a sibling section) that replaces the list screen while open, so the
+// list never shifts; openForm/closeForm toggle the two containers.
 
 // The status the rows show before the fetch lands (or after a failed
 // one): "unknown" renders with the neutral badge class.
@@ -38,7 +42,10 @@ function createWorkspacesModule(deps) {
   // map from main.js.
   const el = {
     list: byId("workspaces-list"),
+    listScreen: byId("workspaces-list-screen"),
+    formView: byId("workspace-form-view"),
     add: byId("btn-add-workspace"),
+    back: byId("btn-workspace-back"),
     form: byId("workspace-form"),
     formTitle: byId("workspace-form-title"),
     formContext: byId("workspace-form-context"),
@@ -52,6 +59,7 @@ function createWorkspacesModule(deps) {
     save: byId("btn-workspace-save"),
     cancel: byId("btn-workspace-cancel"),
     message: byId("workspaces-message"),
+    formMessage: byId("workspace-form-message"),
   };
 
   // The add form's suggested defaults: the first port to scan when no
@@ -132,11 +140,17 @@ function createWorkspacesModule(deps) {
     formSnapshot: null,
   };
 
+  // The visible message span: the form screen carries its own header
+  // message area, so validation/action messages surface there while
+  // the form is open and in the list panel otherwise.
+  function activeMessageSpan() {
+    return el.formView && !el.formView.hidden
+      ? el.formMessage : el.message;
+  }
+
   function setMessage(text, isError) {
-    domSetMessage(el.message, text, isError ? "error" : undefined);
-    // Surface validation/action messages even when the form covers the
-    // header message area.
-    if (text) el.form.hidden = false;
+    domSetMessage(activeMessageSpan(), text,
+      isError ? "error" : undefined);
   }
 
   // -- rendering ---------------------------------------------------------
@@ -360,6 +374,10 @@ function createWorkspacesModule(deps) {
 
     function openForm(mode, entry) {
     state.form = mode;
+    // The form is its own screen: it replaces the list screen while
+    // open, so the list neither shifts nor reflows underneath it.
+    el.formView.hidden = false;
+    if (el.listScreen) el.listScreen.hidden = true;
     el.form.hidden = false;
     // The snapshot is the modified-marker baseline: a field is marked
     // when its value differs from this snapshot (edit: the entry being
@@ -485,6 +503,10 @@ function createWorkspacesModule(deps) {
   function closeForm(message) {
     state.form = null;
     el.form.hidden = true;
+    // Back to the list screen; the message (e.g. the add success
+    // line) belongs to the list panel's header.
+    el.formView.hidden = true;
+    if (el.listScreen) el.listScreen.hidden = false;
     setMessage(message || "");
   }
 
@@ -591,6 +613,11 @@ function createWorkspacesModule(deps) {
       submitForm();
     });
     el.cancel.addEventListener("click", () => { cancelForm(); });
+    // The back affordance funnels through the same unsaved-changes
+    // confirmation as Cancel.
+    if (el.back) {
+      el.back.addEventListener("click", () => { cancelForm(); });
+    }
     // Escape closes the form only when there are no unsaved changes;
     // with changes pending the user must go through Cancel (which
     // confirms before discarding). Registered on the form so a stray

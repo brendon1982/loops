@@ -158,6 +158,24 @@ describe("Workspaces switcher view", () => {
     return dom.getElementById("workspaces-message");
   }
 
+  // The message span of the screen currently visible: the form screen
+  // carries its own header message area, so messages set while the
+  // form is open surface there instead.
+  function visibleMessage() {
+    const formView = dom.getElementById("workspace-form-view");
+    return formView && !formView.hidden
+      ? dom.getElementById("workspace-form-message") : message();
+  }
+
+  // The list screen container: hidden while the form screen is up.
+  function listScreen() {
+    return dom.getElementById("workspaces-list-screen");
+  }
+
+  function formView() {
+    return dom.getElementById("workspace-form-view");
+  }
+
   // The confirm dialogue's answer, recorded by the deps' confirm fn.
   // setup() wires opts.confirm into the deps it captures; a test that
   // declares confirmStub passes its fn as opts.confirm.
@@ -529,6 +547,10 @@ describe("Workspaces switcher view", () => {
     dom.getElementById("btn-add-workspace").click();
     const form = dom.getElementById("workspace-form");
     expect(form.hidden).toBeFalsy();
+    // The form is its own screen: it replaces the list screen while
+    // open, so the list neither shifts nor reflows underneath it.
+    expect(formView().hidden).toBeFalsy();
+    expect(listScreen().hidden).toBeTruthy();
     expect(dom.getElementById("workspace-form-title").textContent)
       .toBe("Add workspace");
     expect(dom.getElementById("workspace-name").value).toBe("");
@@ -554,8 +576,11 @@ describe("Workspaces switcher view", () => {
     // Declared optionals are carried through on create.
     expect(sent.dist_dir).toBe("C:\\dist\\gamma");
     expect(sent.launch_command).toBe("python server.py --port 8003");
-    // The form closes after a successful submit.
+    // The form closes after a successful submit and the list screen
+    // is back; the success confirmation shows on the list screen.
     expect(form.hidden).toBeTruthy();
+    expect(formView().hidden).toBeTruthy();
+    expect(listScreen().hidden).toBeFalsy();
     // A success confirmation names the new workspace in the message
     // area, without the error styling.
     expect(message().textContent).toContain("gamma");
@@ -592,6 +617,87 @@ describe("Workspaces switcher view", () => {
       expect(hint).toBeTruthy();
       expect(hint.textContent).toContain(phrase);
     }
+  });
+
+  it("every field carries a concrete example line in the hint-example class", async () => {
+    setup();
+    await flush();
+    mod.openAddForm();
+    // Each field hint is followed by a <small class="hint-example">
+    // carrying a concrete, realistic value (Windows-style paths
+    // consistent with the rest of the system), so users see what a
+    // good value looks like, not just what the field means.
+    const exampleFor = {
+      "workspace-name": "Research Bot",
+      "workspace-directory": "C:\\systems\\research",
+      "workspace-data-dir": "C:\\systems\\research-data",
+      "workspace-worktree-root": "C:\\systems\\research-worktrees",
+      "workspace-dist-dir": "C:\\systems\\research-dist",
+      "workspace-port": "8001",
+      "workspace-launch-command":
+        "python server.py --data-dir C:\\systems\\research-data",
+    };
+    for (const [inputId, example] of Object.entries(exampleFor)) {
+      const input = dom.getElementById(inputId);
+      expect(input).toBeTruthy();
+      // The example is the <small class="hint-example"> immediately
+      // after the field's prose hint in the settings-section grid.
+      let hint = null;
+      const sibs = [...input.parentNode.children];
+      for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
+        if (hint) break;
+        if (sib.hasClass("hint")) hint = sib;
+      }
+      expect(hint).toBeTruthy();
+      // .children filters the whitespace text nodes the harness DOM
+      // emits, so the next element sibling is the example line.
+      const hintSibs = [...hint.parentNode.children];
+      const next = hintSibs[hintSibs.indexOf(hint) + 1];
+      expect(next).toBeTruthy();
+      expect(next.hasClass("hint-example")).toBe(true);
+      expect(next.hasClass("hint")).toBe(false);
+      expect(next.textContent).toContain(example);
+    }
+  });
+
+  it("example lines are styled distinctly from the prose hints by workspace.css", () => {
+    // The JS harness does not load CSS; assert the stylesheet gives
+    // .hint-example a distinct treatment (muted monospace) so
+    // examples read as examples, not instructions, and that the
+    // modified-marker suffix still targets only the prose .hint.
+    const css = fs.readFileSync(
+      path.join(STATIC_DIR, "css", "workspace.css"), "utf-8");
+    const exampleBlock = css.match(/\.workspace-form \.hint-example\s*\{[^}]*\}/);
+    expect(exampleBlock).toBeTruthy();
+    expect(exampleBlock[0]).toContain("monospace");
+    expect(exampleBlock[0]).toContain("var(--muted)");
+    // The modified suffix rule targets .hint, not .hint-example, so
+    // the two lines coexist on a modified field.
+    expect(css).toContain(".workspace-form .modified + .hint::after");
+  });
+
+  it("edit mode marks a field as modified while its example line stays in place", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const name = dom.getElementById("workspace-name");
+    // Walk the grid's element children (.children skips the
+    // whitespace text nodes the harness DOM emits): prose hint
+    // first, then the example line.
+    const nameSibs = [...name.parentNode.children];
+    const hint = nameSibs[nameSibs.indexOf(name) + 1];
+    expect(hint.hasClass("hint")).toBe(true);
+    const example = nameSibs[nameSibs.indexOf(hint) + 1];
+    expect(example.hasClass("hint-example")).toBe(true);
+    // Marking the input with the modified class (a value differing
+    // from the entry's "alpha") does not touch the example line: it
+    // keeps its class and text.
+    name.value = "gamma";
+    name.dispatchEvent({ type: "input" });
+    expect(name.hasClass("modified")).toBe(true);
+    expect(example.hasClass("hint-example")).toBe(true);
+    expect(example.hasClass("modified")).toBe(false);
   });
 
   it("add mode suggests a data dir and free port for empty fields", async () => {
@@ -649,12 +755,12 @@ describe("Workspaces switcher view", () => {
     mod.openAddForm();
     dom.getElementById("btn-workspace-save").click();
     await flush();
-    expect(message().textContent).toContain("Name");
+    expect(visibleMessage().textContent).toContain("Name");
     dom.getElementById("workspace-name").value = "gamma";
     dom.getElementById("workspace-directory").value = "relative/dir";
     dom.getElementById("btn-workspace-save").click();
     await flush();
-    expect(message().textContent).toContain("absolute path");
+    expect(visibleMessage().textContent).toContain("absolute path");
     expect(fetchMock.calls
       .filter((c) => c.method === "POST" && c.url === "/api/workspaces"))
       .toHaveLength(0);
@@ -666,6 +772,72 @@ describe("Workspaces switcher view", () => {
     dom.getElementById("btn-workspace-cancel").click();
     expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
     expect(fetchMock.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("opening the form hides the list screen and closing it restores the list", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    // The list screen is the only screen on boot.
+    expect(listScreen().hidden).toBeFalsy();
+    expect(formView().hidden).toBeTruthy();
+    mod.openAddForm();
+    // Opening the form swaps the screens: the list is not merely
+    // pushed down — it is hidden while the form screen is up.
+    expect(formView().hidden).toBeFalsy();
+    expect(listScreen().hidden).toBeTruthy();
+    mod.closeForm();
+    expect(formView().hidden).toBeTruthy();
+    expect(listScreen().hidden).toBeFalsy();
+  });
+
+  it("the back affordance closes the form view through cancelForm", async () => {
+    const confirm = confirmStub(true);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    // Clean form: no confirmation, straight back to the list screen.
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("btn-workspace-back").click();
+    await flush(); await flush();
+    expect(confirm.calls).toHaveLength(0);
+    expect(formView().hidden).toBeTruthy();
+    expect(listScreen().hidden).toBeFalsy();
+    // Dirty form: the back affordance funnels through the same
+    // unsaved-changes confirmation as Cancel.
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    dom.getElementById("btn-workspace-back").click();
+    await flush(); await flush();
+    expect(confirm.calls).toHaveLength(1);
+    expect(confirm.calls[0].toLowerCase()).toContain("unsaved");
+    expect(formView().hidden).toBeTruthy();
+    expect(listScreen().hidden).toBeFalsy();
+    // A declined discard keeps the form screen up.
+    const declined = confirmStub(false);
+    setup({ confirm: declined.fn });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    dom.getElementById("btn-workspace-back").click();
+    await flush(); await flush();
+    expect(formView().hidden).toBeFalsy();
+    expect(listScreen().hidden).toBeTruthy();
+  });
+
+  it("validation messages surface on the form screen while it is open", async () => {
+    setup();
+    await flush();
+    mod.openAddForm();
+    dom.getElementById("btn-workspace-save").click();
+    await flush();
+    // The message lands in the form screen's own header area, not in
+    // the hidden list panel's span.
+    expect(visibleMessage().textContent).toContain("Name");
+    expect(visibleMessage()).toBe(
+      dom.getElementById("workspace-form-message"));
+    expect(message().textContent).toBe("");
   });
 
   it("edit pre-fills the form and submits a partial update payload", async () => {
@@ -786,14 +958,14 @@ describe("Workspaces switcher view", () => {
     dom.getElementById("workspace-dist-dir").value = "relative/dist";
     dom.getElementById("btn-workspace-save").click();
     await flush();
-    expect(message().textContent).toContain("Dist directory");
-    expect(message().textContent).toContain("absolute path");
+    expect(visibleMessage().textContent).toContain("Dist directory");
+    expect(visibleMessage().textContent).toContain("absolute path");
     dom.getElementById("workspace-dist-dir").value = "C:\\dist\\gamma";
     dom.getElementById("workspace-launch-command")
       .value = 'python "server.py"';
     dom.getElementById("btn-workspace-save").click();
     await flush();
-    expect(message().textContent).toContain("double-quote");
+    expect(visibleMessage().textContent).toContain("double-quote");
     expect(fetchMock.calls
       .filter((c) => c.method === "POST" && c.url === "/api/workspaces"))
       .toHaveLength(0);
@@ -838,7 +1010,7 @@ describe("Workspaces switcher view", () => {
     dom.getElementById("workspace-port").value = "8003";
     dom.getElementById("btn-workspace-save").click();
     await flush(); await flush();
-    expect(message().textContent).toContain("already exists");
+    expect(visibleMessage().textContent).toContain("already exists");
     // The form stays open so the user can correct the entry.
     expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
   });
@@ -1056,6 +1228,9 @@ describe("Workspaces switcher view", () => {
     expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
     expect(fetchMock.calls.filter((c) => c.method === "PUT"))
       .toHaveLength(0);
+    // Closing the form restores the list screen.
+    expect(formView().hidden).toBeTruthy();
+    expect(listScreen().hidden).toBeFalsy();
   });
 
   it("Cancel keeps the form open when the discard is declined", async () => {
@@ -1069,6 +1244,9 @@ describe("Workspaces switcher view", () => {
     await flush(); await flush();
     expect(confirm.calls).toHaveLength(1);
     expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
+    // The declined discard keeps the form screen up, list hidden.
+    expect(formView().hidden).toBeFalsy();
+    expect(listScreen().hidden).toBeTruthy();
   });
 
   it("Cancel with no unsaved changes closes without confirming", async () => {
