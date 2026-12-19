@@ -79,13 +79,14 @@ attempted (decision 8).
 
 A design discussion settled the sequence for prompt-knowledge
 architecture work. Three pieces. **Two have landed** (B and C, the
-skills mechanism feature); **A remains open/parked** — it is
-orthogonal to skills and was not absorbed by that feature.
+skills mechanism feature); **A is scheduled** — it is orthogonal to
+skills and was not absorbed by that feature.
 
-### A. Prompt consolidation cleanup (independent — STILL OPEN / PARKED)
+### A. Prompt consolidation cleanup (independent — SCHEDULED 2026-12-19)
 
-Not built and not blocked by anything: the loop-prompt collapse and
-the pipeline-tables drop below are still open work. They were
+Scheduled as a board feature (draft → to be started) after the
+follow-up sequence was reviewed: the loop-prompt collapse and
+the pipeline-tables drop are drafted as its two goals. They were
 considered as an intermediary step before the skills mechanism, but
 the user decision went **straight to skills** — no stopgap was built,
 and nothing in this piece was absorbed by the skills feature.
@@ -183,6 +184,8 @@ body read on demand; resources deeper). Agreed properties:
 
 - **A** has no dependencies on Phase 6 and no design surface; it can
   land any time after the current work, in parallel if desired.
+  (Scheduled as a board feature on 2026-12-19; first in the
+  follow-up sequence.)
 - **B** is cheap and immediately valuable, but its parked content
   needs somewhere to live until C exists — do it after Phase 6.
   (Landed: the trim rode on the skills feature, right after C's
@@ -232,7 +235,7 @@ body read on demand; resources deeper). Agreed properties:
   cut from stale master. This is a practice we follow, not a platform
   mechanism. (Verified 2026-12-19: `card_links` references cards only.)
 
-## Future enhancement: feature-level depends_on with shared worktrees
+## Feature-level depends_on with shared worktrees (SCHEDULED 2026-12-19)
 
 Once the current work has landed, a coherent enhancement would be to
 introduce `depends_on` **between features** and upgrade the scheduler
@@ -243,8 +246,12 @@ holding the dependent feature in draft until the predecessor merges.
 With feature-level links and a shared worktree, the dependent feature's
 goals would commit to the *same* branch as the predecessor, so there is
 no stale-base problem to begin with and the merge happens once for the
-whole chain. This is **not built** — it is recorded here so the idea is
-not lost. (User decision, 2026-12-19.)
+whole chain. Originally recorded as an idea only (user decision,
+2026-12-19); now **scheduled as a board feature** with three goals
+(schema + link operations, scheduler/coordinator gating + shared
+worktree, prompt/skill/tool-spec updates). The landing must update
+the manual-gate standing rule above — until it merges, the manual
+gate remains the practice.
 
 ## Phase 7 — Control-plane extraction (done)
 
@@ -385,10 +392,12 @@ holds. Retained concepts for a later "full distribution" phase:
 
 ## Open items / future exploration
 
-- **Merge-chat ergonomics**: trial the existing chat agent with the
-  scope-swap tool before designing merge triggers (ask-agent option vs.
-  an owning chat that creates goals, watches, reviews, then merges).
-  May add a goal; should not change the architecture.
+- **Merge-chat ergonomics — RESOLVED (2026-12-19)**: the user trialed
+  the chat-driven flow directly (scope-swap into the worktree, review
+  and merge through chat) and is satisfied with it — no merge-trigger
+  design, no owning-chat mechanism, no architecture change needed.
+  The exploration is closed; the chat-driven path is the working
+  practice.
 - **Merge-agent access pattern**: the merge happens in the main
   checkout (`git merge` runs there); the agent needs both directories
   in one session. The scope swap moves cwd naturally; no sandboxing.

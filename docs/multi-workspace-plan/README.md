@@ -15,7 +15,7 @@ writer per data dir).
 | `00-status.md` | Current state: the live operating model, per-phase completion state, verified setup, operational gotchas | **Always first.** Start here. |
 | `01-decisions.md` | Settled vocabulary + the 10 design decisions | Before proposing changes to the design — decisions are settled; don't relitigate them. |
 | `02-history.md` | Phase 0/1/2/3-pre detail: exercises, findings, validation records | Only for historical context — these phases are DONE. |
-| `03-future-phases.md` | Every phase's design record (5, 6, 7, superseded 3/4), the **standing UI scoping contract**, open items, manual steps, and the follow-up record (skills mechanism **landed**; prompt consolidation still parked) | When changing the control plane, a workspace server, or the shared client modules — the UI scoping contract is standing text. |
+| `03-future-phases.md` | Every phase's design record (5, 6, 7, superseded 3/4), the **standing UI scoping contract**, open items, manual steps, and the follow-up record (skills mechanism **landed**; prompt consolidation, feature-level depends_on, and skills config **scheduled as board features**; merge-chat exploration **resolved**) | When changing the control plane, a workspace server, or the shared client modules — the UI scoping contract is standing text. |
 | `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
 | `05-phase6-validation.md` | Phase 6 end-to-end validation record (scope swap behavior, evidence) | When you need proof of the scope-swap behavior. |
 | `06-data-relocation.md` | Data-dir relocation procedure + `tools/relocate_data.py` (dry-run, copy-verify-remove, rollback, DR notes, validation evidence) | Before moving the data dir, or when changing anything path-derivation related. |
@@ -62,8 +62,10 @@ detailed in `03-future-phases.md`.
   - The **follow-up sequence**: the board-note slim and the skills
     mechanism **landed** (skills went in directly — no intermediary
     stopgap, per user decision; record in `09-skills-validation.md`).
-    Loop-prompt consolidation + pipeline-tables drop remains
-    **parked** (orthogonal to skills, not absorbed by them).
+    The remaining follow-ups are **scheduled as board features**
+    (2026-12-19): prompt consolidation (loop-prompt collapse +
+    pipeline-tables drop), feature-level `depends_on` with shared
+    worktrees, and skills enable/disable configuration.
   - **Per-run run identity** in goal events **landed** (was a draft
     card): a per-run `run_id` on events + iterations, generated in the
     loop engine and persisted by the sink, with a historical backfill
@@ -71,6 +73,10 @@ detailed in `03-future-phases.md`.
     grouping by `(run_id, iteration)`, and run_id-suffixed `.ralph`
     export folders — so retries no longer overwrite prior runs. Not part
     of the numbered plan. (Commit `229cb81`.)
-  - **Merge-chat ergonomics exploration**, user-driven.
-  - Feature-level `depends_on` with a shared worktree — recorded as an
-    idea, not built.
+  - **Merge-chat ergonomics — resolved** (2026-12-19): the user
+    trialed the chat-driven merge flow directly (scope-swap into the
+    worktree, review and merge through chat) and is satisfied with it;
+    no merge-trigger design or architecture change needed.
+  - Feature-level `depends_on` with a shared worktree — **scheduled as
+    a board feature** (was recorded as an idea only; see
+    `03-future-phases.md`).
