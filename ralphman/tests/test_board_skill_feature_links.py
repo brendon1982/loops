@@ -57,6 +57,18 @@ class SkillFeatureLinkClaimsTest(unittest.TestCase):
         self.assertIn("ADOPTS", text)
         self.assertIn("merges once", text)
 
+    def test_skill_states_the_linked_group_composition_recipe(self):
+        # The linked path must be documented as collapsing the
+        # orchestrator's job: create both, link, watch the dependent,
+        # merge the group once. The manual gate must stay framed as
+        # the unlinked fallback only.
+        text = _read_skill()
+        self.assertIn("the short composition recipe", text)
+        self.assertIn("feature_watch` the DEPENDENT feature", text)
+        self.assertIn("merge choreography once for the whole", text)
+        self.assertIn("manual gate exists ONLY for dependencies you",
+                      text)
+
     def test_skill_keeps_the_manual_gate_as_fallback(self):
         # The manual gate survives as the fallback for UNLINKED
         # features — it must be framed as the fallback, not the
