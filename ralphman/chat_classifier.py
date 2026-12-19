@@ -94,21 +94,45 @@ def build_classify_messages(history: list[dict],
     """Build the one-shot classifier message list from stored history.
 
     Reuses ``chat_engine.build_chat_messages`` (system prompt first) on a
-    trimmed history: at most :data:`MAX_CLASSIFY_MESSAGES` messages, each
-    content capped, with the title instruction appended as the final user
-    message.
+    trimmed history, with the title instruction appended as the final
+    user message.
+
+    Trim rules:
+
+    * Messages with ``role == "tool"`` are dropped. The classifier
+      runs with ``tools=[]`` on a small input; raw tool output is not a
+      title signal, and a tool message whose matching assistant
+      ``tool_calls`` entry is not carried along would be an orphan the
+      well-formedness validator (and strict OpenAI-compatible
+      endpoints) reject.
+    * Assistant messages whose trimmed content is empty are dropped:
+      with no ``tool_calls`` carried through, an empty assistant
+      message has no title signal and is malformed-adjacent.
+    * The remaining messages are capped at :data:`MAX_CLASSIFY_MESSAGES`
+      *surviving* messages (a dropped tool or empty assistant message
+      does not consume a slot), each content capped at
+      :data:`MAX_CLASSIFY_CONTENT_CHARS` characters.
     """
     import chat_engine
 
     trimmed = []
-    for message in history[:MAX_CLASSIFY_MESSAGES]:
+    for message in history:
+        if message.get("role") == "tool":
+            continue
         content = message.get("content") or ""
         if len(content) > MAX_CLASSIFY_CONTENT_CHARS:
             content = content[:MAX_CLASSIFY_CONTENT_CHARS]
+        if message.get("role") == "assistant" and not content:
+            # No title signal and, without tool_calls, no well-formed
+            # companion either: drop it.
+            continue
         trimmed.append({"role": message["role"], "content": content})
+        if len(trimmed) >= MAX_CLASSIFY_MESSAGES:
+            break
     messages = chat_engine.build_chat_messages(trimmed, settings)
     messages.append({"role": "user", "content": CLASSIFY_PROMPT})
     return messages
+
 
 
 def clean_title(raw: str) -> str:
