@@ -224,7 +224,9 @@ class LaunchManager:
         after the grace period. A no-op when the instance is not
         running. ``server.py`` treats SIGTERM (POSIX) and Ctrl-C as
         clean shutdowns, so the graceful request is the clean-shutdown
-        signal on both platforms.
+        signal on both platforms. Once the process is gone the exit
+        line is appended to the launcher log, completing the
+        launch/exit evidence pair.
         """
         with self._lock:
             proc = self._running_proc(entry["id"])
@@ -234,6 +236,7 @@ class LaunchManager:
             pid = proc.pid
             self._write_stop_log(entry, pid)
             self._graceful_stop(proc, pid, grace_seconds)
+            self.write_exit_log(entry, getattr(proc, "returncode", None))
             self._procs.pop(entry["id"], None)
         return self.status(entry)
 

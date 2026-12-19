@@ -65,21 +65,26 @@ class FakeProc:
     the manager's graceful-stop loop relies on.
     """
 
-    def __init__(self, pid=4242, alive=True, exit_on_terminate=False):
+    def __init__(self, pid=4242, alive=True, exit_on_terminate=False,
+                 exit_code=0):
         self.pid = pid
         self.alive = alive
         self.exit_on_terminate = exit_on_terminate
         self.terminate_calls = 0
         self.kill_calls = 0
+        self.returncode = None
+        self._exit_code = exit_code
 
     def terminate(self):
         self.terminate_calls += 1
         if self.exit_on_terminate:
             self.alive = False
+            self.returncode = self._exit_code
 
     def kill(self):
         self.kill_calls += 1
         self.alive = False
+        self.returncode = self._exit_code
 
     def poll(self):
         return None if self.alive else 0
@@ -88,7 +93,9 @@ class FakeProc:
         import subprocess
         if self.alive:
             raise subprocess.TimeoutExpired(cmd="fake", timeout=timeout)
-        return 0
+        if self.returncode is None:
+            self.returncode = self._exit_code
+        return self.returncode
 
 
 class LaunchManagerTest(unittest.TestCase):
@@ -313,6 +320,21 @@ class LaunchManagerTest(unittest.TestCase):
         with open(log_path, encoding="utf-8") as fh:
             content = fh.read()
         self.assertIn("stop requested (pid=4242)", content)
+        # The exit line completes the launch/exit evidence pair.
+        self.assertIn("server exited with code 0", content)
+
+    def test_launcher_log_exit_line_records_kill_fallback_code(self):
+        # When the graceful request is ignored and the fallback kill
+        # fires, the exit line still lands — with whatever return code
+        # the process actually carries.
+        self._spawn()
+        self.manager.launch(ENTRY)
+        self.manager.stop(ENTRY, grace_seconds=5.0)
+        log_path = os.path.join(self.tmpdir, "alpha-launch.log")
+        with open(log_path, encoding="utf-8") as fh:
+            content = fh.read()
+        self.assertIn("stop requested (pid=4242)", content)
+        self.assertIn("server exited with code", content)
 
     def test_launcher_log_lands_in_control_plane_data_dir(self):
         self._spawn()
