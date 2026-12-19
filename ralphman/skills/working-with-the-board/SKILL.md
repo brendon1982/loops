@@ -49,7 +49,7 @@ into todo at once instead of promoting each goal as its predecessor
 finishes. At the feature level, a `depends_on` link gates the whole
 feature: the scheduler skips the dependent feature's goals until the
 predecessor feature completes. Linked features also share one
-worktree/branch and merge once (see Worktrees and merging below), so
+worktree/branch and merges once (see Worktrees and merging below), so
 a dependent feature can start working on code that is only committed
 on the predecessor's branch — it lands on the same branch.
 
@@ -59,6 +59,27 @@ hold the dependent feature in draft / its goals in backlog until the
 predecessor's branch is merged into master, because its own worktree
 would otherwise be cut from stale master. Link them instead whenever
 the dependency is real — the scheduler then gates the group for you.
+
+### Linked-feature groups: the short composition recipe
+
+When the dependency between two features is real, prefer linking over
+the manual gate — and then your job as orchestrator collapses to:
+
+1. Create BOTH features with their goals (the dependent's goals can
+   go straight to **todo**: the scheduler skips them until the
+   predecessor feature completes).
+2. `feature_link` the dependent to its predecessor (`depends_on`).
+3. `feature_watch` the DEPENDENT feature (the last one to finish) and
+   park the turn.
+4. When the watch fires, do the merge choreography once for the whole
+   group, then remove the shared worktree explicitly.
+
+No per-feature manual gate, no promoting goals one feature at a time,
+no separate merge per feature — the link plus the shared worktree
+replace all of it. The manual gate exists ONLY for dependencies you
+leave unlinked (e.g. when the dependent needs something the link
+cannot express). Never fall back to the unlinked playbook by habit
+just because it is familiar; check for links first.
 
 Use `goal_comment` to steer the loop: comments you add are sent to the
 loop by default and reach the goal's next iteration, never the
@@ -102,13 +123,14 @@ sequencing features:
 2. This matters most when features run in parallel: independent
    features can run simultaneously and each reconciles master before
    merging out. A `depends_on` link between features removes the
-   stale-base problem: a linked feature whose predecessor already
-   has a worktree ADOPTS it — the whole linked group commits to one
-   branch and the chain merges once — so the dependent feature can
-   build on the predecessor's code even though a goal being 'done'
-   means committed on the branch, NOT merged to master. Features you
-   leave unlinked still rely on the manual gate (Ordering: links,
-   not prose above).
+   stale-base problem AND the merge-per-feature problem: a linked
+   feature whose predecessor already has a worktree ADOPTS it — the
+   whole linked group commits to one branch, the chain merges ONCE
+   (after the last goal completes), and the worktree is removed once.
+   So the dependent feature can build on the predecessor's code even
+   though a goal being 'done' means committed on the branch, NOT
+   merged to master. Features you leave unlinked still rely on the
+   manual gate (Ordering: links, not prose above).
 3. Worktree cleanup is explicit-only — removing a worktree is a
    deliberate step, never automatic on feature completion.
 
