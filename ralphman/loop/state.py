@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -55,10 +56,14 @@ class _RunState:
     #: The progress record store (goal C). ``None`` keeps the file-based
     #: PROGRESS.md fallback for standalone CLI use and tests.
     progress_store: ProgressStore | None = None
-    #: The host's stable identity for this run (the goal id), mapped by
-    #: the scheduler onto the browser tools' generic ``session_id``
-    #: contract. ``None`` keeps standalone/CLI runs browser-unbound.
     session_id: str | None = None
+    #: The unique identity of *this* engine run, generated once per
+    #: :func:`~ralphman.loop.engine.run_loop` call and stamped onto every
+    #: event and iteration row the sink writes. Distinct from
+    #: ``session_id``: that one is the host's stable identity for the
+    #: card (the browser-tools lease contract) and is deliberately
+    #: run-invariant, while this one is fresh for every retry.
+    run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     def progress_text(self, progress_path: Path) -> str | None:
         """The progress text for the system prompt.
@@ -88,7 +93,8 @@ class _RunState:
 
     def emit(self, iteration: int, kind: str, step: int | None,
              payload: dict) -> None:
-        self.sink.emit(iteration, kind, step, payload, self.now())
+        self.sink.emit(self.run_id, iteration, kind, step, payload,
+                       self.now())
 
 
 def resolve_shell(shell: list[str] | None,

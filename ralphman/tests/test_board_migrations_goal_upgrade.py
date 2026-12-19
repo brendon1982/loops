@@ -33,15 +33,17 @@ class GoalSchemaTests(BoardMigrationsTestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 9)
+            self.assertEqual(schema.current_version(conn), 10)
             self.assertEqual(_tables(conn),
                              ["events", "exported", "goal", "iterations",
                               "progress"])
             self.assertEqual(_columns(conn, "goal"),
                              ["id", "title", "body"])
+            # run_id comes first: migration 10 rebuilds the table keyed
+            # PRIMARY KEY (run_id, number).
             self.assertEqual(_columns(conn, "iterations"), [
-                "number", "status", "started", "finished", "steps", "tokens",
-                "run_id"])
+                "run_id", "number", "status", "started", "finished",
+                "steps", "tokens"])
             self.assertEqual(_columns(conn, "events"), [
                 "seq", "iteration", "kind", "step", "payload", "created",
                 "run_id"])
@@ -64,7 +66,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pending migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 9)
+            self.assertEqual(schema.current_version(conn), 10)
             self.assertIn("progress", _tables(conn))
             self.assertEqual(_columns(conn, "progress"),
                              ["id", "round", "text", "updated"])
@@ -91,7 +93,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: migration 6 drops the column.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 9)
+            self.assertEqual(schema.current_version(conn), 10)
             self.assertEqual(_columns(conn, "goal"),
                              ["id", "title", "body"])
             # The table is still usable after the drop.
@@ -139,7 +141,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pending migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 9)
+            self.assertEqual(schema.current_version(conn), 10)
             self.assertEqual(_columns(conn, "progress"),
                              ["id", "round", "text", "updated"])
             # The existing row is lossless: same text, round defaults

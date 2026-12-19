@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -38,10 +39,10 @@ class SqliteEventSinkTest(unittest.TestCase):
             self.assertIn(expected, tables)
 
     def test_events_round_trip(self):
-        self.sink.emit(1, "iteration_start", None, {"model": "m"}, 100.0)
-        self.sink.emit(1, "tool_call", 2,
+        self.sink.emit("r1", 1, "iteration_start", None, {"model": "m"}, 100.0)
+        self.sink.emit("r1", 1, "tool_call", 2,
                        {"name": "read_file", "path": "GOAL.md"}, 101.5)
-        self.sink.emit(2, "complete", 1, {"content": "done"}, 102.0)
+        self.sink.emit("r1", 2, "complete", 1, {"content": "done"}, 102.0)
 
         events = self.sink.events()
         self.assertEqual([e["kind"] for e in events],
@@ -52,23 +53,25 @@ class SqliteEventSinkTest(unittest.TestCase):
         self.assertEqual(events[1]["payload"],
                          {"name": "read_file", "path": "GOAL.md"})
         self.assertEqual(events[1]["created"], 101.5)
+        self.assertEqual([e["run_id"] for e in events], ["r1", "r1", "r1"])
 
     def test_events_after_seq_pages(self):
         for i in range(5):
-            self.sink.emit(1, "tick", None, {"i": i}, float(i))
+            self.sink.emit("r1", 1, "tick", None, {"i": i}, float(i))
         page = self.sink.events(after_seq=2)
         self.assertEqual([e["seq"] for e in page], [3, 4, 5])
         self.assertEqual([e["payload"]["i"] for e in page], [2, 3, 4])
 
     def test_iteration_rows_round_trip(self):
-        self.sink.iteration_start(1, 10.0)
-        self.sink.emit(1, "model_message", 1, {}, 11.0)
-        self.sink.iteration_finish(1, "complete", 12.0, steps=3)
-        self.sink.iteration_start(2, 13.0)
-        self.sink.iteration_finish(2, "step_limit", 14.0, steps=6)
+        self.sink.iteration_start("r1", 1, 10.0)
+        self.sink.emit("r1", 1, "model_message", 1, {}, 11.0)
+        self.sink.iteration_finish("r1", 1, "complete", 12.0, steps=3)
+        self.sink.iteration_start("r1", 2, 13.0)
+        self.sink.iteration_finish("r1", 2, "step_limit", 14.0, steps=6)
 
         rows = self.sink.iterations()
         self.assertEqual([r["number"] for r in rows], [1, 2])
+        self.assertEqual([r["run_id"] for r in rows], ["r1", "r1"])
         self.assertEqual(rows[0]["status"], "complete")
         self.assertEqual(rows[0]["started"], 10.0)
         self.assertEqual(rows[0]["finished"], 12.0)
@@ -76,29 +79,83 @@ class SqliteEventSinkTest(unittest.TestCase):
         self.assertEqual(rows[1]["status"], "step_limit")
 
     def test_reopening_sink_sees_previous_rows(self):
-        self.sink.emit(1, "iteration_start", None, {}, 1.0)
+        self.sink.emit("r1", 1, "iteration_start", None, {}, 1.0)
         reopened = SqliteEventSink(self.db_path)
         self.assertEqual(len(reopened.events()), 1)
-        reopened.emit(1, "complete", None, {}, 2.0)
+        reopened.emit("r1", 1, "complete", None, {}, 2.0)
         self.assertEqual(len(self.sink.events()), 2)
 
     def test_unicode_payload_round_trip(self):
-        self.sink.emit(1, "note", None, {"text": "héllo — 世界"}, 1.0)
+        self.sink.emit("r1", 1, "note", None, {"text": "héllo — 世界"}, 1.0)
         event = self.sink.events()[0]
         self.assertEqual(event["payload"]["text"], "héllo — 世界")
+
+    def test_two_runs_keep_distinct_iteration_rows(self):
+        # The overwrite bug, proven fixed at the data layer: run 1 and
+        # run 2 of the same goal both redo iteration 1, but run 1's row
+        # must survive run 2's writes (the old INSERT-OR-REPLACE on
+        # ``number`` alone destroyed it).
+        self.sink.iteration_start("run-a", 1, 10.0)
+        self.sink.iteration_finish("run-a", 1, "failed", 12.0, steps=2)
+
+        self.sink.iteration_start("run-b", 1, 20.0)
+        self.sink.emit("run-b", 1, "model_message", 1, {"content": "hi"},
+                       21.0)
+        self.sink.iteration_finish("run-b", 1, "complete", 22.0, steps=3)
+
+        rows = self.sink.iterations()
+        self.assertEqual([(r["run_id"], r["number"]) for r in rows],
+                         [("run-a", 1), ("run-b", 1)])
+        by_run = {r["run_id"]: r for r in rows}
+        self.assertEqual(by_run["run-a"]["status"], "failed")
+        self.assertEqual(by_run["run-a"]["steps"], 2)
+        self.assertEqual(by_run["run-b"]["status"], "complete")
+        self.assertEqual(by_run["run-b"]["steps"], 3)
+
+        events = self.sink.events()
+        self.assertEqual([e["run_id"] for e in events], ["run-b"])
+
+    def test_primary_key_is_run_and_number(self):
+        # Re-inserting the same (run_id, number) pair must fail: the
+        # composite primary key enforces the identity, not just the
+        # write path. The same number under a different run_id must
+        # *not* fail — that is the whole point of the re-key.
+        self.sink.iteration_start("run-a", 1, 10.0)
+        self.sink.iteration_start("run-b", 1, 11.0)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.sink.iteration_start("run-a", 1, 12.0)
 
 
 class MemorySinkTest(unittest.TestCase):
     def test_memory_sink_records_events_and_iterations(self):
         sink = MemorySink()
-        sink.iteration_start(1, 1.0)
-        sink.emit(1, "model_message", 1, {"content": "hi"}, 2.0)
-        sink.iteration_finish(1, "complete", 3.0, steps=1)
+        sink.iteration_start("r1", 1, 1.0)
+        sink.emit("r1", 1, "model_message", 1, {"content": "hi"}, 2.0)
+        sink.iteration_finish("r1", 1, "complete", 3.0, steps=1)
 
         self.assertEqual(sink.kinds(), ["model_message"])
         self.assertEqual(sink.find("model_message")["payload"]["content"], "hi")
         self.assertEqual(sink.iterations[0]["status"], "complete")
         self.assertEqual(sink.iterations[0]["steps"], 1)
+        self.assertEqual(sink.events[0]["run_id"], "r1")
+
+    def test_two_runs_keep_distinct_iteration_rows(self):
+        # Mirrors the SQLite sink's two-run proof: the memory sink is
+        # keyed on (run_id, number), so a retry's rows never clobber
+        # the earlier run's.
+        sink = MemorySink()
+        sink.iteration_start("run-a", 1, 10.0)
+        sink.iteration_finish("run-a", 1, "failed", 12.0, steps=2)
+        sink.iteration_start("run-b", 1, 20.0)
+        sink.emit("run-b", 1, "model_message", 1, {}, 21.0)
+        sink.iteration_finish("run-b", 1, "complete", 22.0, steps=3)
+
+        self.assertEqual([(r["run_id"], r["number"]) for r in sink.iterations],
+                         [("run-a", 1), ("run-b", 1)])
+        by_run = {r["run_id"]: r for r in sink.iterations}
+        self.assertEqual(by_run["run-a"]["status"], "failed")
+        self.assertEqual(by_run["run-b"]["status"], "complete")
+        self.assertEqual([e["run_id"] for e in sink.events], ["run-b"])
 
 
 if __name__ == "__main__":

@@ -59,7 +59,7 @@ class GoalRunBackfillTests(BoardMigrationsTestCase):
             conn.commit()
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 9)
+            self.assertEqual(schema.current_version(conn), 10)
             self.assertIn("run_id", _columns(conn, "events"))
             self.assertEqual(_run_ids(conn),
                              ["run-1", "run-1", "run-1", "run-2", "run-2"])
@@ -105,11 +105,13 @@ class GoalRunBackfillTests(BoardMigrationsTestCase):
     def test_iterations_attributed_to_last_run_observing_number(self):
         """Iterations rows keep the run that most recently wrote them.
 
-        The sink writes iteration rows with INSERT OR REPLACE keyed on
-        the iteration number, so a fixture DB stamped at v7 can only
-        hold one row per number — the last run to write it. The
-        backfill attributes each row via the events' run_id for that
-        iteration number; a number no event carries stays NULL.
+        The legacy sink (pre run-keying) wrote iteration rows with
+        INSERT OR REPLACE keyed on the iteration number, so a fixture
+        DB stamped at v7 can only hold one row per number — the last
+        run to write it. The backfill attributes each row via the
+        events' run_id for that iteration number; a number no event
+        carries stays NULL. (The sink now keys rows on
+        ``(run_id, number)`` — see migration 10.)
         """
         schema = board_migrations.GOAL_SCHEMA
         conn = self._connect()
@@ -155,9 +157,52 @@ class GoalRunBackfillTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 9)
+            self.assertEqual(schema.current_version(conn), 10)
             self.assertIn("run_id", _columns(conn, "events"))
             self.assertIn("run_id", _columns(conn, "iterations"))
+        finally:
+            conn.close()
+
+    def test_step_up_from_nine_preserves_rows_and_rekeys(self):
+        """A v9 database upgrades to the composite key losslessly.
+
+        Migration 10 rebuilds ``iterations`` with
+        ``PRIMARY KEY (run_id, number)``: existing rows must survive
+        the rebuild, and after the upgrade two rows sharing one
+        iteration number (distinct run_ids — a retry) can coexist,
+        which the old ``number``-only primary key forbade.
+        """
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            partial = migrations.Schema("goal", schema.migrations[:9])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 9)
+            # Pre-upgrade rows: attributed and unattributed (NULL).
+            conn.execute(
+                "INSERT INTO iterations (number, status, started, run_id) "
+                "VALUES (1, 'complete', 1.0, 'run-1')")
+            conn.execute(
+                "INSERT INTO iterations (number, status, started) "
+                "VALUES (2, 'complete', 1.0)")
+            conn.commit()
+
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 10)
+            got = list(conn.execute(
+                "SELECT run_id, number, status FROM iterations "
+                "ORDER BY number"))
+            self.assertEqual(got, [("run-1", 1, "complete"),
+                                   (None, 2, "complete")])
+
+            # A retry's row for an existing number now coexists.
+            conn.execute(
+                "INSERT INTO iterations (run_id, number, status, started) "
+                "VALUES ('run-2', 1, 'complete', 2.0)")
+            conn.commit()
+            self.assertEqual(
+                conn.execute("SELECT COUNT(*) FROM iterations").fetchone()[0],
+                3)
         finally:
             conn.close()
 

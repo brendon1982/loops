@@ -294,6 +294,35 @@ def _add_iterations_run_id_column(conn):
             (run_id, number))
 
 
+@migrations.migration(10, "re-key iterations on (run_id, number)")
+def _rekey_iterations_by_run(conn):
+    # Row identity for ``iterations`` becomes ``(run_id, number)``: the
+    # engine stamps a fresh ``run_id`` on every run_loop call and the
+    # sink writes/updates iteration rows keyed on that pair, so a retry
+    # run's iteration rows live beside the previous run's instead of
+    # replacing them. The old table declared ``number`` alone as the
+    # primary key, so re-keying means rebuilding the table with the
+    # composite key (a unique index on top of the old primary key
+    # would not relax it). Legacy rows backfilled with ``run_id =
+    # NULL`` keep distinct iteration numbers (``number`` was the
+    # primary key), so they cannot collide in the new key.
+    migrations.rebuild_table(
+        conn, "iterations",
+        "CREATE TABLE _rebuild_iterations ("
+        "  run_id TEXT,"
+        "  number INTEGER NOT NULL,"
+        "  status TEXT,"
+        "  started REAL,"
+        "  finished REAL,"
+        "  steps INTEGER,"
+        "  tokens INTEGER,"
+        "  PRIMARY KEY (run_id, number))",
+        "INSERT INTO _rebuild_iterations "
+        "(run_id, number, status, started, finished, steps, tokens) "
+        "SELECT run_id, number, status, started, finished, steps, tokens "
+        "FROM iterations ORDER BY number")
+
+
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).
 GOAL_SCHEMA = migrations.Schema("goal", [
     _create_goal_table,
@@ -305,6 +334,7 @@ GOAL_SCHEMA = migrations.Schema("goal", [
     _add_progress_round_column,
     _add_events_run_id_column,
     _add_iterations_run_id_column,
+    _rekey_iterations_by_run,
 ])
 
 migrations.register(GOAL_SCHEMA)

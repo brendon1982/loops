@@ -50,21 +50,27 @@ class EventSink(Protocol):
     Implementations must be safe to call from the loop thread. ``payload``
     is a JSON-serialisable dict; ``created`` is a ``time.time()`` stamp
     chosen by the engine so all events of one run share a clock.
+    ``run_id`` is the unique identity of one engine run: every callback
+    carries it so rows from distinct runs of the same goal never
+    collide.
     """
 
-    def emit(self, iteration: int, kind: str, step: int | None,
-             payload: dict, created: float) -> None:
-        """Record one event."""
+    def emit(self, run_id: str, iteration: int, kind: str,
+             step: int | None, payload: dict, created: float) -> None:
+        """Record one event from run ``run_id``."""
         ...
 
-    def iteration_start(self, number: int, created: float) -> None:
-        """Record that iteration ``number`` has begun."""
+    def iteration_start(self, run_id: str, number: int,
+                        created: float) -> None:
+        """Record that iteration ``number`` has begun in run ``run_id``."""
         ...
 
-    def iteration_finish(self, number: int, status: str, created: float,
+    def iteration_finish(self, run_id: str, number: int, status: str,
+                         created: float,
                          steps: int | None = None,
                          tokens: int | None = None) -> None:
-        """Record the final status of iteration ``number``.
+        """Record the final status of iteration ``number`` in run
+        ``run_id``.
 
         ``tokens`` is the iteration's summed ``completion_tokens``
         across its model calls (completion-only; prompt tokens are the
@@ -77,10 +83,12 @@ class EventSink(Protocol):
 class MemorySink:
     """In-memory event sink for tests.
 
-    ``events`` is a list of dicts with keys ``iteration``, ``kind``,
-    ``step``, ``payload``, ``created``; ``iterations`` is a list of dicts
-    with keys ``number``, ``status``, ``started``, ``finished``,
-    ``steps``, ``tokens``.
+    ``events`` is a list of dicts with keys ``run_id``, ``iteration``,
+    ``kind``, ``step``, ``payload``, ``created``; ``iterations`` is a
+    list of dicts with keys ``run_id``, ``number``, ``status``,
+    ``started``, ``finished``, ``steps``, ``tokens``. Iteration rows are
+    keyed by ``(run_id, number)`` — the same keying the SQLite sink
+    uses — so rows from distinct runs never overwrite each other.
     """
 
     def __init__(self) -> None:
@@ -88,10 +96,11 @@ class MemorySink:
         self.events: list[dict] = []
         self.iterations: list[dict] = []
 
-    def emit(self, iteration: int, kind: str, step: int | None,
-             payload: dict, created: float) -> None:
+    def emit(self, run_id: str, iteration: int, kind: str,
+             step: int | None, payload: dict, created: float) -> None:
         with self._lock:
             self.events.append({
+                "run_id": run_id,
                 "iteration": iteration,
                 "kind": kind,
                 "step": step,
@@ -99,9 +108,11 @@ class MemorySink:
                 "created": created,
             })
 
-    def iteration_start(self, number: int, created: float) -> None:
+    def iteration_start(self, run_id: str, number: int,
+                        created: float) -> None:
         with self._lock:
             self.iterations.append({
+                "run_id": run_id,
                 "number": number,
                 "status": None,
                 "started": created,
@@ -110,7 +121,8 @@ class MemorySink:
                 "tokens": None,
             })
 
-    def iteration_finish(self, number: int, status: str, created: float,
+    def iteration_finish(self, run_id: str, number: int, status: str,
+                         created: float,
                          steps: int | None = None,
                          tokens: int | None = None) -> None:
         """Record the iteration's finish; ``tokens`` is the summed
@@ -118,13 +130,14 @@ class MemorySink:
         ``None`` when no call reported usage."""
         with self._lock:
             for row in reversed(self.iterations):
-                if row["number"] == number:
+                if row["run_id"] == run_id and row["number"] == number:
                     row["status"] = status
                     row["finished"] = created
                     row["steps"] = steps
                     row["tokens"] = tokens
                     return
             self.iterations.append({
+                "run_id": run_id,
                 "number": number,
                 "status": status,
                 "started": None,
@@ -195,24 +208,33 @@ class SqliteEventSink:
         finally:
             conn.close()
 
-    def emit(self, iteration: int, kind: str, step: int | None,
-             payload: dict, created: float) -> None:
+    def emit(self, run_id: str, iteration: int, kind: str,
+             step: int | None, payload: dict, created: float) -> None:
         self._write([(
-            "INSERT INTO events (iteration, kind, step, payload, created) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (iteration, kind, step,
+            "INSERT INTO events (run_id, iteration, kind, step, payload, "
+            "created) VALUES (?, ?, ?, ?, ?, ?)",
+            (run_id, iteration, kind, step,
              json.dumps(payload, ensure_ascii=False), created),
         )])
 
-    def iteration_start(self, number: int, created: float) -> None:
+    def iteration_start(self, run_id: str, number: int,
+                        created: float) -> None:
+        # Keyed on ``(run_id, number)`` (the unique index added by the
+        # ``iterations.run_id`` migration), not on ``number`` alone: a
+        # retry run redoes iteration numbers from 1, and the old
+        # INSERT-OR-REPLACE-on-number write clobbered the previous
+        # run's row. Plain INSERT: the engine never starts the same
+        # iteration number twice inside one run, and a genuine
+        # double-start under one run id is a data bug that must surface.
         self._write([(
-            "INSERT OR REPLACE INTO iterations "
-            "(number, status, started, finished, steps, tokens) "
-            "VALUES (?, NULL, ?, NULL, NULL, NULL)",
-            (number, created),
+            "INSERT INTO iterations "
+            "(run_id, number, status, started, finished, steps, tokens) "
+            "VALUES (?, ?, NULL, ?, NULL, NULL, NULL)",
+            (run_id, number, created),
         )])
 
-    def iteration_finish(self, number: int, status: str, created: float,
+    def iteration_finish(self, run_id: str, number: int, status: str,
+                         created: float,
                          steps: int | None = None,
                          tokens: int | None = None) -> None:
         """Persist the iteration's finish; ``tokens`` is the summed
@@ -221,8 +243,8 @@ class SqliteEventSink:
         self._write([(
             "UPDATE iterations SET status = ?, finished = ?, "
             "steps = COALESCE(?, steps), tokens = COALESCE(?, tokens) "
-            "WHERE number = ?",
-            (status, created, steps, tokens, number),
+            "WHERE run_id = ? AND number = ?",
+            (status, created, steps, tokens, run_id, number),
         )])
 
     # -- read helpers (used by tests and, later, the API) ------------------
@@ -232,8 +254,8 @@ class SqliteEventSink:
         conn = sqlite_conn.connect(self.db_path, mode="reader")
         try:
             rows = conn.execute(
-                "SELECT seq, iteration, kind, step, payload, created "
-                "FROM events WHERE seq > ? ORDER BY seq",
+                "SELECT seq, run_id, iteration, kind, step, payload, "
+                "created FROM events WHERE seq > ? ORDER BY seq",
                 (after_seq,),
             ).fetchall()
         finally:
@@ -241,13 +263,14 @@ class SqliteEventSink:
         return [
             {
                 "seq": seq,
+                "run_id": run_id,
                 "iteration": iteration,
                 "kind": kind,
                 "step": step,
                 "payload": json.loads(payload) if payload else {},
                 "created": created,
             }
-            for seq, iteration, kind, step, payload, created in rows
+            for seq, run_id, iteration, kind, step, payload, created in rows
         ]
 
     def iterations(self) -> list[dict]:
@@ -255,13 +278,14 @@ class SqliteEventSink:
         conn = sqlite_conn.connect(self.db_path, mode="reader")
         try:
             rows = conn.execute(
-                "SELECT number, status, started, finished, steps, tokens "
-                "FROM iterations ORDER BY number"
+                "SELECT run_id, number, status, started, finished, steps, "
+                "tokens FROM iterations ORDER BY number"
             ).fetchall()
         finally:
             conn.close()
         return [
             {
+                "run_id": run_id,
                 "number": number,
                 "status": status,
                 "started": started,
@@ -269,5 +293,6 @@ class SqliteEventSink:
                 "steps": steps,
                 "tokens": tokens,
             }
-            for number, status, started, finished, steps, tokens in rows
+            for run_id, number, status, started, finished, steps,
+                tokens in rows
         ]

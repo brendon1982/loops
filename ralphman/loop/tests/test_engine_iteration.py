@@ -312,6 +312,59 @@ class TestCommentsProvider(EngineTestBase):
         self.assertIn("Now: ", content)
 
 
+class TestRunIdentity(EngineTestBase):
+    """Every run_loop call carries its own ``run_id`` end to end."""
+
+    def test_two_runs_get_distinct_run_ids(self):
+        sink = MemorySink()
+        first = run_loop(
+            GOAL, self.workspace, sink, self.settings(),
+            chat=FakeChat([{"content": "<promise>COMPLETE</promise>",
+                           "tool_calls": []}]))
+        second = run_loop(
+            GOAL, self.workspace, sink, self.settings(),
+            chat=FakeChat([{"content": "<promise>COMPLETE</promise>",
+                           "tool_calls": []}]))
+        self.assertEqual(first.status, "complete")
+        self.assertEqual(second.status, "complete")
+
+        run_ids = {event["run_id"] for event in sink.events}
+        self.assertEqual(len(run_ids), 2)
+        run_ids = {row["run_id"] for row in sink.iterations}
+        self.assertEqual(len(run_ids), 2)
+        # Every event of one run shares exactly one id.
+        per_run = {}
+        for event in sink.events:
+            per_run.setdefault(event["run_id"], set()).add(
+                event["kind"])
+        for _run_id, kinds in per_run.items():
+            self.assertIn("iteration_start", kinds)
+
+    def test_retry_run_keeps_previous_runs_iteration_rows(self):
+        # The overwrite bug, proven at the engine level: run 1 stops at
+        # iteration 1, run 2 (the retry) redoes iteration 1 — the
+        # iterations rows must not collide, and both runs' rows must
+        # survive in the sink.
+        sink = MemorySink()
+        cancel = threading.Event()
+        cancel.set()
+        run_loop(GOAL, self.workspace, sink, self.settings(),
+                 chat=FakeChat([{"content": "ignored", "tool_calls": []}]),
+                 cancel_event=cancel)
+        run_loop(GOAL, self.workspace, sink, self.settings(),
+                 chat=FakeChat([{"content": "<promise>COMPLETE</promise>",
+                                 "tool_calls": []}]))
+
+        rows = [(row["run_id"], row["number"]) for row in sink.iterations]
+        self.assertEqual(len(set(rows)), len(rows),
+                         "iteration rows must not share (run_id, number)")
+        numbers = [row["number"] for row in sink.iterations]
+        self.assertIn(1, numbers)
+        statuses = {row["status"] for row in sink.iterations}
+        self.assertIn("stopped", statuses)
+        self.assertIn("complete", statuses)
+
+
 class TestResultObject(EngineTestBase):
     def test_result_is_loop_result(self):
         sink = MemorySink()

@@ -181,7 +181,8 @@ def run_loop(
             state.iteration_steps = 0
             state.iteration_tokens = None
             state._token_total = None
-            state.sink.iteration_start(iteration, state.now())
+            state.sink.iteration_start(state.run_id, iteration,
+                                       state.now())
             state.emit(iteration, "iteration_start", None, {
                 "model": settings.model,
                 "shell": state.shell_label,
@@ -224,14 +225,14 @@ def run_loop(
             # if the iteration happened to finish in the same moment.
             if state.cancelled() or status == "stopped":
                 state.sink.iteration_finish(
-                    iteration, "stopped", state.now(),
+                    state.run_id, iteration, "stopped", state.now(),
                     steps=state.iteration_steps,
                     tokens=state.iteration_tokens,
                 )
                 return _stopped(state, iteration)
 
             state.sink.iteration_finish(
-                iteration, status, state.now(),
+                state.run_id, iteration, status, state.now(),
                 steps=state.iteration_steps,
                 tokens=state.iteration_tokens,
             )
