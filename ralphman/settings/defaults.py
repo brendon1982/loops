@@ -30,11 +30,27 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 
 try:  # package-qualified import (tests, server)
     from .stale_prompts import LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS
 except ImportError:  # running with ralphman/ itself on sys.path
     from stale_prompts import LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS
+
+# ``shared`` lives at the workspace root (the repo's dual-import
+# convention: see ``ralphman/settings/validation.py``).
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+# Single source of the loop prompt text: ``shared/prompts.DEFAULT_PROMPT``
+# owns it (the engine fallback and this default must never diverge — a
+# duplicated copy once drifted, dropping the bulk-kill rule from the
+# engine fallback). This module aliases it; ``validate_settings``
+# guarantees the key for file-backed settings, and hand-built settings
+# dicts read through ``default_settings()``.
+from shared.prompts import DEFAULT_PROMPT as _LOOP_PROMPT_TEXT  # noqa: E402
 
 #: Directory holding per-instance settings files (``ralphman/data``).
 DATA_DIR = os.path.join(
@@ -186,54 +202,13 @@ DEFAULTS = {
     # payload ~33%, so the route's body-size allowance is derived from
     # this limit.
     "chatImageMaxSizeMB": 10,
-    # The loop's instruction text (the system prompt base) — the single
-    # source of truth for the loop prompt: the scheduler resolves this
-    # setting -> ``shared.prompts.DEFAULT_PROMPT`` (see
-    # ``scheduler_service.resolve_loop_instructions``). The former
-    # board-DB ``loop_config`` shadow layer was dropped; this text was
-    # promoted verbatim from the live DB row (user-customised).
-    "loopPrompt": (
-        "You are Ralph, an autonomous coding agent. You are one iteration "
-        "of a loop. Previous iterations persist only through files in the "
-        "workspace and through git.\n"
-        "\n"
-        "Work in small, verifiable steps:\n"
-        "1. Inspect the current state before changing anything.\n"
-        "2. Pick the smallest next action that advances the goal.\n"
-        "3. Take one step at a time and read the result; if it failed, "
-        "diagnose it before retrying.\n"
-        "4. Update the progress record after each meaningful step.\n"
-        "\n"
-        "When the goal is fully achieved and verified, output exactly "
-        "`<promise>COMPLETE</promise>` and make no tool call.\n"
-        "If the goal cannot proceed for an environmental reason, output "
-        "`<promise>BLOCKED</promise>`, describe the blocker in your "
-        "reply, and make no tool call.\n"
-        "\n"
-        "Rules:\n"
-        "- Never claim work you did not actually run.\n"
-        "- Never run interactive commands or commands that wait for stdin.\n"
-        "- Keep changes inside the workspace unless the goal explicitly "
-        "requires otherwise.\n"
-        "- Prefer the narrowest useful test over a full suite.\n"
-        "- Do not push to a remote or publish anything.\n"
-        '- Never kill a whole class of processes. Bulk kills by image '
-        'name or name pattern (`taskkill /IM <name>`, `pkill <pattern>`, '
-        '`killall <name>`, `Stop-Process -Name <name>`) take down '
-        'processes belonging to the user, the running server, and other '
-        'agents. When you spawn a process for verification, kill only '
-        'that specific PID: by PID in any shell (`kill <pid>`, '
-        '`taskkill /PID <n>`, `Stop-Process -Id <n>`).\n'
-        "- The progress record lives in the goal database: update it "
-        "only through `progress_update`, never through file tools.\n"
-        '- Keep the progress record under the prompt limit: condense older' + "\n" +
-        '  sections instead of appending indefinitely. If the record is' + "\n" +
-        '  replaced by the notice "[The progress record exceeds the prompt limit ...]",' + "\n" +
-        '  run the recovery procedure before continuing work: read the' + "\n" +
-        '  full record with `progress_update` mode "read", assess it,' + "\n" +
-        '  then replace it with a condensed version under the limit via' + "\n" +
-        '  mode "replace".' + "\n"
-    ),
+    # The loop's instruction text (the system prompt base). Aliased from
+    # ``shared.prompts.DEFAULT_PROMPT`` — the single source of the loop
+    # prompt, so this default and the engine fallback cannot diverge.
+    # Users can still override it via the settings UI (the file layer
+    # wins); the former board-DB ``loop_config`` shadow layer was
+    # dropped in favour of this setting.
+    "loopPrompt": _LOOP_PROMPT_TEXT,
 }
 
 #: Upper bound for the ``loopPrompt`` setting (64 KB).

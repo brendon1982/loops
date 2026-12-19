@@ -62,7 +62,9 @@ COMPACT_TOOL_NOTE = (
 #: worktree/merge sequencing, goal-brief quality) live in the
 #: ``working-with-the-board`` skill and the ``goal-drafting`` skill,
 #: one ``read_skill`` call away; the closing line points there so a
-#: board-using chat knows the deeper guidance exists.
+#: board-using chat knows the deeper guidance exists. Only the
+#: lifecycle *facts* stay here (link gating, one shared branch); the
+#: steps that act on them are the skill's recipe.
 BOARD_GUIDANCE_NOTE = (
     "The shared task board organizes work as features and their child "
     "goals (cards). A goal moves through columns: backlog -> todo -> "
@@ -77,11 +79,7 @@ BOARD_GUIDANCE_NOTE = (
     "goals, the scheduler skips a card until its depends_on links are "
     "done; between features, a feature's goals stay skipped until its "
     "predecessor FEATURE completes, and a linked feature group commits "
-    "to one shared branch. When you compose linked features, the "
-    "manual gate and per-feature merges do not apply: create both "
-    "features, link them, watch the dependent, and merge the shared "
-    "group once - see the working-with-the-board skill for the "
-    "recipe. Registering a goal_watch or feature_watch parks the turn: "
+    "to one shared branch. Registering a goal_watch or feature_watch parks the turn: "
     "the call is executed, but the turn ends there - do not expect to "
     "continue after a watch call; when the condition fires, the "
     "dispatcher starts a new turn, and you respond then. Never poll a "

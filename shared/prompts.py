@@ -35,6 +35,12 @@ Rules:
 - Keep changes inside the workspace directory unless the goal explicitly requires otherwise.
 - Prefer the narrowest useful test over a full suite.
 - Do not push to a remote or publish anything.
+- Never kill a whole class of processes. Bulk kills by image name or
+  name pattern (`taskkill /IM <name>`, `pkill <pattern>`, `killall <name>`,
+  `Stop-Process -Name <name>`) take down processes belonging to the user,
+  the running server, and other agents. When you spawn a process for
+  verification, kill only that specific PID: by PID in any shell
+  (`kill <pid>`, `taskkill /PID <n>`, `Stop-Process -Id <n>`).
 - The progress record lives in the goal database: update it only through
   `progress_update`, never through file tools.
 - Keep the progress record under the prompt limit: condense older
