@@ -64,9 +64,13 @@ detailed in `03-future-phases.md`.
     stopgap, per user decision; record in `09-skills-validation.md`).
     Loop-prompt consolidation + pipeline-tables drop remains
     **parked** (orthogonal to skills, not absorbed by them).
-  - A **draft board card for per-run run identity** in goal events
-    (runs currently overwrite each other's iteration rows); it is not
-    part of the plan.
+  - **Per-run run identity** in goal events **landed** (was a draft
+    card): a per-run `run_id` on events + iterations, generated in the
+    loop engine and persisted by the sink, with a historical backfill
+    (iterations table documented lossy for past runs), UI iteration-rail
+    grouping by `(run_id, iteration)`, and run_id-suffixed `.ralph`
+    export folders — so retries no longer overwrite prior runs. Not part
+    of the numbered plan. (Commit `229cb81`.)
   - **Merge-chat ergonomics exploration**, user-driven.
   - Feature-level `depends_on` with a shared worktree — recorded as an
     idea, not built.

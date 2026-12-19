@@ -34,7 +34,8 @@ The numbered phases 3 and 4 (data hierarchy, move script) were
 superseded by the distribution model rather than built; their useful
 mechanics survive as relocation tooling. Everything still open is
 deliberately parked and listed in `README.md` — prompt
-consolidation, a draft run-identity card, and merge-chat exploration.
+consolidation and merge-chat exploration (the per-run run-identity
+work has landed).
 The skills mechanism (board-note slim + skills) has landed; its
 validation record is `09-skills-validation.md`.
 
