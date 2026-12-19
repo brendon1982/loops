@@ -31,6 +31,53 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings({"nonsense": 1})
         self.assertNotIn("nonsense", result)
 
+    # -- skills map (per-skill enable flags) --------------------------
+
+    def test_skills_defaults_to_empty_map(self):
+        result = loop_settings.validate_settings({"maxSteps": 5})
+        self.assertEqual(result["skills"], {})
+
+    def test_skills_map_round_trips_with_bool_coercion(self):
+        # Resolver semantics: False (or the string "false", trimmed and
+        # case-insensitive) disables; every other value coerces to True.
+        result = loop_settings.validate_settings({"skills": {
+            "a-skill": False,
+            "b-skill": "false",
+            "c-skill": " false ",
+            "d-skill": True,
+            "e-skill": "true",
+            "f-skill": "FALSE",
+        }})
+        self.assertEqual(result["skills"], {
+            "a-skill": False,
+            "b-skill": False,
+            "c-skill": False,
+            "d-skill": True,
+            "e-skill": True,
+            # Matched case-insensitively, per the resolver's filter.
+            "f-skill": False,
+        })
+
+    def test_skills_keeps_unknown_but_safe_names(self):
+        # A disabled entry may reference a skill that is not currently
+        # resolvable (e.g. a built-in renamed in a future release);
+        # validation keeps the name instead of dropping it.
+        result = loop_settings.validate_settings(
+            {"skills": {"renamed-away": False}})
+        self.assertEqual(result["skills"], {"renamed-away": False})
+
+    def test_skills_rejects_unsafe_names(self):
+        for name in ["../escape", "nested/name", "C:\\evil", "", " pad "]:
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings(
+                    {"skills": {name: True}})
+
+    def test_skills_rejects_non_dict_values(self):
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"skills": ["a-skill"]})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"skills": "a-skill"})
+
     def test_model_is_trimmed(self):
         result = loop_settings.validate_settings({"model": "  gpt-x  "})
         self.assertEqual(result["model"], "gpt-x")

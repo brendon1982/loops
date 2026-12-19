@@ -59,6 +59,7 @@ function createSettingsModule(deps) {
     settingChatDuplicateStopAt: byId("setting-chat-duplicate-stop-at"),
     settingChatImageMaxSizeMB: byId("setting-chat-image-max-size-mb"),
     settingLoopPrompt: byId("setting-loop-prompt"),
+    settingSkills: byId("setting-skills"),
     settingsMessage: byId("settings-message"),
     btnSaveSettings: byId("btn-save-settings"),
     btnResetSettings: byId("btn-reset-settings"),
@@ -67,6 +68,12 @@ function createSettingsModule(deps) {
   const state = {
     settings: null,
     defaults: null,
+    // Skill name -> enabled flag map (the ``skills`` settings key).
+    // Seeded from the loaded settings; a name absent from the settings
+    // map is enabled. Entries whose name is not currently resolvable
+    // (e.g. a disabled built-in renamed in a future release) stay in
+    // this map so a save round-trip never drops them.
+    skills: {},
   };
 
   // Fields compared against the built-in defaults to decide whether the
@@ -125,6 +132,64 @@ function createSettingsModule(deps) {
 
   function setMessage(text, isError) {
     domSetMessage(el.settingsMessage, text, isError ? "error" : undefined);
+  }
+
+  // -- skills section ---------------------------------------------------
+
+  // One row per skill: an enable checkbox, the skill name, an origin
+  // badge and the description. Disabled skills stay listed (visibly
+  // muted) so the user can re-enable them. Rows are rebuilt from
+  // scratch on every render, so no per-row state outlives a re-render.
+  function renderSkills(entries) {
+    const container = el.settingSkills;
+    if (!container) return;
+    container.innerHTML = "";
+    for (const entry of entries) {
+      const enabled = entry.enabled !== false;
+      const row = document.createElement("div");
+      row.className = "skill-row" + (enabled ? "" : " disabled");
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = enabled;
+      box.addEventListener("change", () => {
+        state.skills[entry.name] = box.checked;
+        row.classList.toggle("disabled", !box.checked);
+      });
+      const name = document.createElement("span");
+      name.className = "skill-name";
+      name.textContent = entry.name;
+      label.appendChild(box);
+      label.appendChild(name);
+      const origin = document.createElement("span");
+      origin.className = "skill-origin";
+      origin.textContent = entry.origin || "";
+      const description = document.createElement("span");
+      description.className = "skill-description";
+      description.textContent = entry.description || "";
+      row.appendChild(label);
+      row.appendChild(origin);
+      row.appendChild(description);
+      container.appendChild(row);
+    }
+  }
+
+  // The listing plus any disabled settings entries whose name is not
+  // currently resolvable (so those entries survive a save round-trip).
+  function mergeSkillEntries(entries) {
+    const merged = (entries || []).slice();
+    const known = new Set(merged.map((entry) => entry.name));
+    for (const [name, flag] of Object.entries(state.skills)) {
+      if (!known.has(name)) {
+        merged.push({
+          name: name,
+          description: "",
+          origin: "",
+          enabled: Boolean(flag),
+        });
+      }
+    }
+    return merged;
   }
 
   function render(settings) {
@@ -186,6 +251,13 @@ function createSettingsModule(deps) {
     el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
     el.settingChatImageMaxSizeMB.value = String(settings.chatImageMaxSizeMB);
     el.settingLoopPrompt.value = settings.loopPrompt || "";
+    // Seed the skills map from the loaded settings; the rendered rows
+    // come from the last /api/skills listing (mergeSkillEntries keeps
+    // disabled names that are no longer resolvable).
+    state.skills = Object.assign({},
+      settings.skills && typeof settings.skills === "object"
+        ? settings.skills : {});
+    renderSkills(mergeSkillEntries(lastSkillEntries));
     markModified();
   }
 
@@ -284,6 +356,7 @@ function createSettingsModule(deps) {
       chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
       chatImageMaxSizeMB: Number(el.settingChatImageMaxSizeMB.value),
       loopPrompt: el.settingLoopPrompt.value.trim(),
+      skills: Object.assign({}, state.skills),
     };
   }
 
@@ -419,10 +492,18 @@ function createSettingsModule(deps) {
     return "";
   }
 
+  // The last /api/skills listing, so a re-render (after a save) can
+  // rebuild the rows without re-fetching.
+  let lastSkillEntries = [];
+
   async function refresh() {
     try {
-      const data = await api.settings();
+      const [data, skillData] = await Promise.all([
+        api.settings(),
+        api.skills().catch(() => ({ skills: [] })),
+      ]);
       state.defaults = data.defaults || null;
+      lastSkillEntries = (skillData && skillData.skills) || [];
       render(data.settings);
       setMessage("");
     } catch (err) {

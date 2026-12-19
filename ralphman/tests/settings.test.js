@@ -54,6 +54,15 @@ const SETTINGS = {
   loopPrompt: "You are Ralph, an autonomous coding agent.",
 };
 
+// The default /api/skills listing used by the test routes: one enabled
+// workspace skill and one disabled built-in.
+const SKILL_ENTRIES = [
+  { name: "deploy-checklist", description: "Steps before a deploy.",
+    origin: "workspace", enabled: true },
+  { name: "goal-drafting", description: "How to draft a goal.",
+    origin: "built-in", enabled: false },
+];
+
 describe("Settings view", () => {
   let ctx, dom, el, mod, fetchMock;
 
@@ -108,22 +117,21 @@ describe("Settings view", () => {
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
       settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
+      settingSkills: dom.getElementById("setting-skills"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
       btnResetSettings: dom.getElementById("btn-reset-settings"),
     };
-    fetchMock = installFetch(routes || [{
-      method: "GET",
-      url: "/api/settings",
-      body: { settings: SETTINGS, defaults: SETTINGS },
-    }, {
-      method: "POST",
-      url: "/api/settings",
-      body: (url, options) => ({
-        ok: true,
-        settings: JSON.parse((options && options.body) || "{}"),
-      }),
-    }]);
+    fetchMock = installFetch(routes || [
+      { method: "GET", url: "/api/settings",
+        body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "GET", url: "/api/skills", body: { skills: SKILL_ENTRIES } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({
+          ok: true,
+          settings: JSON.parse((options && options.body) || "{}"),
+        }) },
+    ]);
     // The fake fetch only receives (url, options); capture the request
     // body via a wrapper so tests can inspect what was sent.
     const inner = globalThis.fetch;
@@ -165,6 +173,7 @@ describe("Settings view", () => {
     "Tool limits",
     "Search",
     "Code tools",
+    "Skills",
     "Command tool execution",
     "Chat",
   ];
@@ -173,7 +182,7 @@ describe("Settings view", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(9);
+    expect(sections).toHaveLength(10);
     const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);
@@ -375,6 +384,82 @@ describe("Settings view", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.duplicateDetectionEnabled).toBe(false);
+  });
+
+  // -- skills section -------------------------------------------------
+
+  it("renders a row per skill from GET /api/skills", async () => {
+    setup();
+    await mod.refresh();
+    const rows = Array.from(el.settingSkills.children);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("deploy-checklist");
+    expect(rows[0].textContent).toContain("workspace");
+    expect(rows[1].textContent).toContain("goal-drafting");
+    expect(rows[1].textContent).toContain("built-in");
+    // Enabled skills are plain rows; disabled ones carry the "disabled"
+    // class (visibly muted) but stay listed so they can be re-enabled.
+    expect(rows[0].hasClass("disabled")).toBe(false);
+    expect(rows[1].hasClass("disabled")).toBe(true);
+    const boxes = rows.map((row) => row.querySelector("input"));
+    expect(boxes[0].checked).toBe(true);
+    expect(boxes[1].checked).toBe(false);
+  });
+
+  it("toggling a skill checkbox persists the skills map on save", async () => {
+    setup([
+      { method: "GET", url: "/api/settings",
+        body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "GET", url: "/api/skills", body: { skills: SKILL_ENTRIES } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({
+          ok: true,
+          settings: JSON.parse((options && options.body) || "{}"),
+        }) },
+    ]);
+    await mod.refresh();
+    const rows = Array.from(el.settingSkills.children);
+    // Disable the enabled skill.
+    const box = rows[0].querySelector("input");
+    box.checked = false;
+    box.dispatchEvent({ type: "change" });
+    expect(rows[0].hasClass("disabled")).toBe(true);
+    el.btnSaveSettings.click();
+    await flush();
+    const payload = fetchMock.lastBody;
+    expect(payload.skills["deploy-checklist"]).toBe(false);
+    // Absent names mean enabled: an untouched enabled skill is not
+    // forced into the map.
+    expect(payload.skills["goal-drafting"]).toBeUndefined();
+  });
+
+  it("keeps a disabled skill that is no longer resolvable across save", async () => {
+    // The settings carry an entry for a skill the listing no longer
+    // knows (e.g. a built-in renamed in a future release): the row is
+    // still rendered (disabled) and the entry survives a save.
+    const custom = Object.assign({}, SETTINGS,
+      { skills: { "renamed-away": false } });
+    setup([
+      { method: "GET", url: "/api/settings",
+        body: { settings: custom, defaults: custom } },
+      { method: "GET", url: "/api/skills",
+        body: { skills: [{ name: "deploy-checklist",
+          description: "", origin: "workspace", enabled: true }] } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({
+          ok: true,
+          settings: JSON.parse((options && options.body) || "{}"),
+        }) },
+    ]);
+    await mod.refresh();
+    const rows = Array.from(el.settingSkills.children);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("deploy-checklist");
+    expect(rows[1].textContent).toContain("renamed-away");
+    expect(rows[1].hasClass("disabled")).toBe(true);
+    el.btnSaveSettings.click();
+    await flush();
+    expect(fetchMock.lastBody.skills["renamed-away"]).toBe(false);
   });
 
   it("rejects an empty loop prompt", async () => {

@@ -11,7 +11,17 @@ this version no longer knows) load without error.
 from __future__ import annotations
 
 import os
+import sys
 from urllib.parse import urlparse
+
+# ``shared`` lives at the workspace root (the repo's dual-import
+# convention: see ``chat_engine/context.py``).
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))
+if _WORKSPACE_ROOT not in sys.path:
+    sys.path.insert(0, _WORKSPACE_ROOT)
+
+from shared.skills import is_safe_skill_name  # noqa: E402
 
 from .defaults import LOOP_PROMPT_MAX, default_settings
 
@@ -33,6 +43,33 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "codeSearchNodeMaxResults", "codeEditNodeMaxReplacements")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
+
+
+def _clean_skills(data, default) -> dict:
+    """Clean the ``skills`` settings key (name -> enable-flag map).
+
+    Unknown names are KEPT — a disabled entry may reference a skill not
+    currently resolvable (e.g. a built-in renamed in a future release)
+    — but every name must be a safe single-component skill name, and
+    every value is coerced to a boolean with the resolver's semantics
+    (``shared/skills.py``): ``False`` (or the string ``"false"``)
+    disables, every other value enables. A non-dict value is rejected.
+    """
+    skills = data.get("skills", default)
+    if not isinstance(skills, dict):
+        raise ValueError("Skills must be an object mapping names to "
+                         "booleans.")
+    clean = {}
+    for name, flag in skills.items():
+        if not is_safe_skill_name(name):
+            raise ValueError(
+                "Skill names must be single folder names (letters, "
+                "digits, dot, dash, underscore): %r." % (name,))
+        clean[name] = not (
+            flag is False
+            or (isinstance(flag, str)
+                and flag.strip().lower() == "false"))
+    return clean
 
 
 def validate_settings(data) -> dict:
@@ -116,6 +153,8 @@ def validate_settings(data) -> dict:
             clean_langs.append(item.strip())
         ws_langs = clean_langs
     result["codeToolsWorkspaceLanguages"] = ws_langs
+
+    result["skills"] = _clean_skills(data, result["skills"])
 
     prompt_files = data.get("promptFiles", result["promptFiles"])
     if not isinstance(prompt_files, list):

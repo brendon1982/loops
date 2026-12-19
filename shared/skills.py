@@ -153,6 +153,44 @@ def discover_skills(workspace, settings: dict = None) -> list[dict]:
     return entries
 
 
+def list_all_skills(workspace, settings: dict = None) -> list[dict]:
+    """Every skill name resolvable for ``workspace``, enabled or not.
+
+    Same discovery as :func:`discover_skills` (workspace skills first,
+    then non-shadowed built-ins), but WITHOUT the disabled filter:
+    each entry additionally carries ``enabled`` (per
+    :func:`_disabled_names`). The settings UI uses this to keep
+    disabled skills visible (re-enableable); resolution and the level-1
+    listing keep using the filtered :func:`discover_skills`.
+    """
+    disabled = _disabled_names(settings)
+    entries: list[dict] = []
+    seen: set = set()
+    for root, origin in (
+            (os.path.join(str(workspace), WORKSPACE_DIR_NAME)
+             if workspace else None,
+             ORIGIN_WORKSPACE),
+            (BUILT_IN_ROOT, ORIGIN_BUILT_IN)):
+        if not root or not os.path.isdir(root):
+            continue
+        try:
+            names = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for name in names:
+            if name in seen:
+                continue
+            found = _skill_meta(root, name)
+            if found is None:
+                continue
+            seen.add(name)
+            entries.append({"name": name,
+                            "description": found["meta"].get("description", ""),
+                            "origin": origin,
+                            "enabled": name not in disabled})
+    return entries
+
+
 def read_skill_text(name, workspace, settings: dict = None,
                     max_chars: int = DEFAULT_MAX_SKILL_CHARS):
     """Resolve ``name`` and return ``(content, origin)``, or raise.

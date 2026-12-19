@@ -147,6 +147,13 @@ DEFAULTS = {
     # ``projectGuidanceHint`` is the preamble line injected above the
     # file sections.
     "promptFiles": ["AGENTS.md"],
+    # Per-skill enable flags for the skills mechanism
+    # (``shared/skills.py``): maps skill names to booleans; a ``false``
+    # value disables that name in the listing and ``read_skill``
+    # everywhere. Absent names mean enabled. Unknown names are kept
+    # (a disabled entry may reference a skill not currently
+    # resolvable, e.g. a built-in renamed in a future release).
+    "skills": {},
     "promptFileLimit": 8000,
     "projectGuidanceHint": (
         "The following files contain project conventions. Follow them "

@@ -48,6 +48,10 @@ const api = {
   },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
+  // Every skill resolvable for this workspace (enabled or not): the
+  // settings view lists them with per-skill enable toggles bound to the
+  // ``skills`` settings map.
+  skills() { return api.request("GET", "/api/skills"); },
   listChats() { return api.request("GET", "/api/chats"); },
   createChat(title) { return api.request("POST", "/api/chats", { title }); },
   getChat(id) { return api.request("GET", "/api/chats/" + encodeURIComponent(id)); },

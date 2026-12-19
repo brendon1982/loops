@@ -93,6 +93,47 @@ button.icon-only {
   color: var(--warn);
 }
 
+/* Skills section: one row per skill (checkbox + name + origin +
+   description), spanning both grid columns like a hint. */
+.skills-list {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.skill-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.skill-row label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+
+.skill-origin {
+  font-size: 0.7rem;
+  color: var(--muted);
+  border: 1px solid var(--muted);
+  border-radius: 0.4rem;
+  padding: 0 0.35rem;
+}
+
+.skill-description {
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skill-row.disabled .skill-name {
+  color: var(--muted);
+}
+
 /* One-line orientation hint under each field, spanning the full row. */
 .settings-section .hint {
   grid-column: 1 / -1;

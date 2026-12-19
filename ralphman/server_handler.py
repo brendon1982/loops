@@ -57,6 +57,19 @@ def save_settings(data) -> dict:
     return paths.get_settings_store().save(data)
 
 
+def list_skills() -> list[dict]:
+    """Every skill resolvable for this workspace, enabled or not.
+
+    Discovery mirrors the chat resolver (``shared.skills``): workspace
+    ``.skills/`` first, then built-ins. Entries carry ``enabled`` from
+    the current ``skills`` settings key so the settings UI can list
+    disabled skills (re-enableable) alongside enabled ones.
+    """
+    from shared.skills import list_all_skills
+    settings = get_settings()
+    return list_all_skills(paths.ROOT_DIR, settings=settings)
+
+
 # --------------------------------------------------------------------------
 # HTTP handler
 # --------------------------------------------------------------------------
@@ -168,6 +181,11 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if path == "/api/settings":
             try:
                 return self._send_json({"settings": get_settings()})
+            except ValueError as exc:
+                return self._send_error_json(str(exc), 500)
+        if path == "/api/skills":
+            try:
+                return self._send_json({"skills": list_skills()})
             except ValueError as exc:
                 return self._send_error_json(str(exc), 500)
         if path == "/api/events":
