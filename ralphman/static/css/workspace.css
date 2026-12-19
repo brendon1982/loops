@@ -99,13 +99,29 @@
 
 /* The add/edit form: single column at a comfortable reading width
    (the shared .settings-form class on the element supplies the
-   vertical rhythm and field grid — see forms.css). No display is set
-   here: the element also carries the hidden attribute, and setting a
-   display would fight base.css's [hidden] !important contract. */
+   vertical rhythm and field grid — see forms.css). The chrome (card
+   background, border, padding) matches the row cards so the open form
+   reads as its own panel distinct from the list, not text floating
+   above the rows. No display is set here: the element also carries the
+   hidden attribute, and setting a display would fight base.css's
+   [hidden] !important contract. */
 .workspace-form {
   max-width: 34rem;
   align-self: flex-start;
   margin-bottom: 0.75rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+}
+
+/* The edit-mode context line under the title: the supervision-impact
+   reminder (start-time fields may need a restart). Muted like the
+   field hints, clear of the first section. */
+.workspace-form-context {
+  margin: -0.75rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
 }
 
 /* The form title sits above the sections, matching the section
@@ -120,6 +136,21 @@
    kept clear of the last hint above it. */
 .workspace-form-actions {
   margin-top: 0.25rem;
+}
+
+/* The modified marker (adapted from the shared .settings-form pattern
+   in forms.css, scoped to this form): a warn-coloured outline on the
+   field whose value differs from the form's baseline, plus a
+   "• modified" suffix on the field's own hint. Toggled by
+   workspaces.js as the user edits. */
+.workspace-form .modified {
+  outline: 1px solid var(--warn);
+  outline-offset: 1px;
+}
+
+.workspace-form .modified + .hint::after {
+  content: " \2022 modified";
+  color: var(--warn);
 }
 
 /* The empty state and the message area are intentional in the new

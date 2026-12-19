@@ -17,7 +17,8 @@ const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = 
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { loadClientModules, STATIC_JS, assembleControlHtml } = require("./load.js");
+const { loadClientModules, STATIC_JS, STATIC_DIR,
+        assembleControlHtml } = require("./load.js");
 
 const CONTROL_HTML = assembleControlHtml();
 
@@ -681,8 +682,9 @@ describe("Workspaces switcher view", () => {
     editBtn.click();
     const form = dom.getElementById("workspace-form");
     expect(form.hidden).toBeFalsy();
+    // The title names the workspace being edited, not a generic label.
     expect(dom.getElementById("workspace-form-title").textContent)
-      .toBe("Edit workspace");
+      .toBe("Edit alpha");
     expect(dom.getElementById("workspace-name").value).toBe("alpha");
     expect(dom.getElementById("workspace-directory").value)
       .toBe("C:\\ws\\alpha");
@@ -953,6 +955,165 @@ describe("Workspaces switcher view", () => {
   it("the page loads workspace.css for the switcher's card styling", () => {
     // The JS harness does not load CSS; assert the partial links it.
     expect(CONTROL_HTML).toContain('css/workspace.css');
+  });
+
+  // -- edit-mode explanations and change-aware layout -------------------------
+
+  it("the edit form shows the supervision-impact context line", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const context = dom.getElementById("workspace-form-context");
+    expect(context).toBeTruthy();
+    expect(context.hidden).toBeFalsy();
+    // The reminder names the edited workspace and the start-time
+    // fields whose change may need a restart.
+    expect(context.textContent).toContain("alpha");
+    expect(context.textContent.toLowerCase()).toContain("restart");
+    for (const phrase of ["workspace directory", "dist directory",
+                          "launch command", "port"]) {
+      expect(context.textContent.toLowerCase()).toContain(phrase);
+    }
+    // Add mode has no context line: the reminder is edit-specific.
+    mod.openAddForm();
+    expect(dom.getElementById("workspace-form-context").hidden)
+      .toBeTruthy();
+    expect(mod.el.formContext.textContent).toBe("");
+  });
+
+  it("edit mode shows the same per-field hints as the add flow", async () => {
+    setup();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    // The form markup is shared between modes, so every field keeps
+    // its one-line hint in edit mode too (same assertions as the add
+    // mode's hint test).
+    const hintFor = {
+      "workspace-name": "A friendly label",
+      "workspace-directory": "source-code directory",
+      "workspace-data-dir": "board, chats, settings, logs",
+      "workspace-worktree-root": "feature worktrees",
+      "workspace-dist-dir": "re-distributed build",
+      "workspace-launch-command": "built-in default",
+      "workspace-port": "unique across workspaces",
+    };
+    for (const [inputId, phrase] of Object.entries(hintFor)) {
+      const input = dom.getElementById(inputId);
+      let hint = null;
+      const sibs = [...input.parentNode.children];
+      for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
+        if (hint) break;
+        if (sib.hasClass("hint")) hint = sib;
+      }
+      expect(hint).toBeTruthy();
+      expect(hint.textContent).toContain(phrase);
+    }
+  });
+
+  it("edit mode marks fields as modified while they differ from the entry", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const port = dom.getElementById("workspace-port");
+    const dist = dom.getElementById("workspace-dist-dir");
+    // Freshly opened: nothing differs from the entry yet.
+    expect(port.hasClass("modified")).toBeFalsy();
+    expect(dist.hasClass("modified")).toBeFalsy();
+    // Editing a field marks it (the harness's direct value set does not
+    // fire events, so dispatch the input event the wiring listens on).
+    port.value = "9001";
+    port.dispatchEvent({ type: "input" });
+    expect(port.hasClass("modified")).toBe(true);
+    expect(dist.hasClass("modified")).toBeFalsy();
+    // Reverting the value clears the mark again.
+    port.value = "8001";
+    port.dispatchEvent({ type: "input" });
+    expect(port.hasClass("modified")).toBeFalsy();
+    // Add mode marks fields that differ from the blank baseline: a
+    // filled name is modified, the untouched fields are not.
+    mod.openAddForm();
+    const name = dom.getElementById("workspace-name");
+    expect(name.hasClass("modified")).toBeFalsy();
+    name.value = "gamma";
+    name.dispatchEvent({ type: "input" });
+    expect(name.hasClass("modified")).toBe(true);
+  });
+
+  it("Cancel confirms before discarding unsaved edit changes", async () => {
+    const confirm = confirmStub(true);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    dom.getElementById("btn-workspace-cancel").click();
+    await flush(); await flush();
+    // One confirmation, naming the discard, and the form closes only
+    // after it is accepted.
+    expect(confirm.calls).toHaveLength(1);
+    expect(confirm.calls[0].toLowerCase()).toContain("unsaved");
+    expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
+    expect(fetchMock.calls.filter((c) => c.method === "PUT"))
+      .toHaveLength(0);
+  });
+
+  it("Cancel keeps the form open when the discard is declined", async () => {
+    const confirm = confirmStub(false);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    dom.getElementById("btn-workspace-cancel").click();
+    await flush(); await flush();
+    expect(confirm.calls).toHaveLength(1);
+    expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
+  });
+
+  it("Cancel with no unsaved changes closes without confirming", async () => {
+    const confirm = confirmStub(true);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("btn-workspace-cancel").click();
+    await flush(); await flush();
+    // Untouched fields differ from nothing: no confirmation needed.
+    expect(confirm.calls).toHaveLength(0);
+    expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
+  });
+
+  it("Escape closes a clean form but is ignored with unsaved changes", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const form = dom.getElementById("workspace-form");
+    // Escape reaches the document-level keydown listeners through the
+    // harness's event dispatch.
+    form.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(form.hidden).toBeTruthy();
+    // With unsaved changes Escape must not silently discard them: the
+    // form stays open (the explicit Cancel path confirms instead).
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    form.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(form.hidden).toBeFalsy();
+  });
+
+  it("the form is styled as a distinct panel by workspace.css", () => {
+    // The JS harness does not load CSS; assert the stylesheet carries
+    // the panel chrome (so the form reads as its own block, not text
+    // floating above the rows) and the modified-marker rules.
+    const css = fs.readFileSync(
+      path.join(STATIC_DIR, "css", "workspace.css"), "utf-8");
+    const formBlock = css.match(/\.workspace-form\s*\{[^}]*\}/);
+    expect(formBlock).toBeTruthy();
+    expect(formBlock[0]).toContain("border");
+    expect(formBlock[0]).toContain("background");
+    expect(css).toContain(".workspace-form .modified");
+    expect(css).toContain(".workspace-form .modified + .hint::after");
   });
 
   // -- icon conventions -------------------------------------------------------

@@ -41,6 +41,7 @@ function createWorkspacesModule(deps) {
     add: byId("btn-add-workspace"),
     form: byId("workspace-form"),
     formTitle: byId("workspace-form-title"),
+    formContext: byId("workspace-form-context"),
     name: byId("workspace-name"),
     workspaceDirectory: byId("workspace-directory"),
     dataDir: byId("workspace-data-dir"),
@@ -125,6 +126,10 @@ function createWorkspacesModule(deps) {
     statuses: {},
     form: null,
     loaded: false,
+    // The open form's baseline values (see FORM_FIELDS / updateModifiedMarks):
+    // null while the form is closed, the entry's values in edit mode,
+    // blank fields in add mode.
+    formSnapshot: null,
   };
 
   function setMessage(text, isError) {
@@ -353,11 +358,20 @@ function createWorkspacesModule(deps) {
 
   // -- add / edit form ---------------------------------------------------------
 
-  function openForm(mode, entry) {
+    function openForm(mode, entry) {
     state.form = mode;
     el.form.hidden = false;
+    // The snapshot is the modified-marker baseline: a field is marked
+    // when its value differs from this snapshot (edit: the entry being
+    // edited; add: blank fields).
     if (mode === NEW_FORM) {
+      state.formSnapshot = {
+        name: "", workspaceDirectory: "", dataDir: "",
+        worktreeRoot: "", distDir: "", launchCommand: "", port: "",
+      };
       el.formTitle.textContent = "Add workspace";
+      el.formContext.textContent = "";
+      el.formContext.hidden = true;
       el.name.value = "";
       el.workspaceDirectory.value = "";
       el.dataDir.value = "";
@@ -366,23 +380,103 @@ function createWorkspacesModule(deps) {
       el.launchCommand.value = "";
       el.port.value = "";
       el.save.textContent = "Add";
-      return;
+    } else {
+      state.formSnapshot = {
+        name: entry.name,
+        workspaceDirectory: entry.workspace_directory,
+        dataDir: entry.data_dir,
+        worktreeRoot: entry.worktree_root || "",
+        distDir: entry.dist_dir || "",
+        launchCommand: entry.launch_command || "",
+        port: String(entry.port),
+      };
+      // The title names the workspace being edited, and the context
+      // line reminds what is safe to change: the start-time fields
+      // (directories, launch command, port) affect how the workspace
+      // starts, so they typically need a restart to take effect.
+      el.formTitle.textContent = "Edit " + entry.name;
+      el.formContext.textContent =
+        "Editing \"" + entry.name + "\": name is a label and can be "
+        + "changed freely. The workspace directory, dist directory, "
+        + "launch command and port affect how the workspace starts — "
+        + "a restart may be needed for them to take effect.";
+      el.formContext.hidden = false;
+      el.name.value = entry.name;
+      el.workspaceDirectory.value = entry.workspace_directory;
+      el.dataDir.value = entry.data_dir;
+      el.worktreeRoot.value = entry.worktree_root || "";
+      el.distDir.value = entry.dist_dir || "";
+      el.launchCommand.value = entry.launch_command || "";
+      el.port.value = String(entry.port);
+      el.save.textContent = "Save";
     }
-    el.formTitle.textContent = "Edit workspace";
-    el.name.value = entry.name;
-    el.workspaceDirectory.value = entry.workspace_directory;
-    el.dataDir.value = entry.data_dir;
-    el.worktreeRoot.value = entry.worktree_root || "";
-    el.distDir.value = entry.dist_dir || "";
-    el.launchCommand.value = entry.launch_command || "";
-    el.port.value = String(entry.port);
-    el.save.textContent = "Save";
+    updateModifiedMarks();
+  }
+
+
+    // -- unsaved-change tracking ------------------------------------------------
+
+  // The tracked form fields: their elements plus the snapshot keys that
+  // hold the baseline values (state.formSnapshot).
+  const FORM_FIELDS = [
+    { key: "name", el: () => el.name },
+    { key: "workspaceDirectory", el: () => el.workspaceDirectory },
+    { key: "dataDir", el: () => el.dataDir },
+    { key: "worktreeRoot", el: () => el.worktreeRoot },
+    { key: "distDir", el: () => el.distDir },
+    { key: "launchCommand", el: () => el.launchCommand },
+    { key: "port", el: () => el.port },
+  ];
+
+  // True while any tracked field differs from its baseline snapshot.
+  function formIsDirty() {
+    if (state.form == null || !state.formSnapshot) return false;
+    return FORM_FIELDS.some((field) =>
+      field.el().value !== state.formSnapshot[field.key]);
+  }
+
+  // Mark each field whose value differs from the snapshot with the
+  // "modified" class (the settings-form modified pattern: the outline
+  // lands on the input and the "• modified" suffix on its hint — see
+  // workspace.css). Runs on input and on open; the snapshot is the
+  // entry being edited (edit mode) or the blank fields (add mode).
+  function updateModifiedMarks() {
+    const snapshot = state.formSnapshot;
+    for (const field of FORM_FIELDS) {
+      const node = field.el();
+      const dirty = Boolean(snapshot)
+        && node.value !== snapshot[field.key];
+      node.classList.toggle("modified", dirty);
+    }
+  }
+
+  // Close the form, confirming first when there are unsaved changes
+  // (the deps' in-app confirmation): Cancel and Escape funnel through
+  // here. A declined confirm leaves the form open.
+  async function cancelForm() {
+    if (formIsDirty()) {
+      const ok = await confirmFn("Discard unsaved changes?\n"
+        + "The form's edits will be lost.");
+      if (!ok) return;
+    }
+    closeForm();
+  }
+
+  // The Escape-key contract: closes the form only when there are no
+  // unsaved changes. With changes pending the user must decide
+  // explicitly through Cancel (which confirms before discarding).
+  function onFormKeydown(event) {
+    if (!event || event.key !== "Escape") return;
+    if (state.form == null || el.form.hidden) return;
+    if (formIsDirty()) return;
+    closeForm();
   }
 
   function openAddForm() {
     openForm(NEW_FORM, null);
     el.name.focus();
   }
+
 
   function openEditForm(entry) {
     openForm(entry.id, entry);
@@ -496,7 +590,18 @@ function createWorkspacesModule(deps) {
       if (event && event.preventDefault) event.preventDefault();
       submitForm();
     });
-    el.cancel.addEventListener("click", () => { closeForm(); });
+    el.cancel.addEventListener("click", () => { cancelForm(); });
+    // Escape closes the form only when there are no unsaved changes;
+    // with changes pending the user must go through Cancel (which
+    // confirms before discarding). Registered on the form so a stray
+    // Escape elsewhere on the page never reaches this handler.
+    el.form.addEventListener("keydown", onFormKeydown);
+    // Modified-marker tracking: every tracked field re-marks itself on
+    // input, so the outline and "• modified" suffix follow the user's
+    // edits live (edit mode compares against the entry snapshot).
+    for (const field of FORM_FIELDS) {
+      field.el().addEventListener("input", updateModifiedMarks);
+    }
     // Add-mode suggestions fire on both "change" (edit then leave the
     // field) and "blur" (tab out); the pass only fills empty fields.
     el.workspaceDirectory.addEventListener("change",
@@ -512,7 +617,7 @@ function createWorkspacesModule(deps) {
   }
 
   return { refresh, wire, openAddForm, openEditForm, closeForm,
-           start, stop, remove, submitForm, state, el,
+           cancelForm, start, stop, remove, submitForm, state, el,
            workspaceServerUrl, openWorkspace,
            suggestDataDir, suggestPort };
 }
