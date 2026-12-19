@@ -619,6 +619,87 @@ describe("Workspaces switcher view", () => {
     }
   });
 
+  it("every field carries a concrete example line in the hint-example class", async () => {
+    setup();
+    await flush();
+    mod.openAddForm();
+    // Each field hint is followed by a <small class="hint-example">
+    // carrying a concrete, realistic value (Windows-style paths
+    // consistent with the rest of the system), so users see what a
+    // good value looks like, not just what the field means.
+    const exampleFor = {
+      "workspace-name": "Research Bot",
+      "workspace-directory": "C:\\systems\\research",
+      "workspace-data-dir": "C:\\systems\\research-data",
+      "workspace-worktree-root": "C:\\systems\\research-worktrees",
+      "workspace-dist-dir": "C:\\systems\\research-dist",
+      "workspace-port": "8001",
+      "workspace-launch-command":
+        "python server.py --data-dir C:\\systems\\research-data",
+    };
+    for (const [inputId, example] of Object.entries(exampleFor)) {
+      const input = dom.getElementById(inputId);
+      expect(input).toBeTruthy();
+      // The example is the <small class="hint-example"> immediately
+      // after the field's prose hint in the settings-section grid.
+      let hint = null;
+      const sibs = [...input.parentNode.children];
+      for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
+        if (hint) break;
+        if (sib.hasClass("hint")) hint = sib;
+      }
+      expect(hint).toBeTruthy();
+      // .children filters the whitespace text nodes the harness DOM
+      // emits, so the next element sibling is the example line.
+      const hintSibs = [...hint.parentNode.children];
+      const next = hintSibs[hintSibs.indexOf(hint) + 1];
+      expect(next).toBeTruthy();
+      expect(next.hasClass("hint-example")).toBe(true);
+      expect(next.hasClass("hint")).toBe(false);
+      expect(next.textContent).toContain(example);
+    }
+  });
+
+  it("example lines are styled distinctly from the prose hints by workspace.css", () => {
+    // The JS harness does not load CSS; assert the stylesheet gives
+    // .hint-example a distinct treatment (muted monospace) so
+    // examples read as examples, not instructions, and that the
+    // modified-marker suffix still targets only the prose .hint.
+    const css = fs.readFileSync(
+      path.join(STATIC_DIR, "css", "workspace.css"), "utf-8");
+    const exampleBlock = css.match(/\.workspace-form \.hint-example\s*\{[^}]*\}/);
+    expect(exampleBlock).toBeTruthy();
+    expect(exampleBlock[0]).toContain("monospace");
+    expect(exampleBlock[0]).toContain("var(--muted)");
+    // The modified suffix rule targets .hint, not .hint-example, so
+    // the two lines coexist on a modified field.
+    expect(css).toContain(".workspace-form .modified + .hint::after");
+  });
+
+  it("edit mode marks a field as modified while its example line stays in place", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const name = dom.getElementById("workspace-name");
+    // Walk the grid's element children (.children skips the
+    // whitespace text nodes the harness DOM emits): prose hint
+    // first, then the example line.
+    const nameSibs = [...name.parentNode.children];
+    const hint = nameSibs[nameSibs.indexOf(name) + 1];
+    expect(hint.hasClass("hint")).toBe(true);
+    const example = nameSibs[nameSibs.indexOf(hint) + 1];
+    expect(example.hasClass("hint-example")).toBe(true);
+    // Marking the input with the modified class (a value differing
+    // from the entry's "alpha") does not touch the example line: it
+    // keeps its class and text.
+    name.value = "gamma";
+    name.dispatchEvent({ type: "input" });
+    expect(name.hasClass("modified")).toBe(true);
+    expect(example.hasClass("hint-example")).toBe(true);
+    expect(example.hasClass("modified")).toBe(false);
+  });
+
   it("add mode suggests a data dir and free port for empty fields", async () => {
     setup();
     // Let the boot refresh populate state.entries (ports 8001/8002).

@@ -38,30 +38,37 @@
           <label for="workspace-name">Name</label>
           <input id="workspace-name" type="text" autocomplete="off">
           <small class="hint">A friendly label for this workspace — shown on the Workspaces screen.</small>
+          <small class="hint-example">e.g. Research Bot</small>
           <label for="workspace-directory">Workspace directory</label>
           <input id="workspace-directory" type="text" autocomplete="off">
           <small class="hint">The source-code directory the workspace server runs against.</small>
+          <small class="hint-example">e.g. C:\systems\research</small>
         </section>
         <section class="settings-section">
           <h3>Storage</h3>
           <label for="workspace-data-dir">Data directory</label>
           <input id="workspace-data-dir" type="text" autocomplete="off">
           <small class="hint">Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory.</small>
+          <small class="hint-example">e.g. C:\systems\research-data</small>
           <label for="workspace-worktree-root">Worktree root (optional)</label>
           <input id="workspace-worktree-root" type="text" autocomplete="off">
           <small class="hint">Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees.</small>
+          <small class="hint-example">e.g. C:\systems\research-worktrees</small>
           <label for="workspace-dist-dir">Dist directory (optional)</label>
           <input id="workspace-dist-dir" type="text" autocomplete="off">
           <small class="hint">A re-distributed build to launch from instead of the source directory.</small>
+          <small class="hint-example">e.g. C:\systems\research-dist</small>
         </section>
         <section class="settings-section">
           <h3>Server</h3>
           <label for="workspace-port">Port</label>
           <input id="workspace-port" type="number" min="1" max="65535">
           <small class="hint">Port for this workspace's server. Must be unique across workspaces.</small>
+          <small class="hint-example">e.g. 8001</small>
           <label for="workspace-launch-command">Launch command (optional)</label>
           <input id="workspace-launch-command" type="text" autocomplete="off">
           <small class="hint">Exact command used to start the workspace server. Empty uses the built-in default.</small>
+          <small class="hint-example">e.g. python server.py --data-dir C:\systems\research-data</small>
         </section>
         <div class="btn-cluster workspace-form-actions">
           <button id="btn-workspace-save" type="submit">Add</button>
