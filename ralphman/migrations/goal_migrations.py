@@ -18,8 +18,8 @@ the :mod:`migrations` registry:
   (``events_log``, ``event_cursors``), and the
   ``watch_subscriptions`` table;
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
-  the goal text, loop iterations, the event stream, and the exporter
-  high-water mark.
+  the goal text, loop iterations, the event stream (with run
+  attribution), and the exporter high-water mark.
 
 Conventions
 -----------
@@ -235,6 +235,65 @@ def _add_progress_round_column(conn):
     conn.execute("ALTER TABLE progress_new RENAME TO progress")
 
 
+@migrations.migration(8, "add events.run_id column and backfill runs")
+def _add_events_run_id_column(conn):
+    # The event stream gains run attribution. The engine resets
+    # ``iteration = 0`` at the start of every run_loop call, so within
+    # a goal database each run's events form a contiguous stretch that
+    # begins with an ``iteration == 1`` event and ``seq`` is monotonic.
+    # The backfill walks the events ordered by ``seq``, starts a new
+    # run counter at every ``iteration == 1`` boundary, and stamps the
+    # counter (as ``"run-N"``, N starting at 1) onto ``run_id``.
+    # NULL remains "legacy/unattributed": it only appears if an event
+    # row predates the stream model (e.g. a leading event before the
+    # first iteration-1 row), which the derivation cannot attribute.
+    # The id is deterministic and reproducible from the data alone.
+    # The ``iterations.run_id`` backfill is deliberately lossy: the
+    # sink writes iteration rows with INSERT OR REPLACE keyed on the
+    # iteration number, so a retry overwrites the previous run's row
+    # for the same number — historical rows cannot be attributed to
+    # their original run (see migration 9).
+    migrations.add_column(conn, "events", "run_id", "TEXT")
+    rows = conn.execute(
+        "SELECT seq, iteration FROM events ORDER BY seq").fetchall()
+    run = 0
+    updates = []
+    for seq, iteration in rows:
+        if iteration == 1:
+            run += 1
+        if run:
+            updates.append(("run-%d" % run, seq))
+    conn.executemany(
+        "UPDATE events SET run_id = ? WHERE seq = ?", updates)
+
+
+@migrations.migration(9, "add iterations.run_id column and best-effort backfill")
+def _add_iterations_run_id_column(conn):
+    # Going forward ``run_id`` becomes part of the iterations row
+    # identity (the keying change lands with the engine goal); for now
+    # it is just the column. The backfill is best-effort and
+    # deliberately lossy: iteration rows are written with
+    # INSERT OR REPLACE keyed on the iteration number, so a retry run
+    # that redoes iteration N overwrites the earlier run's row — the
+    # original run's row is gone and cannot be recovered from the
+    # data. Rule: attribute each row to the run in which that
+    # iteration number was last observed (from the run-stamped
+    # events). Rows for iteration numbers that appear in no event's
+    # ``iteration`` column keep NULL rather than guess.
+    migrations.add_column(conn, "iterations", "run_id", "TEXT")
+    rows = conn.execute(
+        "SELECT iteration, run_id FROM events "
+        "WHERE iteration IS NOT NULL AND run_id IS NOT NULL "
+        "ORDER BY seq").fetchall()
+    last_run_by_iteration = {}
+    for iteration, run_id in rows:
+        last_run_by_iteration[iteration] = run_id
+    for number, run_id in last_run_by_iteration.items():
+        conn.execute(
+            "UPDATE iterations SET run_id = ? WHERE number = ?",
+            (run_id, number))
+
+
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).
 GOAL_SCHEMA = migrations.Schema("goal", [
     _create_goal_table,
@@ -244,6 +303,8 @@ GOAL_SCHEMA = migrations.Schema("goal", [
     _create_progress_table,
     _drop_goal_prompt_column,
     _add_progress_round_column,
+    _add_events_run_id_column,
+    _add_iterations_run_id_column,
 ])
 
 migrations.register(GOAL_SCHEMA)
