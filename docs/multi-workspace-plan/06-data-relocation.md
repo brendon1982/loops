@@ -31,8 +31,11 @@ all state survives.
 1. **Stop the server.** `data_dir_lock` allows one writer per data dir,
    and the relocation tool refuses to run against a live one (it holds
    the OS lock over `server.lock`; the check dies with the process).
-2. Locate the current data dir. Transitional setup:
-   `<source checkout>/ralphman/data/` (gitignored).
+2. Locate the current data dir. Historically this was the transitional
+   setup `<source checkout>/ralphman/data/` (gitignored); since the
+   relocation completed (2026-12-19) the live data dir lives outside
+   the source tree — check the registry entry's declared data location
+   (`00-status.md`) for where it is now.
 
 ## Procedure
 

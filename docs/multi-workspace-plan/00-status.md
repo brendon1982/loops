@@ -1,4 +1,41 @@
-# Current status (updated 2026-12-20; Phases 5, 6 and 7 completed — relocation done, control plane live)
+# Current status (the plan is closed — every numbered phase done)
+
+## Plan status: closed
+
+Every numbered phase of the multi-workspace plan has landed. The plan
+is complete, not abandoned mid-flight — what follows is the durable
+record of what shipped.
+
+- **Topology**: one server process per workspace, plus a thin control
+  plane holding the registry, the switcher view, and launch/supervision
+  of the workspace servers it starts.
+- **Distribution**: a buildable `dist/` artifact with its own venv and
+  launcher, so the code that is edited and the thing that runs are
+  separate directories.
+- **Feature worktrees**: each feature carries a worktree, branch and
+  base commit; the worktree is cut when its first goal enters wip and
+  removed only by an explicit API call. Loops commit on the feature
+  branch, never on the base checkout.
+- **Chat scope swap**: a chat can be scoped to an arbitrary directory
+  per turn; board and goal tools stay server-scoped regardless.
+- **Data-location independence**: persisted paths are hints resolved at
+  read time, and derived paths hang off the data location, so the data
+  dir can be moved without rewriting state. The live move is done, and
+  the relocation tool plus its procedure are kept for the next one.
+- **Instance data contract**: `--instance` suffixes the board catalogue,
+  chat catalogue, settings and server log; goal databases stay shared
+  by card-id uniqueness. The default no-instance path is unchanged.
+- **UI scoping**: each workspace server serves its own full UI on its
+  own port; the control plane serves only the switcher and the registry
+  APIs; navigation between workspaces is a full browser navigation.
+  Codified as a standing contract with pinned tests.
+
+The numbered phases 3 and 4 (data hierarchy, move script) were
+superseded by the distribution model rather than built; their useful
+mechanics survive as relocation tooling. Everything still open is
+deliberately parked and listed in `README.md` — the deprioritized
+follow-up sequence, a draft run-identity card, and merge-chat
+exploration.
 
 ## Verified live operating model (relocation done; control plane live)
 
@@ -52,7 +89,9 @@ the relocated setup is discoverable and launchable from the control
 plane:
 
 - **workspace directory** — the ralphman source checkout: a normal
-  code workspace, like any other repo the user works on;
+  code workspace, like any other repo the user works on (empty
+  `worktree_root` on the entry means the worktree feature is disabled
+  for that workspace and work happens directly in the directory);
 - **data location** — wherever the user relocated the data (arbitrary
   path; see `06-data-relocation.md`);
 - **dist location** (optional) — the distribution artifact the
@@ -127,12 +166,12 @@ a crash.
 - The user's server hosts the chats; **never stop the running server**
   as part of testing. Use scratch ports and hard timeouts for any test
   server; `data_dir_lock` allows one server per data dir.
-- `ralphman/data/` is the live data location; it is gitignored. A
-  backup of the data was taken off-machine for disaster recovery.
-- **The live data dir has been relocated** out of the source tree
-  (manual step completed 2026-12-19; procedure + rollback in
-  `06-data-relocation.md`). The bridge launcher that used to bridge
-  source/data has been removed — the control plane is the launch path.
+- **The live data dir is not in the source tree.** It was relocated out
+  of `ralphman/data/` (the old in-source location, gitignored) to an
+  arbitrary path; the registry entry's `data_dir` is the authority on
+  where it is. An off-machine backup of the data exists for disaster
+  recovery. Do not read or write the old in-source path in tests — the
+  repo convention is a temp data dir, never the live one.
 - The relocated data dir's files carry the default **unsuffixed**
   names (no `--instance`): the derived launch command omits
   `--instance` for exactly this reason (commit `5a193ad`).

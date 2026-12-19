@@ -11,7 +11,7 @@ around it.
 | **Workspace** | The user-facing unit: one board, one set of chats, one server instance, one code directory. This is the word on the UI. |
 | **Workspace directory** (or "workspace root") | The source-code directory a server instance runs against. |
 | **Control plane** | The thin central server: workspace registry + switcher UI + (eventually) instance supervision. |
-| **Registry entry** | The control-plane-side record describing a workspace: name, workspace directory, data location, optional worktree root, port. |
+| **Registry entry** | The control-plane-side record describing a workspace: name, workspace directory, data location, optional worktree root, optional dist location, optional launch command, port. It fully declares the target layout; unset optional fields fall back to derived defaults. |
 | **Data location / data dir** | Where a workspace's board.db, chats, goal DBs, settings, and logs live. Strictly distinct from the workspace directory on the filesystem. |
 
 Prose discipline: code and comments say *workspace directory* for the
@@ -62,11 +62,12 @@ appears only in user-facing strings.
    features land for other workspaces before the platform itself uses
    them.
 10. **`.ralph/` run-dir moves out of the workspace directory into the
-    workspace's data location.** It currently derives from the code
-    checkout (`RUNS_DIR = ROOT_DIR/.ralph`), which forces users to
-    gitignore it and makes it invisible to the data hierarchy. The user
-    should never see run artifacts in the source tree. Lands with the
-    data-hierarchy work (a later phase, after Phase 5).
+    workspace's data location.** It used to derive from the code
+    checkout (`RUNS_DIR = ROOT_DIR/.ralph`), which forced users to
+    gitignore it and made it invisible to the data hierarchy. The user
+    should never see run artifacts in the source tree. **Landed**: the
+    run dir derives from the data location (derivation table in
+    `docs/paths-derivation.md`).
 
 ## Code facts that shaped the plan (as of the design phase)
 

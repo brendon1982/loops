@@ -23,19 +23,23 @@ Spec detail:
   locally, never merge or push." Old prompt default goes through the
   stale-refresh list so existing boards converge.
 
-**Dist/source seam (critical for the worktree goals).** The server runs from the
-`dist/` artifact while live data lives under the source checkout (the
-bridge launcher). Without the `--root` stopgap, `paths.ROOT_DIR`
-resolves to the *dist* folder, so a loop would edit the throwaway build
-copy. Requirements:
+**Dist/source seam (critical for the worktree goals).** Historically,
+the server ran from the `dist/` artifact while live data lived under
+the source checkout (via the bridge launcher, since removed). Without
+the `--root` stopgap, `paths.ROOT_DIR` resolves to the *dist* folder,
+so a loop would edit the throwaway build copy. Requirements:
 
 - The **worktree base is always the source checkout**, never the dist
   artifact.
 - The loop-runner resolution must establish "the real source checkout"
   as the base directory, not blindly trust `paths.ROOT_DIR`. The
-  interim stopgap is that the bridge launcher passes
+  interim stopgap was that the bridge launcher passed
   `--root <source checkout>` (commit 992f554); Phase 5 supersedes it
-  by making the base explicit in the worktree/feature model.
+  by making the base explicit in the worktree/feature model. The live
+  data dir has since been relocated outside the source tree entirely
+  (`06-data-relocation.md`), so the dist/source seam no longer applies
+to the current setup — the invariant (worktree base = source
+  checkout) is what survives.
 
 Phase 5 did not strictly depend on the data-hierarchy work — the
 absolute-board-path invariant (decision 6) already held. It ran

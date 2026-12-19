@@ -12,40 +12,58 @@ writer per data dir).
 
 | Doc | Contents | Read when |
 |---|---|---|
-| `00-status.md` | Current state: what's done, what's next, verified setup, operational gotchas | **Always first.** Start here. |
+| `00-status.md` | Current state: the live operating model, per-phase completion state, verified setup, operational gotchas | **Always first.** Start here. |
 | `01-decisions.md` | Settled vocabulary + the 10 design decisions | Before proposing changes to the design — decisions are settled; don't relitigate them. |
 | `02-history.md` | Phase 0/1/2/3-pre detail: exercises, findings, validation records | Only for historical context — these phases are DONE. |
-| `03-future-phases.md` | Phase 5 spec (done, design record); Phase 6, 7, superseded 3/4, open items, manual steps; the agreed post-Phase-6 follow-up plan (prompt consolidation, board-note slim, skills) | When working on Phase 6 or planning what comes after. |
+| `03-future-phases.md` | Every phase's design record (5, 6, 7, superseded 3/4), the **standing UI scoping contract**, open items, manual steps, and the deprioritized follow-up sequence (prompt consolidation, board-note slim, skills) | When changing the control plane, a workspace server, or the shared client modules — the UI scoping contract is standing text. |
 | `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
 | `05-phase6-validation.md` | Phase 6 end-to-end validation record (scope swap behavior, evidence) | When you need proof of the scope-swap behavior. |
 | `06-data-relocation.md` | Data-dir relocation procedure + `tools/relocate_data.py` (dry-run, copy-verify-remove, rollback, DR notes, validation evidence) | Before moving the data dir, or when changing anything path-derivation related. |
 | `07-phase7-validation.md` | Phase 7 end-to-end validation record (control plane launch/supervision/drift/route split) | When you need proof of the control-plane behavior. |
 | `08-board-instancing-validation.md` | `--instance` board-isolation validation record (instanced vs shared files, isolation evidence) | When you need proof of the instance data contract. |
 
+All numbered phases are done — the plan is **closed** (see
+"Plan status: closed" in `00-status.md`). What remains is the
+deprioritized follow-up sequence and the parked explorations, both
+detailed in `03-future-phases.md`.
+
 ## Summary of where things stand
 
-- **Done**: Phase 0 (dev worktree exercise), Phase 1 (terminology
-  pass), Phase 2 (control plane + registry), Phase 3-pre (distribution
-  seed — launch from `dist/`), Phase 5 (feature worktrees — validated
-  end to end; record in `04-validation.md`), Phase 6 (chat scope
-  swap — validated; record in `05-phase6-validation.md`), the
-  data-location independence work (persisted/derived paths no longer
-  assume the data dir lives in the source tree), **Phase 7
-  (control-plane extraction — validated; record in
-  `07-phase7-validation.md`)**, board instancing (record in
-  `08-board-instancing-validation.md`), and **the live data-dir
+- **Done — every numbered phase**: Phase 0 (dev worktree exercise),
+  Phase 1 (terminology pass), Phase 2 (control plane + registry),
+  Phase 3-pre (distribution seed — launch from `dist/`), Phase 5
+  (feature worktrees; record in `04-validation.md`), Phase 6 (chat
+  scope swap; record in `05-phase6-validation.md`), the data-location
+  independence work (persisted/derived paths no longer assume the data
+  dir lives in the source tree), Phase 7 (control-plane extraction;
+  record in `07-phase7-validation.md`), board instancing (record in
+  `08-board-instancing-validation.md`), **the live data-dir
   relocation** (manual step completed; procedure in
-  `06-data-relocation.md`). The live operating model is now: a
-  separate control-plane process registers workspaces and launches
-  workspace servers from the switcher; the data dir lives outside the
-  source tree; the bridge launcher has been removed.
-- **Next**: Phase 8 (UI scoping — depends on Phase 7, which has
-  landed). After that, the agreed follow-up sequence (detail in
-  `03-future-phases.md`, deprioritized to the end per user decision):
-  prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables
-  drop), slim the board guidance note to mechanics, then the skills
-  mechanism (board-authoring + goal-drafting as first tenants). Then
-  merge-chat exploration (user-driven). Old
-  Phases 3/4 (data hierarchy + move script) were superseded by the
-  distribution model, but the move mechanics themselves are now
-  delivered as tooling.
+  `06-data-relocation.md`), and **Phase 8** (UI scoping — audited
+  against the delivered code, no gaps, contract codified as standing
+  text). Old Phases 3/4 (data hierarchy + move script) were
+  superseded by the distribution model, but the move mechanics
+  themselves are delivered as tooling.
+- **Live operating model**: a separate control-plane process holds the
+  registry and launches workspace servers as supervised siblings from
+  the switcher; the data dir lives outside the source tree and its
+  files carry the default **unsuffixed** names (the derived launch
+  command deliberately omits `--instance`); cross-workspace navigation
+  is a plain browser navigation to each server's own port. The
+  source-tree launchers and the bridge launcher are gone — the control
+  plane is the launch path, with `python server.py` from the source
+  checkout as the disaster-recovery fallback.
+- **Open / parked** (nothing here is a numbered phase):
+  - **UI scoping is a standing contract**, not a completed task — any
+    change to the control plane, a workspace server, or the shared
+    client modules must keep it true (four points + pinned tests in
+    `03-future-phases.md`).
+  - The **deprioritized follow-up sequence** (user decision): loop
+    prompt consolidation + pipeline-tables drop → slim the board
+    guidance note to mechanics → the skills mechanism.
+  - A **draft board card for per-run run identity** in goal events
+    (runs currently overwrite each other's iteration rows); it is not
+    part of the plan.
+  - **Merge-chat ergonomics exploration**, user-driven.
+  - Feature-level `depends_on` with a shared worktree — recorded as an
+    idea, not built.
