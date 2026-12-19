@@ -63,7 +63,7 @@ class RegistrySplitTests(unittest.TestCase):
              "feature_update", "feature_delete", "feature_stop",
              "feature_watch", "chat_rename",
              "set_workspace_scope",
-             "compact"] + BROWSER_NAMES,
+             "compact", "read_skill"] + BROWSER_NAMES,
         )
 
     def test_loop_registry_exposes_core_tools(self):

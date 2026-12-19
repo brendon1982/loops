@@ -95,6 +95,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         session_id: str | None = None,
         chat_rename_fn=None,
         workspace_scope_fn=None,
+        read_skill_fn=None,
         compact_fn=None,
         loop_compact_fn=None,
         compact_summary_max_chars: int | None = None,
@@ -253,6 +254,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             max_write_size=max_write_size, max_hunks=max_hunks,
             chat_id=chat_id, chat_rename_fn=chat_rename_fn,
             workspace_scope_fn=workspace_scope_fn,
+            read_skill_fn=read_skill_fn,
             compact_fn=compact_fn, loop_compact_fn=loop_compact_fn,
             compact_summary_max_chars=compact_summary_max_chars,
             session_id=session_id)

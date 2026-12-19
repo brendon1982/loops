@@ -19,10 +19,8 @@ import os
 import sys
 from pathlib import Path
 
-# The Ralph loop package and the tools registries live in the workspace root
-# (the parent of ralphman/); make them importable when the server runs.
-# ``chat_engine/`` is one level deeper than the former single module, so the
-# workspace root is three levels up from this file.
+# The Ralph loop package and the tools registries live in the workspace
+# root (the parent of ralphman/) — three levels up — for the server runs.
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 if _WORKSPACE_ROOT not in sys.path:
@@ -223,6 +221,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     _tool_kwargs = partial(
         _make_tool_kwargs,
         store=store, chat_id=chat_id, settings=settings,
+        workspace=workspace,
         compact_summary_max_chars=compact_summary_max_chars,
         poll_interval=poll_interval,
         kill_grace_timeout=kill_grace_timeout,

@@ -1,5 +1,10 @@
 # Writing a goal
 
+The authoritative machine-readable copy of this recipe is the built-in
+`goal-drafting` skill (`ralphman/skills/goal-drafting/SKILL.md`) — this
+document stays the human reference; keep the two in sync (this repo is
+the authored origin).
+
 How to write a good goal card on the board. The goal body is the
 complete brief a fresh-context loop agent gets when it picks up the
 card — the agent has no memory of previous iterations and no access

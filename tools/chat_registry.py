@@ -33,6 +33,7 @@ from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.chat_scope import TOOL_SPEC as CHAT_SCOPE_SPEC
 from tools.compact import TOOL_SPEC as COMPACT_SPEC
+from tools.read_skill import TOOL_SPEC as READ_SKILL_SPEC
 from tools.core import (CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome,
                         make_execute_tool, make_tool_metadata)
 from shared.provider_capabilities import (
@@ -56,7 +57,8 @@ def _base_specs() -> list:
             + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
             + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
             + list(FEATURE_WATCH_TOOL_SPECS)
-            + [CHAT_RENAME_SPEC, CHAT_SCOPE_SPEC, COMPACT_SPEC]
+            + [CHAT_RENAME_SPEC, CHAT_SCOPE_SPEC, COMPACT_SPEC,
+               READ_SKILL_SPEC]
             + list(BROWSER_TOOL_SPECS))
 
 

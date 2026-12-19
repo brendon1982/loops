@@ -18,6 +18,7 @@ from tools.chat_scope import TOOL_NAME as SCOPE_TOOL_NAME, set_workspace_scope
 from tools.compact import compact, loop_compact
 from tools.core.outcome import ToolOutcome
 from tools.progress_update import progress_update
+from tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME, read_skill_tool
 
 
 def _host_dispatch(
@@ -34,6 +35,7 @@ def _host_dispatch(
     chat_id: str | None = None,
     chat_rename_fn=None,
     workspace_scope_fn=None,
+    read_skill_fn=None,
     compact_fn=None,
     loop_compact_fn=None,
     compact_summary_max_chars: int | None = None,
@@ -53,7 +55,11 @@ def _host_dispatch(
     tool reports an error instead of renaming. ``workspace_scope_fn``
     (optional) is the wired ``set_scope(scoped_root) -> dict`` callable
     the ``set_workspace_scope`` tool operates on; when it is ``None``
-    the tool reports an error instead of writing.
+    the tool reports an error instead of writing. ``read_skill_fn``
+    (optional) is the engine-wired ``read_skill(name) -> str``
+    callable for the ``read_skill`` tool; when it is ``None`` the
+    branch falls back to the shared resolver against the turn's
+    workspace.
 
     ``compact_fn`` / ``loop_compact_fn`` (optional) are the wired
     ``compact(summary) -> dict`` variants; the loop variant takes
@@ -120,6 +126,27 @@ def _host_dispatch(
             duration_s=0.0,
             timed_out=False,
             command=SCOPE_TOOL_NAME,
+            metadata={"tool": name},
+        )
+
+    if name == READ_SKILL_TOOL_NAME:
+        # Skills resolve server-side: the built-in root ships with the
+        # package, workspace skills resolve against the turn's
+        # effective workspace root (the chat's scope when set) — the
+        # same root the file tools use.
+        try:
+            if read_skill_fn is not None:
+                result = read_skill_fn(str(arguments.get("name") or ""))
+            else:
+                result = read_skill_tool(arguments, workspace=workspace)
+        except Exception as exc:  # noqa: BLE001 - never escape a tool
+            result = f"error: {type(exc).__name__}: {exc}"
+        return ToolOutcome(
+            result=result,
+            exit_code=None,
+            duration_s=0.0,
+            timed_out=False,
+            command=READ_SKILL_TOOL_NAME,
             metadata={"tool": name},
         )
 

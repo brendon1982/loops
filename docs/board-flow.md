@@ -130,6 +130,7 @@ without seeing the engine internals.
      configured/default chatSystemPrompt
        + COMPACT_TOOL_NOTE + tool-precedence nudge
        + BOARD_GUIDANCE_NOTE          ◄── only when has_board_tool(specs)
+       + skills level-1 listing       ◄── same board gate; omitted when empty
        + project-guidance section
 ```
 

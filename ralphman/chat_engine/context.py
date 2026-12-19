@@ -23,6 +23,7 @@ if _WORKSPACE_ROOT not in sys.path:
 
 from shared.prompts import workspace_note  # noqa: E402
 from shared.prompt_files import guidance_sections  # noqa: E402
+from shared.skills import build_skill_listing  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
 from tools.core.registry_names import has_board_tool  # noqa: E402
 from tools.nudge import tool_precedence_nudge  # noqa: E402
@@ -197,8 +198,10 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     ``chatSystemPrompt`` is user-configured. Callers that do not pass
     it (the classifier's trimmed-history path) get no nudge. When the
     specs include a board tool, :data:`BOARD_GUIDANCE_NOTE` is also
-    appended here (between the nudge and the guidance section); the
-    same caller rules apply - no specs, no board note.
+    appended here (between the nudge and the guidance section), along
+    with the level-1 skills listing (``shared.skills``);
+    the same caller rules apply - no specs, no board note, no
+    listing.
 
     ``compactions`` is the optional list of recorded compactions
     (see :meth:`chats.ChatStore.list_compactions`). Stripping the
@@ -263,6 +266,15 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         # registries without them and the classifier path get none.
         if has_board_tool(tool_specs):
             system = system + "\n\n" + BOARD_GUIDANCE_NOTE
+            # The level-1 skills listing rides the same board gate:
+            # skills are board-context knowledge, so a registry
+            # without board tools (and the classifier path) gets no
+            # listing. Re-read every turn (freshness like the
+            # guidance section); ``None`` means nothing to show.
+            skills_listing = build_skill_listing(
+                settings, workspace=workspace)
+            if skills_listing:
+                system = system + "\n\n" + skills_listing
     # The project-guidance section rides on every system
     # message, even a user-configured prompt, and is re-read every turn
     # (same freshness as the compact note). Omitted when empty.

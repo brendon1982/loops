@@ -77,6 +77,30 @@ def _make_workspace_scope_fn(store, chat_id: str):
     return set_scope
 
 
+def _make_read_skill_fn(workspace, settings: dict):
+    """Build the ``read_skill_fn`` callable for one chat turn.
+
+    The callable ``read_skill(name) -> str`` resolves the skill
+    against this turn's effective workspace (the chat's scope when
+    set — ``turn._resolve_turn_workspace`` already resolved it before
+    the batch executor runs) plus the built-in root, through the
+    shared resolver (:mod:`shared.skills`). The dispatch branch calls
+    it so the resolution logic lives in one place; the tool factory
+    seam keeps future settings plumbing (the ``skills`` enable-flag
+    key) off the dispatch layer. Errors surface as ``error:``
+    strings (the resolver raises ``ValueError``; the dispatcher
+    converts).
+    """
+    from shared.skills import read_skill_text
+
+    def read_skill(name: str) -> str:
+        content, origin = read_skill_text(name, workspace,
+                                          settings=settings)
+        return "[%s skill: %s]\n\n%s" % (origin, name, content)
+
+    return read_skill
+
+
 def _server_board_path():
     """Resolve the server board DB path at call time.
 
@@ -97,6 +121,7 @@ def _server_board_path():
 
 
 def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
+                      workspace=None,
                       compact_summary_max_chars=None, poll_interval=None,
                       kill_grace_timeout=None, taskkill_timeout=None,
                       max_write_size=None, max_hunks=None,
@@ -112,7 +137,9 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
     The tool callables built per turn from this turn's store
     (rename, compact, workspace scope) plus the optional execution
     limits — every entry is only forwarded when a value was supplied;
-    the tools ignore the kwargs they do not use.
+    the tools ignore the kwargs they do not use. ``workspace`` is this
+    turn's effective workspace root (the chat's scope when set): the
+    ``read_skill`` factory resolves workspace skills against it.
     """
     # ``chat_id`` + ``chat_rename_fn``: rename context — the rename
     # callable is built from this turn's store so it publishes
@@ -130,6 +157,7 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
         "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
         "compact_fn": _make_compact_fn(store, chat_id),
         "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),
+        "read_skill_fn": _make_read_skill_fn(workspace, settings),
         "board_path": _server_board_path(),
     }
     # ``compact_summary_max_chars``: an explicit kwarg wins; without

@@ -1,0 +1,232 @@
+"""Skill resolution: built-in + workspace skills, shared by chat wiring.
+
+A *skill* is a folder holding ``SKILL.md`` (a YAML frontmatter block
+with ``name`` / ``description`` plus a markdown body of instructions)
+and optionally bundled resources. Two skill roots exist, in resolution
+order:
+
+1. **Built-in skills** — bundled with the RalphMan package itself
+   (``ralphman/skills/<name>/SKILL.md``), shipped via the dist build.
+   Server-resolved: immune to the chat's workspace scope. Platform
+   knowledge about USING RalphMan's board.
+2. **Workspace skills** — ``<workspace>/.skills/<name>/SKILL.md``,
+   workspace-relative and per-workspace. A workspace skill with the
+   SAME NAME as a built-in OVERRIDES it (workspace wins).
+
+Progressive disclosure: level 1 is the always-in-context listing
+(:func:`build_skill_listing`, one cheap line per skill, origin
+labelled so an override is visible); level 2 is the full ``SKILL.md``
+read on demand through the ``read_skill`` tool
+(:func:`read_skill_text`).
+
+Settings seam: the optional ``skills`` settings key maps skill names
+to enable flags (``{"<name>": false}`` disables that name everywhere —
+listing and ``read_skill``). Missing, malformed, or absent keys mean
+"all enabled"; the helpers never break a caller over a settings value.
+A future enable/disable UI can write the same key without rework.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+
+#: The frontmatter file inside a skill folder.
+SKILL_FILE = "SKILL.md"
+
+#: The built-in root: the package-adjacent ``skills/`` folder shipped
+#: with RalphMan (the dist build copies the whole ``ralphman/`` tree).
+BUILT_IN_ROOT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "ralphman", "skills")
+
+#: The workspace-relative folder holding workspace skills.
+WORKSPACE_DIR_NAME = ".skills"
+
+#: Origin labels used by the level-1 listing.
+ORIGIN_BUILT_IN = "built-in"
+ORIGIN_WORKSPACE = "workspace"
+
+#: A skill name is a single safe path component (the folder name under
+#: a skill root). Same discipline as ``shared.prompt_files``: no
+#: absolute paths, drive letters, UNC forms, ``..`` components, or
+#: separators — a name is a name, never a path.
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+#: Per-read cap for a skill body. Skills are instructions, not data
+#: dumps; the cap only bounds a pathological file.
+DEFAULT_MAX_SKILL_CHARS = 200000
+
+
+def is_safe_skill_name(name) -> bool:
+    """Return True when ``name`` is a safe single-component skill name.
+
+    Mirrors the ``shared.prompt_files`` safe-path discipline: absolute
+    paths (POSIX and Windows), drive-letter and UNC forms, ``..``
+    components, separators, and whitespace are all rejected, as is
+    anything that is not a plain identifier-ish folder name.
+    """
+    if not isinstance(name, str) or not name.strip():
+        return False
+    if not _NAME_RE.match(name):
+        return False
+    # ``..`` can never match the regex above (dots are only allowed
+    # after the first character and never as a whole component), but
+    # the explicit rejection keeps the intent auditable.
+    return name not in (".", "..")
+
+
+def _parse_frontmatter(text: str) -> dict:
+    """Parse the ``---`` YAML frontmatter block of a SKILL.md.
+
+    Deliberately minimal: only ``key: value`` lines matter (the two
+    keys the listing shows). A missing block or unparsable line yields
+    an empty/trimmed value rather than raising — a malformed skill
+    file degrades, it never breaks the turn.
+    """
+    meta: dict = {}
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return meta
+    for line in lines[1:]:
+        stripped = line.strip()
+        if stripped == "---":
+            break
+        if ":" in stripped:
+            key, _, value = stripped.partition(":")
+            meta[key.strip()] = value.strip().strip("\"'")
+    return meta
+
+
+def _read_skill_file(path: str) -> str | None:
+    """Read one SKILL.md; ``None`` when missing or unreadable."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except (OSError, ValueError):
+        return None
+
+
+def _skill_meta(root: str, name: str) -> dict | None:
+    """Parse ``root/name/SKILL.md`` frontmatter; ``None`` when absent."""
+    text = _read_skill_file(os.path.join(root, name, SKILL_FILE))
+    if text is None:
+        return None
+    return {"name": name, "meta": _parse_frontmatter(text)}
+
+
+def discover_skills(workspace, settings: dict = None) -> list[dict]:
+    """Return the resolvable skills for ``workspace``, ordered.
+
+    Workspace skills come first (they override), then built-ins that
+    the workspace does not shadow. Entries with no readable
+    ``SKILL.md`` are skipped. Names disabled through the ``skills``
+    settings key are omitted entirely (level-1 listing and resolution
+    read the same filter). Each entry is
+    ``{"name", "description", "origin"}``.
+    """
+    disabled = _disabled_names(settings)
+    entries: list[dict] = []
+    seen: set = set()
+    for root, origin in (
+            (os.path.join(str(workspace), WORKSPACE_DIR_NAME)
+             if workspace else None,
+             ORIGIN_WORKSPACE),
+            (BUILT_IN_ROOT, ORIGIN_BUILT_IN)):
+        if not root or not os.path.isdir(root):
+            continue
+        try:
+            names = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for name in names:
+            if name in seen or name in disabled:
+                continue
+            found = _skill_meta(root, name)
+            if found is None:
+                continue
+            seen.add(name)
+            description = found["meta"].get("description", "")
+            entries.append({"name": name,
+                            "description": description,
+                            "origin": origin})
+    return entries
+
+
+def read_skill_text(name, workspace, settings: dict = None,
+                    max_chars: int = DEFAULT_MAX_SKILL_CHARS):
+    """Resolve ``name`` and return ``(content, origin)``, or raise.
+
+    Resolution order: the workspace's ``.skills/<name>/`` first, then
+    the built-in root — a workspace skill with the same name overrides
+    the built-in. ``ValueError`` for a rejected name (path traversal,
+    absolute paths, separators, blank) or a skill that does not
+    resolve / is disabled / carries no readable ``SKILL.md``.
+    """
+    if not is_safe_skill_name(name):
+        raise ValueError(
+            "invalid skill name %r: a skill name is a single folder "
+            "name (letters, digits, dot, dash, underscore); paths are "
+            "never accepted" % (name,))
+    if name in _disabled_names(settings):
+        raise ValueError("skill %r is disabled in settings" % (name,))
+    roots = []
+    if workspace:
+        roots.append((os.path.join(str(workspace), WORKSPACE_DIR_NAME),
+                      ORIGIN_WORKSPACE))
+    roots.append((BUILT_IN_ROOT, ORIGIN_BUILT_IN))
+    for root, origin in roots:
+        text = _read_skill_file(os.path.join(root, name, SKILL_FILE))
+        if text is None:
+            continue
+        if len(text) > max_chars:
+            text = text[:max_chars] + "\n\n... [truncated]"
+        return text, origin
+    raise ValueError("no skill named %r found" % (name,))
+
+
+def build_skill_listing(settings: dict = None, workspace=None) -> str | None:
+    """The level-1 listing text, or ``None`` when there is nothing to show.
+
+    One line per skill — ``- <name>: <description> (<origin>)`` — under
+    a two-line preamble naming the ``read_skill`` tool. Level 1 is
+    deliberately cheap: name + description only, no bodies. ``None``
+    when every skill is disabled (the caller then omits the block
+    entirely) or when nothing resolves.
+    """
+    entries = discover_skills(workspace, settings=settings)
+    if not entries:
+        return None
+    lines = [
+        "Skills available (on-demand instructions; read one with the "
+        "read_skill tool before applying it):",
+    ]
+    for entry in entries:
+        description = " ".join(entry["description"].split())
+        if description:
+            lines.append("- %s: %s (%s)" % (entry["name"], description,
+                                            entry["origin"]))
+        else:
+            lines.append("- %s (%s)" % (entry["name"], entry["origin"]))
+    return "\n".join(lines)
+
+
+def _disabled_names(settings: dict) -> set:
+    """The set of skill names the ``skills`` settings key disables.
+
+    Tolerant by contract: a missing, non-dict, or malformed ``skills``
+    value disables nothing (all enabled). A name maps to ``False`` (or
+    the string ``"false"``) to be disabled; every other value (or a
+    missing one) leaves it enabled.
+    """
+    raw = (settings or {}).get("skills")
+    if not isinstance(raw, dict):
+        return set()
+    disabled = set()
+    for name, flag in raw.items():
+        if not isinstance(name, str):
+            continue
+        if flag is False or (isinstance(flag, str)
+                             and flag.strip().lower() == "false"):
+            disabled.add(name)
+    return disabled

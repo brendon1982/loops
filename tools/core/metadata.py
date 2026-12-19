@@ -137,6 +137,11 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["path"] = path
             metadata["label"] = (f'set_workspace_scope "{path}"') if path \
                 else "set_workspace_scope (reset)"
+        elif name == "read_skill" and name in registered:
+            skill = str(arguments.get("name") or "").strip()
+            metadata["name"] = skill
+            metadata["label"] = (f'read_skill "{skill}"') if skill \
+                else "read_skill"
         elif name == "compact" and name in registered:
             metadata["label"] = "compact"
         elif name in BROWSER_TOOLS and name in registered:
