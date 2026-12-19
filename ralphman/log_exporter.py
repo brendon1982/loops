@@ -10,9 +10,15 @@ existing Logs view reads::
     .ralph/<run-id>/iter-NN.jsonl
     .ralph/<run-id>/iter-NN.system.txt
 
-The run id is derived from the card's ``started_at`` timestamp in the
-same ``%Y%m%d-%H%M%S-%f`` format the ``ralph/`` CLI uses, so exported
-runs sort and display exactly like manual ones.
+Each folder is named ``<timestamp>--<run-id>``: the timestamp prefix is
+derived from the card's ``started_at`` in the same ``%Y%m%d-%H%M%S-%f``
+format the ``ralph/`` CLI uses (so exported runs sort and display like
+manual ones), and the run_id suffix (``--`` separated) carries the loop
+run's identity. The engine stamps a ``run_id`` on every event, and a
+flush groups its events by that id, so one folder holds exactly one run's
+events even when a flush spans a retry boundary. Events that carry no
+run_id fall back to the card-derived timestamp folder (legacy shape) so
+exports never collide.
 
 Idempotency and crash safety
 ----------------------------
@@ -53,7 +59,6 @@ from datetime import datetime
 try:
     import events as event_bus_module
     from ralphman.board import resolve_goal_db
-    from ralphman.log_exporter_config import build_config
     from ralphman.migrations import board_migrations
     from ralphman.migrations import registry as _migrations
     from ralphman.threaded_service import ThreadedService
@@ -66,13 +71,16 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
     import events as event_bus_module
     from board import resolve_goal_db
-    from log_exporter_config import build_config
     import migrations as _migrations
     board_migrations = _migrations.board_migrations
     # Import through the SAME package name the primary path uses, so
     # the base class (and the liveness registry it feeds) is one module
     # object even when both import styles meet in one process.
     from ralphman.threaded_service import ThreadedService
+
+# The file-writing half lives in its own module (cohesive group, no
+# dependency on the flush machinery); the class mixes it in.
+from ralphman.log_exporter_files import LogExporterFileWriter
 
 logger = logging.getLogger("ralphman.log-exporter")
 
@@ -98,6 +106,11 @@ RUNS_CHANNEL = "runs"
 #: receipt (server authoritative).
 RUNS_UPDATED_EVENT = "runs_updated"
 
+#: Separator between the timestamp prefix and the run_id suffix of an
+#: exported run folder name. The timestamp format contains no ``-`` at
+#: this position (only ``%Y%m%d-%H%M%S-%f``), so ``--`` is unambiguous.
+RUN_FOLDER_SEPARATOR = "--"
+
 
 def format_run_id(epoch: float) -> str:
     """Format a ``time.time()`` stamp as a run folder id.
@@ -108,63 +121,20 @@ def format_run_id(epoch: float) -> str:
     return datetime.fromtimestamp(epoch).strftime("%Y%m%d-%H%M%S-%f")
 
 
-def _to_event(row: dict) -> dict:
-    """Convert one ``events`` row into the ``.ralph`` JSONL event shape.
+def format_run_folder(timestamp: float, run_id: str | None) -> str:
+    """One exported run folder name: ``<timestamp>--<run-id>``.
 
-    The output matches the format ``ralph/iteration.py`` writes, so the
-    Logs view renders exported runs without changes:
-
-    * ``model_message`` becomes ``assistant`` with ``content`` and
-      ``tool_calls`` (the engine's normalised call dicts, re-serialised
-      as the ``arguments`` JSON strings the old loop wrote);
-    * ``tool_call`` is skipped by the exporter (the ``assistant`` event
-      built from ``model_message`` already carries the turn's calls);
-    * ``system_prompt`` is not an event: it becomes the iteration's
-      ``iter-NN.system.txt`` side file.
+    A ``run_id`` of ``None`` (events that carry no run attribution)
+    yields the bare timestamp folder — the legacy shape — so exports
+    never collide and legacy folders keep rendering unchanged.
     """
-    kind = row["kind"]
-    payload = row["payload"] or {}
-    # ``model_message`` is the engine's name for what the old loop
-    # logged as ``assistant``; the Logs view renders the latter.
-    event = {"event": "assistant" if kind == "model_message" else kind,
-             "iteration": row["iteration"]}
-    if row["step"] is not None:
-        event["step"] = row["step"]
-    if kind == "model_message":
-        event["content"] = payload.get("content", "")
-        calls = []
-        for call in payload.get("tool_calls") or []:
-            function = call.get("function") or {}
-            arguments = function.get("arguments")
-            if isinstance(arguments, (dict, list)):
-                arguments = json.dumps(arguments, ensure_ascii=False)
-            calls.append({
-                "id": call.get("id"),
-                "type": call.get("type", "function"),
-                "function": {
-                    "name": function.get("name"),
-                    "arguments": arguments,
-                },
-            })
-        event["tool_calls"] = calls
-        # Carry usage through exactly like ``ralph/iteration.py`` does
-        # for native runs (``message.get("usage")``): the key is always
-        # present, ``None`` when the payload has no usage, so exported
-        # and native ``assistant`` events stay shape-identical.
-        event["usage"] = payload.get("usage")
-    elif kind == "tool_call":
-        # Folded into the assistant event by the exporter; never emitted
-        # on its own.
-        event["call_id"] = payload.get("call_id")
-        event["name"] = payload.get("name")
-        event["command"] = payload.get("command")
-    else:
-        for key, value in payload.items():
-            event[key] = value
-    return event
+    prefix = format_run_id(timestamp)
+    if not run_id:
+        return prefix
+    return prefix + RUN_FOLDER_SEPARATOR + run_id
 
 
-class LogExporter(ThreadedService):
+class LogExporter(ThreadedService, LogExporterFileWriter):
     """Sync goal-database events into the ``.ralph`` filesystem tree.
 
     ``store`` is a :class:`~ralphman.board.BoardStore` (used to enumerate
@@ -324,14 +294,21 @@ class LogExporter(ThreadedService):
         return highest
 
     def _flush_goal_db(self, goal_db: str, card: dict) -> int:
-        """Export one goal database's pending events. Returns the count."""
+        """Export one goal database's pending events. Returns the count.
+
+        The pending events are grouped by their ``run_id`` so each run
+        lands in its own folder: a flush spanning a retry boundary
+        (late-flushed events from the previous run) writes both runs'
+        folders correctly. Events with no run_id all share the
+        card-derived fallback folder.
+        """
         conn = _migrations.connect(goal_db, timeout=30)
         try:
             board_migrations.GOAL_SCHEMA.migrate(conn)
             last_seq = self._get_last_seq(conn)
             rows = conn.execute(
-                "SELECT seq, iteration, kind, step, payload, created "
-                "FROM events WHERE seq > ? ORDER BY seq",
+                "SELECT seq, iteration, kind, step, payload, created, "
+                "run_id FROM events WHERE seq > ? ORDER BY seq",
                 (last_seq,),
             ).fetchall()
             if not rows:
@@ -344,13 +321,22 @@ class LogExporter(ThreadedService):
                     "step": step,
                     "payload": json.loads(payload) if payload else {},
                     "created": created,
+                    "run_id": run_id,
                 }
-                for seq, iteration, kind, step, payload, created in rows
+                for seq, iteration, kind, step, payload, created, run_id
+                in rows
             ]
-            run_dir = self._run_dir(card)
-            os.makedirs(run_dir, exist_ok=True)
-            self._write_side_files(run_dir, card, events)
-            self._append_events(run_dir, events)
+            # Group by run_id, preserving first-seen order; a flush
+            # spanning two runs therefore writes two folders, and each
+            # folder's iter-NN numbering starts at its own 1.
+            groups: dict = {}
+            for event in events:
+                groups.setdefault(event["run_id"], []).append(event)
+            for run_id, group in groups.items():
+                run_dir = self._run_dir(card, run_id)
+                os.makedirs(run_dir, exist_ok=True)
+                self._write_side_files(run_dir, card, group, run_id)
+                self._append_events(run_dir, group)
             new_last_seq = events[-1]["seq"]
             conn.execute(
                 "INSERT INTO exported (id, last_seq) VALUES (1, ?) "
@@ -368,94 +354,18 @@ class LogExporter(ThreadedService):
             "SELECT last_seq FROM exported WHERE id = 1").fetchone()
         return row[0] if row else 0
 
-    def _run_dir(self, card: dict) -> str:
-        """The run folder for a card, derived from its ``started_at``."""
+    def _run_dir(self, card: dict, run_id: str | None = None) -> str:
+        """The run folder for a card (and optionally one of its runs).
+
+        The timestamp prefix comes from ``started_at``; when ``run_id``
+        is given it is appended after the separator so the folder carries
+        the run's identity (see :func:`format_run_folder`).
+        """
         started = card.get("started_at")
         if started is None:
             # A card whose loop never started still gets a stable folder
             # (derived from creation time) so exports never collide.
             started = card.get("created") or time.time()
-        return os.path.join(self.target_root, format_run_id(started))
-
-    # -- file writing -------------------------------------------------------
-
-    def _write_side_files(self, run_dir: str, card: dict,
-                          events: list[dict]) -> None:
-        """Write ``config.json`` and any ``iter-NN.system.txt`` files.
-
-        Both are rewritten from the current event batch when the source
-        data is present; existing files are otherwise left untouched so
-        a re-export never clobbers what a previous pass wrote.
-        """
-        config_path = os.path.join(run_dir, "config.json")
-        if not os.path.isfile(config_path):
-            config = self._build_config(card)
-            if config is not None:
-                with open(config_path, "w", encoding="utf-8") as handle:
-                    handle.write(json.dumps(config, indent=2) + "\n")
-        seen = set()
-        for event in events:
-            if event["kind"] != "system_prompt" or event["iteration"] is None:
-                continue
-            number = event["iteration"]
-            if number in seen:
-                continue
-            seen.add(number)
-            path = os.path.join(run_dir, "iter-%02d.system.txt" % number)
-            if os.path.isfile(path):
-                continue
-            content = event["payload"].get("content", "")
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write(content)
-
-    @staticmethod
-    def _build_config(card: dict) -> dict | None:
-        """The run's ``config.json`` content (see ``log_exporter_config``)."""
-        return build_config(card)
-
-    def _append_events(self, run_dir: str, events: list[dict]) -> None:
-        """Append the batch's events into per-iteration JSONL files.
-
-        ``tool_call`` events are skipped (the ``assistant`` event built
-        from ``model_message`` already carries the turn's calls, matching
-        the old loop's one-assistant-event-per-turn shape);
-        ``system_prompt`` events are skipped (they live in the side
-        files). Events with no iteration number go to ``iter-00.jsonl``.
-        """
-        handles: dict = {}
-        try:
-            for event in events:
-                kind = event["kind"]
-                if kind == "system_prompt":
-                    continue
-                number = event["iteration"] or 0
-                if kind == "tool_call":
-                    # Skipped: the engine's ``model_message`` already
-                    # carries the turn's tool calls, and the old loop
-                    # logged one assistant event per turn with the calls
-                    # embedded — a separate tool_call line would
-                    # duplicate them.
-                    continue
-                if kind == "model_message":
-                    self._write_line(handles, run_dir, number,
-                                     _to_event(event))
-                    continue
-                self._write_line(handles, run_dir, number, _to_event(event))
-        finally:
-            for handle in handles.values():
-                handle.close()
-
-    @staticmethod
-    def _write_line(handles: dict, run_dir: str, number: int,
-                    event: dict) -> None:
-        """Append one event line, opening the iteration file on demand.
-
-        File handles are cached per iteration number.
-        """
-        handle = handles.get(number)
-        if handle is None:
-            path = os.path.join(run_dir, "iter-%02d.jsonl" % number)
-            handle = open(path, "a", encoding="utf-8")
-            handles[number] = handle
-        handle.write(json.dumps(event, ensure_ascii=False) + "\n")
+        return os.path.join(self.target_root,
+                            format_run_folder(started, run_id))
 

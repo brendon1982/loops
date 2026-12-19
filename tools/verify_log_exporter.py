@@ -6,7 +6,7 @@ Runs the v2 loop engine against a fake chat client (no network), with a
 production wiring — then runs ``LogExporter.flush_once()`` and checks
 the resulting ``.ralph/<run-id>/`` tree:
 
-* ``config.json`` exists with the expected keys;
+* ``config.json`` exists with the expected keys (including ``run_id``);
 * ``iter-NN.jsonl`` files exist and every line parses as JSON;
 * the event sequence matches the ``ralph/`` loop's shape
   (``iteration_start`` → ``assistant`` with JSON-string tool-call
@@ -14,7 +14,12 @@ the resulting ``.ralph/<run-id>/`` tree:
 * the system prompt landed in ``iter-NN.system.txt``;
 * the Logs view's run scanner (``server.list_runs``) lists the exported
   run folder;
-* a second flush exports nothing (high-water mark holds).
+* a second flush exports nothing (high-water mark holds);
+* a second engine run into the same goal database exports a SECOND
+  folder, both named ``<timestamp>--<run-id>`` with distinct run ids
+  and per-folder iter-NN numbering;
+* a legacy bare-timestamp folder (no run_id suffix) is still listed
+  by the run scanner — the Logs view renders it with an empty run id.
 
 Run with:  python tools/verify_log_exporter.py
 """
@@ -117,60 +122,15 @@ def main() -> int:
         if exported <= 0:
             failures.append("flush_once exported nothing")
 
-        # -- inspect the exported tree ---------------------------------------
+        # -- inspect the exported tree (run 1) --------------------------------
         runs = os.listdir(target_root)
         if len(runs) != 1:
             failures.append("expected 1 run folder, got %r" % runs)
             return report(failures)
-        run_dir = os.path.join(target_root, runs[0])
-
-        config_path = os.path.join(run_dir, "config.json")
-        if not os.path.isfile(config_path):
-            failures.append("config.json missing")
-        else:
-            with open(config_path) as handle:
-                config = json.load(handle)
-            for key in ("base_url", "model", "workspace", "max_iterations",
-                        "duplicate_warn_at"):
-                if key not in config:
-                    failures.append("config.json missing key %r" % key)
-
-        jsonl_files = sorted(f for f in os.listdir(run_dir)
-                             if f.endswith(".jsonl"))
-        if not jsonl_files:
-            failures.append("no iter-NN.jsonl files written")
-        events = []
-        for name in jsonl_files:
-            with open(os.path.join(run_dir, name)) as handle:
-                for line in handle:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        events.append(json.loads(line))
-                    except json.JSONDecodeError as exc:
-                        failures.append("%s: bad JSON line: %s" % (name, exc))
-        kinds = [event.get("event") for event in events]
-        print("exported event kinds:", kinds)
-        for expected in ("iteration_start", "assistant", "tool_result",
-                         "iteration_end"):
-            if expected not in kinds:
-                failures.append("missing event kind %r" % expected)
-        if "model_message" in kinds:
-            failures.append("model_message leaked into export")
-        for event in events:
-            if event.get("event") == "assistant":
-                for call in event.get("tool_calls") or []:
-                    args = call["function"]["arguments"]
-                    if not isinstance(args, str):
-                        failures.append("tool-call arguments not a JSON string")
-                    else:
-                        json.loads(args)  # must parse
-
-        system_files = [f for f in os.listdir(run_dir)
-                        if f.endswith(".system.txt")]
-        if not system_files:
-            failures.append("no iter-NN.system.txt side files")
+        run_id = _run_id_from_folder(runs[0], failures)
+        if run_id is None:
+            return report(failures)
+        _check_run_folder(target_root, runs[0], run_id, failures)
 
         # -- the Logs view's run scanner sees the exported run ---------------
         listed = _list_runs(target_root)
@@ -182,9 +142,142 @@ def main() -> int:
         again = exporter.flush_once()
         if again != 0:
             failures.append("second flush re-exported %d events" % again)
+
+        # -- two-run sequence: a retry exports a second run-suffixed folder --
+        fake_chat.step = 0
+        result2 = run_loop(
+            goal_text="# Verify goal\n\nDo the thing.",
+            workspace=workspace,
+            sink=sink,
+            settings=settings,
+            cancel_event=threading.Event(),
+            chat=fake_chat,
+            shell=["bash", "-c"],
+            shell_kind="posix",
+            shell_label="bash",
+        )
+        print("second loop status:", result2.status)
+        if result2.status != "complete":
+            failures.append("second loop did not complete: %s" % result2.status)
+        exported2 = exporter.flush_once()
+        if exported2 <= 0:
+            failures.append("second flush exported nothing")
+        runs = sorted(os.listdir(target_root))
+        if len(runs) != 2:
+            failures.append("expected 2 run folders after the retry, got %r"
+                            % runs)
+            return report(failures)
+        run_ids = set()
+        for name in runs:
+            rid = _run_id_from_folder(name, failures)
+            if rid is None:
+                return report(failures)
+            run_ids.add(rid)
+            _check_run_folder(target_root, name, rid, failures)
+        if len(run_ids) != 2:
+            failures.append("expected distinct run ids across the two "
+                            "folders, got %r" % sorted(run_ids))
+        listed = _list_runs(target_root)
+        for name in runs:
+            if name not in listed:
+                failures.append("Logs-view scanner did not list %r" % name)
+
+        # -- a legacy bare-timestamp folder still lists and renders ---------
+        legacy_name = "20240101-000000-000000"
+        legacy_dir = os.path.join(target_root, legacy_name)
+        os.makedirs(legacy_dir)
+        with open(os.path.join(legacy_dir, "iter-01.jsonl"), "w") as handle:
+            handle.write(json.dumps({"event": "assistant", "iteration": 1,
+                                     "content": "legacy"}) + "\n")
+        listed = _list_runs(target_root)
+        if legacy_name not in listed:
+            failures.append("legacy folder not listed by the run scanner")
+        if _run_id_from_folder(legacy_name, failures) != "":
+            failures.append("legacy folder should parse to an empty run id")
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
     return report(failures)
+
+
+def _run_id_from_folder(name: str, failures: list[str]) -> str | None:
+    """The run_id a folder name carries (``""`` for a legacy folder).
+
+    Mirrors the Logs view client's ``splitRunFolderName``: split at the
+    first ``--``; a folder without the separator is a legacy export and
+    yields an empty run id.
+    """
+    if "--" in name:
+        prefix, _, run_id = name.partition("--")
+        if not run_id:
+            failures.append("folder %r has a trailing separator but no "
+                            "run id" % name)
+            return None
+        return run_id
+    # Legacy shape: the whole name is the %Y%m%d-%H%M%S-%f timestamp.
+    return ""
+
+
+def _check_run_folder(target_root: str, name: str, run_id: str,
+                      failures: list[str]) -> None:
+    """Assert one exported run folder has a well-formed tree.
+
+    ``config.json`` carries the expected keys (and the run_id when the
+    folder is suffixed); iter-NN.jsonl lines all parse as JSON with the
+    expected event kinds; the assistant events' tool-call arguments are
+    JSON strings; iter-NN.system.txt side files exist.
+    """
+    run_dir = os.path.join(target_root, name)
+    config_path = os.path.join(run_dir, "config.json")
+    if not os.path.isfile(config_path):
+        failures.append("%s: config.json missing" % name)
+    else:
+        with open(config_path) as handle:
+            config = json.load(handle)
+        for key in ("base_url", "model", "workspace", "max_iterations",
+                    "duplicate_warn_at"):
+            if key not in config:
+                failures.append("%s: config.json missing key %r" % (name, key))
+        if run_id and config.get("run_id") != run_id:
+            failures.append("%s: config.json run_id %r != folder run id %r"
+                            % (name, config.get("run_id"), run_id))
+
+    jsonl_files = sorted(f for f in os.listdir(run_dir)
+                         if f.endswith(".jsonl"))
+    if not jsonl_files:
+        failures.append("%s: no iter-NN.jsonl files written" % name)
+    events = []
+    for jsonl_name in jsonl_files:
+        with open(os.path.join(run_dir, jsonl_name)) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    events.append(json.loads(line))
+                except json.JSONDecodeError as exc:
+                    failures.append("%s/%s: bad JSON line: %s"
+                                    % (name, jsonl_name, exc))
+    kinds = [event.get("event") for event in events]
+    for expected in ("iteration_start", "assistant", "tool_result",
+                     "iteration_end"):
+        if expected not in kinds:
+            failures.append("%s: missing event kind %r" % (name, expected))
+    if "model_message" in kinds:
+        failures.append("%s: model_message leaked into export" % name)
+    for event in events:
+        if event.get("event") == "assistant":
+            for call in event.get("tool_calls") or []:
+                args = call["function"]["arguments"]
+                if not isinstance(args, str):
+                    failures.append("%s: tool-call arguments not a JSON "
+                                    "string" % name)
+                else:
+                    json.loads(args)  # must parse
+
+    system_files = [f for f in os.listdir(run_dir)
+                    if f.endswith(".system.txt")]
+    if not system_files:
+        failures.append("%s: no iter-NN.system.txt side files" % name)
 
 
 def _list_runs(target_root: str) -> list[str]:

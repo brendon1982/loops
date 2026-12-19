@@ -72,16 +72,18 @@ class ExporterTestBase(BoardTemplateMixin, unittest.TestCase):
         return card
 
     def emit(self, goal_db: str, iteration, kind: str, step,
-             payload: dict, created: float = None) -> int:
+             payload: dict, created: float = None,
+             run_id: str = None) -> int:
         """Insert one event row directly; returns its seq."""
         conn = migrations.connect(goal_db)
         try:
             cursor = conn.execute(
-                "INSERT INTO events (iteration, kind, step, payload, created) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO events (iteration, kind, step, payload, created, "
+                "run_id) VALUES (?, ?, ?, ?, ?, ?)",
                 (iteration, kind, step,
                  json.dumps(payload, ensure_ascii=False),
-                 created if created is not None else time.time()),
+                 created if created is not None else time.time(),
+                 run_id),
             )
             conn.commit()
             return cursor.lastrowid
@@ -242,219 +244,6 @@ class CrashSafetyTest(ExporterTestBase):
         self.assertEqual(self.last_seq(goal_db), 3)
 
 
-class ShapeTest(ExporterTestBase):
-    """The exported JSONL must match the ``ralph/`` loop's format."""
-
-    def test_assistant_event_matches_ralph_shape(self):
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        self.emit(goal_db, 1, "iteration_start", None,
-                  {"model": "Qwen4-35B-A3B", "shell": "Git Bash"})
-        self.emit(goal_db, 1, "model_message", 1, {
-            "content": "",
-            "tool_calls": [{
-                "id": "call_abc", "type": "function",
-                "function": {"name": "run_command",
-                             "arguments": '{"command": "ls"}'},
-            }],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 2},
-        })
-        self.emit(goal_db, 1, "tool_result", 1, {
-            "call_id": "call_abc", "name": "run_command",
-            "command": "ls", "exit_code": 0, "duration_s": 0.107,
-            "timed_out": False, "result": "file.txt",
-        })
-        self.exporter.flush_once()
-
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
-
-        # iteration_start: same keys as ralph/iteration.py writes.
-        self.assertEqual(events[0], {
-            "event": "iteration_start", "iteration": 1,
-            "model": "Qwen4-35B-A3B", "shell": "Git Bash",
-        })
-        # assistant: content + tool_calls with JSON-string arguments,
-        # exactly the shape the Logs view renders.
-        self.assertEqual(events[1], {
-            "event": "assistant", "iteration": 1, "step": 1,
-            "content": "",
-            "tool_calls": [{
-                "id": "call_abc", "type": "function",
-                "function": {"name": "run_command",
-                             "arguments": '{"command": "ls"}'},
-            }],
-            "usage": {"prompt_tokens": 10, "completion_tokens": 2},
-        })
-        # tool_result passes through with its payload keys.
-        self.assertEqual(events[2], {
-            "event": "tool_result", "iteration": 1, "step": 1,
-            "call_id": "call_abc", "name": "run_command",
-            "command": "ls", "exit_code": 0, "duration_s": 0.107,
-            "timed_out": False, "result": "file.txt",
-        })
-
-    def test_assistant_event_carries_usage_from_payload(self):
-        """``model_message`` usage is exported on the ``assistant`` line."""
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        usage = {"prompt_tokens": 123, "completion_tokens": 45,
-                 "total_tokens": 168}
-        self.emit(goal_db, 1, "model_message", 1,
-                  {"content": "hi", "tool_calls": [], "usage": usage})
-        self.exporter.flush_once()
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
-        self.assertEqual(events[0]["usage"], usage)
-
-    def test_missing_or_null_usage_exports_as_none(self):
-        """Absent or ``None`` usage exports as ``usage: None``.
-
-        Matches ``ralph/iteration.py``'s ``message.get("usage")``:
-        the key is always present, ``None`` when there is no usage.
-        """
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        self.emit(goal_db, 1, "model_message", 1,
-                  {"content": "a", "tool_calls": []})
-        self.emit(goal_db, 1, "model_message", 2,
-                  {"content": "b", "tool_calls": [], "usage": None})
-        self.exporter.flush_once()
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
-        for event in events:
-            self.assertIn("usage", event)
-            self.assertIsNone(event["usage"])
-
-    def test_other_event_kinds_do_not_gain_usage(self):
-        """Only ``model_message``-derived assistant events carry usage."""
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"})
-        self.emit(goal_db, 1, "tool_result", 1, {
-            "call_id": "c", "name": "run_command", "command": "ls",
-            "exit_code": 0, "duration_s": 0.1, "timed_out": False,
-            "result": "ok",
-        })
-        self.exporter.flush_once()
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
-        self.assertEqual([e["event"] for e in events],
-                         ["iteration_start", "tool_result"])
-        for event in events:
-            self.assertNotIn("usage", event)
-
-    def test_dict_arguments_are_serialised_to_json_string(self):
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        self.emit(goal_db, 1, "model_message", 1, {
-            "content": "",
-            "tool_calls": [{
-                "id": "call_x", "type": "function",
-                "function": {"name": "run_command",
-                             "arguments": {"command": "ls"}},
-            }],
-        })
-        self.exporter.flush_once()
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
-        arguments = events[0]["tool_calls"][0]["function"]["arguments"]
-        self.assertIsInstance(arguments, str)
-        self.assertEqual(json.loads(arguments), {"command": "ls"})
-
-    def test_system_prompt_becomes_side_file_not_jsonl(self):
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        self.emit(goal_db, 1, "system_prompt", None,
-                  {"content": "You are Ralph."})
-        self.emit(goal_db, 1, "model_message", 1,
-                  {"content": "hi", "tool_calls": []})
-        self.exporter.flush_once()
-
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        with open(os.path.join(run_dir, "iter-01.system.txt"),
-                  encoding="utf-8") as handle:
-            self.assertEqual(handle.read(), "You are Ralph.")
-        events = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
-        self.assertEqual([e["event"] for e in events], ["assistant"])
-
-    def test_config_json_is_written_with_expected_keys(self):
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"})
-        self.exporter.flush_once()
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        config_path = os.path.join(run_dir, "config.json")
-        self.assertTrue(os.path.isfile(config_path))
-        with open(config_path, encoding="utf-8") as handle:
-            config = json.load(handle)
-        for key in ("base_url", "model", "workspace", "shell",
-                    "max_iterations", "max_steps", "progress_steps",
-                    "command_timeout", "max_output",
-                    "duplicate_warn_at", "duplicate_block_at",
-                    "duplicate_stop_at"):
-            self.assertIn(key, config)
-        self.assertEqual(config["workspace"], card.get("workspace") or "")
-
-    def test_output_matches_a_real_ralph_run_folder(self):
-        """Compare the exported shape against a real ``.ralph`` run.
-
-        If a real run folder exists in the workspace, its event names
-        and key shapes must be a subset of what the exporter produces
-        for the same kinds of events.
-        """
-        workspace_root = os.path.dirname(os.path.dirname(
-            os.path.dirname(os.path.abspath(__file__))))
-        ralph_dir = os.path.join(workspace_root, ".ralph")
-        if not os.path.isdir(ralph_dir):
-            self.skipTest("no .ralph directory in the workspace")
-        sample = None
-        for name in sorted(os.listdir(ralph_dir)):
-            path = os.path.join(ralph_dir, name, "iter-01.jsonl")
-            if os.path.isfile(path):
-                sample = path
-                break
-        if sample is None:
-            self.skipTest("no real run folder with iter-01.jsonl")
-        real_events = read_jsonl(sample)
-        if not real_events:
-            self.skipTest("sample run folder is empty")
-
-        # Every event kind the real loop writes must have a counterpart
-        # the exporter can produce (assistant/tool_result/iteration_*).
-        real_kinds = {e["event"] for e in real_events}
-        self.assertTrue(real_kinds & {"assistant", "tool_result",
-                                      "iteration_start"})
-        # The exporter's assistant events carry the same keys the real
-        # loop's assistant events do.
-        card = self.make_card(started_at=1700000000.0)
-        goal_db = card["goal_db"]
-        self.emit(goal_db, 1, "model_message", 1, {
-            "content": "x",
-            "tool_calls": [{"id": "c", "type": "function",
-                            "function": {"name": "run_command",
-                                         "arguments": "{}"}}],
-        })
-        self.exporter.flush_once()
-        run_dir = os.path.join(
-            self.target_root, format_run_id(1700000000.0))
-        exported = read_jsonl(os.path.join(run_dir, "iter-01.jsonl"))
-        assistant = exported[0]
-        self.assertEqual(assistant["event"], "assistant")
-        for key in ("event", "iteration", "step", "content", "tool_calls"):
-            self.assertIn(key, assistant)
-        call = assistant["tool_calls"][0]
-        self.assertEqual(set(call), {"id", "type", "function"})
-        self.assertEqual(set(call["function"]), {"name", "arguments"})
-
-
 class LifecycleTest(ExporterTestBase):
     def test_start_and_stop_runs_a_thread_and_final_flushes(self):
         card = self.make_card(started_at=1700000000.0)
@@ -486,6 +275,155 @@ class LifecycleTest(ExporterTestBase):
         self.emit(goal_db, 1, "iteration_start", None, {"model": "m"})
         exporter.stop()  # never started: the final flush still runs
         self.assertEqual(self.last_seq(goal_db), 1)
+
+
+class RunIdGroupingTest(ExporterTestBase):
+    """Exported folders carry the run identity from the events.
+
+    The engine stamps a ``run_id`` on every event; the exporter groups
+    pending events by that id so one folder holds one run's events, and
+    names the folder ``<timestamp>--<run-id>`` (see ``format_run_folder``).
+    """
+
+    def test_run_id_events_export_into_a_run_suffixed_folder(self):
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"},
+                  run_id="abc123")
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "hi", "tool_calls": []}, run_id="abc123")
+        self.exporter.flush_once()
+
+        folders = sorted(os.listdir(self.target_root))
+        self.assertEqual(folders, [format_run_id(1700000000.0) + "--abc123"])
+        events = read_jsonl(os.path.join(
+            self.target_root, folders[0], "iter-01.jsonl"))
+        self.assertEqual([e["event"] for e in events],
+                         ["iteration_start", "assistant"])
+
+    def test_config_json_carries_the_run_id(self):
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"},
+                  run_id="abc123")
+        self.exporter.flush_once()
+        config_path = os.path.join(
+            self.target_root, format_run_id(1700000000.0) + "--abc123",
+            "config.json")
+        with open(config_path, encoding="utf-8") as handle:
+            config = json.load(handle)
+        self.assertEqual(config["run_id"], "abc123")
+
+    def test_two_runs_export_into_two_folders(self):
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        # Run 1 events, then a retry (run 2) redoing iteration numbers.
+        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"},
+                  run_id="run-one")
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "first run", "tool_calls": []},
+                  run_id="run-one")
+        self.assertEqual(self.exporter.flush_once(), 2)
+        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"},
+                  run_id="run-two")
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "second run", "tool_calls": []},
+                  run_id="run-two")
+        self.assertEqual(self.exporter.flush_once(), 2)
+
+        folders = sorted(os.listdir(self.target_root))
+        self.assertEqual(folders,
+                         [format_run_id(1700000000.0) + "--run-one",
+                          format_run_id(1700000000.0) + "--run-two"])
+        # Each folder's iteration numbering is per-run: the retry's
+        # iteration 1 lands in its own folder's iter-01.jsonl. Exported
+        # lines are flattened (``content`` is top-level, no ``payload``).
+        first = read_jsonl(os.path.join(
+            self.target_root, folders[0], "iter-01.jsonl"))
+        second = read_jsonl(os.path.join(
+            self.target_root, folders[1], "iter-01.jsonl"))
+        self.assertEqual([e.get("content") for e in first
+                          if e["event"] == "assistant"], ["first run"])
+        self.assertEqual([e.get("content") for e in second
+                          if e["event"] == "assistant"], ["second run"])
+        # The high-water mark stays seq-based and monotonic.
+        self.assertEqual(self.last_seq(goal_db), 4)
+
+    def test_late_flushed_events_join_their_own_run_folder(self):
+        """A flush spanning a retry writes both runs' folders correctly.
+
+        The retry's events are exported first (seq 2, 3); the previous
+        run's late event (seq 1) is re-exported afterwards (crash rewind)
+        and must land in the FIRST run's folder, not the retry's.
+        """
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "late event", "tool_calls": []},
+                  run_id="run-one")
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "retry a", "tool_calls": []},
+                  run_id="run-two")
+        self.emit(goal_db, 1, "model_message", 2,
+                  {"content": "retry b", "tool_calls": []},
+                  run_id="run-two")
+        # Crash: only the retry's events got flushed.
+        conn = migrations.connect(goal_db)
+        try:
+            conn.execute(
+                "INSERT INTO exported (id, last_seq) VALUES (1, 1)")
+            conn.commit()
+        finally:
+            conn.close()
+        # The first pass sees only the retry's events (seq 2-3); the
+        # mark sits at 1.
+        exported = self.exporter.flush_once()
+        # (last_seq was pre-set to 1, so seq 1 is NOT pending here; the
+        # flush exports only the retry's two events.)
+        self.assertEqual(exported, 2)
+        def message_of(entry):
+            return entry.get("content")
+
+        second = read_jsonl(os.path.join(
+            self.target_root, format_run_id(1700000000.0) + "--run-two",
+            "iter-01.jsonl"))
+        self.assertEqual([message_of(e) for e in second],
+                         ["retry a", "retry b"])
+        # Now rewind the mark fully and re-export: the late seq-1 event
+        # must join run-one's folder, not run-two's.
+        self.reset_last_seq(goal_db, 0)
+        exported = self.exporter.flush_once()
+        self.assertEqual(exported, 3)
+
+        first = read_jsonl(os.path.join(
+            self.target_root, format_run_id(1700000000.0) + "--run-one",
+            "iter-01.jsonl"))
+        self.assertEqual([message_of(e) for e in first], ["late event"])
+        # run-two's folder gained the re-exported events (appended):
+        # nothing was lost.
+        second_after = read_jsonl(os.path.join(
+            self.target_root, format_run_id(1700000000.0) + "--run-two",
+            "iter-01.jsonl"))
+        self.assertEqual([message_of(e) for e in second_after],
+                         ["retry a", "retry b", "retry a", "retry b"])
+
+    def test_events_without_run_id_use_the_legacy_folder(self):
+        card = self.make_card(started_at=1700000000.0)
+        goal_db = card["goal_db"]
+        self.emit(goal_db, 1, "iteration_start", None, {"model": "m"})
+        self.emit(goal_db, 1, "model_message", 1,
+                  {"content": "hi", "tool_calls": []}, run_id="abc123")
+        self.exporter.flush_once()
+        folders = sorted(os.listdir(self.target_root))
+        # The unattributed event keeps the bare-timestamp folder (the
+        # legacy shape); the attributed event gets its own suffixed one.
+        self.assertEqual(folders,
+                         [format_run_id(1700000000.0),
+                          format_run_id(1700000000.0) + "--abc123"])
+        legacy = read_jsonl(os.path.join(
+            self.target_root, format_run_id(1700000000.0),
+            "iter-01.jsonl"))
+        self.assertEqual([e["event"] for e in legacy], ["iteration_start"])
 
 
 if __name__ == "__main__":

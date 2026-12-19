@@ -12,6 +12,8 @@ exporter's flush machinery. ``log_exporter`` delegates to
 from __future__ import annotations
 
 #: Keys of the exported ``config.json``, in the ``ralph/main.py`` order.
+#: ``run_id`` (the engine run's identity, appended after the
+#: ``ralph/main.py`` keys) makes the exported tree self-describing.
 CONFIG_KEYS = (
     "base_url", "model", "workspace", "shell",
     "max_iterations", "max_steps", "progress_steps",
@@ -19,6 +21,7 @@ CONFIG_KEYS = (
     "poll_interval", "kill_grace_timeout", "taskkill_timeout",
     "max_write_size", "max_edit_hunks",
     "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
+    "run_id",
 )
 
 #: Maps the exported config keys onto the settings-store JSON keys.
@@ -40,13 +43,15 @@ SETTINGS_KEY_FOR = {
 }
 
 
-def build_config(card: dict) -> dict | None:
+def build_config(card: dict, run_id: str | None = None) -> dict | None:
     """Build a run's ``config.json`` content, or None if unavailable.
 
     The values come from the card's workspace and the current loop
     settings (the same source the scheduler builds the engine's
     settings from). The duplicate thresholds are constants shared
-    with ``shared/constants.py``.
+    with ``shared/constants.py``. ``run_id`` is the engine run's
+    identity stamped onto the folder name; ``None`` when the events
+    carry no run attribution.
     """
     try:
         from shared.constants import (
@@ -87,5 +92,6 @@ def build_config(card: dict) -> dict | None:
         "duplicate_warn_at": DUPLICATE_WARN_AT,
         "duplicate_block_at": DUPLICATE_BLOCK_AT,
         "duplicate_stop_at": DUPLICATE_STOP_AT,
+        "run_id": run_id,
     }
     return {key: config[key] for key in CONFIG_KEYS}

@@ -58,6 +58,21 @@
 .item-list li.chat-drop-above { box-shadow: inset 0 2px 0 0 var(--accent); }
 .item-list li.chat-drop-below { box-shadow: inset 0 -2px 0 0 var(--accent); }
 
+/* The run list's run_id suffix: the folder name carries the engine
+   run's identity after a "--" separator (see runs.js
+   splitRunFolderName); it renders as a muted monospace tail after the
+   formatted timestamp. Legacy folders have no suffix and render an
+   empty span (invisible). */
+.item-list .run-suffix {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-family: ui-monospace, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 1 auto;
+}
+
 .item-list .meta { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }

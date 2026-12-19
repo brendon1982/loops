@@ -178,12 +178,13 @@ function createRunsModule(deps) {
     // A real <button> inside the <li> keeps the item keyboard-focusable
     // and activatable with Enter/Space (native button behavior).
     const name = h("span", { class: "run-name" });
+    const runSuffix = h("span", { class: "run-suffix" });
     const meta = h("span", { class: "meta" });
     const button = h("button", {
       type: "button",
       class: "item-button",
       on: { click: () => openRun(li.dataset.runId) },
-    }, name, meta);
+    }, name, runSuffix, meta);
     // Stamp the keyed-render bookkeeping on the node: chunk-appended
     // rows bypass renderList, but a later re-render (refresh, selecting
     // a run) must still recognize them by key and reuse them.
@@ -193,7 +194,9 @@ function createRunsModule(deps) {
 
     function update(next) {
       li.classList.toggle("selected", next.id === state.selectedRun);
-      name.textContent = formatRunId(next.id);
+      const parts = splitRunFolderName(next.id);
+      name.textContent = formatRunId(parts.timestamp);
+      runSuffix.textContent = parts.runId ? parts.runId : "";
       meta.textContent = next.iterations
         + (next.iterations === 1 ? " iteration" : " iterations");
     }
@@ -205,6 +208,22 @@ function createRunsModule(deps) {
 
   function renderRunListError(message) {
     renderEmptyItem(el.runList, "empty error", message);
+  }
+
+  // Split an exported run folder name into its timestamp prefix and its
+  // run_id suffix, joined by "--" (mirrors the exporter's
+  // RUN_FOLDER_SEPARATOR in ralphman/log_exporter.py). Legacy folders
+  // exported before run identity existed carry no suffix: runId is
+  // then the empty string (omitted from the render, never a
+  // placeholder). The suffix is the FIRST "--"-separated segment: the
+  // timestamp prefix never contains "--", so the split is unambiguous.
+  function splitRunFolderName(id) {
+    const idx = id.indexOf("--");
+    if (idx < 0) return { timestamp: id, runId: "" };
+    return {
+      timestamp: id.slice(0, idx),
+      runId: id.slice(idx + 2).split("--")[0],
+    };
   }
 
   function formatRunId(id) {
@@ -219,7 +238,11 @@ function createRunsModule(deps) {
     state.selectedIteration = null;
     state.iterationData = null;
     setHidden(el.runDetail, false);
-    el.runTitle.textContent = "Run " + formatRunId(id);
+    // The header shows the formatted timestamp plus, when the folder
+    // carries one, the run_id suffix (legacy folders render without it).
+    const parts = splitRunFolderName(id);
+    el.runTitle.textContent = "Run " + formatRunId(parts.timestamp)
+      + (parts.runId ? " — " + parts.runId : "");
     // The rail is reconciled by iteration number in renderIterationRail
     // (dom.js renderList), so stale pills from a previously opened run
     // are removed there; no manual wipe needed.

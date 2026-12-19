@@ -100,6 +100,67 @@ describe("Logs panel (loop history)", () => {
     expect(items[1].text()).toContain("1 iteration");
   });
 
+  it("shows the run_id suffix for run-suffixed folders", async () => {
+    // Exported folders carry the run identity after the "--"
+    // separator (mirrors the exporter's RUN_FOLDER_SEPARATOR).
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [{
+        id: "20261207-180000-000000--abc123def456", iterations: [1],
+        modified: 1,
+      }] },
+      },
+      { method: "GET", url: "/api/runs/20261207-180000-000000--abc123def456",
+        body: { id: "20261207-180000-000000--abc123def456",
+                config: {}, iterations: [1] } },
+      { method: "GET",
+        url: /\/api\/runs\/20261207-180000-000000--abc123def456\/iterations\/1$/,
+        body: { id: "20261207-180000-000000--abc123def456", iteration: 1,
+                events: [], system_prompt: "" } },
+    ]);
+    await runs.refresh();
+    const li = runRows()[0];
+    // The list item shows the formatted timestamp AND the run id.
+    expect(li.text()).toContain("2026-12-07 18:00:00");
+    const suffix = li.querySelector(".run-suffix");
+    expect(suffix).toBeTruthy();
+    expect(suffix.textContent).toBe("abc123def456");
+    // Opening the run: the header carries the run id after the
+    // formatted timestamp.
+    li.children[0].click();
+    await flush();
+    const title = dom.getElementById("run-title").text();
+    expect(title).toContain("2026-12-07 18:00:00");
+    expect(title).toContain("abc123def456");
+  });
+
+  it("renders a legacy folder (no run_id suffix) without one", async () => {
+    // Legacy exports predate run identity: the bare-timestamp folder
+    // renders with an empty suffix span and a plain header — no crash,
+    // no placeholder text that looks like data.
+    setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [{ id: "20261207-180000-000000", iterations: [1],
+                       modified: 1 }] },
+      },
+      { method: "GET", url: "/api/runs/20261207-180000-000000",
+        body: { id: "20261207-180000-000000", config: {},
+                iterations: [1] } },
+      { method: "GET", url: /\/api\/runs\/20261207-180000-000000\/iterations\/1$/,
+        body: { id: "20261207-180000-000000", iteration: 1,
+                events: [], system_prompt: "" } },
+    ]);
+    await runs.refresh();
+    const li = runRows()[0];
+    const suffix = li.querySelector(".run-suffix");
+    expect(suffix).toBeTruthy();
+    expect(suffix.textContent).toBe("");
+    li.children[0].click();
+    await flush();
+    const title = dom.getElementById("run-title").text();
+    expect(title).toBe("Run 2026-12-07 18:00:00");
+  });
+
   it("renders each run as a keyboard-focusable button inside its li", async () => {
     setup([{
       method: "GET", url: "/api/runs",
