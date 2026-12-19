@@ -1,4 +1,4 @@
-# Current status (updated 2026-12-19; Phases 5, 6 and 7 completed)
+# Current status (updated 2026-12-19; Phases 5, 6 and 7 completed — Phase 7 validated end to end)
 
 ## Verified transitional setup (the live operating model)
 
@@ -72,7 +72,7 @@ live launch path until the relocation move happens.
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
 | **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
 | Follow-up (agreed, deprioritized to the end per user decision) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. Deprioritized because the bridge launcher keeps `docs/` reachable via `--root`; they belong to the final-distribution work. |
-| **7 — Control-plane extraction** | **Done** (`ralphman/control_plane.py`: thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; board/chat endpoints are 404 by construction. Workspace-server registry routes intentionally kept for now — the switch-over/removal is a later goal) |
+| **7 — Control-plane extraction** | **Done** (3 goals: `ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
 | 8 — UI scoping | Not started (depends on Phase 7, which has landed) |
 
 ## Phase 5 outcome (done)
