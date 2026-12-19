@@ -1,0 +1,165 @@
+/* workspace.css — the control plane's switcher rows as cards: a header
+   row (name + status badge), a labelled identity block of key/value
+   field rows, and a right-aligned action cluster. Plus the container
+   well, the empty state, and the message area. Colors come from
+   base.css's palette variables only. */
+
+/* The container well: the darker inset the cards sit in (the
+   board-column / health-container idiom), so the card chrome reads as
+   a distinct layer. */
+.workspace-container {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The card must out-specify the shared `.item-list li` flex rule
+   (class + type beats a bare class) or the regions collapse into one
+   horizontal column. The cursor stays default: only the identity block
+   (running rows) and the explicit buttons are actionable. */
+.item-list li.workspace-row {
+  display: block;
+  cursor: default;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+/* The hover affordance: the shared .item-list li:hover (#262b34)
+   matches the card background, so the scoped rule carries an accent
+   ring instead — matching the shared .selected treatment's inset
+   box-shadow. */
+.item-list li.workspace-row:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* The header row: name pinned left, badge pushed to the right edge.
+   flex-wrap keeps the layout usable on narrow screens. */
+.workspace-row-header {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.workspace-row-name { font-weight: 600; white-space: nowrap; }
+
+.workspace-row-header .workspace-status-badge { margin-left: auto; }
+
+/* The identity block: the labelled key/value field rows. A running
+   row navigates to its UI when clicked anywhere on the block, so it
+   carries the pointer cursor (a marker class the row builder sets on
+   running rows); a stopped row's block is inert. */
+.workspace-row-meta {
+  margin-top: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+}
+.workspace-row-meta-clickable { cursor: pointer; }
+
+/* One field as a horizontal row: the muted label left, the value
+   filling the rest so the long paths wrap instead of overflowing. */
+.workspace-field {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.workspace-field-label {
+  flex: 0 0 6rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.workspace-field-value {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+/* The action cluster: right-aligned below the identity block, buttons
+   grouped at a shared gap. */
+.workspace-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+/* The add/edit form: single column at a comfortable reading width
+   (the shared .settings-form class on the element supplies the
+   vertical rhythm and field grid — see forms.css). The chrome (card
+   background, border, padding) matches the row cards so the open form
+   reads as its own panel distinct from the list, not text floating
+   above the rows. No display is set here: the element also carries the
+   hidden attribute, and setting a display would fight base.css's
+   [hidden] !important contract. */
+.workspace-form {
+  max-width: 34rem;
+  align-self: flex-start;
+  margin-bottom: 0.75rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+}
+
+/* The edit-mode context line under the title: the supervision-impact
+   reminder (start-time fields may need a restart). Muted like the
+   field hints, clear of the first section. */
+.workspace-form-context {
+  margin: -0.75rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+/* The form title sits above the sections, matching the section
+   headings' weight without the settings-section underline. */
+.workspace-form-title {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+/* The save/cancel cluster: left-aligned like the settings form's flow,
+   kept clear of the last hint above it. */
+.workspace-form-actions {
+  margin-top: 0.25rem;
+}
+
+/* The modified marker (adapted from the shared .settings-form pattern
+   in forms.css, scoped to this form): a warn-coloured outline on the
+   field whose value differs from the form's baseline, plus a
+   "• modified" suffix on the field's own hint. Toggled by
+   workspaces.js as the user edits. */
+.workspace-form .modified {
+  outline: 1px solid var(--warn);
+  outline-offset: 1px;
+}
+
+.workspace-form .modified + .hint::after {
+  content: " \2022 modified";
+  color: var(--warn);
+}
+
+/* The empty state and the message area are intentional in the new
+   layout: the placeholder centers in the container, and the message
+   sits under the panel header with breathing room. */
+.workspace-container .item-list li.empty {
+  display: block;
+  text-align: center;
+  padding: 1.5rem 0.6rem;
+}
+
+#workspaces-message { display: inline-block; min-height: 1em; }

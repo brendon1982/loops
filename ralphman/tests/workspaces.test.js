@@ -17,7 +17,8 @@ const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = 
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const { loadClientModules, STATIC_JS, assembleControlHtml } = require("./load.js");
+const { loadClientModules, STATIC_JS, STATIC_DIR,
+        assembleControlHtml } = require("./load.js");
 
 const CONTROL_HTML = assembleControlHtml();
 
@@ -237,7 +238,7 @@ describe("Workspaces switcher view", () => {
     expect(text).toContain("C:\\ws\\feature-worktrees");
     const beta = list.find((li) => li.dataset.id === "w2");
     // An unset worktree root renders no worktree line at all.
-    expect(beta.textContent).not.toContain("worktree:");
+    expect(beta.textContent).not.toContain("Worktree:");
   });
 
   it("renders dist and launch lines only when the entry declares them", async () => {
@@ -252,11 +253,11 @@ describe("Workspaces switcher view", () => {
     await flush();
     const rowsById = Object.fromEntries(
       rows().map((li) => [li.dataset.id, li]));
-    expect(rowsById.w1.textContent).toContain("dist: C:\\dist\\alpha");
+    expect(rowsById.w1.textContent).toContain("Dist: C:\\dist\\alpha");
     expect(rowsById.w1.textContent)
-      .toContain("launch: python server.py --port 8001");
-    expect(rowsById.w2.textContent).not.toContain("dist:");
-    expect(rowsById.w2.textContent).not.toContain("launch:");
+      .toContain("Launch: python server.py --port 8001");
+    expect(rowsById.w2.textContent).not.toContain("Dist:");
+    expect(rowsById.w2.textContent).not.toContain("Launch:");
     expect(rowsById.w2.textContent).not.toContain("undefined");
   });
 
@@ -555,6 +556,89 @@ describe("Workspaces switcher view", () => {
     expect(sent.launch_command).toBe("python server.py --port 8003");
     // The form closes after a successful submit.
     expect(form.hidden).toBeTruthy();
+    // A success confirmation names the new workspace in the message
+    // area, without the error styling.
+    expect(message().textContent).toContain("gamma");
+    expect(message().hasClass("error")).toBeFalsy();
+  });
+
+  it("add mode shows the form title and a one-line hint per field", async () => {
+    setup();
+    await flush();
+    mod.openAddForm();
+    // Every field carries a one-line hint under it (the settings-form
+    // hint pattern), so the guided add form explains each field.
+    const hintFor = {
+      "workspace-name": "A friendly label",
+      "workspace-directory": "source-code directory",
+      "workspace-data-dir": "board, chats, settings, logs",
+      "workspace-worktree-root": "feature worktrees",
+      "workspace-dist-dir": "re-distributed build",
+      "workspace-launch-command": "built-in default",
+      "workspace-port": "unique across workspaces",
+    };
+    for (const [inputId, phrase] of Object.entries(hintFor)) {
+      const input = dom.getElementById(inputId);
+      expect(input).toBeTruthy();
+      // The hint is the <small class="hint"> among the siblings AFTER
+      // the input in the settings-section grid (walking all siblings
+      // would pick the PREVIOUS field's hint).
+      let hint = null;
+      const sibs = [...input.parentNode.children];
+      for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
+        if (hint) break;
+        if (sib.hasClass("hint")) hint = sib;
+      }
+      expect(hint).toBeTruthy();
+      expect(hint.textContent).toContain(phrase);
+    }
+  });
+
+  it("add mode suggests a data dir and free port for empty fields", async () => {
+    setup();
+    // Let the boot refresh populate state.entries (ports 8001/8002).
+    await mod.refresh();
+    await flush();
+    mod.openAddForm();
+    const dirField = dom.getElementById("workspace-directory");
+    const dataField = dom.getElementById("workspace-data-dir");
+    const portField = dom.getElementById("workspace-port");
+    dirField.value = "C:\\ws\\gamma";
+    // The suggestion pass runs on both blur and change; the harness's
+    // blur() does not fire listeners, so dispatch the event directly.
+    dirField.dispatchEvent({ type: "blur" });
+    expect(dataField.value).toBe("C:\\ws\\gamma\\data");
+    expect(portField.value).toBe("8000");
+    // The registry's ports (8001, 8002) count as taken.
+    expect(mod.suggestPort()).toBe("8000");
+    dirField.value = "C:\\ws\\delta";
+    portField.value = "";
+    dirField.dispatchEvent({ type: "change" });
+    expect(portField.value).toBe("8000");
+    expect(dataField.value).toBe("C:\\ws\\gamma\\data");
+  });
+
+  it("suggestions never overwrite typed input", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openAddForm();
+    const dirField = dom.getElementById("workspace-directory");
+    dirField.value = "C:\\ws\\gamma";
+    // The user typed their own data dir and port BEFORE leaving the
+    // directory field: both must survive the suggestion pass untouched.
+    dom.getElementById("workspace-data-dir").value = "D:\\my-data";
+    dom.getElementById("workspace-port").value = "9100";
+    dirField.dispatchEvent({ type: "blur" });
+    expect(dom.getElementById("workspace-data-dir").value).toBe("D:\\my-data");
+    expect(dom.getElementById("workspace-port").value).toBe("9100");
+    // Edit mode gets no suggestions at all.
+    const fixture = workspacesFixture();
+    mod.openEditForm(fixture.workspaces[1]);
+    dom.getElementById("workspace-directory").value = "C:\\other";
+    dom.getElementById("workspace-data-dir").value = "";
+    dirField.dispatchEvent({ type: "blur" });
+    expect(dom.getElementById("workspace-data-dir").value).toBe("");
   });
 
   it("the form validates required fields and absolute paths client-side", async () => {
@@ -598,8 +682,9 @@ describe("Workspaces switcher view", () => {
     editBtn.click();
     const form = dom.getElementById("workspace-form");
     expect(form.hidden).toBeFalsy();
+    // The title names the workspace being edited, not a generic label.
     expect(dom.getElementById("workspace-form-title").textContent)
-      .toBe("Edit workspace");
+      .toBe("Edit alpha");
     expect(dom.getElementById("workspace-name").value).toBe("alpha");
     expect(dom.getElementById("workspace-directory").value)
       .toBe("C:\\ws\\alpha");
@@ -756,6 +841,279 @@ describe("Workspaces switcher view", () => {
     expect(message().textContent).toContain("already exists");
     // The form stays open so the user can correct the entry.
     expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
+  });
+
+  // -- card layout structure --------------------------------------------------
+
+  it("each row is a card: a header row with the name left and the badge right", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    for (const row of rows()) {
+      const header = row.querySelector(".workspace-row-header");
+      expect(header).toBeTruthy();
+      // The name and the status badge are both in the header row, and
+      // nothing else is.
+      const name = header.querySelector(".workspace-row-name");
+      expect(name).toBeTruthy();
+      expect(name.textContent).not.toBe("");
+      const badge = header.querySelector(".workspace-status-badge");
+      expect(badge).toBeTruthy();
+      expect(header.children).toHaveLength(2);
+      // The badge lives in the header, not the action cluster.
+      expect(row.querySelector(".workspace-row-actions")
+        .querySelector(".workspace-status-badge")).toBeNull();
+    }
+  });
+
+  it("the identity block renders labelled field rows for directory, data and port", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const meta = alpha.querySelector(".workspace-row-meta");
+    const fields = meta.querySelectorAll(".workspace-field")
+      .map((f) => ({
+        label: f.querySelector(".workspace-field-label").textContent,
+        value: f.querySelector(".workspace-field-value").textContent,
+      }));
+    // The core identity fields are each their own labelled row.
+    const has = (label, value) => fields.some((f) =>
+      f.label === label && String(f.value) === String(value));
+    expect(has("Directory: ", "C:\\ws\\alpha")).toBe(true);
+    expect(has("Data: ", "C:\\data\\alpha")).toBe(true);
+    expect(has("Port: ", 8001)).toBe(true);
+    // The optional worktree field renders when the entry declares it.
+    expect(has("Worktree: ", "C:\\ws\\feature-worktrees")).toBe(true);
+    // And only those four for the default fixture.
+    expect(fields).toHaveLength(4);
+  });
+
+  it("optional field rows appear only when the entry declares them", async () => {
+    const list = workspacesFixture();
+    list.workspaces[0].dist_dir = "C:\\dist\\alpha";
+    list.workspaces[0].launch_command = "python server.py";
+    setup({ list });
+    await mod.refresh();
+    await flush();
+    const rowsById = Object.fromEntries(
+      rows().map((li) => [li.dataset.id, li]));
+    const labelsOf = (row) => row.querySelectorAll(".workspace-field")
+      .map((f) => f.querySelector(".workspace-field-label").textContent);
+    // w1 declares all optionals; w2 declares none.
+    expect(labelsOf(rowsById.w1)).toContain("Dist: ");
+    expect(labelsOf(rowsById.w1)).toContain("Launch: ");
+    expect(labelsOf(rowsById.w2)).not.toContain("Dist: ");
+    expect(labelsOf(rowsById.w2)).not.toContain("Launch: ");
+    expect(labelsOf(rowsById.w2)).toHaveLength(3);
+  });
+
+  it("the action cluster holds the grouped actions and keeps the danger styling", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const actions = alpha.querySelector(".workspace-row-actions");
+    expect(actions).toBeTruthy();
+    // Every action button lives in the cluster; no field rows leak in.
+    const clusterButtons = actions.querySelectorAll("button");
+    expect(actions.querySelector(".workspace-field")).toBeNull();
+    // The cluster holds open, start/stop, edit, delete (four visible on
+    // a running row: the hidden start button is still in the tree).
+    const titles = clusterButtons.map((b) => b.attributes.title);
+    expect(titles.some((t) => (t || "").startsWith("Open"))).toBe(true);
+    expect(titles.some((t) => (t || "").startsWith("Stop"))).toBe(true);
+    expect(titles.some((t) => (t || "").startsWith("Edit"))).toBe(true);
+    expect(titles.some((t) => (t || "").startsWith("Forget"))).toBe(true);
+    // The dangerous actions carry the danger class.
+    const stop = clusterButtons.find((b) =>
+      (b.attributes.title || "").startsWith("Stop"));
+    const forget = clusterButtons.find((b) =>
+      (b.attributes.title || "").startsWith("Forget"));
+    expect(stop.hasClass("danger")).toBe(true);
+    expect(forget.hasClass("danger")).toBe(true);
+    // Non-dangerous actions do not.
+    const open = clusterButtons.find((b) =>
+      (b.attributes.title || "").startsWith("Open"));
+    expect(open.hasClass("danger")).toBe(false);
+  });
+
+  it("a running row's identity block carries the clickable marker class", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const beta = rows().find((li) => li.dataset.id === "w2");
+    // The marker drives the pointer-cursor affordance in CSS; w1 is
+    // running (clickable), w2 stopped (inert).
+    expect(alpha.querySelector(".workspace-row-meta")
+      .hasClass("workspace-row-meta-clickable")).toBe(true);
+    expect(beta.querySelector(".workspace-row-meta")
+      .hasClass("workspace-row-meta-clickable")).toBe(false);
+  });
+
+  it("the page loads workspace.css for the switcher's card styling", () => {
+    // The JS harness does not load CSS; assert the partial links it.
+    expect(CONTROL_HTML).toContain('css/workspace.css');
+  });
+
+  // -- edit-mode explanations and change-aware layout -------------------------
+
+  it("the edit form shows the supervision-impact context line", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const context = dom.getElementById("workspace-form-context");
+    expect(context).toBeTruthy();
+    expect(context.hidden).toBeFalsy();
+    // The reminder names the edited workspace and the start-time
+    // fields whose change may need a restart.
+    expect(context.textContent).toContain("alpha");
+    expect(context.textContent.toLowerCase()).toContain("restart");
+    for (const phrase of ["workspace directory", "dist directory",
+                          "launch command", "port"]) {
+      expect(context.textContent.toLowerCase()).toContain(phrase);
+    }
+    // Add mode has no context line: the reminder is edit-specific.
+    mod.openAddForm();
+    expect(dom.getElementById("workspace-form-context").hidden)
+      .toBeTruthy();
+    expect(mod.el.formContext.textContent).toBe("");
+  });
+
+  it("edit mode shows the same per-field hints as the add flow", async () => {
+    setup();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    // The form markup is shared between modes, so every field keeps
+    // its one-line hint in edit mode too (same assertions as the add
+    // mode's hint test).
+    const hintFor = {
+      "workspace-name": "A friendly label",
+      "workspace-directory": "source-code directory",
+      "workspace-data-dir": "board, chats, settings, logs",
+      "workspace-worktree-root": "feature worktrees",
+      "workspace-dist-dir": "re-distributed build",
+      "workspace-launch-command": "built-in default",
+      "workspace-port": "unique across workspaces",
+    };
+    for (const [inputId, phrase] of Object.entries(hintFor)) {
+      const input = dom.getElementById(inputId);
+      let hint = null;
+      const sibs = [...input.parentNode.children];
+      for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
+        if (hint) break;
+        if (sib.hasClass("hint")) hint = sib;
+      }
+      expect(hint).toBeTruthy();
+      expect(hint.textContent).toContain(phrase);
+    }
+  });
+
+  it("edit mode marks fields as modified while they differ from the entry", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const port = dom.getElementById("workspace-port");
+    const dist = dom.getElementById("workspace-dist-dir");
+    // Freshly opened: nothing differs from the entry yet.
+    expect(port.hasClass("modified")).toBeFalsy();
+    expect(dist.hasClass("modified")).toBeFalsy();
+    // Editing a field marks it (the harness's direct value set does not
+    // fire events, so dispatch the input event the wiring listens on).
+    port.value = "9001";
+    port.dispatchEvent({ type: "input" });
+    expect(port.hasClass("modified")).toBe(true);
+    expect(dist.hasClass("modified")).toBeFalsy();
+    // Reverting the value clears the mark again.
+    port.value = "8001";
+    port.dispatchEvent({ type: "input" });
+    expect(port.hasClass("modified")).toBeFalsy();
+    // Add mode marks fields that differ from the blank baseline: a
+    // filled name is modified, the untouched fields are not.
+    mod.openAddForm();
+    const name = dom.getElementById("workspace-name");
+    expect(name.hasClass("modified")).toBeFalsy();
+    name.value = "gamma";
+    name.dispatchEvent({ type: "input" });
+    expect(name.hasClass("modified")).toBe(true);
+  });
+
+  it("Cancel confirms before discarding unsaved edit changes", async () => {
+    const confirm = confirmStub(true);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    dom.getElementById("btn-workspace-cancel").click();
+    await flush(); await flush();
+    // One confirmation, naming the discard, and the form closes only
+    // after it is accepted.
+    expect(confirm.calls).toHaveLength(1);
+    expect(confirm.calls[0].toLowerCase()).toContain("unsaved");
+    expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
+    expect(fetchMock.calls.filter((c) => c.method === "PUT"))
+      .toHaveLength(0);
+  });
+
+  it("Cancel keeps the form open when the discard is declined", async () => {
+    const confirm = confirmStub(false);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    dom.getElementById("btn-workspace-cancel").click();
+    await flush(); await flush();
+    expect(confirm.calls).toHaveLength(1);
+    expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
+  });
+
+  it("Cancel with no unsaved changes closes without confirming", async () => {
+    const confirm = confirmStub(true);
+    setup({ confirm: confirm.fn });
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("btn-workspace-cancel").click();
+    await flush(); await flush();
+    // Untouched fields differ from nothing: no confirmation needed.
+    expect(confirm.calls).toHaveLength(0);
+    expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
+  });
+
+  it("Escape closes a clean form but is ignored with unsaved changes", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    const form = dom.getElementById("workspace-form");
+    // Escape reaches the document-level keydown listeners through the
+    // harness's event dispatch.
+    form.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(form.hidden).toBeTruthy();
+    // With unsaved changes Escape must not silently discard them: the
+    // form stays open (the explicit Cancel path confirms instead).
+    mod.openEditForm(workspacesFixture().workspaces[0]);
+    dom.getElementById("workspace-port").value = "9001";
+    form.dispatchEvent({ type: "keydown", key: "Escape" });
+    expect(form.hidden).toBeFalsy();
+  });
+
+  it("the form is styled as a distinct panel by workspace.css", () => {
+    // The JS harness does not load CSS; assert the stylesheet carries
+    // the panel chrome (so the form reads as its own block, not text
+    // floating above the rows) and the modified-marker rules.
+    const css = fs.readFileSync(
+      path.join(STATIC_DIR, "css", "workspace.css"), "utf-8");
+    const formBlock = css.match(/\.workspace-form\s*\{[^}]*\}/);
+    expect(formBlock).toBeTruthy();
+    expect(formBlock[0]).toContain("border");
+    expect(formBlock[0]).toContain("background");
+    expect(css).toContain(".workspace-form .modified");
+    expect(css).toContain(".workspace-form .modified + .hint::after");
   });
 
   // -- icon conventions -------------------------------------------------------

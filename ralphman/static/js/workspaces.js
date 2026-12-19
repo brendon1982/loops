@@ -41,6 +41,7 @@ function createWorkspacesModule(deps) {
     add: byId("btn-add-workspace"),
     form: byId("workspace-form"),
     formTitle: byId("workspace-form-title"),
+    formContext: byId("workspace-form-context"),
     name: byId("workspace-name"),
     workspaceDirectory: byId("workspace-directory"),
     dataDir: byId("workspace-data-dir"),
@@ -52,6 +53,59 @@ function createWorkspacesModule(deps) {
     cancel: byId("btn-workspace-cancel"),
     message: byId("workspaces-message"),
   };
+
+  // The add form's suggested defaults: the first port to scan when no
+  // existing entry claims it, and the upper bound (never crossed).
+  const PORT_SCAN_BASE = 8000;
+  const PORT_SCAN_LIMIT = 65535;
+
+  // A suggested data directory for one workspace directory: a "data"
+  // segment appended with the directory's own separator ("\\" or "/"),
+  // or "\\data" when the directory carries no separator (a drive root
+  // like "C:" must stay an absolute path).
+  function suggestDataDir(workspaceDirectory) {
+    const trimmed = (workspaceDirectory || "").trim();
+    const dir = trimmed.replace(/[\\/]+$/, "");
+    if (!dir) return "";
+    // A trailing separator carries the user's own style forward;
+    // without one, the default Windows separator keeps "C:\\ws\\x" ->
+    // "C:\\ws\\x\\data" absolute on every platform.
+    const trailing = /[\\/]$/.test(trimmed) ? trimmed.slice(-1) : "\\";
+    return dir + trailing + "data";
+  }
+
+  // A free port suggestion: the smallest port at or above the base that
+  // no registry entry claims. Existing entries' ports are the taken
+  // set; the scan is bounded so a pathological registry cannot loop.
+  function suggestPort() {
+    const taken = new Set(state.entries
+      .map((entry) => Number(entry && entry.port))
+      .filter((port) => Number.isInteger(port)));
+    for (let port = PORT_SCAN_BASE; port <= PORT_SCAN_LIMIT; port += 1) {
+      if (!taken.has(port)) return String(port);
+    }
+    return "";
+  }
+
+  // Fill one EMPTY field with a suggestion: suggestions are a starting
+  // point only — user input is never overwritten, and the field's own
+  // content always wins.
+  function fillIfEmpty(field, value) {
+    if (!value || String(field.value).trim()) return;
+    field.value = value;
+  }
+
+  // The add form's suggestion pass: once the workspace directory has a
+  // value, an empty data-dir field takes "<workspace directory>\\data"
+  // and an empty port field takes a free port. Runs on the directory
+  // field's change and blur; both entry points funnel through here.
+  function applyAddSuggestions() {
+    if (state.form !== NEW_FORM) return;
+    const dir = el.workspaceDirectory.value.trim();
+    if (!dir) return;
+    fillIfEmpty(el.dataDir, suggestDataDir(dir));
+    fillIfEmpty(el.port, suggestPort());
+  }
 
   // The navigation seam: window.location is not always available (the
   // JS test context provides only a window.open recorder), so the
@@ -72,6 +126,10 @@ function createWorkspacesModule(deps) {
     statuses: {},
     form: null,
     loaded: false,
+    // The open form's baseline values (see FORM_FIELDS / updateModifiedMarks):
+    // null while the form is closed, the entry's values in edit mode,
+    // blank fields in add mode.
+    formSnapshot: null,
   };
 
   function setMessage(text, isError) {
@@ -97,37 +155,31 @@ function createWorkspacesModule(deps) {
       });
   }
 
-  // One registry entry as a row: the identity block (name, directories,
-  // port, worktree root — clickable navigation to a running instance's
-  // UI) and the action cluster (status badge + pid, open, start/stop,
-  // edit, delete). Built once per entry id; later renders call update()
-  // to mutate the node in place.
+  // One registry entry as a card: a header row (name + status badge),
+  // a labelled identity block (directories, port, optional fields —
+  // clickable navigation on a running instance's row), and a
+  // right-aligned action cluster (open, start/stop, edit, delete).
+  // Built once per entry id; later renders call update() to mutate the
+  // node in place.
   function buildRow(entry) {
     const node = h("li", { class: "workspace-row", dataset: { id: entry.id } });
     updateRow(node, entry);
     return node;
   }
 
+  // One labelled identity field: a muted label span and the value on
+  // its own line, so the record reads as key/value rows instead of
+  // glued-together spans.
+  function buildField(label, value) {
+    return h("div", { class: "workspace-field" },
+      h("span", { class: "workspace-field-label", text: label + ": " }),
+      h("span", { class: "workspace-field-value", text: value }));
+  }
+
   function updateRow(node, entry) {
     node.textContent = "";
     const status = state.statuses[entry.id] || {};
     const running = status.status === "running";
-    // The identity block: the name on top, the record fields beneath.
-    const meta = h("div", { class: "workspace-row-meta"},
-      h("div", { class: "workspace-row-name", text: entry.name }),
-      h("div", { class: "meta workspace-row-dirs" },
-        h("span", { text: "workspace: " + entry.workspace_directory }),
-        h("span", { text: "data: " + entry.data_dir }),
-        h("span", { text: "port: " + entry.port }),
-        entry.worktree_root
-          ? h("span", { text: "worktree: " + entry.worktree_root })
-          : null,
-        entry.dist_dir
-          ? h("span", { text: "dist: " + entry.dist_dir })
-          : null,
-        entry.launch_command
-          ? h("span", { text: "launch: " + entry.launch_command })
-          : null));
     // The status badge: running shows the pid; stopped/unknown do not.
     const statusText = running && status.pid
       ? "running (pid " + status.pid + ")"
@@ -137,12 +189,36 @@ function createWorkspacesModule(deps) {
         + (running ? "running" : "stopped"),
       text: statusText,
     });
-    // The whole identity block is the primary navigation action on a
-    // running row: clicking it (or the row's explicit open button)
-    // navigates to that workspace's UI on its port. The action cluster
-    // keeps the open button plus start/stop, edit, delete. Icon-only
-    // buttons carry title + aria-label; the svg is aria-hidden
-    // (icons.js rule).
+    // The header row: the workspace name left, the status badge right.
+    const header = h("div", { class: "workspace-row-header" },
+      h("div", { class: "workspace-row-name", text: entry.name }),
+      badge);
+    // The identity block: one labelled field per line (a muted label
+    // span plus the value). Optional fields render only when the entry
+    // declares them. A running row's whole block is the primary
+    // navigation action: clicking it navigates to that workspace's UI
+    // on its port; a stopped row's block is inert.
+    const meta = h("div", { class: "workspace-row-meta workspace-row-dirs"
+      + (running ? " workspace-row-meta-clickable" : "") },
+      buildField("Directory", entry.workspace_directory),
+      buildField("Data", entry.data_dir),
+      buildField("Port", entry.port),
+      entry.worktree_root ? buildField("Worktree", entry.worktree_root) : null,
+      entry.dist_dir ? buildField("Dist", entry.dist_dir) : null,
+      entry.launch_command
+        ? buildField("Launch", entry.launch_command) : null);
+    // The explicit open button: same navigation as clicking the row.
+    // Icon-only buttons carry title + aria-label; the svg is
+    // aria-hidden (icons.js rule).
+    const open = h("button", {
+      type: "button",
+      class: "workspace-row-open icon-only",
+      hidden: !running,
+      html: icon("arrow-top-right-on-square", { size: "sm" }),
+      on: { click: () => { openWorkspace(entry, status); } },
+    });
+    open.setAttribute("title", "Open this workspace's UI");
+    open.setAttribute("aria-label", "Open " + entry.name + "'s UI");
     const startBtn = h("button", {
       type: "button",
       class: "icon-only",
@@ -178,27 +254,18 @@ function createWorkspacesModule(deps) {
     deleteBtn.setAttribute("title",
       "Forget this workspace (its data is kept)");
     deleteBtn.setAttribute("aria-label", "Delete " + entry.name);
-    // The explicit open button: same navigation as clicking the row.
-    const open = h("button", {
-      type: "button",
-      class: "workspace-row-open icon-only",
-      hidden: !running,
-      html: icon("arrow-top-right-on-square", { size: "sm" }),
-      on: { click: () => { openWorkspace(entry, status); } },
-    });
-    open.setAttribute("title", "Open this workspace's UI");
-    open.setAttribute("aria-label", "Open " + entry.name + "'s UI");
+    // The action cluster: grouped and right-aligned by workspace.css.
+    // The dangerous actions (stop, delete) keep the danger class.
     const actions = h("div", { class: "workspace-row-actions" },
-      badge, open, startBtn, stopBtn, editBtn, deleteBtn);
-    // A running row navigates to its UI when the user clicks anywhere
-    // on the identity block; a stopped row's block is inert.
+      open, startBtn, stopBtn, editBtn, deleteBtn);
     if (running) {
       meta.addEventListener("click",
         () => { openWorkspace(entry, status); });
     }
     node.appendChild(h("div", { class: "workspace-row-content" },
-      meta, actions));
+      header, meta, actions));
   }
+
 
   // -- data ----------------------------------------------------------------
 
@@ -291,11 +358,20 @@ function createWorkspacesModule(deps) {
 
   // -- add / edit form ---------------------------------------------------------
 
-  function openForm(mode, entry) {
+    function openForm(mode, entry) {
     state.form = mode;
     el.form.hidden = false;
+    // The snapshot is the modified-marker baseline: a field is marked
+    // when its value differs from this snapshot (edit: the entry being
+    // edited; add: blank fields).
     if (mode === NEW_FORM) {
+      state.formSnapshot = {
+        name: "", workspaceDirectory: "", dataDir: "",
+        worktreeRoot: "", distDir: "", launchCommand: "", port: "",
+      };
       el.formTitle.textContent = "Add workspace";
+      el.formContext.textContent = "";
+      el.formContext.hidden = true;
       el.name.value = "";
       el.workspaceDirectory.value = "";
       el.dataDir.value = "";
@@ -304,17 +380,96 @@ function createWorkspacesModule(deps) {
       el.launchCommand.value = "";
       el.port.value = "";
       el.save.textContent = "Add";
-      return;
+    } else {
+      state.formSnapshot = {
+        name: entry.name,
+        workspaceDirectory: entry.workspace_directory,
+        dataDir: entry.data_dir,
+        worktreeRoot: entry.worktree_root || "",
+        distDir: entry.dist_dir || "",
+        launchCommand: entry.launch_command || "",
+        port: String(entry.port),
+      };
+      // The title names the workspace being edited, and the context
+      // line reminds what is safe to change: the start-time fields
+      // (directories, launch command, port) affect how the workspace
+      // starts, so they typically need a restart to take effect.
+      el.formTitle.textContent = "Edit " + entry.name;
+      el.formContext.textContent =
+        "Editing \"" + entry.name + "\": name is a label and can be "
+        + "changed freely. The workspace directory, dist directory, "
+        + "launch command and port affect how the workspace starts — "
+        + "a restart may be needed for them to take effect.";
+      el.formContext.hidden = false;
+      el.name.value = entry.name;
+      el.workspaceDirectory.value = entry.workspace_directory;
+      el.dataDir.value = entry.data_dir;
+      el.worktreeRoot.value = entry.worktree_root || "";
+      el.distDir.value = entry.dist_dir || "";
+      el.launchCommand.value = entry.launch_command || "";
+      el.port.value = String(entry.port);
+      el.save.textContent = "Save";
     }
-    el.formTitle.textContent = "Edit workspace";
-    el.name.value = entry.name;
-    el.workspaceDirectory.value = entry.workspace_directory;
-    el.dataDir.value = entry.data_dir;
-    el.worktreeRoot.value = entry.worktree_root || "";
-    el.distDir.value = entry.dist_dir || "";
-    el.launchCommand.value = entry.launch_command || "";
-    el.port.value = String(entry.port);
-    el.save.textContent = "Save";
+    updateModifiedMarks();
+  }
+
+
+    // -- unsaved-change tracking ------------------------------------------------
+
+  // The tracked form fields: their elements plus the snapshot keys that
+  // hold the baseline values (state.formSnapshot).
+  const FORM_FIELDS = [
+    { key: "name", el: () => el.name },
+    { key: "workspaceDirectory", el: () => el.workspaceDirectory },
+    { key: "dataDir", el: () => el.dataDir },
+    { key: "worktreeRoot", el: () => el.worktreeRoot },
+    { key: "distDir", el: () => el.distDir },
+    { key: "launchCommand", el: () => el.launchCommand },
+    { key: "port", el: () => el.port },
+  ];
+
+  // True while any tracked field differs from its baseline snapshot.
+  function formIsDirty() {
+    if (state.form == null || !state.formSnapshot) return false;
+    return FORM_FIELDS.some((field) =>
+      field.el().value !== state.formSnapshot[field.key]);
+  }
+
+  // Mark each field whose value differs from the snapshot with the
+  // "modified" class (the settings-form modified pattern: the outline
+  // lands on the input and the "• modified" suffix on its hint — see
+  // workspace.css). Runs on input and on open; the snapshot is the
+  // entry being edited (edit mode) or the blank fields (add mode).
+  function updateModifiedMarks() {
+    const snapshot = state.formSnapshot;
+    for (const field of FORM_FIELDS) {
+      const node = field.el();
+      const dirty = Boolean(snapshot)
+        && node.value !== snapshot[field.key];
+      node.classList.toggle("modified", dirty);
+    }
+  }
+
+  // Close the form, confirming first when there are unsaved changes
+  // (the deps' in-app confirmation): Cancel and Escape funnel through
+  // here. A declined confirm leaves the form open.
+  async function cancelForm() {
+    if (formIsDirty()) {
+      const ok = await confirmFn("Discard unsaved changes?\n"
+        + "The form's edits will be lost.");
+      if (!ok) return;
+    }
+    closeForm();
+  }
+
+  // The Escape-key contract: closes the form only when there are no
+  // unsaved changes. With changes pending the user must decide
+  // explicitly through Cancel (which confirms before discarding).
+  function onFormKeydown(event) {
+    if (!event || event.key !== "Escape") return;
+    if (state.form == null || el.form.hidden) return;
+    if (formIsDirty()) return;
+    closeForm();
   }
 
   function openAddForm() {
@@ -322,14 +477,15 @@ function createWorkspacesModule(deps) {
     el.name.focus();
   }
 
+
   function openEditForm(entry) {
     openForm(entry.id, entry);
   }
 
-  function closeForm() {
+  function closeForm(message) {
     state.form = null;
     el.form.hidden = true;
-    setMessage("");
+    setMessage(message || "");
   }
 
   // Client-side validation mirroring the server's rules: a name and
@@ -404,8 +560,20 @@ function createWorkspacesModule(deps) {
       setMessage(err.message, true);
       return;
     }
+    // Capture the mode BEFORE closing: closeForm() resets state.form,
+    // so the success line (add mode only) must be decided while the
+    // mode is still known.
+    const isAdd = state.form === NEW_FORM;
     closeForm();
     await refresh();
+    // The confirmation survives the refresh it announces: refresh()
+    // ends with setMessage("") on success, so the line is set after
+    // the refresh instead of racing it. It goes through domSetMessage
+    // directly: unlike setMessage, it must NOT force the form open —
+    // the add form was just closed by closeForm().
+    if (isAdd) {
+      domSetMessage(el.message, "Workspace \"" + payload.name + "\" added.");
+    }
   }
 
   // -- wiring --------------------------------------------------------------------
@@ -422,7 +590,24 @@ function createWorkspacesModule(deps) {
       if (event && event.preventDefault) event.preventDefault();
       submitForm();
     });
-    el.cancel.addEventListener("click", closeForm);
+    el.cancel.addEventListener("click", () => { cancelForm(); });
+    // Escape closes the form only when there are no unsaved changes;
+    // with changes pending the user must go through Cancel (which
+    // confirms before discarding). Registered on the form so a stray
+    // Escape elsewhere on the page never reaches this handler.
+    el.form.addEventListener("keydown", onFormKeydown);
+    // Modified-marker tracking: every tracked field re-marks itself on
+    // input, so the outline and "• modified" suffix follow the user's
+    // edits live (edit mode compares against the entry snapshot).
+    for (const field of FORM_FIELDS) {
+      field.el().addEventListener("input", updateModifiedMarks);
+    }
+    // Add-mode suggestions fire on both "change" (edit then leave the
+    // field) and "blur" (tab out); the pass only fills empty fields.
+    el.workspaceDirectory.addEventListener("change",
+      applyAddSuggestions);
+    el.workspaceDirectory.addEventListener("blur",
+      applyAddSuggestions);
   }
 
   // Navigation helpers (exposed for tests): the URL builder and the
@@ -432,8 +617,9 @@ function createWorkspacesModule(deps) {
   }
 
   return { refresh, wire, openAddForm, openEditForm, closeForm,
-           start, stop, remove, submitForm, state, el,
-           workspaceServerUrl, openWorkspace };
+           cancelForm, start, stop, remove, submitForm, state, el,
+           workspaceServerUrl, openWorkspace,
+           suggestDataDir, suggestPort };
 }
 
 // Registration (registry.js): the switcher loads the registry when
