@@ -273,11 +273,12 @@ class CardsMixin:
         This method reads everything the pick needs in a single
         connection and a single read pass:
 
-        ``{"cards": [...], "blocked_ids": set(), "queue_blocked": bool}``
+        ``{"cards": [...], "blocked_ids": set(), "feature_blocked_ids":
+        set(), "queue_blocked": bool}``
 
         * ``cards`` — the todo cards (full card fields) each carrying
-          ``feature_position``, ``feature_status``, and
-          ``feature_needs_attention``. Every card carries a
+          ``feature_position``, ``feature_status``,
+          ``feature_needs_attention``, and ``feature_blocked``. Every card carries a
           ``feature_id`` (the store requires a feature parent), so the
           LEFT JOIN normally always matches; the join stays LEFT and
           the fields may read None only if a feature row vanished
@@ -287,6 +288,12 @@ class CardsMixin:
           is ever violated externally.
         * ``blocked_ids`` — todo cards whose ``depends_on`` links are
           not all in ``done`` (same rule as :meth:`blocked_cards`).
+        * ``feature_blocked_ids`` — todo cards whose FEATURE has a
+          ``depends_on`` feature-link whose predecessor feature is not
+          ``complete`` (same rule as :meth:`blocked_features`:
+          predecessors gate the whole feature). A vanished predecessor
+          feature counts as unmet (the requirement cannot be proven
+          met), mirroring the card-level deleted-dependency rule.
         * ``queue_blocked`` — True when any feature is in
           ``attention`` or has ``needs_attention`` set:
           the whole queue is halted regardless of the individual
@@ -296,9 +303,16 @@ class CardsMixin:
             rows = conn.execute(
                 "SELECT %s, f.position AS feature_position, "
                 "f.status AS feature_status, "
-                "f.needs_attention AS feature_needs_attention "
+                "f.needs_attention AS feature_needs_attention, "
+                "fb.id IS NOT NULL AS feature_blocked "
                 "FROM cards AS c LEFT JOIN features AS f "
                 "ON f.id = c.feature_id "
+                "LEFT JOIN (SELECT DISTINCT from_id AS id FROM "
+                "feature_links AS fl LEFT JOIN features AS dep "
+                "ON dep.id = fl.to_id "
+                "WHERE fl.kind = 'depends_on' "
+                "AND (dep.id IS NULL OR dep.status != 'complete')"
+                ") AS fb ON fb.id = f.id "
                 "WHERE c.column = 'todo' "
                 "ORDER BY c.position ASC, c.id ASC"
                 % ", ".join("c." + name for name in _CARD_FIELDS),
@@ -321,6 +335,7 @@ class CardsMixin:
             card["feature_position"] = row["feature_position"]
             card["feature_status"] = row["feature_status"]
             card["feature_needs_attention"] = row["feature_needs_attention"]
+            card["feature_blocked"] = bool(row["feature_blocked"])
             cards.append(card)
         return {
             "cards": cards,

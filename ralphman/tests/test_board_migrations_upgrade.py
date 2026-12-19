@@ -37,14 +37,14 @@ class BoardSchemaTests(BoardMigrationsTestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             # FTS5 creates shadow tables (card_search_data, _idx, ...);
             # filter them out so the assertion covers user tables only.
             self.assertEqual(
                 [t for t in _tables(conn) if not t.startswith("card_search_")],
                 ["card_comments", "card_history", "card_links",
                  "card_search", "card_tags", "cards", "dead_letter",
-                 "event_cursors", "events_log", "features", "tags",
+                 "event_cursors", "events_log", "feature_links", "features", "tags",
                  "watch_subscriptions"])
             # loop_config was created by migration 8 and dropped by
             # migration 22, and the retired pipeline tables were
@@ -119,7 +119,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the remaining migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertIn("idx_card_history_card_id", _indexes(conn))
         finally:
             conn.close()
@@ -137,7 +137,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the FTS5 migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertIn("card_search", _tables(conn))
             # The FTS table is usable: insert and match a row.
             conn.execute(
@@ -164,7 +164,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the tag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertIn("tags", _tables(conn))
             self.assertIn("card_tags", _tables(conn))
             # card_tags.card_id is deliberately NOT a foreign key.
@@ -194,7 +194,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the link migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertIn("card_links", _tables(conn))
             self.assertEqual(_columns(conn, "card_links"), [
                 "id", "from_id", "to_id", "kind", "created"])
@@ -234,7 +234,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the comment migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertIn("card_comments", _tables(conn))
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created",
@@ -282,7 +282,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             # Step up the rest: the drop migration (22) removes the
             # table, seeded row included.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertNotIn("loop_config", _tables(conn))
         finally:
             conn.close()
@@ -308,7 +308,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the feature migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertIn("features", _tables(conn))
             self.assertEqual(_columns(conn, "features"), [
                 "id", "title", "description", "status", "position",
@@ -367,7 +367,7 @@ class BoardSchemaTests(BoardMigrationsTestCase):
             # Step up with the full schema: the worktree-columns
             # migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 23)
+            self.assertEqual(schema.current_version(conn), 24)
             self.assertEqual(_columns(conn, "features"), [
                 "id", "title", "description", "status", "position",
                 "needs_attention", "worktree_path",

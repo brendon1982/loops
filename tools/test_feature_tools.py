@@ -31,7 +31,8 @@ from tools.goal_tools_helpers import FakeStore  # noqa: E402
 from tools.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 FEATURE_TOOL_NAMES = ("feature_create", "feature_list", "feature_read",
-                      "feature_update", "feature_delete", "feature_stop")
+                      "feature_update", "feature_delete", "feature_stop",
+                      "feature_link")
 
 
 class FeatureToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):

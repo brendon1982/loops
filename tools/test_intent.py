@@ -437,7 +437,8 @@ class FeatureIntentTests(unittest.TestCase):
     """Feature tool signatures: per-feature and listing operations."""
 
     def test_per_feature_tools_collapse_to_feature_id(self):
-        for name in ("feature_read", "feature_update", "feature_delete"):
+        for name in ("feature_read", "feature_update", "feature_delete",
+                     "feature_link"):
             with self.subTest(tool=name):
                 self.assertEqual(
                     intent_signature(name, {"feature_id": "feat1"}),

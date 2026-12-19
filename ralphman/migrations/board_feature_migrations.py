@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Board schema migration for the feature worktree columns.
+"""Board schema migrations for feature-level additions.
 
-Holds the later ``features``-table schema changes (the board catalogue
+Holds the later feature-related schema changes (the board catalogue
 database, ``data/board.db``), split out of
 :mod:`ralphman.migrations.board_late_migrations` when that module grew
 past the repo's 500-line limit. The earlier board migrations live in
@@ -27,6 +27,13 @@ Design notes
   feature's worktree and the commit the worktree branched from. The
   Phase 5 feature-coordinator hooks write them when a feature's
   worktree is created; rows predating the columns keep ``NULL``.
+* ``feature_links`` (catalogue database) is the feature-level
+  counterpart of ``card_links`` (migration 6): the same
+  ``(from_id, to_id, kind, created)`` relation shape, keyed on
+  FEATURE ids. It is deliberately a separate table, not a kind of
+  ``card_links``: the two tables' id namespaces are disjoint (feature
+  ids vs. card ids), and mixing them in one table would make every
+  join a namespace guess.
 """
 
 from __future__ import annotations
@@ -38,6 +45,7 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
 
 
 @migrations.migration(21, "add features.branch and features.base_sha")
+
 def _add_feature_worktree_columns(conn):
     # The worktree triple on ``features`` (catalogue database):
     # ``worktree_path`` (migration 9) plus the two new columns.
@@ -55,3 +63,39 @@ def _add_feature_worktree_columns(conn):
         migrations.add_column(conn, "features", "branch", "TEXT")
     if "base_sha" not in existing:
         migrations.add_column(conn, "features", "base_sha", "TEXT")
+
+
+@migrations.migration(24, "create feature_links table")
+def _create_feature_links_table(conn):
+    # The feature-level relations table (catalogue database): the same
+    # shape as ``card_links`` (migration 6), keyed on feature ids.
+    # Deliberately NOT merged into ``card_links``: the two tables' id
+    # namespaces (feature ids vs. card ids) are disjoint, and one
+    # shared table would make every join a namespace guess.
+    # ``from_id`` / ``to_id`` are deliberately NOT foreign keys, the
+    # same no-FK-on-catalogue-ids convention as ``card_links``: the
+    # store removes a feature's link rows explicitly on feature
+    # deletion, and a link whose target feature no longer exists
+    # simply resolves to ``(deleted)``.
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS feature_links (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               from_id TEXT NOT NULL,
+               to_id TEXT NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN
+                   ('depends_on', 'related_to', 'blocks')),
+               created REAL NOT NULL,
+               UNIQUE (from_id, to_id, kind)
+           )"""
+    )
+    # IF NOT EXISTS so a database rewound past this migration (user_version
+    # rolled back while the objects remain) re-applies it without failing;
+    # the table create above already follows the same idempotent shape.
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_feature_links_from_id "
+        "ON feature_links (from_id)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_feature_links_to_id "
+        "ON feature_links (to_id)"
+    )

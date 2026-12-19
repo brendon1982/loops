@@ -30,6 +30,7 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_update",
     "feature_delete",
     "feature_stop",
+    "feature_link",
     "feature_watch",
 })
 

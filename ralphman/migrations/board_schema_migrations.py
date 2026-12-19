@@ -17,8 +17,10 @@ the :mod:`migrations` registry:
   (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
   ``goal_proposals`` — created by migration 11, dropped by
   migration 23), the durable event queue tables (``events_log``,
-  ``event_cursors``), the ``watch_subscriptions`` table, and the
-  ``events_log.type`` column plus the ``dead_letter`` table;
+  ``event_cursors``), the ``watch_subscriptions`` table, the
+  ``events_log.type`` column plus the ``dead_letter`` table, and the
+  ``feature_links`` relations table (the feature-level counterpart of
+  ``card_links``, migration 24);
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -33,8 +35,9 @@ The DDL is split across sibling modules (no file over 500 lines):
   subscriptions, the feature-parent invariant backstop/backfill, and
   the stale ``loop_config`` prompt refresh);
 * :mod:`ralphman.migrations.board_feature_migrations` — the later
-  ``features``-table changes (board migration 21: the feature
-  worktree columns ``branch`` / ``base_sha``);
+  feature-level changes (board migration 21: the feature worktree
+  columns ``branch`` / ``base_sha``; board migration 24: the
+  ``feature_links`` relations table);
 * :mod:`ralphman.migrations.board_drop_migrations` — the table drops
   (board migration 22: dropping the ``loop_config`` table after the
   loop prompt collapsed to the ``loopPrompt`` setting; board migration
@@ -124,10 +127,16 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
 # public names so existing importers keep working.
 try:
     from . import board_feature_migrations as _board_feature
-    from .board_feature_migrations import _add_feature_worktree_columns
+    from .board_feature_migrations import (
+        _add_feature_worktree_columns,
+        _create_feature_links_table,
+    )
 except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
     import board_feature_migrations as _board_feature  # noqa: F401
-    from board_feature_migrations import _add_feature_worktree_columns
+    from board_feature_migrations import (  # noqa: F401  (re-export)
+        _add_feature_worktree_columns,
+        _create_feature_links_table,
+    )
 
 # The table-drop migrations live in their own sibling module; importing
 # it here keeps the ``BOARD_SCHEMA`` list below complete.
@@ -197,6 +206,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _board_feature._add_feature_worktree_columns,
     _board_drop._drop_loop_config_table,
     _board_drop._drop_pipeline_tables,
+    _board_feature._create_feature_links_table,
 ])
 
 migrations.register(BOARD_SCHEMA)

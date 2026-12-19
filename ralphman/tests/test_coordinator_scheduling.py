@@ -142,6 +142,60 @@ class EligibilityTest(CoordinatorTestBase):
         self.assertEqual(runner_calls, [old_card["id"], new_card["id"]])
 
 
+    def test_feature_dependency_gate_blocks_until_predecessor_complete(self):
+        # A feature whose ``depends_on`` predecessor is not complete
+        # holds its goals: the card is ineligible until the predecessor
+        # feature completes, then becomes schedulable.
+        dep = self.make_feature(title="predecessor")
+        feature = self.make_feature(title="dependent")
+        goal = self.make_card(feature["id"], title="held goal")
+        self.store.add_feature_link(feature["id"], dep["id"], "depends_on")
+        self.assertFalse(self.coordinator.card_eligible(goal))
+        # Snapshot path: the pick snapshot flags the feature as blocked
+        # for every one of its todo cards.
+        snapshot = self.store.todo_pick_snapshot()
+        by_id = {c["id"]: c for c in snapshot["cards"]}
+        self.assertTrue(by_id[goal["id"]]["feature_blocked"])
+        self.assertFalse(self.coordinator.card_eligible(by_id[goal["id"]],
+                                                        snapshot=snapshot))
+        # Completing the predecessor lifts the gate.
+        self.store.update_feature(dep["id"], status="complete")
+        self.assertTrue(self.coordinator.card_eligible(goal))
+        snapshot = self.store.todo_pick_snapshot()
+        by_id = {c["id"]: c for c in snapshot["cards"]}
+        self.assertFalse(by_id[goal["id"]]["feature_blocked"])
+        self.assertTrue(self.coordinator.card_eligible(by_id[goal["id"]],
+                                                       snapshot=snapshot))
+
+    def test_vanished_predecessor_feature_stays_blocked(self):
+        # A vanished predecessor counts as unmet: the requirement
+        # cannot be proven met, mirroring the card-level rule where a
+        # deleted dependency card keeps its dependent blocked. (The
+        # sanctioned delete_feature path removes the feature's link
+        # rows with it, so the vanishing case arises only outside the
+        # delete path — seed it directly here.)
+        dep = self.make_feature(title="predecessor")
+        feature = self.make_feature(title="dependent")
+        goal = self.make_card(feature["id"], title="held goal")
+        self.store.add_feature_link(feature["id"], dep["id"], "depends_on")
+        with self.store._board() as conn:
+            conn.execute("DELETE FROM features WHERE id = ?", (dep["id"],))
+        snapshot = self.store.todo_pick_snapshot()
+        by_id = {c["id"]: c for c in snapshot["cards"]}
+        self.assertTrue(by_id[goal["id"]]["feature_blocked"])
+        self.assertFalse(self.coordinator.card_eligible(
+            by_id[goal["id"]], snapshot=snapshot))
+
+    def test_related_to_link_does_not_gate(self):
+        # Only ``depends_on`` gates; ``related_to``/``blocks`` links
+        # leave the feature's goals schedulable.
+        dep = self.make_feature(title="related")
+        feature = self.make_feature(title="dependent")
+        goal = self.make_card(feature["id"], title="plain goal")
+        self.store.add_feature_link(feature["id"], dep["id"], "related_to")
+        self.assertTrue(self.coordinator.card_eligible(goal))
+
+
 class SchedulerIntegrationTest(CoordinatorTestBase):
     def test_scheduler_hooks_drive_rollup_end_to_end(self):
         feature = self.make_feature()

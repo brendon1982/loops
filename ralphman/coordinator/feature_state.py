@@ -170,7 +170,12 @@ class FeatureStateMixin:
         or has the ``needs_attention`` flag set (a failed goal; the
         flag clears automatically once no ``failed`` cards remain,
         and the halt lifts with it) — the whole queue is blocked: no
-        card is eligible. Otherwise a card is eligible when its
+        card is eligible. A card is also ineligible while its feature
+        has a ``depends_on`` feature-link whose predecessor feature is
+        not ``complete`` (the feature-level dependency gate: the code
+        dependency that today is held manually by keeping the feature
+        in draft/backlog; the goals become schedulable once the
+        predecessor completes). Otherwise a card is eligible when its
         feature is ``running``; the scheduler's FIFO-by-position pick
         then prefers the lowest-position feature's goals (feature
         position is the primary ordering key the wiring layer
@@ -189,6 +194,8 @@ class FeatureStateMixin:
                 return False
             if card.get("feature_needs_attention"):
                 return False
+            if card.get("feature_blocked"):
+                return False
             return card.get("feature_status") == "running"
         for feature in self.store.list_features():
             if feature["status"] == "attention":
@@ -199,7 +206,15 @@ class FeatureStateMixin:
             feature = self.store.get_feature(feature_id)
         except Exception:  # noqa: BLE001 - a vanished feature blocks
             return False
-        return feature["status"] == "running"
+        if feature["status"] != "running":
+            return False
+        # The feature-level dependency gate: blocked_by lists the
+        # depends_on predecessors that are not complete (see
+        # BoardStore.blocked_features).
+        for blocked in self.store.blocked_features():
+            if blocked["id"] == feature_id:
+                return False
+        return True
 
     def queue_blocked(self, snapshot: dict) -> bool:
         """The scheduler's global-halt gate (whole-queue block).

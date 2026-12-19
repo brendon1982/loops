@@ -14,6 +14,7 @@ from tools.board_insight import board_stats
 from tools.board_insight import goal_events
 from tools.board_query import MAX_QUERY_LIMIT, board_query
 from tools.board_search import MAX_SEARCH_LIMIT, board_search
+from tools.feature_link import feature_link
 from tools.feature_tools import feature_create
 from tools.feature_tools import feature_delete
 from tools.feature_tools import feature_list
@@ -155,6 +156,10 @@ _FEATURE_DISPATCH = {
         store, feature_id=a.get("feature_id", "")),
     "feature_stop": lambda store, a: feature_stop(
         store, feature_id=a.get("feature_id", "")),
+    "feature_link": lambda store, a: feature_link(
+        store, feature_id=a.get("feature_id", ""),
+        link_to=a.get("link_to"), kind=a.get("kind"),
+        remove=a.get("remove")),
 }
 
 

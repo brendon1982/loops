@@ -20,6 +20,7 @@ responsibility group:
   scheme, history append helpers;
 * :mod:`~ralphman.board.cards` — card CRUD, movement/ordering, listing;
 * :mod:`~ralphman.board.features` — feature CRUD, card scoping, rollup;
+* :mod:`~ralphman.board.feature_links` — directed feature links;
 * :mod:`~ralphman.board.tags` — card tagging;
 * :mod:`~ralphman.board.links` — directed card links;
 * :mod:`~ralphman.board.comments` — append-only card comments;
@@ -49,6 +50,15 @@ Design notes
   target card no longer exists simply resolves to ``(deleted)``.
   ``depends_on``/``blocks`` links are cycle-checked on insert; self
   links are refused for every kind.
+* ``feature_links`` records the same relation shape between FEATURES
+  (the feature-level counterpart of ``card_links``; the two id
+  namespaces are disjoint, so the tables are separate). The same
+  rules hold: no self-links, cycle-checked ``depends_on``/``blocks``
+  inserts, and a link whose target feature is gone resolves to
+  ``(deleted)``. A feature's ``depends_on`` predecessors gate the
+  scheduler: the goals of a feature with an unmet predecessor (not
+  ``complete``) are not picked until the predecessor completes (see
+  :meth:`BoardStore.blocked_features`).
 * ``card_comments`` holds the card's annotations (decisions, caveats,
   context). Comments are append-only: there is no update or delete of
   individual comments. ``card_id`` is deliberately NOT a foreign key;
@@ -108,6 +118,7 @@ from .cards import CardsMixin
 from .comments import CommentsMixin
 from .db import DbMixin
 from .features import FeaturesMixin
+from .feature_links import FeatureLinksMixin
 from .history import HistoryMixin
 from .links import LinksMixin
 from .search import SearchMixin
@@ -130,8 +141,9 @@ __all__ = [
 ]
 
 
-class BoardStore(CardsMixin, FeaturesMixin, TagsMixin, LinksMixin,
-                  CommentsMixin, HistoryMixin, SearchMixin, DbMixin):
+class BoardStore(CardsMixin, FeaturesMixin, FeatureLinksMixin, TagsMixin,
+                  LinksMixin, CommentsMixin, HistoryMixin, SearchMixin,
+                  DbMixin):
     """Abstraction over Kanban board persistence.
 
     The public surface (create/get/update/delete/move/reorder/history) is

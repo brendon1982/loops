@@ -167,6 +167,9 @@ class FeaturesMixin:
         cleared (the feature row is gone; the relation is enforced in
         code). The feature's own ``card_search`` index rows are removed
         with it; its ``card_history`` rows (feature status log) survive.
+        The feature's ``feature_links`` rows go with it in either
+        direction (the link rows live in the feature namespace; their
+        counterparts in ``card_links`` die with their cards).
 
         Stop-then-delete: when a child card is currently running (in
         ``wip``), the deletion path first signals the scheduler's
@@ -194,6 +197,11 @@ class FeaturesMixin:
             # about to be gone, and the relation is enforced in code.
             conn.execute("UPDATE cards SET feature_id = NULL, updated = ? "
                          "WHERE feature_id = ?", (time.time(), feature_id))
+            # The feature's feature_links rows go with it in either
+            # direction (mirrors delete_card removing a card's
+            # card_links rows).
+            conn.execute("DELETE FROM feature_links WHERE from_id = ? "
+                         "OR to_id = ?", (feature_id, feature_id))
             conn.execute("DELETE FROM features WHERE id = ?", (feature_id,))
             # The feature's own search index rows go with it.
             self._unindex_feature(conn, feature_id)

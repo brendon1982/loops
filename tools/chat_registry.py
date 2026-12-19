@@ -9,9 +9,9 @@ The base set is the core tools plus the board tools (``goal_list``,
 ``goal_read``, ``goal_create``, ``goal_update``, ``goal_delete``,
 ``goal_move``, ``board_history``, ``goal_events``, ``board_query``,
 ``board_stats``, ``board_search``, ``goal_tag``, ``goal_link``,
-``goal_comment``, ``goal_watch``, ``feature_watch``) — the board tools
-are registered here ONLY; the loop registry (``tools/loop_registry.py``)
-must not include them. One tool is gated on provider capabilities:
+``goal_comment``, ``goal_watch``, ``feature_link``, ``feature_watch``)
+— the board tools are registered here ONLY; the loop registry
+(``tools/loop_registry.py``) must not include them. One tool is gated on provider capabilities:
 ``read_image`` appears in ``tools_for(capabilities)`` only when the
 provider accepts images in tool results (``shared/
 provider_capabilities.py``). The module-level ``TOOLS`` is the
@@ -41,6 +41,7 @@ from shared.provider_capabilities import (
     ProviderCapabilities,
 )
 from tools.core import READ_IMAGE_TOOL_SPEC
+from tools.feature_link import FEATURE_LINK_TOOL_SPECS
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
 
@@ -56,6 +57,7 @@ def _base_specs() -> list:
             + list(BOARD_SEARCH_TOOL_SPECS) + list(GOAL_TAG_TOOL_SPECS)
             + list(GOAL_LINK_TOOL_SPECS) + list(GOAL_COMMENT_TOOL_SPECS)
             + list(GOAL_WATCH_TOOL_SPECS) + list(FEATURE_TOOL_SPECS)
+            + list(FEATURE_LINK_TOOL_SPECS)
             + list(FEATURE_WATCH_TOOL_SPECS)
             + [CHAT_RENAME_SPEC, CHAT_SCOPE_SPEC, COMPACT_SPEC,
                READ_SKILL_SPEC]
