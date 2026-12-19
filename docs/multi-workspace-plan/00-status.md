@@ -33,9 +33,10 @@ record of what shipped.
 The numbered phases 3 and 4 (data hierarchy, move script) were
 superseded by the distribution model rather than built; their useful
 mechanics survive as relocation tooling. Everything still open is
-deliberately parked and listed in `README.md` — the deprioritized
-follow-up sequence, a draft run-identity card, and merge-chat
-exploration.
+deliberately parked and listed in `README.md` — prompt
+consolidation, a draft run-identity card, and merge-chat exploration.
+The skills mechanism (board-note slim + skills) has landed; its
+validation record is `09-skills-validation.md`.
 
 ## Verified live operating model (relocation done; control plane live)
 
@@ -133,7 +134,8 @@ manual/experimental use.
 | 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`); move mechanics delivered as `tools/relocate_data.py` + `06-data-relocation.md` — **the live move is done** (data dir relocated out of the source tree) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
 | **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
-| Follow-up (agreed, deprioritized to the end per user decision) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) — still open. Board-note slim + skills mechanism — **done 2026-12-19** (foundation commit + trim: mechanics-only note, playbooks in `ralphman/skills/`, see `03-future-phases.md` pieces B/C). Deprioritized because the source checkout remains reachable via `--root` (the control plane passes it), so `docs/` stays in reach; they belong to the final-distribution work. |
+| Follow-up — skills mechanism | **Landed 2026-12-19** (3-goal feature: resolver + `read_skill` tool + level-1 listing, mechanics-only board note, end-to-end validation — record in `09-skills-validation.md`). Went straight to skills per user decision — no intermediary stopgap. See `03-future-phases.md` pieces B/C. |
+| Follow-up — prompt consolidation | **Still open / parked** (loop-prompt collapse + pipeline-tables drop). Orthogonal to skills; not absorbed by the skills feature. |
 | **7 — Control-plane extraction** | **Done** (3 goals: `ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
 | **8 — UI scoping** | **Done** (audit of the delivered UIs against the contract found no gaps — no behavior change; the UI scoping contract is codified in `03-future-phases.md` Phase 8 and pinned by `test_control_plane.py` + `workspaces.test.js`) |
 

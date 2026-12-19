@@ -78,10 +78,17 @@ attempted (decision 8).
 ## Follow-up work after Phase 6 — agreed plan (2026-12-19)
 
 A design discussion settled the sequence for prompt-knowledge
-architecture work. Nothing here is built yet; the board has no cards
-for it until it is kicked off. Three pieces, in order:
+architecture work. Three pieces. **Two have landed** (B and C, the
+skills mechanism feature); **A remains open/parked** — it is
+orthogonal to skills and was not absorbed by that feature.
 
-### A. Prompt consolidation cleanup (independent of the rest)
+### A. Prompt consolidation cleanup (independent — STILL OPEN / PARKED)
+
+Not built and not blocked by anything: the loop-prompt collapse and
+the pipeline-tables drop below are still open work. They were
+considered as an intermediary step before the skills mechanism, but
+the user decision went **straight to skills** — no stopgap was built,
+and nothing in this piece was absorbed by the skills feature.
 
 - **Loop prompt collapse.** The loop prompt currently resolves
   three ways: the board DB's `loop_config` row wins, then the
@@ -131,7 +138,16 @@ This piece is the trim: keep the mechanics, stop riding the
 playbooks every turn. (Was temporarily parked until C's foundation
 landed; the trim landed immediately after it.)
 
-### C. Skills mechanism (the real project)
+### C. Skills mechanism (the real project) — LANDED 2026-12-19
+
+**Landed** as a three-goal feature (foundation: resolver +
+`read_skill` tool + level-1 listing; B's note trim; end-to-end
+validation — record in `09-skills-validation.md`). The mechanism went
+in **directly**: the plan originally contemplated an intermediary
+stopgap before the real mechanism, but the user decision was to go
+straight to skills, so no stopgap exists and none was built. What
+landed matches the agreed properties below, with one deviation kept
+open (the skills home — see the follow-up bullet). Original spec:
 
 A progressive-disclosure mechanism for procedural knowledge, after
 the harness-skills concept (name + description always in context;
@@ -157,6 +173,7 @@ body read on demand; resources deeper). Agreed properties:
   quantity — i.e. when the control plane / data-dir work defines it.
   Until then a workspace can already override a built-in by shipping
   the same name under its workspace skills root (override semantics).
+  This is the one agreed property the landing deliberately left open.
 - **Trigger reliability caveat**: the model decides when to load a
   skill; descriptions must state when to load ("load before
   composing any goal card"). This is acceptable for playbooks and
@@ -168,11 +185,13 @@ body read on demand; resources deeper). Agreed properties:
   land any time after the current work, in parallel if desired.
 - **B** is cheap and immediately valuable, but its parked content
   needs somewhere to live until C exists — do it after Phase 6.
+  (Landed: the trim rode on the skills feature, right after C's
+  foundation.)
 - **C** is a new mechanism with real design surface (trigger
   reliability, data-dir convention, registry interaction); building
   it before Phase 6 risks picking a skills home the scope swap then
   has to re-think. Do not merge B and C into one feature: the trim
-  must not be blocked on proving the mechanism.
+  must not be blocked on proving the mechanism. (Landed as designed.)
 
 ### Knowledge-layer end state
 

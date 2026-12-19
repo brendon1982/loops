@@ -15,12 +15,13 @@ writer per data dir).
 | `00-status.md` | Current state: the live operating model, per-phase completion state, verified setup, operational gotchas | **Always first.** Start here. |
 | `01-decisions.md` | Settled vocabulary + the 10 design decisions | Before proposing changes to the design — decisions are settled; don't relitigate them. |
 | `02-history.md` | Phase 0/1/2/3-pre detail: exercises, findings, validation records | Only for historical context — these phases are DONE. |
-| `03-future-phases.md` | Every phase's design record (5, 6, 7, superseded 3/4), the **standing UI scoping contract**, open items, manual steps, and the deprioritized follow-up sequence (prompt consolidation, board-note slim, skills) | When changing the control plane, a workspace server, or the shared client modules — the UI scoping contract is standing text. |
+| `03-future-phases.md` | Every phase's design record (5, 6, 7, superseded 3/4), the **standing UI scoping contract**, open items, manual steps, and the follow-up record (skills mechanism **landed**; prompt consolidation still parked) | When changing the control plane, a workspace server, or the shared client modules — the UI scoping contract is standing text. |
 | `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
 | `05-phase6-validation.md` | Phase 6 end-to-end validation record (scope swap behavior, evidence) | When you need proof of the scope-swap behavior. |
 | `06-data-relocation.md` | Data-dir relocation procedure + `tools/relocate_data.py` (dry-run, copy-verify-remove, rollback, DR notes, validation evidence) | Before moving the data dir, or when changing anything path-derivation related. |
 | `07-phase7-validation.md` | Phase 7 end-to-end validation record (control plane launch/supervision/drift/route split) | When you need proof of the control-plane behavior. |
 | `08-board-instancing-validation.md` | `--instance` board-isolation validation record (instanced vs shared files, isolation evidence) | When you need proof of the instance data contract. |
+| `09-skills-validation.md` | Skills mechanism end-to-end validation record (listing gating, built-in resolution, workspace override, scope-swap immunity, traversal rejection) | When you need proof of the skills contract. |
 
 All numbered phases are done — the plan is **closed** (see
 "Plan status: closed" in `00-status.md`). What remains is the
@@ -58,9 +59,11 @@ detailed in `03-future-phases.md`.
     change to the control plane, a workspace server, or the shared
     client modules must keep it true (four points + pinned tests in
     `03-future-phases.md`).
-  - The **deprioritized follow-up sequence** (user decision): loop
-    prompt consolidation + pipeline-tables drop → slim the board
-    guidance note to mechanics → the skills mechanism.
+  - The **follow-up sequence**: the board-note slim and the skills
+    mechanism **landed** (skills went in directly — no intermediary
+    stopgap, per user decision; record in `09-skills-validation.md`).
+    Loop-prompt consolidation + pipeline-tables drop remains
+    **parked** (orthogonal to skills, not absorbed by them).
   - A **draft board card for per-run run identity** in goal events
     (runs currently overwrite each other's iteration rows); it is not
     part of the plan.
