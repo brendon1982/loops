@@ -32,9 +32,11 @@ record of what shipped.
 
 The numbered phases 3 and 4 (data hierarchy, move script) were
 superseded by the distribution model rather than built; their useful
-mechanics survive as relocation tooling. The remaining follow-up work is
-scheduled as board features (2026-12-19): prompt consolidation, and
-skills enable/disable configuration. Feature-level `depends_on` with
+mechanics survive as relocation tooling. Skills enable/disable
+configuration has landed and been validated end to end on a scratch
+instance (evidence appended to `09-skills-validation.md`). The
+remaining follow-up work is scheduled as a board feature
+(2026-12-19): prompt consolidation. Feature-level `depends_on` with
 shared worktrees has also landed (see `03-future-phases.md`). The merge-chat ergonomics exploration is
 resolved — the user trialed the chat-driven merge flow directly and is
 satisfied with it; no further design needed. The per-run run-identity
@@ -139,6 +141,7 @@ manual/experimental use.
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
 | **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
 | Follow-up — skills mechanism | **Landed 2026-12-19** (3-goal feature: resolver + `read_skill` tool + level-1 listing, mechanics-only board note, end-to-end validation — record in `09-skills-validation.md`). Went straight to skills per user decision — no intermediary stopgap. See `03-future-phases.md` pieces B/C. |
+| Follow-up — skills enable/disable | **Landed and validated 2026-12-19**: settings API + settings-page toggles (`skills` map; `GET /api/skills`); validated end to end on a scratch instance, including the workspace-override win over a built-in (evidence in `09-skills-validation.md`). |
 | Follow-up — prompt consolidation | **Scheduled as a board feature** (2026-12-19): loop-prompt collapse + pipeline-tables drop. Orthogonal to skills; not absorbed by the skills feature. |
 | **7 — Control-plane extraction** | **Done** (3 goals: `ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
 | **8 — UI scoping** | **Done** (audit of the delivered UIs against the contract found no gaps — no behavior change; the UI scoping contract is codified in `03-future-phases.md` Phase 8 and pinned by `test_control_plane.py` + `workspaces.test.js`) |

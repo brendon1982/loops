@@ -63,10 +63,12 @@ detailed in `03-future-phases.md`.
     mechanism **landed** (skills went in directly — no intermediary
     stopgap, per user decision; record in `09-skills-validation.md`).
     Feature-level `depends_on` with shared worktrees has **landed**
-    (see `03-future-phases.md`). The remaining follow-ups are
-    **scheduled as board features** (2026-12-19): prompt
-    consolidation (loop-prompt collapse + pipeline-tables drop), and
-    skills enable/disable configuration.
+    (see `03-future-phases.md`). Skills enable/disable
+    configuration has **landed and been validated** on a scratch
+    instance (settings API + toggles; evidence appended to
+    `09-skills-validation.md`). The remaining follow-up is
+    **scheduled as a board feature** (2026-12-19): prompt
+    consolidation (loop-prompt collapse + pipeline-tables drop).
   - **Per-run run identity** in goal events **landed** (was a draft
     card): a per-run `run_id` on events + iterations, generated in the
     loop engine and persisted by the sink, with a historical backfill

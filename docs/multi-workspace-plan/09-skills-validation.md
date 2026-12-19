@@ -58,11 +58,45 @@ by the validation (the new test module + docs only).
    touches only temp dirs. No server process was spawned, so there
    was nothing to kill.
 
+## Enable/disable pass on a live scratch instance (added after the enable/disable surface landed)
+
+The settings surface (the `skills` map in settings: API, validation,
+and the settings-page toggles) landed with its own unit/API coverage;
+what it had never seen is a **live scratch instance**. That pass was
+run end to end against a real server process, and the workspace
+override — implemented earlier but untested in the wild — was included
+in it.
+
+**Setup**: scratch instance on a scratch port
+(`python ralphman/server.py --port <scratch> --data-dir <temp> --root
+<scratch workspace> --instance <scratch name>`); the scratch workspace
+carried a `.skills/goal-drafting/SKILL.md` override marked with a
+scratch-only marker. The live data dir was never touched, and the
+server was killed by its recorded PID when the pass ended.
+
+**Checks and results** (over real HTTP against the scratch server, plus
+direct resolver calls with the settings the server round-tripped):
+
+| # | Check | Result |
+|---|---|---|
+| 8 | `GET /api/skills` labels the workspace override | PASS — the `goal-drafting` line carries `origin=workspace` with the override's description; both built-ins also list as built-in. |
+| 9 | Disabling through `POST /api/settings` round-trips | PASS — setting `working-with-the-board` to false returned 200 and re-read back as disabled; `GET /api/skills` keeps the skill listed with `enabled=false`, which is what lets the settings UI re-enable it. |
+| 10 | A disabled skill vanishes from the level-1 listing and `read_skill` refuses it | PASS — `build_skill_listing` with the live settings omits the disabled skill, and `read_skill_text` raises with the disabled-in-settings error naming the skill. |
+| 11 | Re-enabling returns the skill | PASS — flipping the flag back to true restores the skill to the listing, and it resolves again to its built-in content. |
+| 12 | Extra: disabling **all** skills drops the listing entirely | PASS — `build_skill_listing` returns None when every skill is disabled, so no "Skills available" block is injected; settings were restored to all-enabled afterward. |
+
+One gotcha worth recording: `read_skill_text` returns a
+`(content, origin)` tuple, not a bare string — callers (and any hand-
+rolled check) must unpack accordingly.
+
 ## Conclusion
 
 The skills mechanism delivers its full contract end to end: the
 level-1 listing reaches board-tool chats and no others; both built-in
 skills resolve to their real content; a workspace override wins and
-is visibly labelled; built-ins are immune to scope swaps; traversal
-names are rejected at both the tool and the dispatch layer. The
-mechanism is live and validated.
+is visibly labelled — in a live instance, not only in tests; built-ins
+are immune to scope swaps; traversal names are rejected at both the
+tool and the dispatch layer; and the enable/disable configuration
+disables a skill at both layers (listing omission + resolution
+refusal) and re-enables it cleanly. The mechanism is live and
+validated.
