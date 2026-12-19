@@ -108,11 +108,12 @@
   color: var(--muted);
 }
 
-/* The form screen's header: the title is the back affordance and
-   sits at the RIGHT end of the header (the message span, when
-   visible, takes the left). */
+/* The form screen's header: the title is the back affordance and sits
+   at the LEFT end (the shared panel-header's space-between would
+   otherwise be ambiguous with a single visible child; the message
+   span, when visible, takes the right). */
 .workspace-form-header {
-  justify-content: flex-end;
+  justify-content: flex-start;
 }
 
 /* The title-as-back-affordance: a button carrying the h2, styled to
