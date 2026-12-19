@@ -30,55 +30,44 @@ FEATURE, never blindly from ``paths.ROOT_DIR``
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from typing import TYPE_CHECKING
 
 import paths
 
+logger = logging.getLogger(__name__)
+
 
 def resolve_loop_instructions(board_path: str = None) -> str:
-    """Resolve the loop's instruction text: workspace DB -> settings -> default.
+    """Resolve the loop's instruction text: settings -> default.
 
     The single resolution point for the loop prompt, so a later
     workspace-settings layer can slot in as
     ``workspace value ?? global value ?? default`` without touching the
     engine:
 
-    1. the board database's ``loop_config`` row (the workspace layer);
-    2. the global ``loopPrompt`` setting;
-    3. ``shared.prompts.DEFAULT_PROMPT`` (the engine default).
+    1. the global ``loopPrompt`` setting (the single source of truth);
+    2. ``shared.prompts.DEFAULT_PROMPT`` (the engine default).
 
-    A missing/unreadable database or row simply falls through to the next
-    layer; the resolution must never fail the loop.
+    The former board-DB ``loop_config`` shadow layer was dropped;
+    ``board_path`` is kept only for call-signature compatibility and is
+    ignored. A failing settings lookup falls through to the default;
+    the resolution must never fail the loop.
     """
     from shared.prompts import DEFAULT_PROMPT
 
-    if board_path is None:
-        try:
-            import paths
-            board_path = paths.BOARD_DB_FILE
-        except Exception:  # noqa: BLE001 - fall through to the defaults
-            board_path = None
-    if board_path:
-        try:
-            from tools import sqlite_conn
-            with sqlite_conn.connection(board_path, mode="reader") as conn:
-                row = conn.execute(
-                    "SELECT prompt FROM loop_config WHERE id = 1"
-                ).fetchone()
-            if row and str(row[0] or "").strip():
-                return str(row[0])
-        except Exception:  # noqa: BLE001 - the DB layer is optional
-            pass
     try:
         import chat_api
         prompt = str(chat_api.get_settings().get("loopPrompt") or "").strip()
         if prompt:
             return prompt
     except Exception:  # noqa: BLE001 - the settings layer is optional
-        pass
+        logger.debug("loop settings lookup failed; using the default "
+                     "prompt", exc_info=True)
     return DEFAULT_PROMPT
+
 
 
 if TYPE_CHECKING:  # pragma: no cover - import for type checkers only
@@ -276,7 +265,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         shell=shell,
         shell_kind=shell_kind,
         shell_label=shell_label,
-        instructions=resolve_loop_instructions(paths.BOARD_DB_FILE),
+        instructions=resolve_loop_instructions(),
         progress_store=progress_store,
         comments_provider=comments_provider,
         session_id=None if card.get("id") is None else str(card["id"]),

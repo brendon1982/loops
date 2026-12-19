@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Step-up tests for the stale ``loop_config`` prompt refresh migration
-(the last board migration) — extracted from
-``test_board_migrations_upgrade_late.py`` when that module grew past
-the repo's 500-line limit.
+"""Step-up tests for the ``loop_config`` table drop (board migration 22).
+
+The loop's instruction text collapsed to the ``loopPrompt`` setting in
+``settings.json``; the board catalogue's ``loop_config`` table is a
+shadow layer that no longer exists. These tests cover the drop: a
+database predating the drop migrates cleanly with the table (and its
+rows) gone, and a fully migrated database never carries it.
 
 Run with:  python run_tests_parallel.py -k test_board_migrations_loop_config
 """
@@ -18,6 +21,7 @@ from board_migrations_helpers import (  # noqa: F401
     migrations,
     board_migrations,
     _user_version,
+    _tables,
 )
 
 _TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -26,19 +30,13 @@ for _root in (os.path.join(_TESTS_DIR, "..", ".."),
     if _root not in sys.path:
         sys.path.insert(0, _root)
 
-try:
-    from ralphman.settings import settings as _loop_settings  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path
-    import settings as _loop_settings  # noqa: F401
 
+class LoopConfigDropTests(BoardMigrationsTestCase):
+    """The ``loop_config`` table drop (board migration 22).
 
-class LoopConfigPromptRefreshTests(BoardMigrationsTestCase):
-    """The stale ``loop_config`` prompt refresh (the last migration).
-
-    A row still holding a shipped default verbatim is refreshed to the
-    current default; a customised row is never touched; the refresh is
-    idempotent (a fresh database's seeded row is current, so a second
-    pass is a no-op).
+    A database at the pre-drop version with a populated ``loop_config``
+    row migrates cleanly to the latest version and the table is gone;
+    a fresh database never creates it.
     """
 
     def _migrate_to(self, conn, version):
@@ -47,80 +45,54 @@ class LoopConfigPromptRefreshTests(BoardMigrationsTestCase):
         subset = [m for m in schema.migrations if m.version <= version]
         migrations.Schema("board", subset).migrate(conn)
 
-    def _prompt(self, conn):
-        row = conn.execute(
-            "SELECT prompt FROM loop_config WHERE id = 1").fetchone()
-        return str(row[0]) if row else None
-
-    def test_stale_twelve_tool_row_is_refreshed(self):
-        # A database at the pre-refresh version whose row holds the
-        # verbatim stale twelve-tool default steps up: the refresh
-        # migration replaces the row with the current default.
-        try:
-            from ralphman.settings.stale_loop_prompts_generated import (
-                LOOP_PROMPT_TWELVE_TOOLS_V1,
-            )
-        except ImportError:
-            from settings.stale_loop_prompts_generated import (
-                LOOP_PROMPT_TWELVE_TOOLS_V1,
-            )
+    def test_pre_drop_database_drops_the_table(self):
+        # A database at v21 with a populated row steps up through the
+        # drop migration: no crash, the table and its rows are gone.
         schema = board_migrations.BOARD_SCHEMA
         conn = self._connect()
         try:
-            # Land at v19 with the stale text in the row (migration 8
-            # creates the table empty; the seed normally fills it).
-            self._migrate_to(conn, 19)
-            conn.execute(
-                "INSERT INTO loop_config (id, prompt, updated) "
-                "VALUES (1, ?, 1.0)", (LOOP_PROMPT_TWELVE_TOOLS_V1,))
-            self.assertEqual(_user_version(conn), 19)
-            self.assertIn("You have twelve tools", self._prompt(conn))
-
-            schema.migrate(conn)
-            self.assertEqual(_user_version(conn), schema.latest_version)
-            prompt = self._prompt(conn)
-            self.assertNotIn("You have twelve tools", prompt)
-            # The refreshed text is the current default, verbatim.
-            current = str(_loop_settings.default_settings()
-                          ["loopPrompt"]).strip()
-            self.assertEqual(prompt, current)
-        finally:
-            conn.close()
-
-    def test_customised_row_is_never_refreshed(self):
-        # A row that is not a verbatim known-stale default is user
-        # prose: the refresh migration leaves it untouched.
-        schema = board_migrations.BOARD_SCHEMA
-        conn = self._connect()
-        try:
-            self._migrate_to(conn, 19)
+            self._migrate_to(conn, 21)
             conn.execute(
                 "INSERT INTO loop_config (id, prompt, updated) "
                 "VALUES (1, 'My own prompt.', 1.0)")
+            self.assertEqual(_user_version(conn), 21)
+            self.assertIn("loop_config", _tables(conn))
+
             schema.migrate(conn)
-            self.assertEqual(self._prompt(conn), "My own prompt.")
+            self.assertEqual(_user_version(conn), schema.latest_version)
+            self.assertEqual(schema.latest_version, 22)
+            self.assertNotIn("loop_config", _tables(conn))
         finally:
             conn.close()
 
-    def test_refresh_is_idempotent_on_a_fresh_database(self):
-        # A fresh database lands at the latest version with the current
-        # default seeded by the store; running the refresh again is a
-        # no-op (the row is current, not stale).
+    def test_drop_is_idempotent_without_the_table(self):
+        # The drop uses IF EXISTS: a database whose table was already
+        # gone (dropped by a previous pass, then rewound) survives the
+        # drop migration running again without failing.
         schema = board_migrations.BOARD_SCHEMA
         conn = self._connect()
         try:
             schema.migrate(conn)
-            before = self._prompt(conn)
-            # Rewind only as far as the refresh migration itself
-            # (not the versions before it): the refresh is the one
-            # migration re-run against an already-migrated schema.
-            refresh_version = 20
-            self.assertIn(refresh_version,
-                          [m.version for m in schema.migrations])
-            conn.execute("PRAGMA user_version = %d"
-                         % (refresh_version - 1))
+            self.assertNotIn("loop_config", _tables(conn))
+            # Rewind to just before the drop and re-migrate: the drop
+            # runs again on a database that no longer has the table.
+            conn.execute("PRAGMA user_version = 21")
             schema.migrate(conn)
-            self.assertEqual(self._prompt(conn), before)
+            self.assertNotIn("loop_config", _tables(conn))
+            self.assertEqual(_user_version(conn), 22)
+        finally:
+            conn.close()
+
+    def test_fresh_database_never_creates_the_table(self):
+        # A fresh database runs every migration from 0: the table is
+        # created by migration 8 and dropped again by 22, so it never
+        # exists on a fully migrated fresh database.
+        schema = board_migrations.BOARD_SCHEMA
+        conn = self._connect()
+        try:
+            schema.migrate(conn)
+            self.assertEqual(_user_version(conn), schema.latest_version)
+            self.assertNotIn("loop_config", _tables(conn))
         finally:
             conn.close()
 

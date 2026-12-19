@@ -3,8 +3,8 @@
 
 Several test modules build a fresh, fully migrated database per test
 (``BoardStore``, ``ChatStore``, ``ProgressStore`` ...). The expensive
-part is the migration run (plus, for the board store, the FTS bootstrap
-and the ``loop_config`` seed) — not the file copy. This module
+part is the migration run (plus, for the board store, the FTS
+bootstrap) — not the file copy. This module
 extracts the pre-migrated-template pattern that first appeared in
 ``test_board.py`` into one reusable mixin:
 

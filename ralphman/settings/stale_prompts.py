@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Known-stale ``loopPrompt`` texts that the board seed replaces.
+"""Historical record of shipped ``loopPrompt`` default generations.
 
-A board ``loop_config`` row holding one of these texts verbatim is a
-stale default, not user prose: the seed replaces it with the current
-default (see ``ralphman/board/cards.py::_seed_loop_config``). Only
-verbatim matches count, so a genuinely customised prompt is never
-touched.
+The constants below are kept for backwards compatibility and
+provenance: they are the exact prompt defaults earlier releases
+shipped. The ``loopPrompt`` setting is now the single source of truth
+and nothing replaces a stored value automatically, so these are
+reference data only.
 """
 
 from __future__ import annotations

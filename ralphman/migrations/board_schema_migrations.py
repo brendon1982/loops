@@ -11,8 +11,9 @@ the :mod:`migrations` registry:
   FTS5 index over card text, goal text, and feature text, the
   ``tags`` / ``card_tags`` card-tagging tables, the ``card_links``
   relations table, the ``card_comments`` annotation table, the
-  single-row ``loop_config`` table (the loop's instruction text, seeded
-  from the global ``loopPrompt`` setting), the review pipeline tables
+  single-row ``loop_config`` table (created by migration 8, dropped
+  by migration 22 after the loop prompt collapsed to the ``loopPrompt``
+  setting), the review pipeline tables
   (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
   ``goal_proposals``), the durable event queue tables (``events_log``,
   ``event_cursors``), the ``watch_subscriptions`` table, and the
@@ -32,7 +33,10 @@ The DDL is split across sibling modules (no file over 500 lines):
   the stale ``loop_config`` prompt refresh);
 * :mod:`ralphman.migrations.board_feature_migrations` — the later
   ``features``-table changes (board migration 21: the feature
-  worktree columns ``branch`` / ``base_sha``).
+  worktree columns ``branch`` / ``base_sha``);
+* :mod:`ralphman.migrations.board_drop_migrations` — the table drops
+  (board migration 22: dropping the ``loop_config`` table after the
+  loop prompt collapsed to the ``loopPrompt`` setting).
 
 This module combines both halves into the ``BOARD_SCHEMA`` list and
 re-exports the late module's public names (``UNFILED_FEATURE_TITLE``
@@ -123,6 +127,13 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
     import board_feature_migrations as _board_feature  # noqa: F401
     from board_feature_migrations import _add_feature_worktree_columns
 
+# The table-drop migrations live in their own sibling module; importing
+# it here keeps the ``BOARD_SCHEMA`` list below complete.
+try:
+    from . import board_drop_migrations as _board_drop
+except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+    import board_drop_migrations as _board_drop  # noqa: F401
+
 try:
     from . import board_late_migrations as _board_late
     from .board_late_migrations import (  # noqa: F401  (re-export)
@@ -182,6 +193,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _backfill_parentless_cards,
     _refresh_stale_loop_prompt,
     _board_feature._add_feature_worktree_columns,
+    _board_drop._drop_loop_config_table,
 ])
 
 migrations.register(BOARD_SCHEMA)

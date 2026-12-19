@@ -22,6 +22,9 @@ Layout
   :mod:`ralphman.migrations.board_core_migrations` (board migrations
   1–8: the cards catalogue, history, search, tags, links, comments,
   and loop_config tables),
+  :mod:`ralphman.migrations.board_drop_migrations` (board migration 22:
+  dropping the ``loop_config`` table after the loop prompt collapsed
+  to the ``loopPrompt`` setting),
   :mod:`ralphman.migrations.board_schema_migrations` (board migrations
   9–13: features, the pipeline tables, the durable event queue, and
   watch subscriptions — and the ``BOARD_SCHEMA`` definition), and

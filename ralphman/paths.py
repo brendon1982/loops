@@ -195,17 +195,8 @@ def get_board_store() -> board_module.BoardStore:
     """
     global board_store
     if board_store is None:
-        # Seed the board's ``loop_config`` row from the global
-        # ``loopPrompt`` setting (the per-workspace layer of the loop
-        # instructions); the store falls back to the module default when
-        # the settings store cannot be read.
-        try:
-            loop_prompt = get_settings_store().load().get("loopPrompt")
-        except Exception:  # noqa: BLE001 - seeding must never fail
-            loop_prompt = None
         board_store = board_module.BoardStore(
-            BOARD_DB_FILE, loop_prompt=loop_prompt,
-            journal_mode=board_journal_mode)
+            BOARD_DB_FILE, journal_mode=board_journal_mode)
         # Feature deletion must stop a running loop first (decision 14):
         # wire the store's stop hook to the in-server scheduler's cancel
         # mechanism. The scheduler is built lazily (get_scheduler), so

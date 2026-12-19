@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Card CRUD, movement, listing, and loop-config seeding for BoardStore."""
+"""Card CRUD, movement, and listing for BoardStore."""
 
 from __future__ import annotations
 
-import logging
 import os
 import time
 import uuid
@@ -19,8 +18,6 @@ from ._common import (
 )
 
 
-logger = logging.getLogger("ralphman.board")
-
 #: Reasons that may move a card while it is in ``wip``. Only the
 #: scheduler's own lifecycle transitions (and startup recovery / stop)
 #: may touch a wip card; every other reason is a manual move and is
@@ -29,96 +26,7 @@ _SCHEDULER_REASONS = ("scheduler", "recovery", "stop")
 
 
 class CardsMixin:
-    """Card CRUD, movement/ordering, listing, and loop-config seeding."""
-
-    def _seed_loop_config(self, loop_prompt: str = None) -> None:
-        """Ensure the ``loop_config`` row exists, seeded from the prompt.
-
-        The workspace DB must always have a prompt row once the board
-        exists. The seed value is ``loop_prompt`` when given, otherwise
-        the global ``loopPrompt`` setting (via ``paths`` when available,
-        falling back to the module default). An existing row is never
-        overwritten — except when it still holds a known-stale default
-        verbatim (any text in ``settings.STALE_LOOP_PROMPTS``): such a
-        row is not user-customised, so the seed replaces it with the
-        current default.
-        """
-        if loop_prompt is None:
-            loop_prompt = self._default_loop_prompt()
-        loop_prompt = str(loop_prompt or "").strip()
-        with self._board() as conn:
-            row = conn.execute(
-                "SELECT id, prompt FROM loop_config WHERE id = 1").fetchone()
-            if row is None:
-                conn.execute(
-                    "INSERT INTO loop_config (id, prompt, updated) "
-                    "VALUES (1, ?, ?)",
-                    (loop_prompt, time.time()),
-                )
-            elif str(row[1] or "").strip() in self._stale_loop_prompts():
-                conn.execute(
-                    "UPDATE loop_config SET prompt = ?, updated = ? "
-                    "WHERE id = 1",
-                    (loop_prompt, time.time()),
-                )
-
-
-    @staticmethod
-    def _stale_loop_prompts() -> frozenset:
-        """The set of known-stale default prompts (stripped), or empty.
-
-        A ``loop_config`` row whose text matches one of these verbatim
-        is a stale default, not user prose, so the seed replaces it.
-        An empty set when the settings module is unreachable: without
-        the stale texts no row can be recognised as un-customised, so
-        the seed simply leaves every existing row alone.
-        """
-        try:
-            try:
-                import settings as loop_settings
-            except ImportError:
-                import ralphman.settings as loop_settings
-            return frozenset(
-                str(text).strip()
-                for text in loop_settings.STALE_LOOP_PROMPTS
-            )
-        except Exception:  # noqa: BLE001 - seeding must never fail
-            # The fallback stays, but log at debug so the
-            # skipped stale check is findable.
-            logger.debug("board seed: stale loop prompts unavailable",
-                         exc_info=True)
-            return frozenset()
-
-
-    @staticmethod
-    def _default_loop_prompt() -> str:
-        """The global ``loopPrompt`` setting, or the module default.
-
-        Reads through ``paths`` (attribute access, so ``configure()`` is
-        honoured); any failure falls back to the loop's default prompt
-        text so the seed is never empty.
-        """
-        try:
-            try:
-                import paths
-                return str(paths.get_settings_store().load()
-                           .get("loopPrompt") or "").strip()
-            except ImportError:
-                import settings as loop_settings
-                return str(loop_settings.default_settings()
-                           .get("loopPrompt") or "").strip()
-        except Exception:  # noqa: BLE001 - seeding must never fail
-            # The fallback chain stays, but each hop logs at
-            # debug so a broken settings path is findable.
-            logger.debug("board seed: loopPrompt setting unavailable",
-                         exc_info=True)
-            try:
-                from shared.prompts import DEFAULT_PROMPT
-                return DEFAULT_PROMPT.strip()
-            except Exception:  # noqa: BLE001
-                logger.debug("board seed: default prompt module "
-                             "unavailable", exc_info=True)
-                return ""
+    """Card CRUD, movement/ordering, and listing."""
 
     # -- card CRUD ----------------------------------------------------------
 

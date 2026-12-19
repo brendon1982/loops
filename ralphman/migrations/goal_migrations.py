@@ -11,8 +11,9 @@ the :mod:`migrations` registry:
   FTS5 index over card text, goal text, and feature text, the
   ``tags`` / ``card_tags`` card-tagging tables, the ``card_links``
   relations table, the ``card_comments`` annotation table, the
-  single-row ``loop_config`` table (the loop's instruction text, seeded
-  from the global ``loopPrompt`` setting), and the review pipeline
+  single-row ``loop_config`` table (created by migration 8, dropped by
+  migration 22 after the loop prompt collapsed to the ``loopPrompt``
+  setting), and the review pipeline
   tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
   ``goal_proposals``), and the durable event queue tables
   (``events_log``, ``event_cursors``), and the

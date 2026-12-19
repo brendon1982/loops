@@ -18,8 +18,7 @@ responsibility group:
 
 * :mod:`~ralphman.board.db` — connection factory, migrations, position
   scheme, history append helpers;
-* :mod:`~ralphman.board.cards` — card CRUD, movement/ordering, listing,
-  loop-config seeding;
+* :mod:`~ralphman.board.cards` — card CRUD, movement/ordering, listing;
 * :mod:`~ralphman.board.features` — feature CRUD, card scoping, rollup;
 * :mod:`~ralphman.board.tags` — card tagging;
 * :mod:`~ralphman.board.links` — directed card links;
@@ -143,7 +142,7 @@ class BoardStore(CardsMixin, FeaturesMixin, TagsMixin, LinksMixin,
     """
 
     def __init__(self, board_path: str = None, directory: str = None,
-                 loop_prompt: str = None, stop_hook=None,
+                 stop_hook=None,
                  journal_mode: str = None, clock=None):
         self.board_path = board_path or BOARD_DB
         # Time seam (test-only in practice): the file-removal retry
@@ -170,4 +169,3 @@ class BoardStore(CardsMixin, FeaturesMixin, TagsMixin, LinksMixin,
         os.makedirs(self.directory, exist_ok=True)
         self._migrate_board()
         self._bootstrap_search_index()
-        self._seed_loop_config(loop_prompt)

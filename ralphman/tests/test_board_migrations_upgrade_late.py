@@ -54,7 +54,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pipeline migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 21)
+            self.assertEqual(schema.current_version(conn), 22)
             self.assertIn("pipeline_runs", _tables(conn))
             self.assertIn("pipeline_steps", _tables(conn))
             self.assertIn("pipeline_events", _tables(conn))
@@ -133,7 +133,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the event-queue migration
             # (and the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 21)
+            self.assertEqual(schema.current_version(conn), 22)
             self.assertIn("events_log", _tables(conn))
             self.assertIn("event_cursors", _tables(conn))
             self.assertEqual(_columns(conn, "events_log"), [
@@ -187,7 +187,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the watch migration (and
             # the later event-queue additions) run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 21)
+            self.assertEqual(schema.current_version(conn), 22)
             self.assertIn("watch_subscriptions", _tables(conn))
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
@@ -251,7 +251,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
             # Step up with the full schema: the cancelled-status
             # migration runs (the table rebuild).
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 21)
+            self.assertEqual(schema.current_version(conn), 22)
             self.assertEqual(_columns(conn, "watch_subscriptions"), [
                 "id", "chat_id", "target_kind", "target_id", "condition",
                 "status", "created", "fired_at", "call_id", "delivered_at"])
@@ -305,7 +305,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the flag migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 21)
+            self.assertEqual(schema.current_version(conn), 22)
             self.assertEqual(_columns(conn, "card_comments"), [
                 "id", "card_id", "author", "text", "created",
                 "send_to_loop"])
@@ -354,7 +354,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the trigger migration runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 21)
+            self.assertEqual(schema.current_version(conn), 22)
             triggers = [r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'")]
             self.assertIn("cards_require_feature_parent", triggers)
@@ -404,7 +404,7 @@ class BoardSchemaLateTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 21)
+            self.assertEqual(schema.current_version(conn), 22)
             triggers = [r[0] for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='trigger'")]
             self.assertIn("cards_require_feature_parent", triggers)
