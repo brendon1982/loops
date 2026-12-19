@@ -24,6 +24,13 @@ Creation rule
   scheduler hook (the hook contract: a raising hook is logged, never
   fatal). The feature simply has no worktree; the loop runner falls
   back to the source checkout for that feature's goals.
+* A linked feature (``depends_on`` feature-link) whose predecessor
+  already has a worktree SHARES it: the predecessor's
+  ``worktree_path`` / ``branch`` / ``base_sha`` triple is copied onto
+  the feature row and nothing is created, so the whole linked group
+  commits to one branch and the chain merges once (no stale-base
+  problem between linked features). When the chain root has no
+  worktree yet, the root is created as today.
 
 Removal is EXPLICIT ONLY
 ------------------------
@@ -34,6 +41,9 @@ a feature completes, and automatic removal would destroy unmerged
 commits (settled decision). Removal goes through
 :meth:`WorktreeMixin.remove_feature_worktree`, invoked only by an
 explicit caller (the board API's removal endpoint / manual use).
+Removal is refused while another feature still references the same
+worktree (a shared linked group whose members are not all done) —
+the refusal is logged and the row is left untouched.
 """
 
 from __future__ import annotations
@@ -103,6 +113,12 @@ class WorktreeMixin:
             return None
         if feature.get("worktree_path"):
             return feature  # re-entry safety: already created
+        # A linked feature whose predecessor already has a worktree
+        # shares it: copy the predecessor's triple onto this row
+        # instead of creating a second worktree for the same group.
+        shared = self._shared_predecessor_worktree(feature)
+        if shared is not None:
+            return shared
         branch = branch_name_for(feature_id)
         base = self._resolve_worktree_base()
         root = self._resolve_worktree_root()
@@ -129,6 +145,59 @@ class WorktreeMixin:
                     branch, base)
         return updated
 
+    def _shared_predecessor_worktree(self, feature: dict):
+        """Copy an unmet predecessor's worktree triple onto *feature*.
+
+        A feature with a ``depends_on`` feature-link whose predecessor
+        already has a ``worktree_path`` adopts that path/branch/base_sha
+        (all goals in the linked group then commit to the predecessor's
+        branch). Returns the updated feature row, or ``None`` when the
+        feature has no worktree-holding predecessor (the caller creates
+        a fresh worktree in that case). Predecessors without a
+        worktree yet are skipped — the group's root creates as today,
+        and this feature is re-evaluated when its own goal enters wip.
+        """
+        try:
+            links = self.store.links_for_feature(feature["id"])
+        except Exception:  # noqa: BLE001 - link reads must not break the hook
+            logger.warning("coordinator: could not load feature links for "
+                           "feature %s; creating an unshared worktree",
+                           feature["id"], exc_info=True)
+            return None
+        predecessors = [link["to_id"] for link in links
+                        if link["kind"] == "depends_on"
+                        and link["direction"] == "out"]
+        for predecessor_id in predecessors:
+            try:
+                predecessor = self.store.get_feature(predecessor_id)
+            except Exception:  # noqa: BLE001 - a vanished predecessor has no worktree to share
+                logger.debug("predecessor feature %s of feature %s no "
+                             "longer exists", predecessor_id,
+                             feature["id"], exc_info=True)
+                continue
+            if not predecessor.get("worktree_path"):
+                continue
+            updated = self.store.update_feature(
+                feature["id"], worktree_path=predecessor["worktree_path"],
+                branch=predecessor.get("branch"),
+                base_sha=predecessor.get("base_sha"))
+            logger.info("coordinator: feature %s shares feature %s's "
+                        "worktree at %s (branch %s)", feature["id"],
+                        predecessor_id, updated["worktree_path"],
+                        updated.get("branch"))
+            return updated
+        return None
+
+    def _worktree_sharers(self, feature_id: str,
+                          worktree_path: str) -> list:
+        """Feature rows that reference *worktree_path* other than *feature_id*."""
+        sharers = []
+        for feature in self.store.list_features():
+            if (feature.get("worktree_path") == worktree_path
+                    and feature["id"] != feature_id):
+                sharers.append(feature)
+        return sharers
+
     def remove_feature_worktree(self, feature_id: str) -> dict:
         """EXPLICIT worktree removal for a feature (manual/API only).
 
@@ -142,6 +211,17 @@ class WorktreeMixin:
         feature = self.store.get_feature(feature_id)
         worktree_path = feature.get("worktree_path")
         if not worktree_path:
+            return feature
+        # Refuse while the worktree is still shared: a linked feature
+        # that still references the same path would be left pointing at
+        # a destroyed checkout (a refused removal is a no-op + log).
+        sharers = [f for f in self._worktree_sharers(feature_id, worktree_path)
+                   if f["status"] != "complete"]
+        if sharers:
+            logger.warning("coordinator: refusing to remove feature %s's "
+                           "worktree at %s — still referenced by %s",
+                           feature_id, worktree_path,
+                           [f["id"] for f in sharers])
             return feature
         base = self._resolve_worktree_base()
         try:
