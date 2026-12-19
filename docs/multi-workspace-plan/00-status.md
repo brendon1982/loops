@@ -72,7 +72,8 @@ live launch path until the relocation move happens.
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
 | **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
 | Follow-up (agreed, deprioritized to the end per user decision) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. Deprioritized because the bridge launcher keeps `docs/` reachable via `--root`; they belong to the final-distribution work. |
-| 7 — UI scoping | Not started |
+| **7 — Control-plane extraction** | **Not started — next** (must land before the relocation move; split the registry/switcher/LaunchManager out of the workspace server into a thin separate process) |
+| 8 — UI scoping | Not started (depends on Phase 7) |
 
 ## Phase 5 outcome (done)
 

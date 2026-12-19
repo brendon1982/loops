@@ -36,7 +36,9 @@ writer per data dir).
   prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables
   drop), slim the board guidance note to mechanics, then the skills
   mechanism (board-authoring + goal-drafting as first tenants). Then
-  merge-chat exploration (user-driven), Phase 7 (UI scoping). Old
+  merge-chat exploration (user-driven), Phase 7 (control-plane
+  extraction — next, must land before the relocation move), Phase 8
+  (UI scoping). Old
   Phases 3/4 (data hierarchy + move script) were superseded by the
   distribution model, but the move mechanics themselves are now
   delivered as tooling.

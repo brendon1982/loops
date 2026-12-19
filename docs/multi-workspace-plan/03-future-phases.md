@@ -208,11 +208,39 @@ no stale-base problem to begin with and the merge happens once for the
 whole chain. This is **not built** — it is recorded here so the idea is
 not lost. (User decision, 2026-12-19.)
 
-## Phase 7 — UI scoping
+## Phase 7 — Control-plane extraction (next)
+
+Split the control plane out of the workspace server into its own
+process. Today the registry, switcher UI, and LaunchManager are all
+hosted *inside* a workspace server (decision 9's dogfooding tension:
+platform features land for other workspaces before the platform itself
+uses them). The extraction makes the control plane a thin, separate
+process that holds the registry (in its own data dir, never inside any
+workspace's data location), launches/supervises/stops one workspace
+server per entry (siblings, not children of one another), and serves
+the switcher UI. All board/chat/coordinator/scheduler machinery stays
+per-server-instance (decision 1) — the extraction moves no
+responsibility, it changes only *where the registry and launch
+machinery live*.
+
+Scope boundary: registry CRUD + switcher UI + LaunchManager
+(launch/stop/status/drift) only. No board, chat, scheduler, or
+coordinator logic moves. The registry DB must live in the control
+plane's own data dir, distinct from every workspace's data location.
+
+Sequencing: this must land **before** the data-directory relocation
+manual step, so the relocated workspace is registered into a real,
+separate control plane (not into a registry hosted by the very server
+being relocated). Testable against the current single-server setup:
+validate launch/supervise/switch with one real workspace server plus a
+synthetic second registry entry.
+
+## Phase 8 — UI scoping
 
 Largely falls out of server-per-workspace: each server serves its own
 full UI; the control plane's switcher is the only cross-workspace
-surface.
+surface. Depends on Phase 7 (the control plane must exist as a separate
+thing to switch *from*).
 
 ## Superseded: old Phase 3 (data hierarchy) and Phase 4 (move script)
 
