@@ -53,6 +53,59 @@ function createWorkspacesModule(deps) {
     message: byId("workspaces-message"),
   };
 
+  // The add form's suggested defaults: the first port to scan when no
+  // existing entry claims it, and the upper bound (never crossed).
+  const PORT_SCAN_BASE = 8000;
+  const PORT_SCAN_LIMIT = 65535;
+
+  // A suggested data directory for one workspace directory: a "data"
+  // segment appended with the directory's own separator ("\\" or "/"),
+  // or "\\data" when the directory carries no separator (a drive root
+  // like "C:" must stay an absolute path).
+  function suggestDataDir(workspaceDirectory) {
+    const trimmed = (workspaceDirectory || "").trim();
+    const dir = trimmed.replace(/[\\/]+$/, "");
+    if (!dir) return "";
+    // A trailing separator carries the user's own style forward;
+    // without one, the default Windows separator keeps "C:\\ws\\x" ->
+    // "C:\\ws\\x\\data" absolute on every platform.
+    const trailing = /[\\/]$/.test(trimmed) ? trimmed.slice(-1) : "\\";
+    return dir + trailing + "data";
+  }
+
+  // A free port suggestion: the smallest port at or above the base that
+  // no registry entry claims. Existing entries' ports are the taken
+  // set; the scan is bounded so a pathological registry cannot loop.
+  function suggestPort() {
+    const taken = new Set(state.entries
+      .map((entry) => Number(entry && entry.port))
+      .filter((port) => Number.isInteger(port)));
+    for (let port = PORT_SCAN_BASE; port <= PORT_SCAN_LIMIT; port += 1) {
+      if (!taken.has(port)) return String(port);
+    }
+    return "";
+  }
+
+  // Fill one EMPTY field with a suggestion: suggestions are a starting
+  // point only — user input is never overwritten, and the field's own
+  // content always wins.
+  function fillIfEmpty(field, value) {
+    if (!value || String(field.value).trim()) return;
+    field.value = value;
+  }
+
+  // The add form's suggestion pass: once the workspace directory has a
+  // value, an empty data-dir field takes "<workspace directory>\\data"
+  // and an empty port field takes a free port. Runs on the directory
+  // field's change and blur; both entry points funnel through here.
+  function applyAddSuggestions() {
+    if (state.form !== NEW_FORM) return;
+    const dir = el.workspaceDirectory.value.trim();
+    if (!dir) return;
+    fillIfEmpty(el.dataDir, suggestDataDir(dir));
+    fillIfEmpty(el.port, suggestPort());
+  }
+
   // The navigation seam: window.location is not always available (the
   // JS test context provides only a window.open recorder), so the
   // assign goes through a guard the tests can drive.
@@ -335,10 +388,10 @@ function createWorkspacesModule(deps) {
     openForm(entry.id, entry);
   }
 
-  function closeForm() {
+  function closeForm(message) {
     state.form = null;
     el.form.hidden = true;
-    setMessage("");
+    setMessage(message || "");
   }
 
   // Client-side validation mirroring the server's rules: a name and
@@ -413,8 +466,20 @@ function createWorkspacesModule(deps) {
       setMessage(err.message, true);
       return;
     }
+    // Capture the mode BEFORE closing: closeForm() resets state.form,
+    // so the success line (add mode only) must be decided while the
+    // mode is still known.
+    const isAdd = state.form === NEW_FORM;
     closeForm();
     await refresh();
+    // The confirmation survives the refresh it announces: refresh()
+    // ends with setMessage("") on success, so the line is set after
+    // the refresh instead of racing it. It goes through domSetMessage
+    // directly: unlike setMessage, it must NOT force the form open —
+    // the add form was just closed by closeForm().
+    if (isAdd) {
+      domSetMessage(el.message, "Workspace \"" + payload.name + "\" added.");
+    }
   }
 
   // -- wiring --------------------------------------------------------------------
@@ -431,7 +496,13 @@ function createWorkspacesModule(deps) {
       if (event && event.preventDefault) event.preventDefault();
       submitForm();
     });
-    el.cancel.addEventListener("click", closeForm);
+    el.cancel.addEventListener("click", () => { closeForm(); });
+    // Add-mode suggestions fire on both "change" (edit then leave the
+    // field) and "blur" (tab out); the pass only fills empty fields.
+    el.workspaceDirectory.addEventListener("change",
+      applyAddSuggestions);
+    el.workspaceDirectory.addEventListener("blur",
+      applyAddSuggestions);
   }
 
   // Navigation helpers (exposed for tests): the URL builder and the
@@ -442,7 +513,8 @@ function createWorkspacesModule(deps) {
 
   return { refresh, wire, openAddForm, openEditForm, closeForm,
            start, stop, remove, submitForm, state, el,
-           workspaceServerUrl, openWorkspace };
+           workspaceServerUrl, openWorkspace,
+           suggestDataDir, suggestPort };
 }
 
 // Registration (registry.js): the switcher loads the registry when

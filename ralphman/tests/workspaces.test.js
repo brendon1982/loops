@@ -555,6 +555,89 @@ describe("Workspaces switcher view", () => {
     expect(sent.launch_command).toBe("python server.py --port 8003");
     // The form closes after a successful submit.
     expect(form.hidden).toBeTruthy();
+    // A success confirmation names the new workspace in the message
+    // area, without the error styling.
+    expect(message().textContent).toContain("gamma");
+    expect(message().hasClass("error")).toBeFalsy();
+  });
+
+  it("add mode shows the form title and a one-line hint per field", async () => {
+    setup();
+    await flush();
+    mod.openAddForm();
+    // Every field carries a one-line hint under it (the settings-form
+    // hint pattern), so the guided add form explains each field.
+    const hintFor = {
+      "workspace-name": "A friendly label",
+      "workspace-directory": "source-code directory",
+      "workspace-data-dir": "board, chats, settings, logs",
+      "workspace-worktree-root": "feature worktrees",
+      "workspace-dist-dir": "re-distributed build",
+      "workspace-launch-command": "built-in default",
+      "workspace-port": "unique across workspaces",
+    };
+    for (const [inputId, phrase] of Object.entries(hintFor)) {
+      const input = dom.getElementById(inputId);
+      expect(input).toBeTruthy();
+      // The hint is the <small class="hint"> among the siblings AFTER
+      // the input in the settings-section grid (walking all siblings
+      // would pick the PREVIOUS field's hint).
+      let hint = null;
+      const sibs = [...input.parentNode.children];
+      for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
+        if (hint) break;
+        if (sib.hasClass("hint")) hint = sib;
+      }
+      expect(hint).toBeTruthy();
+      expect(hint.textContent).toContain(phrase);
+    }
+  });
+
+  it("add mode suggests a data dir and free port for empty fields", async () => {
+    setup();
+    // Let the boot refresh populate state.entries (ports 8001/8002).
+    await mod.refresh();
+    await flush();
+    mod.openAddForm();
+    const dirField = dom.getElementById("workspace-directory");
+    const dataField = dom.getElementById("workspace-data-dir");
+    const portField = dom.getElementById("workspace-port");
+    dirField.value = "C:\\ws\\gamma";
+    // The suggestion pass runs on both blur and change; the harness's
+    // blur() does not fire listeners, so dispatch the event directly.
+    dirField.dispatchEvent({ type: "blur" });
+    expect(dataField.value).toBe("C:\\ws\\gamma\\data");
+    expect(portField.value).toBe("8000");
+    // The registry's ports (8001, 8002) count as taken.
+    expect(mod.suggestPort()).toBe("8000");
+    dirField.value = "C:\\ws\\delta";
+    portField.value = "";
+    dirField.dispatchEvent({ type: "change" });
+    expect(portField.value).toBe("8000");
+    expect(dataField.value).toBe("C:\\ws\\gamma\\data");
+  });
+
+  it("suggestions never overwrite typed input", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    mod.openAddForm();
+    const dirField = dom.getElementById("workspace-directory");
+    dirField.value = "C:\\ws\\gamma";
+    // The user typed their own data dir and port BEFORE leaving the
+    // directory field: both must survive the suggestion pass untouched.
+    dom.getElementById("workspace-data-dir").value = "D:\\my-data";
+    dom.getElementById("workspace-port").value = "9100";
+    dirField.dispatchEvent({ type: "blur" });
+    expect(dom.getElementById("workspace-data-dir").value).toBe("D:\\my-data");
+    expect(dom.getElementById("workspace-port").value).toBe("9100");
+    // Edit mode gets no suggestions at all.
+    const fixture = workspacesFixture();
+    mod.openEditForm(fixture.workspaces[1]);
+    dom.getElementById("workspace-directory").value = "C:\\other";
+    dom.getElementById("workspace-data-dir").value = "";
+    dirField.dispatchEvent({ type: "blur" });
+    expect(dom.getElementById("workspace-data-dir").value).toBe("");
   });
 
   it("the form validates required fields and absolute paths client-side", async () => {

@@ -97,6 +97,31 @@
   margin-top: 0.5rem;
 }
 
+/* The add/edit form: single column at a comfortable reading width
+   (the shared .settings-form class on the element supplies the
+   vertical rhythm and field grid — see forms.css). No display is set
+   here: the element also carries the hidden attribute, and setting a
+   display would fight base.css's [hidden] !important contract. */
+.workspace-form {
+  max-width: 34rem;
+  align-self: flex-start;
+  margin-bottom: 0.75rem;
+}
+
+/* The form title sits above the sections, matching the section
+   headings' weight without the settings-section underline. */
+.workspace-form-title {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text);
+}
+
+/* The save/cancel cluster: left-aligned like the settings form's flow,
+   kept clear of the last hint above it. */
+.workspace-form-actions {
+  margin-top: 0.25rem;
+}
+
 /* The empty state and the message area are intentional in the new
    layout: the placeholder centers in the container, and the message
    sits under the panel header with breathing room. */
