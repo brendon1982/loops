@@ -333,18 +333,24 @@ called out here so the recovery path is written down *before* the
 action, not after.
 
 - **Building/launching the distribution** (current operating model,
-  see `00-status.md`): `build_dist.cmd` rebuilds; the data folder is
-  copied manually if needed; `ralphman-shared-data.cmd` launches.
-  **Recovery**: if the dist launch ever breaks, run the server from the
-  source checkout — the disaster-recovery fallback. Source is never
-  blocked by a broken dist. An off-machine backup of the data folder
-  exists for data disaster recovery.
-- **After relocating the live data dir** (manual step, `06-data-relocation.md`):
-  update the registry entry's data location in the switcher, then run
-  `python tools/check_registry_drift.py` — exit 0 confirms the entry's
-  declared layout (workspace directory, data location, dist location)
-  matches the filesystem. A non-zero exit lists exactly which declared
-  path drifted.
+  see `00-status.md`): `build_dist.cmd` rebuilds (stop any server
+  first — its venv holds files open); the data dir is independent of
+  the source tree, so no manual copy is needed. Launch is via the
+  control plane (`ralphman/control_plane.py`, own `--data-dir`), which
+  registers workspaces and starts workspace servers from the switcher.
+  The bridge launcher `ralphman-shared-data.cmd` was removed once the
+  relocation landed. **Recovery**: if the control-plane launch ever
+  breaks, run the server from the source checkout directly
+  (`--root <source> --data-dir <relocated data>`) — the
+  disaster-recovery fallback. Source is never blocked by a broken dist
+  or control plane. An off-machine backup of the data folder exists for
+  data disaster recovery.
+- **After relocating the live data dir** (manual step, `06-data-relocation.md`
+  — completed 2026-12-19): update the registry entry's data location
+  in the switcher, then run `python tools/check_registry_drift.py` —
+  exit 0 confirms the entry's declared layout (workspace directory,
+  data location, dist location) matches the filesystem. A non-zero exit
+  lists exactly which declared path drifted.
 - **Phase 5 is complete**; its validation ran on a scratch instance
   (scratch port, scratch data dir, scratch fixture repo) and never
   touched the live server's data dir. The scratch-port discipline is

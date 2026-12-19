@@ -1,31 +1,47 @@
-# Current status (updated 2026-12-19; Phases 5, 6 and 7 completed — Phase 7 validated end to end)
+# Current status (updated 2026-12-20; Phases 5, 6 and 7 completed — relocation done, control plane live)
 
-## Verified transitional setup (the live operating model)
+## Verified live operating model (relocation done; control plane live)
 
-- The server runs from the **`dist/` artifact** via the bridge launcher
-  `ralphman-shared-data.cmd` (repo root), which passes:
-  `--root <source checkout> --data-dir <source ralphman/data>`.
-  Verified live via the process command line and `/api/status`
-  (`workspace_directory` = source checkout).
-- **Consequence**: loops resolve their workspace to the **source
-  checkout**, so loop file work lands in source even though the runtime
-  code is the dist copy. The dist copy is a rebuildable throwaway;
-  `build_dist.py` wipes it.
-- **Since Phase 5** the resolution is explicit in code: a `source_root`
-  resolver establishes the real checkout (launcher `RALPH_SOURCE_ROOT`
-  env wins, else the `--root` value), features get a worktree on
-  first-goal-wip, and the loop runner resolves each card's workspace
-  from its feature's `worktree_path` (fallback: the resolved source
-  root). `--worktree-root` relocates where worktrees are created. See
+- The **live data dir has been relocated** out of the source tree to an
+  arbitrary location (the manual step in `06-data-relocation.md`). The
+  source checkout is now just a normal workspace directory; the dist
+  artifact can live anywhere.
+- **Launch path**: a separate **control-plane process**
+  (`ralphman/control_plane.py`, its own `--data-dir` for the registry
+  and launcher logs) registers workspaces and launches workspace
+  servers as supervised sibling processes; the switcher UI navigates
+  to each workspace's UI on its port. The bridge launcher
+  `ralphman-shared-data.cmd` was removed once the relocation landed
+  (historical: it existed only because the data dir lived inside the
+  source tree).
+- **Derived launch command** (when an entry declares no explicit
+  `launch_command`): `python <server.py> --root <workspace dir>
+  --data-dir <data location> --port <port>` — deliberately **no
+  `--instance`**: each workspace owns one data location whose files
+  carry the default unsuffixed names, so baking in the entry name
+  would make the launched server look for `settings-<name>.json` &
+  co. and boot empty. The flag stays on `server.py` for manual and
+  testing use (named instances are how scratch instances share a data
+  dir without colliding).
+- **Source-root resolution is explicit in code** (unchanged by the
+  relocation): the `source_root` resolver establishes the real checkout
+  (`RALPH_SOURCE_ROOT` env wins if it names an existing directory —
+  kept indefinitely per user decision, no longer set by any launcher —
+  else the `--root` value), features get a worktree on first-goal-wip,
+  and the loop runner resolves each card's workspace from its
+  feature's `worktree_path` (fallback: the resolved source root).
+  `--worktree-root` relocates where worktrees are created. See
   `03-future-phases.md` (spec) and `04-validation.md` (evidence).
 - The **source checkout remains the disaster-recovery launch path**:
-  if the dist launch ever breaks, run the server from source. Source
-  is never blocked by a broken dist.
+  if the control-plane launch ever breaks, run the server from source
+  directly (`--root <source> --data-dir <relocated data>`). Source is
+  never blocked by a broken dist or control plane.
 - Build/launch workflow: `build_dist.cmd` (double-click wrapper around
-  `build_dist.py`) → copy the data folder manually if needed →
-  `ralphman-shared-data.cmd`. The data folder lives under the source
-  tree, so rebuilds can never destroy it.
-- A dist/source launch shows **two** python `server.py` processes by
+  `build_dist.py`) rebuilds the artifact (stop any server first — its
+  venv holds files open) → start the control plane → launch workspace
+  instances from the switcher. The data dir is independent of the
+  source tree, so rebuilds can never destroy it.
+- A control-plane launch shows **two** python `server.py` processes by
   design: the launcher's thin wrapper parent spawns the real listening
   server as a child in its own process group. Neither is a stray.
 
@@ -63,8 +79,9 @@ against reality with `tools/check_registry_drift.py` (or the
 maintained indefinitely per user decision (they only become redundant
 once the control plane is fully done, far future); `--root` is the
 workspace-directory designation, and the env-wins-else-flag resolution
-is unchanged. The bridge launcher is likewise kept — it remains the
-live launch path until the relocation move happens.
+is unchanged. The `RALPH_SOURCE_ROOT` env var has no launcher setting
+it anymore (the bridge launcher is removed); the mechanism stays for
+manual/experimental use.
 
 ## Phase completion state
 
@@ -73,11 +90,11 @@ live launch path until the relocation move happens.
 | 0 — Dev worktree exercise | Done (findings in `02-history.md`) |
 | 1 — Terminology pass | Done |
 | 2 — Control plane + registry | Done (4 goals + follow-up: entries describe the final layout — data location, workspace dir, dist location, launch command; drift check `tools/check_registry_drift.py` + drift API endpoints) |
-| 3-pre — Distribution seed | Done (4 goals); bridge launcher since proven live |
-| 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`); move mechanics now delivered as `tools/relocate_data.py` + `06-data-relocation.md` (validated on copies; live move is a manual user step) |
+| 3-pre — Distribution seed | Done (4 goals); the bridge launcher (since removed) proved the dist/source seam live |
+| 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`); move mechanics delivered as `tools/relocate_data.py` + `06-data-relocation.md` — **the live move is done** (data dir relocated out of the source tree) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
 | **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
-| Follow-up (agreed, deprioritized to the end per user decision) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. Deprioritized because the bridge launcher keeps `docs/` reachable via `--root`; they belong to the final-distribution work. |
+| Follow-up (agreed, deprioritized to the end per user decision) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. Deprioritized because the source checkout remains reachable via `--root` (the control plane passes it), so `docs/` stays in reach; they belong to the final-distribution work. |
 | **7 — Control-plane extraction** | **Done** (3 goals: `ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
 | 8 — UI scoping | Not started (depends on Phase 7, which has landed) |
 
@@ -112,14 +129,13 @@ a crash.
   server; `data_dir_lock` allows one server per data dir.
 - `ralphman/data/` is the live data location; it is gitignored. A
   backup of the data was taken off-machine for disaster recovery.
-- Relocation tooling is ready but **the live data dir has not been
-  moved**: `tools/relocate_data.py` + `06-data-relocation.md`
-  (procedure, rollback, DR). Until the manual move happens, the
-  bridge launcher remains the live launch path.
-- The bridge launcher had a cmd quoting bug (fixed, commit b233103):
-  `%~dp0` ends with a backslash which quote-escapes and glues
-  following arguments. The fix (`%SOURCE_ROOT:~0,-1%`) is documented
-  in the launcher's comments — don't remove it.
+- **The live data dir has been relocated** out of the source tree
+  (manual step completed 2026-12-19; procedure + rollback in
+  `06-data-relocation.md`). The bridge launcher that used to bridge
+  source/data has been removed — the control plane is the launch path.
+- The relocated data dir's files carry the default **unsuffixed**
+  names (no `--instance`): the derived launch command omits
+  `--instance` for exactly this reason (commit `5a193ad`).
 - Tooling quirks in this workspace: file tools mis-resolve some
   relative paths (verify via shell); PowerShell `$` vars get stripped
   in shell commands (use a `.ps1` file); `%ERRORLEVEL%` is unreliable

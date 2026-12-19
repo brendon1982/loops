@@ -17,14 +17,15 @@ wins over the default.
 Resolution rule
 ---------------
 
-1. The ``RALPH_SOURCE_ROOT`` environment variable (set by the bridge
-   launcher ``ralphman-shared-data.cmd``) wins when it names an
-   existing directory. The launcher knows the source checkout root
-   unambiguously; the environment survives into the server process.
+1. The ``RALPH_SOURCE_ROOT`` environment variable wins when it names
+   an existing directory. It is kept indefinitely per user decision
+   (manual/experimental override; the bridge launcher that used to
+   set it has been removed — the control plane launches workspace
+   servers with ``--root`` instead).
 2. Otherwise ``paths.ROOT_DIR`` is used. That is already the real
    source checkout whenever the server was started with ``--root``
-   (both the bridge launcher and the control-plane registry launcher
-   pass it), and — for a plain checkout run — the checkout itself.
+   (the control-plane registry launcher passes it), and — for a plain
+   checkout run — the checkout itself.
    When the dist artifact runs WITHOUT ``--root`` and without the
    environment variable, the fallback rule is to trust
    ``paths.ROOT_DIR`` anyway: failing loudly would break the plain
@@ -43,7 +44,9 @@ from __future__ import annotations
 
 import os
 
-#: Environment variable the bridge launcher sets to the source root.
+#: Environment variable that overrides the source-root resolution.
+#: Kept indefinitely per user decision (manual/experimental override;
+#: the bridge launcher that used to set it has been removed).
 SOURCE_ROOT_ENV = "RALPH_SOURCE_ROOT"
 
 

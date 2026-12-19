@@ -93,11 +93,12 @@ all state survives.
   tool with `--source <new location> --target <old location>
   --dry-run` first, then the real run, and relaunch with `--data-dir`
   pointing back at the old location. Same verification as step 5.
-- **Bridge launcher note**: `ralphman-shared-data.cmd` exists only
-  because the data dir lives inside the source tree. After relocation,
-  launch the dist directly as in step 4 — the launcher is **obsolete
-  but not deleted** (removal is a deliberate later cleanup, not part
-  of the move).
+- **Bridge launcher note**: `ralphman-shared-data.cmd` existed only
+  because the data dir lived inside the source tree. After the
+  relocation it became obsolete and has since been **removed** (the
+  control plane is the launch path); the `RALPH_SOURCE_ROOT` env var
+  it used to set remains in `source_root.py` for manual/experimental
+  use, unchanged.
 
 ## Validation evidence
 

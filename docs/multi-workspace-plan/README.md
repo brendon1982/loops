@@ -28,19 +28,24 @@ writer per data dir).
   pass), Phase 2 (control plane + registry), Phase 3-pre (distribution
   seed — launch from `dist/`), Phase 5 (feature worktrees — validated
   end to end; record in `04-validation.md`), Phase 6 (chat scope
-  swap — validated; record in `05-phase6-validation.md`).
-- **Next**: the data-location independence work is done and merged
-  (persisted/derived paths no longer assume the data dir lives in the
-  source tree); the relocation tooling (`tools/relocate_data.py` +
-  `06-data-relocation.md`) is ready and the live move is a manual user
-  step. After the relocation, the agreed follow-up sequence (detail in
+  swap — validated; record in `05-phase6-validation.md`), the
+  data-location independence work (persisted/derived paths no longer
+  assume the data dir lives in the source tree), **Phase 7
+  (control-plane extraction — validated; record in
+  `07-phase7-validation.md`)**, board instancing (record in
+  `08-board-instancing-validation.md`), and **the live data-dir
+  relocation** (manual step completed; procedure in
+  `06-data-relocation.md`). The live operating model is now: a
+  separate control-plane process registers workspaces and launches
+  workspace servers from the switcher; the data dir lives outside the
+  source tree; the bridge launcher has been removed.
+- **Next**: Phase 8 (UI scoping — depends on Phase 7, which has
+  landed). After that, the agreed follow-up sequence (detail in
   `03-future-phases.md`, deprioritized to the end per user decision):
   prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables
   drop), slim the board guidance note to mechanics, then the skills
   mechanism (board-authoring + goal-drafting as first tenants). Then
-  merge-chat exploration (user-driven), Phase 7 (control-plane
-  extraction — next, must land before the relocation move), Phase 8
-  (UI scoping). Old
+  merge-chat exploration (user-driven). Old
   Phases 3/4 (data hierarchy + move script) were superseded by the
   distribution model, but the move mechanics themselves are now
   delivered as tooling.
