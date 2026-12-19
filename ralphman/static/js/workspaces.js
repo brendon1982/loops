@@ -97,37 +97,31 @@ function createWorkspacesModule(deps) {
       });
   }
 
-  // One registry entry as a row: the identity block (name, directories,
-  // port, worktree root — clickable navigation to a running instance's
-  // UI) and the action cluster (status badge + pid, open, start/stop,
-  // edit, delete). Built once per entry id; later renders call update()
-  // to mutate the node in place.
+  // One registry entry as a card: a header row (name + status badge),
+  // a labelled identity block (directories, port, optional fields —
+  // clickable navigation on a running instance's row), and a
+  // right-aligned action cluster (open, start/stop, edit, delete).
+  // Built once per entry id; later renders call update() to mutate the
+  // node in place.
   function buildRow(entry) {
     const node = h("li", { class: "workspace-row", dataset: { id: entry.id } });
     updateRow(node, entry);
     return node;
   }
 
+  // One labelled identity field: a muted label span and the value on
+  // its own line, so the record reads as key/value rows instead of
+  // glued-together spans.
+  function buildField(label, value) {
+    return h("div", { class: "workspace-field" },
+      h("span", { class: "workspace-field-label", text: label + ": " }),
+      h("span", { class: "workspace-field-value", text: value }));
+  }
+
   function updateRow(node, entry) {
     node.textContent = "";
     const status = state.statuses[entry.id] || {};
     const running = status.status === "running";
-    // The identity block: the name on top, the record fields beneath.
-    const meta = h("div", { class: "workspace-row-meta"},
-      h("div", { class: "workspace-row-name", text: entry.name }),
-      h("div", { class: "meta workspace-row-dirs" },
-        h("span", { text: "workspace: " + entry.workspace_directory }),
-        h("span", { text: "data: " + entry.data_dir }),
-        h("span", { text: "port: " + entry.port }),
-        entry.worktree_root
-          ? h("span", { text: "worktree: " + entry.worktree_root })
-          : null,
-        entry.dist_dir
-          ? h("span", { text: "dist: " + entry.dist_dir })
-          : null,
-        entry.launch_command
-          ? h("span", { text: "launch: " + entry.launch_command })
-          : null));
     // The status badge: running shows the pid; stopped/unknown do not.
     const statusText = running && status.pid
       ? "running (pid " + status.pid + ")"
@@ -137,12 +131,36 @@ function createWorkspacesModule(deps) {
         + (running ? "running" : "stopped"),
       text: statusText,
     });
-    // The whole identity block is the primary navigation action on a
-    // running row: clicking it (or the row's explicit open button)
-    // navigates to that workspace's UI on its port. The action cluster
-    // keeps the open button plus start/stop, edit, delete. Icon-only
-    // buttons carry title + aria-label; the svg is aria-hidden
-    // (icons.js rule).
+    // The header row: the workspace name left, the status badge right.
+    const header = h("div", { class: "workspace-row-header" },
+      h("div", { class: "workspace-row-name", text: entry.name }),
+      badge);
+    // The identity block: one labelled field per line (a muted label
+    // span plus the value). Optional fields render only when the entry
+    // declares them. A running row's whole block is the primary
+    // navigation action: clicking it navigates to that workspace's UI
+    // on its port; a stopped row's block is inert.
+    const meta = h("div", { class: "workspace-row-meta workspace-row-dirs"
+      + (running ? " workspace-row-meta-clickable" : "") },
+      buildField("Directory", entry.workspace_directory),
+      buildField("Data", entry.data_dir),
+      buildField("Port", entry.port),
+      entry.worktree_root ? buildField("Worktree", entry.worktree_root) : null,
+      entry.dist_dir ? buildField("Dist", entry.dist_dir) : null,
+      entry.launch_command
+        ? buildField("Launch", entry.launch_command) : null);
+    // The explicit open button: same navigation as clicking the row.
+    // Icon-only buttons carry title + aria-label; the svg is
+    // aria-hidden (icons.js rule).
+    const open = h("button", {
+      type: "button",
+      class: "workspace-row-open icon-only",
+      hidden: !running,
+      html: icon("arrow-top-right-on-square", { size: "sm" }),
+      on: { click: () => { openWorkspace(entry, status); } },
+    });
+    open.setAttribute("title", "Open this workspace's UI");
+    open.setAttribute("aria-label", "Open " + entry.name + "'s UI");
     const startBtn = h("button", {
       type: "button",
       class: "icon-only",
@@ -178,27 +196,18 @@ function createWorkspacesModule(deps) {
     deleteBtn.setAttribute("title",
       "Forget this workspace (its data is kept)");
     deleteBtn.setAttribute("aria-label", "Delete " + entry.name);
-    // The explicit open button: same navigation as clicking the row.
-    const open = h("button", {
-      type: "button",
-      class: "workspace-row-open icon-only",
-      hidden: !running,
-      html: icon("arrow-top-right-on-square", { size: "sm" }),
-      on: { click: () => { openWorkspace(entry, status); } },
-    });
-    open.setAttribute("title", "Open this workspace's UI");
-    open.setAttribute("aria-label", "Open " + entry.name + "'s UI");
+    // The action cluster: grouped and right-aligned by workspace.css.
+    // The dangerous actions (stop, delete) keep the danger class.
     const actions = h("div", { class: "workspace-row-actions" },
-      badge, open, startBtn, stopBtn, editBtn, deleteBtn);
-    // A running row navigates to its UI when the user clicks anywhere
-    // on the identity block; a stopped row's block is inert.
+      open, startBtn, stopBtn, editBtn, deleteBtn);
     if (running) {
       meta.addEventListener("click",
         () => { openWorkspace(entry, status); });
     }
     node.appendChild(h("div", { class: "workspace-row-content" },
-      meta, actions));
+      header, meta, actions));
   }
+
 
   // -- data ----------------------------------------------------------------
 

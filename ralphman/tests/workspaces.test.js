@@ -237,7 +237,7 @@ describe("Workspaces switcher view", () => {
     expect(text).toContain("C:\\ws\\feature-worktrees");
     const beta = list.find((li) => li.dataset.id === "w2");
     // An unset worktree root renders no worktree line at all.
-    expect(beta.textContent).not.toContain("worktree:");
+    expect(beta.textContent).not.toContain("Worktree:");
   });
 
   it("renders dist and launch lines only when the entry declares them", async () => {
@@ -252,11 +252,11 @@ describe("Workspaces switcher view", () => {
     await flush();
     const rowsById = Object.fromEntries(
       rows().map((li) => [li.dataset.id, li]));
-    expect(rowsById.w1.textContent).toContain("dist: C:\\dist\\alpha");
+    expect(rowsById.w1.textContent).toContain("Dist: C:\\dist\\alpha");
     expect(rowsById.w1.textContent)
-      .toContain("launch: python server.py --port 8001");
-    expect(rowsById.w2.textContent).not.toContain("dist:");
-    expect(rowsById.w2.textContent).not.toContain("launch:");
+      .toContain("Launch: python server.py --port 8001");
+    expect(rowsById.w2.textContent).not.toContain("Dist:");
+    expect(rowsById.w2.textContent).not.toContain("Launch:");
     expect(rowsById.w2.textContent).not.toContain("undefined");
   });
 
@@ -756,6 +756,120 @@ describe("Workspaces switcher view", () => {
     expect(message().textContent).toContain("already exists");
     // The form stays open so the user can correct the entry.
     expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
+  });
+
+  // -- card layout structure --------------------------------------------------
+
+  it("each row is a card: a header row with the name left and the badge right", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    for (const row of rows()) {
+      const header = row.querySelector(".workspace-row-header");
+      expect(header).toBeTruthy();
+      // The name and the status badge are both in the header row, and
+      // nothing else is.
+      const name = header.querySelector(".workspace-row-name");
+      expect(name).toBeTruthy();
+      expect(name.textContent).not.toBe("");
+      const badge = header.querySelector(".workspace-status-badge");
+      expect(badge).toBeTruthy();
+      expect(header.children).toHaveLength(2);
+      // The badge lives in the header, not the action cluster.
+      expect(row.querySelector(".workspace-row-actions")
+        .querySelector(".workspace-status-badge")).toBeNull();
+    }
+  });
+
+  it("the identity block renders labelled field rows for directory, data and port", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const meta = alpha.querySelector(".workspace-row-meta");
+    const fields = meta.querySelectorAll(".workspace-field")
+      .map((f) => ({
+        label: f.querySelector(".workspace-field-label").textContent,
+        value: f.querySelector(".workspace-field-value").textContent,
+      }));
+    // The core identity fields are each their own labelled row.
+    const has = (label, value) => fields.some((f) =>
+      f.label === label && String(f.value) === String(value));
+    expect(has("Directory: ", "C:\\ws\\alpha")).toBe(true);
+    expect(has("Data: ", "C:\\data\\alpha")).toBe(true);
+    expect(has("Port: ", 8001)).toBe(true);
+    // The optional worktree field renders when the entry declares it.
+    expect(has("Worktree: ", "C:\\ws\\feature-worktrees")).toBe(true);
+    // And only those four for the default fixture.
+    expect(fields).toHaveLength(4);
+  });
+
+  it("optional field rows appear only when the entry declares them", async () => {
+    const list = workspacesFixture();
+    list.workspaces[0].dist_dir = "C:\\dist\\alpha";
+    list.workspaces[0].launch_command = "python server.py";
+    setup({ list });
+    await mod.refresh();
+    await flush();
+    const rowsById = Object.fromEntries(
+      rows().map((li) => [li.dataset.id, li]));
+    const labelsOf = (row) => row.querySelectorAll(".workspace-field")
+      .map((f) => f.querySelector(".workspace-field-label").textContent);
+    // w1 declares all optionals; w2 declares none.
+    expect(labelsOf(rowsById.w1)).toContain("Dist: ");
+    expect(labelsOf(rowsById.w1)).toContain("Launch: ");
+    expect(labelsOf(rowsById.w2)).not.toContain("Dist: ");
+    expect(labelsOf(rowsById.w2)).not.toContain("Launch: ");
+    expect(labelsOf(rowsById.w2)).toHaveLength(3);
+  });
+
+  it("the action cluster holds the grouped actions and keeps the danger styling", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const actions = alpha.querySelector(".workspace-row-actions");
+    expect(actions).toBeTruthy();
+    // Every action button lives in the cluster; no field rows leak in.
+    const clusterButtons = actions.querySelectorAll("button");
+    expect(actions.querySelector(".workspace-field")).toBeNull();
+    // The cluster holds open, start/stop, edit, delete (four visible on
+    // a running row: the hidden start button is still in the tree).
+    const titles = clusterButtons.map((b) => b.attributes.title);
+    expect(titles.some((t) => (t || "").startsWith("Open"))).toBe(true);
+    expect(titles.some((t) => (t || "").startsWith("Stop"))).toBe(true);
+    expect(titles.some((t) => (t || "").startsWith("Edit"))).toBe(true);
+    expect(titles.some((t) => (t || "").startsWith("Forget"))).toBe(true);
+    // The dangerous actions carry the danger class.
+    const stop = clusterButtons.find((b) =>
+      (b.attributes.title || "").startsWith("Stop"));
+    const forget = clusterButtons.find((b) =>
+      (b.attributes.title || "").startsWith("Forget"));
+    expect(stop.hasClass("danger")).toBe(true);
+    expect(forget.hasClass("danger")).toBe(true);
+    // Non-dangerous actions do not.
+    const open = clusterButtons.find((b) =>
+      (b.attributes.title || "").startsWith("Open"));
+    expect(open.hasClass("danger")).toBe(false);
+  });
+
+  it("a running row's identity block carries the clickable marker class", async () => {
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const beta = rows().find((li) => li.dataset.id === "w2");
+    // The marker drives the pointer-cursor affordance in CSS; w1 is
+    // running (clickable), w2 stopped (inert).
+    expect(alpha.querySelector(".workspace-row-meta")
+      .hasClass("workspace-row-meta-clickable")).toBe(true);
+    expect(beta.querySelector(".workspace-row-meta")
+      .hasClass("workspace-row-meta-clickable")).toBe(false);
+  });
+
+  it("the page loads workspace.css for the switcher's card styling", () => {
+    // The JS harness does not load CSS; assert the partial links it.
+    expect(CONTROL_HTML).toContain('css/workspace.css');
   });
 
   // -- icon conventions -------------------------------------------------------
