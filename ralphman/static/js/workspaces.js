@@ -197,16 +197,32 @@ function createWorkspacesModule(deps) {
     }
     state.entries = data.workspaces || [];
     const statuses = {};
-    await Promise.all(state.entries.map(async (entry) => {
+    if (typeof api.workspaceStatuses === "function") {
+      // The control plane serves the aggregated status in one request;
+      // a failed fetch falls through to the per-entry path below.
       try {
-        const status = await api.request(
-          "GET", "/api/workspaces/" + encodeURIComponent(entry.id) + "/status");
-        statuses[entry.id] = status;
+        const data = await api.workspaceStatuses();
+        for (const status of data.statuses || []) {
+          if (status && status.workspace_id != null) {
+            statuses[status.workspace_id] = status;
+          }
+        }
       } catch (err) {
-        // A row with no status still renders; the badge stays neutral.
-        statuses[entry.id] = { status: WORKSPACE_STATUS_UNKNOWN };
+        // Fall through: the per-entry fetches below cover it.
       }
-    }));
+    }
+    await Promise.all(state.entries
+      .filter((entry) => !(entry.id in statuses))
+      .map(async (entry) => {
+        try {
+          const status = await api.request(
+            "GET", "/api/workspaces/" + encodeURIComponent(entry.id) + "/status");
+          statuses[entry.id] = status;
+        } catch (err) {
+          // A row with no status still renders; the badge stays neutral.
+          statuses[entry.id] = { status: WORKSPACE_STATUS_UNKNOWN };
+        }
+      }));
     state.statuses = statuses;
     state.loaded = true;
     setMessage("");

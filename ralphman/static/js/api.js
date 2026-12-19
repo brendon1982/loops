@@ -40,6 +40,12 @@ const api = {
     return api.request("POST",
       "/api/workspaces/" + encodeURIComponent(id) + "/stop", {});
   },
+  // Aggregated per-instance status for the whole registry, in one
+  // request (control plane only; the per-id /status endpoint below is
+  // the fallback path).
+  workspaceStatuses() {
+    return api.request("GET", "/api/workspaces-status");
+  },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
   listChats() { return api.request("GET", "/api/chats"); },

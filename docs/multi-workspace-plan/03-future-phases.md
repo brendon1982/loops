@@ -208,39 +208,48 @@ no stale-base problem to begin with and the merge happens once for the
 whole chain. This is **not built** — it is recorded here so the idea is
 not lost. (User decision, 2026-12-19.)
 
-## Phase 7 — Control-plane extraction (next)
+## Phase 7 — Control-plane extraction (done)
 
-Split the control plane out of the workspace server into its own
-process. Today the registry, switcher UI, and LaunchManager are all
-hosted *inside* a workspace server (decision 9's dogfooding tension:
-platform features land for other workspaces before the platform itself
-uses them). The extraction makes the control plane a thin, separate
-process that holds the registry (in its own data dir, never inside any
-workspace's data location), launches/supervises/stops one workspace
-server per entry (siblings, not children of one another), and serves
-the switcher UI. All board/chat/coordinator/scheduler machinery stays
-per-server-instance (decision 1) — the extraction moves no
-responsibility, it changes only *where the registry and launch
-machinery live*.
+**Done.** The control plane exists as its own entry point,
+`ralphman/control_plane.py` (a standalone module rather than a flag on
+`server.py` — the server's import graph pulls the board/chat/scheduler
+stack, which the control plane must never import):
 
-Scope boundary: registry CRUD + switcher UI + LaunchManager
-(launch/stop/status/drift) only. No board, chat, scheduler, or
-coordinator logic moves. The registry DB must live in the control
-plane's own data dir, distinct from every workspace's data location.
+```
+python control_plane.py [--port 8100] [--data-dir DIR]
+```
 
-Sequencing: this must land **before** the data-directory relocation
-manual step, so the relocated workspace is registered into a real,
-separate control plane (not into a registry hosted by the very server
-being relocated). Testable against the current single-server setup:
-validate launch/supervise/switch with one real workspace server plus a
-synthetic second registry entry.
+- Serves only the registry API (`/api/workspaces` CRUD + drift +
+  instance supervision `/start|stop|status`), the aggregated instance
+  status (`/api/workspaces-status`), and a minimal UI shell hosting
+  the switcher view. Board/chat/logs/events/health/settings paths are
+  404 by construction.
+- The registry DB and launcher logs live in the control plane's own
+  data dir (`--data-dir` relocates both, like any server's) — never
+  inside a workspace's data location.
+- Holds the LaunchManager unchanged: one detached `server.py` per
+  registry entry, launched as siblings. Shutdown asks launched
+  instances to stop (courtesy — they are detached) before releasing
+  the data-dir lock.
+- The extraction moved no responsibility — only *where the registry
+  and launch machinery live* (decision 1 keeps all board/chat/
+  coordinator/scheduler machinery per-server).
 
-## Phase 8 — UI scoping
+Deliberate remainder: the workspace servers still serve their own
+`/api/workspaces*` routes, so both paths work until the registry
+routes are switched over to the control plane only (a separate, later
+goal).
+
+Sequencing honored: this landed **before** the data-directory
+relocation manual step, so the relocated workspace can be registered
+into a real, separate control plane.
+
+## Phase 8 — UI scoping (next)
 
 Largely falls out of server-per-workspace: each server serves its own
 full UI; the control plane's switcher is the only cross-workspace
-surface. Depends on Phase 7 (the control plane must exist as a separate
-thing to switch *from*).
+surface. Phase 7 has landed, so the control plane now exists as a
+separate thing to switch *from*.
 
 ## Superseded: old Phase 3 (data hierarchy) and Phase 4 (move script)
 

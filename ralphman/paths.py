@@ -237,7 +237,8 @@ def get_settings_store() -> loop_settings.SettingsStore:
 
 
 def configure(root=None, instance=None, data_dir=None,
-              journal_mode=None, worktree_root=None):
+              journal_mode=None, worktree_root=None,
+              lazy_stores=False):
     """Point RalphMan at a workspace directory (and optional instance name).
 
     Recomputes the module-level path constants. With no arguments the
@@ -264,6 +265,13 @@ def configure(root=None, instance=None, data_dir=None,
     No board store is built here: the store is constructed lazily by
     :func:`get_board_store` on first use (and fully migrated at that
     point), so configuring a workspace never touches the board database.
+
+    ``lazy_stores`` skips the eager chat-store construction for
+    processes that never serve chat/board machinery (the control plane):
+    the slot is left ``None`` and :func:`get_chat_store` builds the
+    store lazily on first use, exactly like the board store. The default
+    (``False``) keeps the server's eager construction, so the migration
+    runs at configure time as before.
     """
     global DATA_DIR
     global STATIC_DIR, ROOT_DIR, RUNS_DIR, WORKTREE_ROOT_DIR, INSTANCE
@@ -304,7 +312,13 @@ def configure(root=None, instance=None, data_dir=None,
     # replacing it, so reconfiguring does not leak SQLite handles.
     if chat_store is not None:
         chat_store.close()
-    chat_store = ChatStore(CHAT_DB_FILE, journal_mode=journal_mode)
+    if lazy_stores:
+        # The control plane never serves chat: leave the slot unset so
+        # the catalogue database is not created by configure(); the
+        # lazy get_chat_store() builds it on first use if ever reached.
+        chat_store = None
+    else:
+        chat_store = ChatStore(CHAT_DB_FILE, journal_mode=journal_mode)
     chat_journal_mode = journal_mode
     # Rebuild the settings store so its path is re-resolved for the new
     # data directory / instance. Settings are stateless files, so there is
