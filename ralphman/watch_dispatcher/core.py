@@ -65,6 +65,9 @@ focused submodules (no file exceeds ~500 lines):
 * :mod:`ralphman.watch_dispatcher.delivery` — the
   :class:`~ralphman.watch_dispatcher.delivery.DeliveryMixin`
   (per-chat notification serialization);
+* :mod:`ralphman.watch_dispatcher.delivery_drain` — the
+  :class:`~ralphman.watch_dispatcher.delivery_drain.DrainMixin`
+  (draining the per-chat pending notification queues);
 * :mod:`ralphman.watch_dispatcher.replay` — the
   :class:`~ralphman.watch_dispatcher.replay.ReplayMixin`
   (the delivery replay and its recorded-delivery verdict);
@@ -92,6 +95,7 @@ from ._common import (
 from shared.clock import RealClock
 
 from .delivery import DeliveryMixin
+from .delivery_drain import DrainMixin
 from .evaluation import EvaluationMixin
 from .replay import ReplayMixin
 
@@ -137,7 +141,7 @@ def _resolve_publish():
 
 
 class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
-                      ReplayMixin):
+                      DrainMixin, ReplayMixin):
     """Evaluates pending watch subscriptions and fires them per chat.
 
     ``board_store`` is the :class:`board.BoardStore` (the authoritative
@@ -159,7 +163,7 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
             poll_interval=poll_interval, abandon_log="watch dispatcher",
             health_bus=health_bus)
         # The timing seam (see ``_spawn_wait_drain`` in
-        # ``delivery.py``): ``clock.now()`` / ``clock.sleep()`` drive
+        # ``delivery_drain.py``): ``clock.now()`` / ``clock.sleep()`` drive
         # the wait-for-worker-exit poll loop. ``RealClock`` by default
         # so existing callers need no change; tests inject a fake.
         self.clock = clock if clock is not None else RealClock()
@@ -181,26 +185,10 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
         # a notification whose chat has a turn in flight waits here and
         # is delivered when the turn completes.
         self._pending: dict[str, list] = {}
-        # Chats whose queued notifications are being drained right now
-        # (the drain runs on the completing worker thread, so a drain
-        # must never start a turn for the chat it is draining). The
-        # worker thread itself is also recorded: ``TurnManager`` keeps
-        # the finished turn in ``_turns`` until the next start, so
-        # ``is_running`` can still report the just-completed turn as
-        # running while the drain executes on that very thread.
-        self._draining: dict = {}
-        # Chats whose drain is waiting for the completing worker to
-        # exit: the drain runs on that worker's thread, so it must not
-        # start a turn for the chat until the worker is gone (the new
-        # worker's ``thread.start()`` would join the dying worker and
-        # deadlock). The flag is set by the completion hook before the
-        # drain and cleared by the wait-drain thread once the worker
-        # has exited (see ``_spawn_wait_drain``).
-        self._drain_wait: set = set()
-        # Spawned wait-drain threads (see ``_spawn_wait_drain`` in
-        # ``delivery.py``): recorded so ``stop()`` can bound-join them
-        # before the caller tears down the injected chat store.
-        self._drain_threads: set = set()
+        # The drain state (``_draining`` / ``_drain_wait`` /
+        # ``_drain_threads``) is owned by ``DrainMixin`` (see
+        # ``delivery_drain.py``); the comments there describe each.
+        self.init_drain_state()
         # Chats with a completion hook registered (the hook delivers
         # queued notifications when the chat's turn ends). Keyed by
         # chat id, not turn id: the hook must be registered *before*

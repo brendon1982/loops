@@ -1190,6 +1190,48 @@ describe("Chat view", () => {
     expect(dom.getElementById("chat-input").disabled).toBeTruthy();
   });
 
+  it("a delivered watch result renders from its message event without a refetch", async () => {
+    // The dispatcher appends the fired subscription's tool result and
+    // publishes a `message` event for it on the chat's own channel.
+    // The parked chat is idle (no turn running), so the client's
+    // turn-running reconcile never covers it: the event must render
+    // the result in the open view with no swap, reconnect, or refetch.
+    await setup();
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    const fetchCallsBefore = fetchMock.calls.length;
+    // The parked state first (as the incident played out).
+    streamStub.emit("watch_parked", {
+      chatId: "c1", name: "goal_watch", target: "g9", until: "done",
+    });
+    await flush();
+    // The delivery appends the tool result and publishes it as a
+    // message event — seq 3, right after the fetched record's seq 2.
+    streamStub.emit("message", { chatId: "c1", seq: 3, role: "tool",
+      content: "goal_watch fired: card g9 reached done", tool_call_id: "w1" });
+    await flush();
+    await flush();
+    // The result shows in the thread — appended in place, not via a
+    // re-render from a fetched record. Tool results render inside a
+    // collapsed <tool-bubble> (summary + detail attributes), so assert
+    // on the bubble's detail instead of the wrapper's text.
+    expect(messageDivs()).toHaveLength(3);
+    const bubbles = dom.querySelectorAll("tool-bubble");
+    const fired = bubbles.filter((b) => String(b.detail || "")
+      .indexOf("goal_watch fired") !== -1);
+    expect(fired).toHaveLength(1);
+    // No refetch happened: the event is the only delivery.
+    expect(fetchMock.calls.length).toBe(fetchCallsBefore);
+    // Events for OTHER chats never touch the selection.
+    streamStub.emit("message", { chatId: "c2", seq: 9, role: "tool",
+      content: "someone else's watch fired", tool_call_id: "w2" });
+    await flush();
+    await flush();
+    expect(messageDivs()).toHaveLength(3);
+    expect(fetchMock.calls.length).toBe(fetchCallsBefore);
+  });
+
   it("renders messages as stream events arrive, deduped by seq", async () => {
     await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
