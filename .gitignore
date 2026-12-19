@@ -6,5 +6,6 @@ ralphman/data/
 dist/
 .dup-lint/
 .failed-test-runs/
+.scratch-p7val/
 ralphman/ralphman-launch.log*
 ralphman-launch.log*

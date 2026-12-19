@@ -17,6 +17,8 @@ extend-exclude = [
     "investigations",
     # Scratch space: untracked working files, never committed.
     "scratch",
+    # Validation harness scratch dir (phase 7); never committed.
+    ".scratch-p7val",
     # Per-file exclusion (not per-file-ignores): the code tools' tests
     # need deliberately unparseable input to exercise parse-error
     # paths; linting it only produces parser noise.
