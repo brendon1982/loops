@@ -216,9 +216,11 @@ class ChatTests(unittest.TestCase):
                 "http://fake/v1", "key", "model-x", messages, tools
             )
 
-        # The message comes back unchanged, plus a ``usage`` key (None
-        # here: the fake response omits usage).
-        self.assertEqual(result, dict(message, usage=None))
+        # The message comes back unchanged, plus the additive
+        # ``usage`` and ``finish_reason`` keys (None here: the fake
+        # response omits both).
+        self.assertEqual(
+            result, dict(message, usage=None, finish_reason=None))
         self.assertEqual(captured["url"], "http://fake/v1/chat/completions")
         self.assertEqual(captured["method"], "POST")
         # The caller's tool list appears verbatim in the payload.

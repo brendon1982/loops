@@ -236,5 +236,12 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     # consumers can distinguish it from a real zero. Callers that only
     # read ``content``/``tool_calls`` are unaffected.
     message["usage"] = response.get("usage")
+    # Surface ``finish_reason`` alongside content/tool_calls so a
+    # response truncated at the token cap (or ended for another
+    # reason) is visible after the fact instead of being inferred
+    # from the content. Same additive contract as ``usage``:
+    # callers reading only ``content``/``tool_calls`` are unaffected,
+    # and the key is set to None when the response omits it.
+    message["finish_reason"] = choices[0].get("finish_reason")
     return message
 

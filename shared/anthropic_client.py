@@ -6,7 +6,8 @@ and implements the same :func:`chat` contract as :mod:`shared.api_client`
 so call sites are protocol-blind: they pass OpenAI-shaped messages
 (``system``/``user``/``assistant``/``tool`` roles, string or array
 content, ``tool_calls``) and receive the same normalised dict shape
-(``{"content": str, "tool_calls": [...] or None, "usage": {...}}``).
+(``{"content": str, "tool_calls": [...] or None, "usage": {...},
+"finish_reason": ... or None}``).
 
 Translation in (OpenAI shape -> Messages API):
 
@@ -355,6 +356,10 @@ def _normalize_response(response: dict) -> dict:
         "tool_calls": tool_calls or None,
         "usage": usage,
         "stop_reason": response.get("stop_reason"),
+        # ``finish_reason`` is the cross-dialect key the shared
+        # chokepoint contract guarantees; ``stop_reason`` stays as the
+        # dialect-native spelling. Both carry the same value.
+        "finish_reason": response.get("stop_reason"),
     }
 
 
@@ -371,7 +376,9 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     ``tools`` are OpenAI function specs. ``max_tokens`` is required by
     the Messages API and defaults to :data:`DEFAULT_MAX_TOKENS`.
     Returns ``{"content": str, "tool_calls": [...] or None,
-    "usage": {...}}`` — the same shape as ``shared.api_client.chat``.
+    "usage": {...}, "finish_reason": ... or None}`` — the same shape as
+    ``shared.api_client.chat`` (``finish_reason`` carries the same
+    value as the dialect-native ``stop_reason``).
     ``clock`` drives the retry backoff sleep (``None`` — the production
     default — keeps ``RealClock``).
     """

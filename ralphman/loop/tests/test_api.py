@@ -52,9 +52,12 @@ class ChatBindingTests(unittest.TestCase):
             message = loop_api.chat(
                 "http://fake/v1", "key", "model", [{"role": "user",
                                                     "content": "hi"}])
-        # The message comes back unchanged plus the ``usage`` key (None:
-        # the fake response omits usage).
-        self.assertEqual(message, {"content": "ok", "usage": None})
+        # The message comes back unchanged plus the additive ``usage``
+        # and ``finish_reason`` keys (None: the fake response omits
+        # both).
+        self.assertEqual(
+            message, {"content": "ok", "usage": None,
+                      "finish_reason": None})
         request = urlopen.call_args[0][0]
         sent = json.loads(request.data.decode("utf-8"))
         self.assertEqual(sent["tools"], [api_spec(spec) for spec in TOOLS])

@@ -42,6 +42,10 @@ logger = logging.getLogger("ralphman.loop.steps")
 #: A model turn that opens an XML-style tool call but never closes it is
 #: almost always a response truncated by the token cap (the model fell
 #: back to text-format tool calls and ran out of tokens mid-tag).
+#: The clients now surface ``finish_reason`` on the returned message,
+#: which enables a ground-truth replacement for this content regex
+#: (``finish_reason == "length"``) — a deliberate behavior change kept
+#: out of the observability goal that introduced it.
 XML_TOOL_CALL_RE = re.compile(r"<tool_call>\s*<function=(\w+)>", re.I)
 
 

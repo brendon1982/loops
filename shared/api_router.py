@@ -18,11 +18,19 @@ referenced through their module objects so tests that patch
 Unknown or missing provider values fall back to the openai-compatible
 client: the historical default must keep working even if a settings
 file carries a stale or unrecognised value.
+
+Naming decision — ``finish_reason`` is the cross-dialect key: both
+clients attach ``finish_reason`` to the returned message (the anthropic
+client maps its native ``stop_reason`` onto it, keeping ``stop_reason``
+as a dialect-native extra). Call sites that only read
+``content``/``tool_calls`` are unaffected; cross-cutting consumers
+(read this chokepoint's trace, post-mortem diagnosis) can rely on one
+key regardless of provider.
 """
 
 from __future__ import annotations
 
-from shared import anthropic_client, api_client
+from shared import anthropic_client, api_client, inference_trace
 
 #: The provider value that selects the Anthropic Messages API.
 ANTHROPIC = "anthropic"
@@ -45,10 +53,73 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     is required), the anthropic client treats ``None`` as "no tools".
     All remaining keyword arguments (``max_tokens``, ``temperature``,
     ``tool_choice``) pass through to the selected client unchanged.
+
+    The result always carries ``finish_reason`` (see the module
+    docstring for the naming decision), and — when
+    :mod:`shared.inference_trace` is enabled — emits one skeleton
+    record before the call and one summary record after it.
     """
+    trace = inference_trace.is_enabled()
     if (provider or "").strip() == ANTHROPIC:
-        return anthropic_client.chat(
+        if trace:
+            _log_skeleton(messages, tools, model, provider, ANTHROPIC)
+        result = anthropic_client.chat(
             base_url, api_key or anthropic_client.api_key_from_env(),
             model, messages, tools=tools, **kwargs)
-    return api_client.chat(
-        base_url, api_key, model, messages, tools=tools or [], **kwargs)
+    else:
+        if trace:
+            _log_skeleton(messages, tools, model, provider,
+                          OPENAI_COMPATIBLE)
+        result = api_client.chat(
+            base_url, api_key, model, messages, tools=tools or [], **kwargs)
+    if trace:
+        _log_summary(result, model)
+    return result
+
+
+def _skeleton_entry(message: dict) -> dict:
+    """One message's trace skeleton: identity and size, never content.
+
+    Content is reduced to its character length (arrays to their part
+    count) so the trace stays small and never leaks prompt text;
+    tool-call ids/names are kept because an orphaned ``tool_calls``
+    entry or a mismatched ``tool_call_id`` is exactly what the trace
+    exists to expose.
+    """
+    role = message.get("role")
+    entry: dict = {"role": role}
+    content = message.get("content")
+    if isinstance(content, str):
+        entry["content_len"] = len(content)
+    elif isinstance(content, list):
+        entry["content_parts"] = len(content)
+    else:
+        entry["content_len"] = len(content) if content else 0
+    tool_calls = message.get("tool_calls") or []
+    if tool_calls:
+        entry["tool_calls"] = [
+            {"id": call.get("id"),
+             "name": (call.get("function") or {}).get("name")}
+            for call in tool_calls]
+    if role == "tool":
+        entry["tool_call_id"] = message.get("tool_call_id")
+    return entry
+
+
+def _log_skeleton(messages: list[dict], tools: list[dict] | None,
+                  model: str, provider: str | None,
+                  dialect: str) -> None:
+    """Log the pre-call skeleton on the inference-trace logger."""
+    inference_trace.logger.info(
+        "call start: model=%s provider=%r dialect=%s tools=%d messages=%s",
+        model, provider, dialect, len(tools or []),
+        [_skeleton_entry(m) for m in messages])
+
+
+def _log_summary(result: dict, model: str) -> None:
+    """Log the post-call summary on the inference-trace logger."""
+    inference_trace.logger.info(
+        "call end: model=%s finish_reason=%s tool_calls=%d usage=%s",
+        model, result.get("finish_reason"),
+        len(result.get("tool_calls") or []), result.get("usage"))
+
