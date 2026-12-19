@@ -36,6 +36,7 @@ from .context import (
     build_chat_messages,
     resolve_chat_context,
 )
+from .repair import repair_orphan_tool_calls
 from .tool_batch import make_batch_executor
 from .tools_fn import (
     _compact_nudge_text,
@@ -153,52 +154,45 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   clear_stop_flag=None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
-    ``chat_fn`` defaults to ``shared.api_router.chat`` and is called with
-    the provider-gated tool list from ``tools.chat_registry.tools_for``
-    (core + board tools; capability-gated tools like ``read_image`` appear
-    only when the provider supports them). It can be replaced in tests.
-    Returns the
-    assistant reply text.
+    ``chat_fn`` defaults to ``shared.api_router.chat`` with the
+    provider-gated tool list (``tools.chat_registry.tools_for``) and can
+    be replaced in tests. Returns the assistant reply text. Every
+    lifecycle event (``turn_started``, ``message``, ``turn_completed``,
+    ``turn_cancelled``, ``turn_error``, plus the duplicate-ladder
+    events) goes out through ``emit``; ``should_cancel()`` is checked
+    at the loop top and between tool calls — a True there stops the
+    turn and raises :class:`TurnCancelled` (a ``cancel_check`` callable
+    is passed to tool execution too, killing in-flight subprocesses).
 
-    ``emit(event_type, payload)`` is called for every lifecycle event
-    (``turn_started``, ``message``, ``turn_completed``, ``turn_cancelled``,
-    ``turn_error``) plus ``duplicate_warning`` / ``duplicate_blocked`` when
-    the duplicate ladder trips; ``message`` events carry the stored message
-    (with its ``seq``). ``should_cancel()`` is checked at the loop top and
-    between tool calls; when it returns True the turn stops and raises
-    :class:`TurnCancelled`. A ``cancel_check`` callable is passed to tool
-    execution so in-flight ``run_command`` subprocesses are killed.
+    Before the first model call the turn-start orphan guard runs
+    (:func:`chat_engine.repair.repair_orphan_tool_calls`): dangling
+    non-watch tool calls left by a cancelled or crashed batch are
+    answered with placeholder results so the API view stays
+    well-formed. Watch calls are the parking signal and are never
+    repaired here.
 
     Repeated identical tool calls within one turn are detected by the
-    duplicate ladder (warn at 2, block at 3, stop at ``duplicate_stop_at``,
-    default 8). Duplicate state is per-turn only: the same command in a
-    later turn is never blocked. ``duplicate_detection_enabled`` is the
-    kill switch: when False the ladder never trips, so the turn emits no
-    duplicate warning, block, reflection, or stop reply.
+    duplicate ladder (warn at 2, block at 3, stop at
+    ``duplicate_stop_at``, default 8); the state is per-turn only.
+    ``duplicate_detection_enabled`` is the kill switch: when False the
+    ladder never trips.
 
     ``user_messages`` is the batch-delivery seam: a list of
     ``{"text": str, "attachments": list|None}`` dicts persisted as
-    distinct user messages in order before the model loop runs (one
-    turn fed by several user messages — the queue dispatcher drains
-    the whole queue into one turn through it). It replaces
-    ``user_text``/``user_attachments`` when given; neither of those
-    may also be set (a ``ValueError`` guards the misuse).
+    distinct user messages in order before the model loop runs (the
+    queue dispatcher drains the whole queue into one turn through it).
+    It replaces ``user_text``/``user_attachments`` when given; neither
+    of those may also be set (a ``ValueError`` guards the misuse).
 
     ``drain_queued()`` is the mid-turn injection seam: called at the
     loop top and after every complete tool-batch loop (the only
     well-formed points — a user message must never land between an
     assistant message with pending tool calls and its results). Each
-    returned record is persisted as its own user message in
-    insertion order through the same ``_add`` path as every other
-    message. It is injected, never imported: the engine cannot reach
-    the queue dispatcher directly without a circular import. Default
-    None — nothing is ever injected mid-turn.
-
-    ``clear_stop_flag()`` runs once before any injected message is
-    persisted: the injection counts as "the user has spoken" and
-    clears the chat's stop flag at injection time, the same rule the
-    dispatch-time clear follows. Default None — the stop flag is
-    left alone.
+    returned record is persisted as its own user message through the
+    same ``_add`` path. Default None — nothing is ever injected
+    mid-turn. ``clear_stop_flag()`` runs once before any injected
+    message is persisted (the injection counts as "the user has
+    spoken"); default None — the stop flag is left alone.
     """
     from functools import partial
 
@@ -305,6 +299,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
     emit("turn_started", {"chatId": chat_id})
     history = store.list_messages(chat_id)
+    # Turn-start orphan guard (dangling non-watch tool call ->
+    # placeholder results): see :mod:`chat_engine.repair`.
+    if repair_orphan_tool_calls(store, chat_id, history):
+        history = store.list_messages(chat_id)
     if user_messages is not None:
         # A batch turn is not a resume turn: ``user_text`` /
         # ``user_attachments`` must be None; anything else is a

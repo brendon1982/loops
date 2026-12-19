@@ -383,6 +383,59 @@ def is_watch_tool(name) -> bool:
     return name in WATCH_TOOL_NAMES
 
 
+def _answered_call_ids(history: list[dict]) -> set:
+    """The set of tool-call ids answered by a ``tool``-role result."""
+    answered = set()
+    for message in history:
+        if message.get("role") == "tool":
+            tool_call_id = message.get("tool_call_id")
+            if tool_call_id is not None:
+                answered.add(str(tool_call_id))
+    return answered
+
+
+def _dangling_calls(history: list[dict]) -> list[dict]:
+    """Every tool call in ``history`` whose result never landed.
+
+    Returns the call dicts (each with its ``id``) from all assistant
+    messages that have no matching ``tool``-role result. Watch calls
+    among them are the parking signal (see :func:`_dangling_watch_calls`);
+    non-watch danglers are orphans — the turn that announced them never
+    persisted their results (a cancellation mid-batch, a crashed
+    worker).
+    """
+    answered = _answered_call_ids(history)
+    dangling = []
+    for message in history:
+        if message.get("role") != "assistant":
+            continue
+        for call in message.get("tool_calls") or []:
+            call_id = call.get("id")
+            if not call_id:
+                continue
+            if str(call_id) in answered:
+                continue
+            dangling.append(call)
+    return dangling
+
+
+def _orphan_tool_calls(history: list[dict]) -> list[dict]:
+    """Non-watch dangling tool calls: the transcript-repair candidates.
+
+    The complement of :func:`_dangling_watch_calls` over
+    :func:`_dangling_calls`: a dangling call to a tool that never parks
+    the turn. A well-formed history never contains one — the batch
+    executor persists a result for every non-watch call — but a
+    cancellation between persisting the announced assistant message and
+    running the batch (a user Stop mid-batch is the deterministic
+    producer) leaves exactly this shape behind. The turn-start guard
+    resolves them before the first model call: an unrepaired orphan
+    makes every later API view malformed.
+    """
+    return [call for call in _dangling_calls(history)
+            if not is_watch_tool((call.get("function") or {}).get("name", ""))]
+
+
 def _dangling_watch_calls(history: list[dict]) -> list[dict]:
     """Every watch call in ``history`` that has no result yet.
 
@@ -395,12 +448,7 @@ def _dangling_watch_calls(history: list[dict]) -> list[dict]:
     and a queued delivery appends results after all parked calls), and
     the chat stays parked until *none* remain.
     """
-    answered = set()
-    for message in history:
-        if message.get("role") == "tool":
-            tool_call_id = message.get("tool_call_id")
-            if tool_call_id is not None:
-                answered.add(str(tool_call_id))
+    answered = _answered_call_ids(history)
     dangling = []
     for message in history:
         if message.get("role") != "assistant":
