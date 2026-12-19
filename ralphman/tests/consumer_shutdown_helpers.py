@@ -73,7 +73,11 @@ from coordinator import Coordinator  # noqa: E402
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402,F401
+from paths_snapshot import (  # noqa: E402
+    PATH_ATTRS as _PATH_ATTRS,
+    restore_paths,
+    snapshot_paths,
+)
 
 
 from waiting import wait_until as _wait_until  # noqa: E402
@@ -86,8 +90,24 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
     # rule ``test_coordinator.py`` documents).
     template_journal_mode = None
 
+    # Originals of the ``paths`` slots the straggler sandbox mutates
+    # (captured once per class, restored in ``tearDownClass``).
+    _straggler_sandboxed = False
+    _saved_paths_slot = None
+    _saved_chat_db_file = None
+
+    #: ``paths`` slots the straggler sandbox owns for the rest of the
+    #: process: the per-test ``paths`` restore must skip them once the
+    #: sandbox is active.
+    _PATHS_RESTORE_SKIP = ("chat_store", "CHAT_DB_FILE")
+
     def setUp(self):
         super().setUp()
+        # Test methods may snapshot the mutable ``paths`` surface
+        # themselves (shutdown wiring); keep a per-test copy around so
+        # a method that mutates without restoring cannot leak into the
+        # next test.
+        self._paths_saved = snapshot_paths()
         # The durable event log points at this test's board
         # db, aliased into every module object the consumers use.
         self.log = events_log.EventLog(self.board_path)
@@ -133,7 +153,10 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
             settings_fn=lambda: {}, poll_interval=0.02)
 
     def tearDown(self):
-        # Never leave a consumer thread or a set shutdown flag behind.
+        # Stop every consumer while the stop-store seam still points
+        # at this test's store: a consumer thread that outlives
+        # ``stop()``'s bounded join (abandoned) resolves the seam
+        # lazily, and while it is injected the resolution lands here.
         self.dispatcher.stop(timeout=2.0)
         self.chat_consumer.stop(timeout=2.0)
         self.coordinator.stop(timeout=2.0)
@@ -141,19 +164,74 @@ class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):
         turn_manager_module.manager.wait_all(timeout=5.0)
         turn_manager_module.manager._turns.clear()
         turn_manager_module.manager._completions.clear()
-        # Late stragglers: the dispatcher and turn-worker threads can
-        # resolve the manager's stop store through
-        # ``paths.get_chat_store()`` (the production catalogue) while a
-        # drain is still finishing, after this test's store is about to
-        # close. Close any such store now so its flush thread cannot
-        # outlive the test — the guard still records the miss.
-        chat_store_guard.close_leaked_stores()
-        turn_manager_module.manager._stop_store = self._orig_stop_store
+        # Late stragglers: the bounded ``stop()`` joins above can
+        # expire with a consumer thread still running (the drain test
+        # blocks a dispatcher pass on a gate on purpose); the service
+        # abandons it as a daemon. That straggler can resume at any
+        # later point — including after tearDown has returned — and
+        # lazily resolve the manager's stop store or the catalogue
+        # through ``paths.get_chat_store()``, constructing a store
+        # against the real data dir (the ChatStore leak the module
+        # guard reports). Closing this test's store and restoring the
+        # seams here cannot stop it: the resume time is unbounded.
+        # Instead, sandbox the seams FOR THE REST OF THE PROCESS and
+        # let ``tearDownModule`` (which runs after every test, and
+        # after the last abandoned thread has had its bounded waits)
+        # restore them. The sandbox points at a temp-dir db, so any
+        # late resolution is closed there by the sweep below or by
+        # ``tearDownClass`` — never against ``ralphman/data``. The
+        # guard still records the miss (sweeps never clear records),
+        # so the module tripwire fails on any leak.
+        if not getattr(self.__class__, "_straggler_sandboxed", False):
+            self.__class__._straggler_sandboxed = True
+            self.__class__._saved_paths_slot = paths.chat_store
+            self.__class__._saved_chat_db_file = paths.CHAT_DB_FILE
+            paths.chat_store = None
+            paths.CHAT_DB_FILE = os.path.join(
+                self.tmpdir, "straggler-chats.db")
+        turn_manager_module.manager.wait_all(timeout=2.0)
         self.chat_store.close()
+        # Sweep: a straggler that resolved the stop-store seam (which
+        # still points at the test store until the class-level
+        # restore) had its lazily-constructed store closed here; the
+        # sandbox slot store is closed too.
+        chat_store_guard.close_leaked_stores()
+        sandbox_store = paths.chat_store
+        if sandbox_store is not None:
+            paths.chat_store = None
+            sandbox_store.close()
+        # Restore the ``paths`` surface this test method may have
+        # mutated (the per-test snapshot was taken in setUp BEFORE the
+        # test body), but never the two sandbox slots: once the sandbox
+        # is active they stay sandboxed for the rest of the process.
+        for name in self._PATHS_RESTORE_SKIP:
+            self._paths_saved.pop(name, None)
+        restore_paths(self._paths_saved)
         for module in (events_log, coord_events_log, dispatcher_events_log,
                        chat_consumer_events_log):
             module.set_default_log(None)
         super().tearDown()
+
+    @classmethod
+    def tearDownClass(cls):
+        # The straggler sandbox is process-wide (see tearDown): now
+        # that every test has finished and the last bounded waits are
+        # done, restore the seams and sweep any store a straggler
+        # constructed in the meantime. The guard still records the
+        # miss, so the module tripwire is unaffected.
+        if getattr(cls, "_straggler_sandboxed", False):
+            cls._straggler_sandboxed = False
+            turn_manager_module.manager._stop_store = None
+            chat_store_guard.close_leaked_stores()
+            sandbox_store = paths.chat_store
+            if sandbox_store is not None:
+                paths.chat_store = None
+                sandbox_store.close()
+            paths.CHAT_DB_FILE = cls._saved_chat_db_file
+            cls._saved_chat_db_file = None
+            if cls._saved_paths_slot is not None:
+                paths.chat_store = cls._saved_paths_slot
+            cls._saved_paths_slot = None
 
     # -- helpers -----------------------------------------------------------
 
