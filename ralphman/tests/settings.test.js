@@ -170,6 +170,7 @@ describe("Settings view", () => {
     "Loop budget",
     "Loop progress record",
     "Loop prompt",
+    "Prompt injection",
     "Tool limits",
     "Search",
     "Code tools",
@@ -182,7 +183,7 @@ describe("Settings view", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(10);
+    expect(sections).toHaveLength(11);
     const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);

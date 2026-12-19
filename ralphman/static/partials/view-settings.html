@@ -78,13 +78,16 @@
               <textarea id="setting-loop-prompt" rows="10"
                         placeholder="(the loop's instruction text; must not be empty)"></textarea>
               <small class="hint">Instruction text the loop agent starts each iteration with.</small>
+            </section>
+            <section class="settings-section">
+              <h3>Prompt injection</h3>
               <label for="setting-prompt-files">Prompt files</label>
               <input id="setting-prompt-files" type="text"
                      placeholder="AGENTS.md">
               <small class="hint">Comma-separated workspace-relative files injected into the prompt as project guidance.</small>
               <label for="setting-prompt-file-limit">Prompt file limit (chars)</label>
               <input id="setting-prompt-file-limit" type="number" min="1000">
-              <small class="hint">Character cap per injected prompt file.</small>
+              <small class="hint">Character cap per injected prompt file (applies to loop and chat prompts).</small>
               <label for="setting-project-guidance-hint">Project guidance hint</label>
               <input id="setting-project-guidance-hint" type="text">
               <small class="hint">Preamble line injected above the prompt-file sections.</small>
