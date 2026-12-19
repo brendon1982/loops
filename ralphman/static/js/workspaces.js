@@ -170,11 +170,11 @@ function createWorkspacesModule(deps) {
   }
 
   // One registry entry as a card: a header row (name + status badge),
-  // a labelled identity block (directories, port, optional fields —
-  // clickable navigation on a running instance's row), and a
-  // right-aligned action cluster (open, start/stop, edit, delete).
-  // Built once per entry id; later renders call update() to mutate the
-  // node in place.
+  // a labelled identity block (directories, port, optional fields), and
+  // a right-aligned action cluster (open, start/stop, edit, delete). On
+  // a running instance the whole card is the navigation target (minus
+  // the buttons); built once per entry id, later renders call update()
+  // to mutate the node in place.
   function buildRow(entry) {
     const node = h("li", { class: "workspace-row", dataset: { id: entry.id } });
     updateRow(node, entry);
@@ -194,6 +194,10 @@ function createWorkspacesModule(deps) {
     node.textContent = "";
     const status = state.statuses[entry.id] || {};
     const running = status.status === "running";
+    // The pointer-cursor affordance for the whole-card navigation
+    // target (set here, not at build time: status is not known yet when
+    // the row is first built, and updateRow reruns on every refresh).
+    node.className = "workspace-row" + (running ? " workspace-row-clickable" : "");
     // The status badge: running shows the pid; stopped/unknown do not.
     const statusText = running && status.pid
       ? "running (pid " + status.pid + ")"
@@ -209,9 +213,9 @@ function createWorkspacesModule(deps) {
       badge);
     // The identity block: one labelled field per line (a muted label
     // span plus the value). Optional fields render only when the entry
-    // declares them. A running row's whole block is the primary
-    // navigation action: clicking it navigates to that workspace's UI
-    // on its port; a stopped row's block is inert.
+    // declares them. A running row's whole card is the primary
+    // navigation target (the card-level handler below); a stopped row
+    // is inert.
     const meta = h("div", { class: "workspace-row-meta workspace-row-dirs"
       + (running ? " workspace-row-meta-clickable" : "") },
       buildField("Directory", entry.workspace_directory),
@@ -272,9 +276,19 @@ function createWorkspacesModule(deps) {
     // The dangerous actions (stop, delete) keep the danger class.
     const actions = h("div", { class: "workspace-row-actions" },
       open, startBtn, stopBtn, editBtn, deleteBtn);
+    // The whole card is the navigation target on a running row — the
+    // user expects to click anywhere on it (header, fields, padding),
+    // not just the identity block. Button clicks are excluded: they
+    // carry their own actions, and a click on a button bubbles up to
+    // this card-level handler, so it would double-fire navigation.
+    // A stopped row is inert: there is no UI to navigate into.
     if (running) {
-      meta.addEventListener("click",
-        () => { openWorkspace(entry, status); });
+      node.addEventListener("click", (event) => {
+        const path = event.composedPath
+          ? event.composedPath() : [event.target];
+        if (path.some((n) => n && n.tagName === "BUTTON")) return;
+        openWorkspace(entry, status);
+      });
     }
     node.appendChild(h("div", { class: "workspace-row-content" },
       header, meta, actions));

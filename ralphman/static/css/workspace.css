@@ -6,8 +6,9 @@
 
 /* The card must out-specify the shared `.item-list li` flex rule
    (class + type beats a bare class) or the regions collapse into one
-   horizontal column. The cursor stays default: only the identity block
-   (running rows) and the explicit buttons are actionable. */
+   horizontal column. The cursor stays default: a running row's card is
+   the navigation target (`.workspace-row-clickable`, set by the row
+   builder), and the explicit buttons carry their own pointer. */
 .item-list li.workspace-row {
   display: block;
   cursor: default;
@@ -40,10 +41,7 @@
 
 .workspace-row-header .workspace-status-badge { margin-left: auto; }
 
-/* The identity block: the labelled key/value field rows. A running
-   row navigates to its UI when clicked anywhere on the block, so it
-   carries the pointer cursor (a marker class the row builder sets on
-   running rows); a stopped row's block is inert. */
+/* The identity block: the labelled key/value field rows. */
 .workspace-row-meta {
   margin-top: 0.35rem;
   display: flex;
@@ -51,7 +49,11 @@
   gap: 0.15rem;
   font-size: 0.75rem;
 }
-.workspace-row-meta-clickable { cursor: pointer; }
+
+/* A running row's whole card is the navigation target (minus the
+   buttons), so the card itself carries the pointer cursor; a stopped
+   row stays default. The marker class is set by the row builder. */
+.item-list li.workspace-row-clickable { cursor: pointer; }
 
 /* One field as a horizontal row: the muted label left, the value
    filling the rest so the long paths wrap instead of overflowing. */

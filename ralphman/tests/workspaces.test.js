@@ -1004,27 +1004,57 @@ describe("Workspaces switcher view", () => {
       .toHaveLength(0);
   });
 
-  it("a running row's identity-block click navigates to its UI", async () => {
-    // w1 is the running entry in the default fixture.
+  it("a running row's card click navigates to its UI", async () => {
+    // w1 is the running entry in the default fixture. The whole card is
+    // the navigation target, so a click on the row itself (any region:
+    // header, fields, padding) navigates.
     setup();
     await mod.refresh();
     await flush();
     const alpha = rows().find((li) => li.dataset.id === "w1");
-    alpha.querySelector(".workspace-row-meta")
-      .dispatchEvent({ type: "click", preventDefault() {} });
+    alpha.dispatchEvent({ type: "click", target: alpha });
     expect(ctx.window.location.assigned)
       .toEqual(["http://127.0.0.1:8001"]);
   });
 
-  it("a stopped row's identity block is inert", async () => {
+  it("a running row's header click navigates to its UI", async () => {
+    // The name/badge header is part of the card's navigation target.
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const header = alpha.querySelector(".workspace-row-header");
+    header.dispatchEvent({ type: "click", target: header });
+    expect(ctx.window.location.assigned)
+      .toEqual(["http://127.0.0.1:8001"]);
+  });
+
+  it("a button click on a running row does not double-navigate", async () => {
+    // Buttons carry their own actions; a click on one bubbles up to
+    // the card-level navigation handler, which must not fire on top of
+    // it. The edit button's click goes through the edit form instead.
+    setup();
+    await mod.refresh();
+    await flush();
+    const alpha = rows().find((li) => li.dataset.id === "w1");
+    const edit = [...alpha.querySelectorAll("button")]
+      .find((b) => (b.attributes.title || "").startsWith("Edit"));
+    edit.click();
+    expect(ctx.window.location.assigned).toEqual([]);
+    // The edit form opened instead of navigating.
+    expect(formView().hidden).toBeFalsy();
+    expect(dom.getElementById("workspace-form-title").textContent)
+      .toBe("Edit alpha");
+  });
+
+  it("a stopped row's card is inert", async () => {
     setup();
     await mod.refresh();
     await flush();
     const beta = rows().find((li) => li.dataset.id === "w2");
     // w2 is stopped: there is no UI to navigate into, so a click on
-    // the identity block does nothing.
-    beta.querySelector(".workspace-row-meta")
-      .dispatchEvent({ type: "click", preventDefault() {} });
+    // the card does nothing.
+    beta.dispatchEvent({ type: "click", target: beta });
     expect(ctx.window.location.assigned).toEqual([]);
   });
 
@@ -1143,18 +1173,16 @@ describe("Workspaces switcher view", () => {
     expect(open.hasClass("danger")).toBe(false);
   });
 
-  it("a running row's identity block carries the clickable marker class", async () => {
+  it("a running row's card carries the clickable marker class", async () => {
     setup();
     await mod.refresh();
     await flush();
     const alpha = rows().find((li) => li.dataset.id === "w1");
     const beta = rows().find((li) => li.dataset.id === "w2");
     // The marker drives the pointer-cursor affordance in CSS; w1 is
-    // running (clickable), w2 stopped (inert).
-    expect(alpha.querySelector(".workspace-row-meta")
-      .hasClass("workspace-row-meta-clickable")).toBe(true);
-    expect(beta.querySelector(".workspace-row-meta")
-      .hasClass("workspace-row-meta-clickable")).toBe(false);
+    // running (the whole card navigates), w2 stopped (inert).
+    expect(alpha.hasClass("workspace-row-clickable")).toBe(true);
+    expect(beta.hasClass("workspace-row-clickable")).toBe(false);
   });
 
   it("the page loads workspace.css for the switcher's card styling", () => {
