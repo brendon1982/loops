@@ -362,6 +362,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             compactions=state_box["compactions"], strip_compacted=True,
             workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
 
+    def _rebind_api_view():
+        """Re-read history and rebuild the API view IN PLACE (the
+        batch executor holds ``messages``, so rebinding would orphan
+        its appends). Compactions come from ``state_box``: the
+        executor may have refreshed them mid-turn."""
+        nonlocal history
+        history = store.list_messages(chat_id)
+        messages[:] = _rebuild_messages(history)
+
     def _refresh_history():
         nonlocal history
         history = store.list_messages(chat_id)
@@ -393,11 +402,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # does, and the messages stay queued for the resume turn.
         if drain_queued is not None and not _dangling_watch_calls(history):
             if _inject_queued():
-                history = store.list_messages(chat_id)
-                messages = build_chat_messages(
-                    history, settings, chat_context=chat_context,
-                    compactions=compactions, strip_compacted=True,
-                    workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
+                _rebind_api_view()
         # Advisory nudge toward the compact tool when the last known
         # context pressure reached ``compactAtPercent``: at most once
         # per turn, skipped when nothing is compactable. Injected as a
@@ -474,17 +479,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             # The second mid-turn injection boundary: the whole batch's
             # results are persisted (all calls, including batched ones)
             # — the only well-formed moment after an assistant message
-            # with tool calls. Skipped for a parked turn (a watch call
-            # in this batch leaves the history dangling; the messages
-            # wait for the resume turn, same as end-of-turn dispatch).
+            # with tool calls. Skipped for a parked turn, same as the
+            # loop-top boundary.
             if (drain_queued is not None
                     and not _dangling_watch_calls(history)):
                 if _inject_queued():
-                    history = store.list_messages(chat_id)
-                    messages = build_chat_messages(
-                        history, settings, chat_context=chat_context,
-                        compactions=compactions, strip_compacted=True,
-                        workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
+                    _rebind_api_view()
             reflection = outcome.get("reflection")
             if reflection:
                 reflection_text = chat_reflection_message(

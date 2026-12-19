@@ -79,11 +79,14 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
     * ``{}`` — the batch ran to completion; every result is
       persisted, ready for the injection boundary.
 
-    The API-view list is mutated in place (appended tool results,
-    rebuilt after a compact call through ``rebuild_messages``);
-    ``state_box`` is the turn loop's compaction cell (``{"compactions":
-    list}``) — a successful compact call refreshes it in place so the
-    loop's next API-view rebuild sees the stripped conversation. The injected
+    The API-view list is mutated in place — appended tool results,
+    rebuilt after a compact call through ``rebuild_messages`` — and is
+    never rebound: the turn loop must mutate its own view in place too
+    (``messages[:] = ...``), or the executor would append to an
+    orphaned list. ``state_box`` is the turn loop's compaction cell
+    (``{"compactions": list}``) — a successful compact call refreshes
+    it in place so the loop's next API-view rebuild sees the stripped
+    conversation. The injected
     callables are all turn-scoped: ``emit(event_type, payload)``
     publishes lifecycle events, ``add_message(role, content,
     **kwargs)`` persists one message, ``should_cancel()`` is the
@@ -197,16 +200,28 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                             "intent": key,
                             "count": state.same_count,
                         })
-            # A successful compact tool call records a compaction;
-            # refresh the turn's compaction list and rebuild the API
-            # message list from the store so the next model call sees
-            # the stripped conversation with the summary anchored.
-            # The stored transcript is untouched - only the in-memory
-            # API view changes.
+            # A successful compact tool call records a compaction.
+            # The result is persisted BEFORE the API-view rebuild so
+            # the rebuild (which reads the store) already carries it:
+            # the next model call then sees the stripped conversation
+            # WITH the compact result anchoring the summary - no
+            # orphaned compact ``tool_calls`` entry. The stored
+            # transcript is untouched - only the in-memory API view
+            # changes.
             if name == "compact" and not result.startswith("error:"):
+                if images:
+                    add_message("tool", result, tool_call_id=call_id,
+                                attachments=images)
+                else:
+                    add_message("tool", result, tool_call_id=call_id)
+                refresh_history()
                 state_box["compactions"] = _load_compactions(store, chat_id)
                 history = store.list_messages(chat_id)
                 messages[:] = rebuild_messages(history)
+                # The compact result is already persisted and in the
+                # rebuilt view; skip the generic append/persist/refresh
+                # below for this call.
+                continue
             elif is_watch_tool(name):
                 # Watch parking: park — the watch call stays dangling
                 # in the persisted history; no tool result is appended
@@ -223,10 +238,9 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 if images:
                     tool_message["attachments"] = images
                 messages.append(tool_message)
-            # The compact result is a normal tool result and is
-            # persisted like any other; the API view rebuild above
-            # reads the store before the result lands, so the compact
-            # call's own result is never stripped.
+            # Every other tool result is appended to the API view and
+            # persisted like any other message (watch results are not
+            # persisted - see the park branch above).
             if not is_watch_tool(name):
                 if images:
                     add_message("tool", result, tool_call_id=call_id,

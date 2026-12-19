@@ -381,31 +381,34 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         third_tool_ids = [m.get("tool_call_id") for m in third
                           if m["role"] == "tool"]
         self.assertNotIn("call1", third_tool_ids)
-        # Group consistency: every tool message has a matching call in
-        # the preceding assistant message, and vice versa.
-        call_ids = set()
-        for message in third:
-            if message["role"] == "assistant":
-                for call in message.get("tool_calls") or []:
-                    call_ids.add(call["id"])
-        for message in third:
-            if message["role"] == "tool":
-                self.assertIn(message["tool_call_id"], call_ids)
-        # The summary is anchored in the compact tool's own result: the
-        # compact call's assistant message keeps its tool_calls entry
-        # (rule 4 - the compact result is never stripped).
+        # The compact call's assistant message keeps its tool_calls
+        # entry (rule 4 - the compact result is never stripped).
         compact_assistants = [m for m in third
                               if m["role"] == "assistant"
                               and any(c["id"] == "callc1"
                                       for c in m.get("tool_calls") or [])]
         self.assertEqual(len(compact_assistants), 1)
-        # The compact result is not in the API list yet: the rebuild
-        # reads the store, and the result is persisted after the loop.
-        # It reaches the model on the next turn's build.
+        # The compact result IS in the API view already: the rebuild
+        # runs after the result is persisted, so the compact call's
+        # tool_calls entry is never orphaned mid-turn.
         compact_results = [m for m in third if m["role"] == "tool"
                            and m.get("tool_call_id") == "callc1"]
-        self.assertEqual(len(compact_results), 0)
-        # The next turn sees the compact result (metadata only).
+        self.assertEqual(len(compact_results), 1)
+        self.assertIn("tool result(s)", compact_results[0]["content"])
+        # Two-way group consistency: every assistant tool_calls entry
+        # has a matching tool message in this call (the compact branch
+        # used to orphan the compact call itself).
+        call_ids = set()
+        for message in third:
+            if message["role"] == "assistant":
+                for call in message.get("tool_calls") or []:
+                    call_ids.add(call["id"])
+        for call_id in call_ids:
+            self.assertIn(
+                call_id,
+                [m.get("tool_call_id") for m in third
+                 if m["role"] == "tool"])
+        # The next turn sees the same view (metadata only).
         chat_fn3, calls3 = fake_chat_fn([{"content": "ok"}])
         self._turn(chat_fn3, text="third turn")
         third_turn_tools = [m for m in calls3["messages"]
