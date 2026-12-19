@@ -7,7 +7,9 @@ description: How to compose, sequence, and steer board work — features, goals,
 
 The shared task board organizes work as features and their child
 goals (cards). This is the authoring playbook: how to compose a
-feature, sequence its goals, and steer running work.
+feature, sequence its goals, and steer running work. This skill is
+the authoritative machine-readable copy of the board playbooks; any
+human-facing doc on the same material is a reference, not the source.
 
 ## Board mechanics
 

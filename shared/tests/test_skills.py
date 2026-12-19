@@ -112,6 +112,26 @@ class ReadSkillTextTests(unittest.TestCase):
         self.assertIn("truncated", content)
 
 
+class BuiltInBoardPlaybookTests(unittest.TestCase):
+    """The built-in skills carry the board playbooks moved out of the
+    note; the skill is the authoritative machine-readable copy."""
+
+    def test_board_skill_carries_the_composition_playbooks(self):
+        content, _ = skills.read_skill_text("working-with-the-board",
+                                            None)
+        for fragment in ("Create it in **draft**",
+                         "move them all to todo at",
+                         "links (`depends_on` / `blocks`), not",
+                         "parks the turn",
+                         "poll a watched condition",
+                         "verifiable objective",
+                         "feature/<feature-id>",
+                         "reconcile-first sequence",
+                         "cut from stale",
+                         "explicit-only"):
+            self.assertIn(fragment, content)
+
+
 class DisabledSettingsTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

@@ -117,11 +117,16 @@ UI.
 
 A chat that gets board tools also gets a short usage note in every
 system message. The chat registry is the only registry that offers the
-board tools today, so only chat turns carry the note. It summarizes
-the contract behind the flow above — which columns the scheduler owns,
-how features wrap goals and complete when their goals are done, and how
-watches park a turn — so the model can compose and steer board work
-without seeing the engine internals.
+board tools today, so only chat turns carry the note. It carries only
+**mechanics** — the facts that prevent wrong actions: which columns the
+scheduler owns, how features wrap goals and complete when their goals
+are done, how watches park a turn, and a closing pointer at the skills.
+The authoring playbooks (feature composition choreography, depends_on
+chaining, worktrees and merging, goal-brief quality) live in the
+`working-with-the-board` and `goal-drafting` skills under
+`ralphman/skills/` — loaded on demand via `read_skill`, with the
+level-1 listing riding the same gate. The note ends by pointing there
+so a board-using chat knows the deeper guidance is one tool call away.
 
 ```
  CHAT TURN (board tools offered)
@@ -148,7 +153,6 @@ specs the registry actually offers against the board-tool vocabulary
 without board tools — and the classifier's trimmed-history path, which
 passes no specs at all — gets nothing appended.
 
-The note's goal-brief paragraph (write the goal body as a complete
-brief, because the loop agent sees nothing but the card) is the
-chat-side mirror of the goal-authoring guidance in
-[writing-goals.md](writing-goals.md).
+The skills are the authoritative machine-readable copy of the
+playbooks; [writing-goals.md](writing-goals.md) remains the human
+reference for goal authoring, distilled from the same material.

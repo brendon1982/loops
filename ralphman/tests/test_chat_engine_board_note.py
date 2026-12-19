@@ -104,6 +104,38 @@ class BuildChatMessagesBoardNoteTest(unittest.TestCase):
         self.assertLess(board_at, guidance_at)
 
 
+class NoteContentTest(unittest.TestCase):
+    """The note carries mechanics only; playbooks live in the skill.
+
+    The note was trimmed to the mechanics that prevent wrong actions
+    (column ownership, watch parking, lifecycle facts) with a closing
+    pointer at the skills. The authoring playbooks moved to the
+    working-with-the-board skill; these assertions pin both halves of
+    the split so neither side drifts back.
+    """
+
+    def test_note_keeps_the_mechanics_keywords(self):
+        note = chat_engine.BOARD_GUIDANCE_NOTE
+        for keyword in ("columns", "goal_stop", "scheduler",
+                        "parks the turn", "depends_on"):
+            self.assertIn(keyword, note)
+
+    def test_note_points_at_the_skill_for_playbooks(self):
+        note = chat_engine.BOARD_GUIDANCE_NOTE
+        self.assertIn("working-with-the-board", note)
+        self.assertIn("read_skill", note)
+
+    def test_note_no_longer_carries_the_playbooks(self):
+        # Playbook fragments that moved to the skill; each must be
+        # absent from the note.
+        note = chat_engine.BOARD_GUIDANCE_NOTE
+        for fragment in ("When composing a feature",
+                         "write the goal body as a complete brief",
+                         "reconcile", "feature/<feature-id>",
+                         "board_query"):
+            self.assertNotIn(fragment, note)
+
+
 class ChatTurnBoardNoteTest(ChatEngineTestCase):
     def test_turn_system_message_carries_the_board_note(self):
         # ``run_chat_turn`` passes the chat registry's specs on every

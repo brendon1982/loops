@@ -101,10 +101,16 @@ for it until it is kicked off. Three pieces, in order:
   but first verify no live code still reads the tables, or the
   upgraded DB crashes readers.
 
-### B. Slim the board guidance note (small, single goal)
+### B. Slim the board guidance note (LANDED)
 
-`BOARD_GUIDANCE_NOTE` (`ralphman/chat_engine/prompt_constants.py`,
-~2.9 KB) conflates two jobs:
+Landed as the second goal of the skills mechanism feature, right
+after C's foundation. Outcome: `BOARD_GUIDANCE_NOTE`
+(`ralphman/chat_engine/prompt_constants.py`) trimmed from ~2.9 KB to
+the mechanics core with a closing pointer at the skills; the moved
+playbooks are absorbed by the `working-with-the-board` built-in skill
+(the authoritative machine-readable copy). Original analysis:
+
+`BOARD_GUIDANCE_NOTE` conflated two jobs:
 
 1. **Mechanics** — columns, scheduler ownership of wip/done,
    `goal_stop` as the only manual lever, watch-parks-the-turn.
@@ -122,7 +128,8 @@ for it until it is kicked off. Three pieces, in order:
    skills work.
 
 This piece is the trim: keep the mechanics, stop riding the
-playbooks every turn (temporarily parked until C lands).
+playbooks every turn. (Was temporarily parked until C's foundation
+landed; the trim landed immediately after it.)
 
 ### C. Skills mechanism (the real project)
 
@@ -142,6 +149,14 @@ body read on demand; resources deeper). Agreed properties:
 - **First tenants**: a board-authoring skill (goal drafting as a
   section or sibling — they are used together) and the merge-chat /
   validation recipes that are currently re-derived in chats.
+- **Follow-up (open)**: the built-in playbooks live in
+  `ralphman/skills/` today because the workspace data location did
+  not exist as a skills home before Phase 6's scope swap. Per the
+  convention above, the resolver's workspace root (`.skills/`,
+  override semantics) should become the real home once it is a known
+  quantity — i.e. when the control plane / data-dir work defines it.
+  Until then a workspace can already override a built-in by shipping
+  the same name under its workspace skills root (override semantics).
 - **Trigger reliability caveat**: the model decides when to load a
   skill; descriptions must state when to load ("load before
   composing any goal card"). This is acceptable for playbooks and
