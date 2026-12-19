@@ -74,6 +74,7 @@ from ralphman.consumer_loop import (  # noqa: E402
 )
 import board_api._common as board_common  # noqa: E402
 import scheduler_publish  # noqa: E402
+from coordinator import publish as coordinator_publish  # noqa: E402
 import chat_classifier  # noqa: E402
 import chat_consumer  # noqa: E402
 from watch_dispatcher import core as watch_core  # noqa: E402
@@ -212,6 +213,26 @@ class ContractShapeTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(contract.decode_transition(rows[0], "featureId"),
                          "f1")
+
+    def test_coordinator_feature_publishes_round_trip(self):
+        """The coordinator's transition publishes (board-channel
+        ``feature_moved`` / ``feature_updated`` + the
+        ``feature.transition`` topic) decode through the contract."""
+        store = _FakeStore()
+        store.get_feature = lambda feature_id: {
+            "id": feature_id, "title": "a feature", "status": "complete"}
+        coordinator_publish.publish_feature_moved(store, "f1")
+        coordinator_publish.publish_feature_updated(store, "f1")
+        coordinator_publish.publish_feature_transition("f1")
+        rows = self._rows(events_log.BOARD_CHANNEL)
+        self.assertEqual([contract.board_event_type(row) for row in rows],
+                         ["feature_moved", "feature_updated"])
+        for row in rows:
+            self.assertEqual(contract.decode_board_feature_id(row), "f1")
+        topic_rows = self._rows(events_log.FEATURE_TRANSITION_TOPIC)
+        self.assertEqual(len(topic_rows), 1)
+        self.assertEqual(contract.decode_transition(topic_rows[0],
+                                                    "featureId"), "f1")
 
     # -- chat topics ----------------------------------------------------------
 

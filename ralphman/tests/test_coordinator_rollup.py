@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
+import events_log  # noqa: E402
 from coordinator_helpers import (  # noqa: E402
     CoordinatorTestBase,
 )
@@ -103,6 +104,93 @@ class HookLoggingTest(CoordinatorTestBase):
             self.coordinator.on_card_failed(card)
         self.assertTrue(any(feature["id"] in line
                             for line in logs.output))
+
+
+class TransitionPublishTest(CoordinatorTestBase):
+    """Coordinator transitions publish on the permanent board stream.
+
+    The publishes come from the production transition path itself (no
+    hand-publish in the test): the rollup, ``start_feature``, and the
+    attention note all go through the coordinator's publish helpers.
+    """
+
+    def _board_events(self):
+        return self.log.read_events("rollup-publish-test", after_seq=0,
+                                    channel=events_log.BOARD_CHANNEL)
+
+    def _topic_rows(self, topic):
+        return self.log.read_events("rollup-publish-test", after_seq=0,
+                                    channel=topic)
+
+    def _feature_events(self):
+        """Board rows that carry a full feature record (the store's
+        creation events are excluded)."""
+        return [row for row in self._board_events()
+                if row["payload"].get("type") in ("feature_moved",
+                                                  "feature_updated")]
+
+    def test_rollup_publishes_feature_moved_and_transition(self):
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="wip")
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        # The board channel carries the completed feature record
+        # (the store's own ``feature_created`` creation row is excluded).
+        rows = self._feature_events()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["type"], "feature_moved")
+        payload = rows[0]["payload"]
+        self.assertEqual(payload["type"], "feature_moved")
+        self.assertEqual(payload["feature"]["id"], feature["id"])
+        self.assertEqual(payload["feature"]["status"], "complete")
+        # The internal topic carries the transition hook payload.
+        topic_rows = self._topic_rows(events_log.FEATURE_TRANSITION_TOPIC)
+        self.assertEqual(len(topic_rows), 1)
+        self.assertEqual(topic_rows[0]["type"],
+                         events_log.FEATURE_TRANSITION_TOPIC)
+        self.assertEqual(topic_rows[0]["payload"]["featureId"],
+                         feature["id"])
+
+    def test_start_feature_publishes_draft_to_running(self):
+        feature = self.make_feature(status="draft")
+        self.start_coordinator()
+        started = self.coordinator.start_feature(feature["id"])
+        self.assertEqual(started["status"], "running")
+        rows = self._feature_events()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["type"], "feature_moved")
+        self.assertEqual(rows[0]["payload"]["feature"]["status"],
+                         "running")
+        topic_rows = self._topic_rows(events_log.FEATURE_TRANSITION_TOPIC)
+        self.assertEqual(len(topic_rows), 1)
+        self.assertEqual(topic_rows[0]["payload"]["featureId"],
+                         feature["id"])
+
+    def test_start_feature_noop_publishes_nothing(self):
+        # Already running: no transition, no events.
+        feature = self.make_feature(status="running")
+        self.start_coordinator()
+        self.coordinator.start_feature(feature["id"])
+        self.assertEqual(self._feature_events(), [])
+        self.assertEqual(
+            self._topic_rows(events_log.FEATURE_TRANSITION_TOPIC), [])
+
+    def test_attention_note_publishes_feature_updated(self):
+        # The attention note is a text-only edit: the API-layer
+        # convention is ``feature_updated`` (not ``feature_moved``),
+        # plus the transition topic for the watch machinery.
+        feature = self.make_feature()
+        self.coordinator._note_attention(feature["id"], "boom")
+        rows = self._feature_events()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["type"], "feature_updated")
+        self.assertIn("[attention] boom",
+                      rows[0]["payload"]["feature"]["description"])
+        topic_rows = self._topic_rows(events_log.FEATURE_TRANSITION_TOPIC)
+        self.assertEqual(len(topic_rows), 1)
+        self.assertEqual(topic_rows[0]["payload"]["featureId"],
+                         feature["id"])
 
 
 class FailureFlagTest(CoordinatorTestBase):

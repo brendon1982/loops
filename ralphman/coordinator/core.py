@@ -24,7 +24,9 @@ settings helpers):
 
 * :mod:`ralphman.coordinator.feature_state` — the scheduler hooks,
   attention refresh, eligibility/ordering, status transitions, and
-  the startup stranded-status remap.
+  the startup stranded-status remap;
+* :mod:`ralphman.coordinator.publish` — the best-effort board-channel
+  and event-topic publishes for coordinator-driven transitions.
 
 The coordinator's own daemon thread does only the cheap periodic
 work: the attention-flag refresh (clearing the flag when no

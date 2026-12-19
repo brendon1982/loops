@@ -21,6 +21,12 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import events_log
 
+from .publish import (
+    publish_feature_moved,
+    publish_feature_transition,
+    publish_feature_updated,
+)
+
 logger = logging.getLogger("ralphman.coordinator")
 
 
@@ -57,6 +63,11 @@ class FeatureStateMixin:
                       and rollup["done"] == rollup["total"]
                       else "running")
             self.store.rewrite_feature_status(feature_id, status)
+            # The remap is a coordinator-driven status change: the
+            # startup clients must learn about it from the permanent
+            # board stream like every other transition.
+            publish_feature_moved(self.store, feature_id)
+            publish_feature_transition(feature_id)
             remapped.append({"featureId": feature_id, "status": status})
         return remapped
 
@@ -264,8 +275,19 @@ class FeatureStateMixin:
 
         A plain status move: completing a feature has no pipeline
         precondition any more.
+
+        After the write, the transition is published (board-channel
+        ``feature_moved`` plus the internal ``feature.transition``
+        topic) so a fresh board client and the watch machinery learn
+        about the change without an incidental event arriving first.
+        A no-op move (same status) publishes nothing.
         """
-        return self.store.update_feature(feature_id, status=status)
+        feature = self.store.get_feature(feature_id)
+        updated = self.store.update_feature(feature_id, status=status)
+        if updated["status"] != feature["status"]:
+            publish_feature_moved(self.store, feature_id)
+            publish_feature_transition(feature_id)
+        return updated
 
     def start_feature(self, feature_id: str) -> dict:
         """``draft → running``: the user (or the first goal) starts it.
@@ -302,3 +324,11 @@ class FeatureStateMixin:
         note_line = "%s %s" % (marker, note)
         updated = ("%s\n\n%s" % (description, note_line)).strip()
         self.store.update_feature(feature_id, description=updated)
+        # A text-only edit: ``feature_updated`` (not ``feature_moved``)
+        # matches the API layer's convention for description edits, so
+        # the board view re-renders the amended description. The
+        # transition topic also fires: the note is the attention
+        # lifecycle's observable marker, and the watch machinery's
+        # feature subscriptions should re-evaluate on it.
+        publish_feature_updated(self.store, feature_id)
+        publish_feature_transition(feature_id)

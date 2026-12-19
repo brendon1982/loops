@@ -11,6 +11,8 @@ focused submodules (no file exceeds ~500 lines):
   provider);
 * :mod:`ralphman.coordinator.health` — the housekeeping-thread health
   publish helpers (per-pass heartbeat onto the health bus);
+* :mod:`ralphman.coordinator.publish` — the board-channel/event-topic
+  publish helpers for coordinator-driven feature transitions;
 * :mod:`ralphman.coordinator.feature_state` — the scheduler hooks,
   attention refresh, eligibility/ordering, status transitions, and
   the startup stranded-status remap;
