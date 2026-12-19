@@ -74,12 +74,18 @@ def derive_launch_command(entry: dict) -> list:
     when set. Empty (the default for entries created before the field
     existed) falls back to the derived final-layout command:
     ``python <server.py> --root <workspace directory> --data-dir <data
-    location> --instance <name> --port <port>``. The server script
-    comes from the entry's dist location when set, else from the
-    control plane's own checkout (the directory holding ``server.py``).
+    location> --port <port>``. The server script comes from the entry's
+    dist location when set, else from the control plane's own checkout
+    (the directory holding ``server.py``).
 
-    ``--instance`` is always the entry name in the derived command so
-    the instance's pid/log/settings filenames identify the workspace.
+    The derived command deliberately does NOT pass ``--instance``: the
+    instance flag suffixes the data-dir filenames (settings/chats/board/
+    log), and each workspace owns one data location whose files carry
+    the default unsuffixed names — injecting the entry name would make
+    the launched server look for ``settings-<name>.json`` & co. and boot
+    into an empty state. The flag stays on ``server.py`` for manual and
+    testing use; an entry that genuinely wants a named instance declares
+    it through its ``launch_command`` template.
     """
     declared = (entry.get("launch_command") or "").strip()
     if declared:
@@ -90,7 +96,6 @@ def derive_launch_command(entry: dict) -> list:
         "python", server_py,
         "--root", entry["workspace_directory"],
         "--data-dir", entry["data_dir"],
-        "--instance", entry["name"],
         "--port", str(entry["port"]),
     ]
 

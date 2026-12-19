@@ -268,7 +268,9 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
         joined = " ".join(self.spawner.argvs[0])
         self.assertIn("--root", joined)
         self.assertIn("--data-dir", joined)
-        self.assertIn("--instance alpha", joined)
+        # The derived command must not bake in --instance: the workspace
+        # owns one data location with unsuffixed file names.
+        self.assertNotIn("--instance", joined)
         self.assertIn("--port 8123", joined)
         # The launcher log lands in the control plane's data dir.
         launch_log = os.path.join(self.data_dir, "alpha-launch.log")

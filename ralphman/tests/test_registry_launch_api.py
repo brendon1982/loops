@@ -215,7 +215,9 @@ class RegistryLaunchApiTest(PathsTemplateMixin, unittest.TestCase):
         joined = " ".join(argv)
         self.assertIn("--root", joined)
         self.assertIn("--data-dir", joined)
-        self.assertIn("--instance alpha", joined)
+        # The derived command must not bake in --instance: the workspace
+        # owns one data location with unsuffixed file names.
+        self.assertNotIn("--instance", joined)
         self.assertIn("--port 8123", joined)
 
     def test_start_uses_the_declared_launch_command_when_set(self):

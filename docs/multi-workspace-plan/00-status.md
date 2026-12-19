@@ -43,7 +43,13 @@ plane:
   instance runs from; unset means the control plane's own checkout;
 - **launch command** (optional) — the declared argv; when unset, the
   control plane derives `python <server.py> --root <workspace dir>
-  --data-dir <data location> --instance <name> --port <port>`.
+  --data-dir <data location> --port <port>`. The derived command
+  deliberately omits `--instance`: each workspace owns one data
+  location whose files carry the default unsuffixed names, so baking
+  in the entry name would make the launched server look for
+  `settings-<name>.json` & co. and boot empty. The flag stays on
+  `server.py` for manual/testing use; an entry that genuinely wants a
+  named instance declares it through its `launch_command` template.
 
 The switcher shows each entry's declared directories (and the launch
 command when set), and the launch manager starts an instance with the

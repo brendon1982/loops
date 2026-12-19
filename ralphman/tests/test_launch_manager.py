@@ -179,7 +179,6 @@ class LaunchManagerTest(unittest.TestCase):
         self.assertEqual(argv[2:], [
             "--root", "C:/workspaces/alpha",
             "--data-dir", "C:/workspaces/alpha-data",
-            "--instance", "alpha",
             "--port", "8123",
         ])
 
@@ -190,7 +189,10 @@ class LaunchManagerTest(unittest.TestCase):
         joined = " ".join(argv)
         self.assertIn("--root D:/b", joined)
         self.assertIn("--data-dir D:/b-data", joined)
-        self.assertIn("--instance beta", joined)
+        # The derived command must not bake in --instance: a workspace owns
+        # one data location with unsuffixed file names; the flag stays for
+        # manual/testing use via a launch_command template.
+        self.assertNotIn("--instance", joined)
         self.assertIn("--port 9000", joined)
 
     def test_derived_command_uses_the_declared_dist_location(self):
@@ -313,7 +315,7 @@ class LaunchManagerTest(unittest.TestCase):
         self.assertIn("launching: python", content)
         for flag in ("--root C:/workspaces/alpha",
                      "--data-dir C:/workspaces/alpha-data",
-                     "--instance alpha", "--port 8123"):
+                     "--port 8123"):
             self.assertIn(flag, content)
         self.assertIn("pid=4242", content)
         self.manager.stop(ENTRY)

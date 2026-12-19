@@ -26,7 +26,10 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-for _p in (str(REPO_ROOT), str(REPO_ROOT / "tools")):
+# ``paths`` (the module under test's ROOT_DIR seam) lives in ralphman/,
+# not at the repo root, so that directory must be importable too.
+for _p in (str(REPO_ROOT), str(REPO_ROOT / "tools"),
+           str(REPO_ROOT / "ralphman")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
