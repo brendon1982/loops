@@ -1,60 +1,73 @@
 <!-- view-workspaces.html — the control plane's switcher view: one row
      per registry entry (identity, live instance status, actions) plus
-     the add/edit form. Registry + supervision only: no board/chat UI. -->
-      <section id="workspaces-view" class="view view-single" hidden>
-        <div class="panel">
-          <div class="panel-header">
-            <h2>Workspaces</h2>
-            <div class="btn-cluster">
-              <span id="workspaces-message" class="message" hidden></span>
-              <!-- The plus icon is painted by workspaces.js. -->
-              <button id="btn-add-workspace" class="icon-only"
-                        title="Add a workspace"
-                        aria-label="Add a workspace"></button>
-            </div>
-          </div>
-          <div class="workspace-container">
-            <form id="workspace-form" class="workspace-form settings-form" hidden>
-              <h3 id="workspace-form-title" class="workspace-form-title">Add workspace</h3>
-              <!-- Edit mode only: the supervision-impact reminder the module
-                   unhides and fills with the workspace's name (workspaces.js). -->
-              <p id="workspace-form-context" class="workspace-form-context" hidden></p>
-              <section class="settings-section">
-                <h3>Identity</h3>
-                <label for="workspace-name">Name</label>
-                <input id="workspace-name" type="text" autocomplete="off">
-                <small class="hint">A friendly label for this workspace — shown on the Workspaces screen.</small>
-                <label for="workspace-directory">Workspace directory</label>
-                <input id="workspace-directory" type="text" autocomplete="off">
-                <small class="hint">The source-code directory the workspace server runs against.</small>
-              </section>
-              <section class="settings-section">
-                <h3>Storage</h3>
-                <label for="workspace-data-dir">Data directory</label>
-                <input id="workspace-data-dir" type="text" autocomplete="off">
-                <small class="hint">Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory.</small>
-                <label for="workspace-worktree-root">Worktree root (optional)</label>
-                <input id="workspace-worktree-root" type="text" autocomplete="off">
-                <small class="hint">Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees.</small>
-                <label for="workspace-dist-dir">Dist directory (optional)</label>
-                <input id="workspace-dist-dir" type="text" autocomplete="off">
-                <small class="hint">A re-distributed build to launch from instead of the source directory.</small>
-              </section>
-              <section class="settings-section">
-                <h3>Server</h3>
-                <label for="workspace-port">Port</label>
-                <input id="workspace-port" type="number" min="1" max="65535">
-                <small class="hint">Port for this workspace's server. Must be unique across workspaces.</small>
-                <label for="workspace-launch-command">Launch command (optional)</label>
-                <input id="workspace-launch-command" type="text" autocomplete="off">
-                <small class="hint">Exact command used to start the workspace server. Empty uses the built-in default.</small>
-              </section>
-              <div class="btn-cluster workspace-form-actions">
-                <button id="btn-workspace-save" type="submit">Add</button>
-                <button id="btn-workspace-cancel" type="button">Cancel</button>
-              </div>
-            </form>
-            <ul id="workspaces-list" class="item-list"></ul>
-          </div>
+     the add/edit form on its OWN screen (a sibling section that
+     replaces the list while open, so the list never reflows).
+     Registry + supervision only: no board/chat UI. -->
+<section id="workspaces-view" class="view view-single" hidden>
+  <div id="workspaces-list-screen" class="panel">
+    <div class="panel-header">
+      <h2>Workspaces</h2>
+      <div class="btn-cluster">
+        <span id="workspaces-message" class="message" hidden></span>
+        <!-- The plus icon is painted by workspaces.js. -->
+        <button id="btn-add-workspace" class="icon-only"
+                  title="Add a workspace"
+                  aria-label="Add a workspace"></button>
+      </div>
+    </div>
+    <ul id="workspaces-list" class="item-list"></ul>
+  </div>
+  <!-- The form screen: replaces the list screen while the add/edit
+       form is open (workspaces.js toggles the two). Its header
+       carries the form's title and the back affordance, which
+       funnels through the unsaved-changes confirmation. -->
+  <section id="workspace-form-view" class="view view-single" hidden>
+    <div class="panel">
+      <div class="panel-header">
+        <button id="btn-workspace-back" type="button"
+                  title="Back to the workspace list">Back</button>
+        <h2 id="workspace-form-title" class="workspace-form-title">Add workspace</h2>
+        <span id="workspace-form-message" class="message" hidden></span>
+      </div>
+      <form id="workspace-form" class="workspace-form settings-form" hidden>
+        <!-- Edit mode only: the supervision-impact reminder the module
+             unhides and fills with the workspace's name (workspaces.js). -->
+        <p id="workspace-form-context" class="workspace-form-context" hidden></p>
+        <section class="settings-section">
+          <h3>Identity</h3>
+          <label for="workspace-name">Name</label>
+          <input id="workspace-name" type="text" autocomplete="off">
+          <small class="hint">A friendly label for this workspace — shown on the Workspaces screen.</small>
+          <label for="workspace-directory">Workspace directory</label>
+          <input id="workspace-directory" type="text" autocomplete="off">
+          <small class="hint">The source-code directory the workspace server runs against.</small>
+        </section>
+        <section class="settings-section">
+          <h3>Storage</h3>
+          <label for="workspace-data-dir">Data directory</label>
+          <input id="workspace-data-dir" type="text" autocomplete="off">
+          <small class="hint">Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory.</small>
+          <label for="workspace-worktree-root">Worktree root (optional)</label>
+          <input id="workspace-worktree-root" type="text" autocomplete="off">
+          <small class="hint">Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees.</small>
+          <label for="workspace-dist-dir">Dist directory (optional)</label>
+          <input id="workspace-dist-dir" type="text" autocomplete="off">
+          <small class="hint">A re-distributed build to launch from instead of the source directory.</small>
+        </section>
+        <section class="settings-section">
+          <h3>Server</h3>
+          <label for="workspace-port">Port</label>
+          <input id="workspace-port" type="number" min="1" max="65535">
+          <small class="hint">Port for this workspace's server. Must be unique across workspaces.</small>
+          <label for="workspace-launch-command">Launch command (optional)</label>
+          <input id="workspace-launch-command" type="text" autocomplete="off">
+          <small class="hint">Exact command used to start the workspace server. Empty uses the built-in default.</small>
+        </section>
+        <div class="btn-cluster workspace-form-actions">
+          <button id="btn-workspace-save" type="submit">Add</button>
+          <button id="btn-workspace-cancel" type="button">Cancel</button>
         </div>
-      </section>
+      </form>
+    </div>
+  </section>
+</section>

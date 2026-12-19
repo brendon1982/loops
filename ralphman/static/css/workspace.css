@@ -4,20 +4,6 @@
    well, the empty state, and the message area. Colors come from
    base.css's palette variables only. */
 
-/* The container well: the darker inset the cards sit in (the
-   board-column / health-container idiom), so the card chrome reads as
-   a distinct layer. */
-.workspace-container {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.5rem;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
 /* The card must out-specify the shared `.item-list li` flex rule
    (class + type beats a bare class) or the regions collapse into one
    horizontal column. The cursor stays default: only the identity block
@@ -99,16 +85,14 @@
 
 /* The add/edit form: single column at a comfortable reading width
    (the shared .settings-form class on the element supplies the
-   vertical rhythm and field grid — see forms.css). The chrome (card
-   background, border, padding) matches the row cards so the open form
-   reads as its own panel distinct from the list, not text floating
-   above the rows. No display is set here: the element also carries the
-   hidden attribute, and setting a display would fight base.css's
-   [hidden] !important contract. */
+   vertical rhythm and field grid — see forms.css). The form is its
+   own screen (#workspace-form-view) that replaces the list while
+   open; the card chrome (background, border, padding) matches the row
+   cards so it reads as a panel, not floating text. No display is set
+   here: the element also carries the hidden attribute, and setting a
+   display would fight base.css's [hidden] !important contract. */
 .workspace-form {
   max-width: 34rem;
-  align-self: flex-start;
-  margin-bottom: 0.75rem;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -153,13 +137,21 @@
   color: var(--warn);
 }
 
-/* The empty state and the message area are intentional in the new
-   layout: the placeholder centers in the container, and the message
-   sits under the panel header with breathing room. */
-.workspace-container .item-list li.empty {
+/* The message areas: both the list panel header and the form screen's
+   header carry a message span (workspaces.js routes the text to the
+   visible screen's span); the min-height keeps the header steady when
+   the text appears. */
+#workspaces-message,
+#workspace-form-message {
+  display: inline-block;
+  min-height: 1em;
+}
+
+/* The empty state: the shared .empty colour from lists.css plus
+   centered placement so the placeholder reads as a deliberate state,
+   not a stray row. */
+#workspaces-list li.empty {
   display: block;
   text-align: center;
   padding: 1.5rem 0.6rem;
 }
-
-#workspaces-message { display: inline-block; min-height: 1em; }
