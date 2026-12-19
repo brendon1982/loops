@@ -30,7 +30,19 @@ key regardless of provider.
 
 from __future__ import annotations
 
-from shared import anthropic_client, api_client, inference_trace
+import logging
+
+from shared import (
+    anthropic_client,
+    api_client,
+    inference_trace,
+    message_wellformedness,
+)
+
+#: Logger for well-formedness warnings: the chokepoint tripwire.
+#: Never fires in healthy operation — see
+#: :mod:`shared.message_wellformedness` for the self-heal decision.
+logger = logging.getLogger(__name__)
 
 #: The provider value that selects the Anthropic Messages API.
 ANTHROPIC = "anthropic"
@@ -58,7 +70,20 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     docstring for the naming decision), and — when
     :mod:`shared.inference_trace` is enabled — emits one skeleton
     record before the call and one summary record after it.
+
+    Every message list is checked against the well-formedness
+    contract (:func:`shared.message_wellformedness.validate_messages`)
+    before dispatch. A malformed list is logged at WARNING (with a
+    content-free skeleton) and dispatched anyway — the router never
+    mutates a caller's list; see the validator's module docstring for
+    the self-heal decision.
     """
+    violations = message_wellformedness.validate_messages(messages)
+    if violations:
+        logger.warning(
+            "malformed message list (%d violation(s)): %s | skeleton=%s",
+            len(violations), "; ".join(violations),
+            message_wellformedness.message_skeleton(messages))
     trace = inference_trace.is_enabled()
     if (provider or "").strip() == ANTHROPIC:
         if trace:
