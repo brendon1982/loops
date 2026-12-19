@@ -16,6 +16,12 @@ strings; no exception escapes a tool.
   omitted);
 * neither — list the feature's current links.
 
+A ``depends_on`` link gates the whole dependent feature AND shares
+the group's worktree: the scheduler skips the dependent feature's
+goals until the predecessor feature completes, and a linked feature
+whose predecessor already has a worktree adopts it, so the group
+commits to one branch and merges once.
+
 The output is always the feature's link list after the operation (or
 for listing), each entry resolved to the linked feature's title (or
 ``(deleted)`` when the feature no longer exists). A ``depends_on``
@@ -52,8 +58,10 @@ TOOL_SPEC_LINK = {
             "feature's current links. depends_on/blocks links that "
             "would create a cycle are refused. A depends_on link "
             "holds back the feature's goals: the scheduler skips them "
-            "until the predecessor feature is complete. Returns the "
-            "feature's link list after the operation."
+            "until the predecessor feature is complete, and the "
+            "linked features share one worktree/branch that merges "
+            "once. Returns the feature's link list after the "
+            "operation."
         ),
         "parameters": {
             "type": "object",

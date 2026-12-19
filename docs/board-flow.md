@@ -21,7 +21,8 @@ and `ralphman/coordinator/`.
  SCHEDULER LOOP (every ~1s poll)
  ───────────────────────────────
    1. Scan `todo` column
-   2. Skip blocked cards        (depends_on links not all `done`)
+   2. Skip blocked cards        (card depends_on links not all `done`,
+                                 or predecessor feature not `complete`)
    3. Ask coordinator hooks:
         eligibility(card)  ──► false? skip card
         order_key(card)    ──► FIFO by feature position

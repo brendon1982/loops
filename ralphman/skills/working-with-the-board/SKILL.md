@@ -42,10 +42,23 @@ attention.
 
 ## Ordering: links, not prose
 
-Ordering between goals lives in links (`depends_on` / `blocks`), not
-in prose: the scheduler skips a card until its `depends_on` links are
-done. This is what lets you queue a whole linked chain into todo at
-once instead of promoting each goal as its predecessor finishes.
+Ordering lives in links (`depends_on` / `blocks`), not in prose. At
+the card level, the scheduler skips a card until its `depends_on`
+links are done — this is what lets you queue a whole linked chain
+into todo at once instead of promoting each goal as its predecessor
+finishes. At the feature level, a `depends_on` link gates the whole
+feature: the scheduler skips the dependent feature's goals until the
+predecessor feature completes. Linked features also share one
+worktree/branch and merge once (see Worktrees and merging below), so
+a dependent feature can start working on code that is only committed
+on the predecessor's branch — it lands on the same branch.
+
+The manual gate is the fallback for features you leave unlinked: when
+one feature's work needs another's CODE and you do not link them,
+hold the dependent feature in draft / its goals in backlog until the
+predecessor's branch is merged into master, because its own worktree
+would otherwise be cut from stale master. Link them instead whenever
+the dependency is real — the scheduler then gates the group for you.
 
 Use `goal_comment` to steer the loop: comments you add are sent to the
 loop by default and reach the goal's next iteration, never the
@@ -88,14 +101,14 @@ sequencing features:
    merges that are known-good.
 2. This matters most when features run in parallel: independent
    features can run simultaneously and each reconciles master before
-   merging out. NOTE: `depends_on` links exist only between goals
-   (cards), not between features, and a goal being 'done' means
-   committed on its feature branch — NOT merged to master. So when
-   one feature's work needs another feature's CODE, the scheduler
-   will not gate it for you: hold the dependent feature in draft /
-   its goals in backlog until the predecessor's branch is merged into
-   master, because its worktree would otherwise be cut from stale
-   master.
+   merging out. A `depends_on` link between features removes the
+   stale-base problem: a linked feature whose predecessor already
+   has a worktree ADOPTS it — the whole linked group commits to one
+   branch and the chain merges once — so the dependent feature can
+   build on the predecessor's code even though a goal being 'done'
+   means committed on the branch, NOT merged to master. Features you
+   leave unlinked still rely on the manual gate (Ordering: links,
+   not prose above).
 3. Worktree cleanup is explicit-only — removing a worktree is a
    deliberate step, never automatic on feature completion.
 

@@ -225,33 +225,48 @@ body read on demand; resources deeper). Agreed properties:
   parallel features from colliding: independent features can run
   simultaneously and each reconciles before merging out. (User
   decision, 2026-12-19.)
-- **Cross-feature code dependencies are gated manually, not by the
-  scheduler.** `depends_on` links exist only between goals (cards),
-  not between features, and a goal being *done* means committed on its
-  feature branch — **not** merged to `master`. So when one feature's
-  work needs another feature's *code*, the scheduler will not gate it:
-  hold the dependent feature in draft / its goals in backlog until the
-  predecessor's branch is merged into `master`, or its worktree will be
-  cut from stale master. This is a practice we follow, not a platform
-  mechanism. (Verified 2026-12-19: `card_links` references cards only.)
+- **Cross-feature code dependencies are gated by feature-level links;
+  the manual gate is the fallback for unlinked features.** A
+  feature-level `depends_on` link makes the scheduler hold back the
+  dependent feature's goals until the predecessor feature completes,
+  and the linked group shares one worktree/branch that merges once —
+  so there is no stale-base problem between linked features. This
+  matters because a goal being *done* means committed on its feature
+  branch — **not** merged to `master`. When features are left
+  unlinked, the manual practice still applies: hold the dependent
+  feature in draft / its goals in backlog until the predecessor's
+  branch is merged into `master`, or its worktree will be cut from
+  stale master.
 
-## Feature-level depends_on with shared worktrees (SCHEDULED 2026-12-19)
+## Feature-level depends_on with shared worktrees (LANDED 2026-12-19)
 
-Once the current work has landed, a coherent enhancement would be to
-introduce `depends_on` **between features** and upgrade the scheduler
-or the coordinator (whichever fits best) to manage a **shared worktree**
-across the linked feature group. The motivation is exactly the manual
-gate above: today a cross-feature code dependency relies on a human
-holding the dependent feature in draft until the predecessor merges.
-With feature-level links and a shared worktree, the dependent feature's
-goals would commit to the *same* branch as the predecessor, so there is
-no stale-base problem to begin with and the merge happens once for the
-whole chain. Originally recorded as an idea only (user decision,
-2026-12-19); now **scheduled as a board feature** with three goals
-(schema + link operations, scheduler/coordinator gating + shared
-worktree, prompt/skill/tool-spec updates). The landing must update
-the manual-gate standing rule above — until it merges, the manual
-gate remains the practice.
+**Landed** as a three-goal board feature (schema + link operations,
+scheduler/coordinator gating + shared worktree, and the
+prompt/skill/tool-spec updates). Originally recorded as an idea only
+(user decision, 2026-12-19); it replaces the manual cross-feature gate
+(described in the standing rules above) as the platform mechanism:
+
+- **Feature links**: a `feature_links` table (catalogue `board.db`)
+  keyed on feature ids — the feature-level counterpart of `card_links`,
+  kept separate because the two id namespaces are disjoint. Same
+  relation kinds (`depends_on` / `related_to` / `blocks`), same rules
+  (no self-links, cycle detection for the directed kinds).
+- **Scheduler gating**: the scheduler flags each todo card whose
+  predecessor feature is not `complete`, and the coordinator's
+  eligibility hook refuses it — a dependent feature's goals are held
+  back until the predecessor feature completes (a feature completes on
+  its own once all its goals are done).
+- **Shared worktree**: a linked feature whose predecessor already has
+  a worktree adopts its `worktree_path`/`branch`/`base_sha` triple
+  instead of creating its own, so the whole linked group commits to
+  one branch and the chain merges once — no stale-base problem
+  between linked features. Worktree removal stays explicit-only and
+  is refused while an unfinished feature still references the shared
+  worktree.
+- **Tool surface**: a `feature_link` chat tool (add/remove/list)
+  mirrors `goal_link`; the board mechanics note and the
+  `working-with-the-board` skill describe the gating and shared-
+  worktree semantics.
 
 ## Phase 7 — Control-plane extraction (done)
 

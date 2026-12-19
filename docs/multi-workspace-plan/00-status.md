@@ -32,10 +32,10 @@ record of what shipped.
 
 The numbered phases 3 and 4 (data hierarchy, move script) were
 superseded by the distribution model rather than built; their useful
-mechanics survive as relocation tooling. The remaining follow-up work
-is scheduled as board features (2026-12-19): prompt consolidation,
-feature-level `depends_on` with shared worktrees, and skills
-enable/disable configuration. The merge-chat ergonomics exploration is
+mechanics survive as relocation tooling. The remaining follow-up work is
+scheduled as board features (2026-12-19): prompt consolidation, and
+skills enable/disable configuration. Feature-level `depends_on` with
+shared worktrees has also landed (see `03-future-phases.md`). The merge-chat ergonomics exploration is
 resolved — the user trialed the chat-driven merge flow directly and is
 satisfied with it; no further design needed. The per-run run-identity
 work has landed.

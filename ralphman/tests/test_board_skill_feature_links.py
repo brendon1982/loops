@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""The working-with-the-board skill states the feature-link mechanics.
+
+Feature-level ``depends_on`` links gate the whole dependent feature
+and the linked group shares one worktree/branch. The skill is the
+authoritative machine-readable copy of the board playbooks, so its
+claims are pinned here: the old card-only framing (``depends_on``
+exists only between goals, cross-feature gating is manual with no
+link mechanism) must not return silently.
+
+Run with:  python -m unittest ralphman.tests.test_board_skill_feature_links -v
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+# Per-module guards (network + chat-store flush), installed below.
+from shared import chat_store_guard, network_guard  # noqa: E402
+
+
+def setUpModule():
+    """Install both per-module guards (network + chat-store flush)."""
+    network_guard.setUpModule()
+    chat_store_guard.setUpModule()
+
+
+def tearDownModule():
+    """Uninstall both per-module guards; the store guard reports leaks."""
+    chat_store_guard.tearDownModule()
+    network_guard.tearDownModule()
+
+import shared.skills as skills_module  # noqa: E402
+
+_SKILL_NAME = "working-with-the-board"
+
+
+def _read_skill() -> str:
+    """The built-in skill's text (resolved through the shared resolver)."""
+    content, origin = skills_module.read_skill_text(_SKILL_NAME,
+                                                    workspace=None)
+    assert origin == skills_module.ORIGIN_BUILT_IN, (
+        "built-in %s skill must resolve" % _SKILL_NAME)
+    return content
+
+
+class SkillFeatureLinkClaimsTest(unittest.TestCase):
+    def test_skill_states_feature_level_gating(self):
+        text = _read_skill()
+        self.assertIn("predecessor feature completes", text)
+
+    def test_skill_states_the_shared_worktree_mechanics(self):
+        text = _read_skill()
+        self.assertIn("ADOPTS", text)
+        self.assertIn("merges once", text)
+
+    def test_skill_keeps_the_manual_gate_as_fallback(self):
+        # The manual gate survives as the fallback for UNLINKED
+        # features — it must be framed as the fallback, not the
+        # default, and must not claim feature links do not exist.
+        text = _read_skill()
+        self.assertIn("manual gate is the fallback", text)
+        self.assertNotIn("links exist only between goals", text)
+        self.assertNotIn("not between features", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

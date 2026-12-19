@@ -114,6 +114,16 @@ class NoteContentTest(unittest.TestCase):
     the split so neither side drifts back.
     """
 
+    def test_note_states_the_feature_level_link_mechanics(self):
+        # Feature-level depends_on gates the whole dependent feature
+        # and the linked group shares one branch; both facts are
+        # mechanics the model cannot infer from the tool specs.
+        note = chat_engine.BOARD_GUIDANCE_NOTE
+        self.assertIn("predecessor FEATURE completes", note)
+        self.assertIn("shared branch", note)
+        # The old card-only framing must not return.
+        self.assertNotIn("links exist only between goals", note)
+
     def test_note_keeps_the_mechanics_keywords(self):
         note = chat_engine.BOARD_GUIDANCE_NOTE
         for keyword in ("columns", "goal_stop", "scheduler",

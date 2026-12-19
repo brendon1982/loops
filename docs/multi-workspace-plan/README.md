@@ -62,10 +62,11 @@ detailed in `03-future-phases.md`.
   - The **follow-up sequence**: the board-note slim and the skills
     mechanism **landed** (skills went in directly — no intermediary
     stopgap, per user decision; record in `09-skills-validation.md`).
-    The remaining follow-ups are **scheduled as board features**
-    (2026-12-19): prompt consolidation (loop-prompt collapse +
-    pipeline-tables drop), feature-level `depends_on` with shared
-    worktrees, and skills enable/disable configuration.
+    Feature-level `depends_on` with shared worktrees has **landed**
+    (see `03-future-phases.md`). The remaining follow-ups are
+    **scheduled as board features** (2026-12-19): prompt
+    consolidation (loop-prompt collapse + pipeline-tables drop), and
+    skills enable/disable configuration.
   - **Per-run run identity** in goal events **landed** (was a draft
     card): a per-run `run_id` on events + iterations, generated in the
     loop engine and persisted by the sink, with a historical backfill
@@ -77,6 +78,6 @@ detailed in `03-future-phases.md`.
     trialed the chat-driven merge flow directly (scope-swap into the
     worktree, review and merge through chat) and is satisfied with it;
     no merge-trigger design or architecture change needed.
-  - Feature-level `depends_on` with a shared worktree — **scheduled as
-    a board feature** (was recorded as an idea only; see
-    `03-future-phases.md`).
+  - Feature-level `depends_on` with a shared worktree — **landed**
+    (2026-12-19; was recorded as an idea only, then scheduled and
+    shipped as a board feature — see `03-future-phases.md`).
