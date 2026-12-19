@@ -53,8 +53,6 @@ python server.py --instance beta            # suffixed board/chat/settings files
 python server.py --instance smoke --data-dir "%TEMP%\ralphman-smoke"
 ```
 
-Or use the launchers: `ralphman.cmd` (Windows) / `ralphman.sh` (Unix).
-
 ### Manual smoke tests
 
 Ad-hoc end-to-end checks should not write into the real `data/` folder.

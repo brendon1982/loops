@@ -17,7 +17,7 @@ as ``card_moved`` frames — with no manual refresh in between.
 Manual smoke check (goal item 3; requires a browser, so it is
 documented here rather than automated):
 
-1. Start the server (``ralphman.sh`` / ``ralphman.cmd``), open the board
+1. Start the server (``python server.py``), open the board
    view, and create a hello-world card.
 2. Move the card to *todo* and start the scheduler. With the board view
    open (no dialog), the card must visibly move backlog -> todo -> wip

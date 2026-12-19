@@ -66,9 +66,6 @@ ever drift.
    python server.py            # serves http://127.0.0.1:8000
    ```
 
-   Or use the launchers: `ralphman.cmd` (Windows) / `./ralphman.sh`
-   (Git Bash / Linux / macOS).
-
 3. Open http://127.0.0.1:8000 in a browser.
 
 4. Create goal cards on the board (a good card matters — see
@@ -199,8 +196,7 @@ python server.py            # serves http://127.0.0.1:8000
 python server.py --port 9000
 ```
 
-Or use the launchers: `ralphman.cmd` (Windows) or `./ralphman.sh`
-(Git Bash / Linux / macOS). Then open http://127.0.0.1:8000 in a browser.
+Then open http://127.0.0.1:8000 in a browser.
 
 ### Tests
 

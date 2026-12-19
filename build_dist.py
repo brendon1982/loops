@@ -22,9 +22,8 @@ What the build does
    against the repo's ``pyproject.toml`` — runtime dependencies only
    (``[project].dependencies``). Dev tooling (``[dev]`` extra: ruff,
    semgrep, mypy, pytest) is deliberately NOT installed.
-4. Writes a launcher, ``dist/ralphman.cmd`` (same convention as
-   ``ralphman/ralphman.cmd``), that activates the dist venv and runs
-   ``server.py`` with the right ``PYTHONPATH``.
+4. Writes a launcher, ``dist/ralphman.cmd``, that activates the dist
+   venv and runs ``server.py`` with the right ``PYTHONPATH``.
 
 Code only — data is yours
 -------------------------

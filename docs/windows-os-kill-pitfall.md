@@ -78,8 +78,11 @@ lifecycle. A failed open is reported as "unknown/alive", never as
   run through a console shared with a long-lived server. Detach the
   window, or keep the probe read-only on every platform (the fix
   above), or both.
-- The launcher wrapper (`ralphman.cmd`) captures stdout/stderr and the
-  exit code to `ralphman-launch.log`; a launch line with no matching
-  exit line means a hard external kill, while a `^C` traceback means a
-  console signal. The two signatures are distinct — check which one
-  you have before theorising.
+- The launcher wrapper captures stdout/stderr and the exit code to
+  `ralphman-launch.log`; a launch line with no matching exit line means
+  a hard external kill, while a `^C` traceback means a console signal.
+  The two signatures are distinct — check which one you have before
+  theorising. (The source-tree `ralphman.cmd`/`ralphman.sh` wrappers
+  were removed once the control plane became the launch path; the
+  control plane writes its own `<instance>-launch.log` in the same
+  evidence format, and `build_dist.py` still emits a dist launcher.)
