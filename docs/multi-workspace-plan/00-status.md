@@ -96,7 +96,7 @@ manual/experimental use.
 | **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
 | Follow-up (agreed, deprioritized to the end per user decision) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. Deprioritized because the source checkout remains reachable via `--root` (the control plane passes it), so `docs/` stays in reach; they belong to the final-distribution work. |
 | **7 — Control-plane extraction** | **Done** (3 goals: `ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
-| 8 — UI scoping | Not started (depends on Phase 7, which has landed) |
+| **8 — UI scoping** | **Done** (audit of the delivered UIs against the contract found no gaps — no behavior change; the UI scoping contract is codified in `03-future-phases.md` Phase 8 and pinned by `test_control_plane.py` + `workspaces.test.js`) |
 
 **`--instance` board isolation is complete** (2026-12-19, commit
 `c37f5f5`): the board catalogue carries the instance suffix like the

@@ -341,6 +341,12 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
             self.assertNotIn("view-board.html", html)
             self.assertNotIn("js/board.js", html)
             self.assertNotIn("js/chat.js", html)
+            # UI scoping contract: no workspace-server view modules or
+            # identity affordances load on the control plane's page.
+            for name in ("js/events-view.js", "js/health-view.js",
+                         "js/runs.js", "js/settings.js"):
+                self.assertNotIn(name, html)
+            self.assertNotIn("js/instance-indicator.js", html)
 
     def test_static_assets_are_served(self):
         status, raw = _request(self.base + "/js/workspaces.js")

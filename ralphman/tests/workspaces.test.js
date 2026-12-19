@@ -171,6 +171,30 @@ describe("Workspaces switcher view", () => {
 
   // -- nav / registration ---------------------------------------------------
 
+  // UI scoping contract (docs/multi-workspace-plan/03-future-phases.md,
+  // Phase 8): the control plane page registers ONLY the switcher view
+  // and loads no board/chat/events/health/settings modules — the
+  // workspace servers serve those surfaces; the control plane serves
+  // none of their endpoints.
+  it("the control plane page registers only the switcher view", () => {
+    setup();
+    const names = ctx.getViewRegistry().map((e) => e.name);
+    expect(Array.from(names)).toEqual(["workspaces"]);
+  });
+
+  it("the control plane page loads none of the workspace-server view modules", () => {
+    const html = CONTROL_HTML;
+    for (const mod of ["board.js", "chat.js", "events-view.js",
+                       "health-view.js", "runs.js", "settings.js",
+                       "main.js"]) {
+      expect(html).not.toContain("js/" + mod);
+    }
+    // No instance indicator either: identity belongs to the workspace
+    // servers' pages, not the control plane shell.
+    expect(html).not.toContain("instance-indicator.js");
+    expect(html).not.toContain("id=\"instance-indicator\"");
+  });
+
   it("the side menu has the Workspaces button as the switcher view", () => {
     setup();
     const views = dom.querySelectorAll("nav.side-nav button")

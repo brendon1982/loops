@@ -274,12 +274,45 @@ board. The instance name is also the identity recorded on cards
 (`cards.instance`), so a board row can always be traced to the
 instance that created it.
 
-## Phase 8 — UI scoping (next)
+## Phase 8 — UI scoping (done)
 
-Largely falls out of server-per-workspace: each server serves its own
+Largely fell out of server-per-workspace: each server serves its own
 full UI; the control plane's switcher is the only cross-workspace
-surface. Phase 7 has landed, so the control plane now exists as a
-separate thing to switch *from*.
+surface. The audit found no gaps — the delivered code already
+satisfied the whole contract — so Phase 8 landed as the codification
+below plus test pins, with no behavior change.
+
+### UI scoping contract (standing)
+
+This is the standing contract, not an aspiration. Any change to the
+control plane, a workspace server, or the shared client modules must
+keep it true; the pinned tests are cited per point.
+
+1. **Each workspace server serves its own full UI on its own port** —
+   board, chat, events, logs, health, settings: everything.
+2. **The control plane process serves ONLY the switcher view
+   (`workspaces.js`) plus its registry/status APIs.** It serves no
+   board/chat endpoints: `ControlPlaneHandler`'s verb methods dispatch
+   only the registry routes, the aggregated status, the shell, and
+   static files, so workspace-surface paths are 404 by construction;
+   conversely a workspace server routes no `/api/workspaces*` path
+   (every registry verb 404s there). Pinned by
+   `test_control_plane.py` (registry-only surface, 404s on both sides)
+   and `workspaces.test.js` (the control plane page registers only the
+   switcher view and loads none of the workspace-server modules).
+3. **Navigation between workspaces is a full browser navigation** to
+   the workspace server's own URL on its port: the switcher's
+   `navigateTo` seam (`workspaces.js` `workspaceServerUrl`) builds
+   `http://<host>:<port>` from the status payload. There is
+   deliberately **no reverse proxy and no cross-origin UI embedding** —
+   the user explicitly rejected that design as overcomplicated
+   (Phase 7). Pinned by `workspaces.test.js` (open button and running
+   row navigate to the instance's port).
+4. **Each workspace UI identifies itself via the instance indicator**
+   (`instance-indicator.js`): workspace directory + instance name in
+   the header, tooltip with both directories and the bound port. The
+   indicator lives only on the workspace servers' pages — the control
+   plane shell loads neither the module nor its element.
 
 ## Superseded: old Phase 3 (data hierarchy) and Phase 4 (move script)
 
