@@ -66,7 +66,8 @@ class CanonicalEventRowTest(unittest.TestCase):
         }
         event = log_events.canonical_event_row(row)
         self.assertEqual(event, {
-            "seq": 3, "iteration": 1, "kind": "model_message", "step": 1,
+            "seq": 3, "run_id": None, "iteration": 1, "kind": "model_message",
+            "step": 1,
             "payload": {
                 "content": "Let me look.",
                 "tool_calls": [{"name": "run_command",
@@ -74,6 +75,12 @@ class CanonicalEventRowTest(unittest.TestCase):
             },
             "created": 100.0,
         })
+
+    def test_run_id_is_carried_through(self):
+        row = {"seq": 7, "run_id": "abc123", "iteration": 2, "kind": "note",
+               "step": None, "payload": "{}", "created": 103.0}
+        event = log_events.canonical_event_row(row)
+        self.assertEqual(event["run_id"], "abc123")
 
     def test_non_model_payloads_pass_through(self):
         row = {"seq": 4, "iteration": 1, "kind": "tool_result", "step": 2,
@@ -211,6 +218,25 @@ class CardEventsCanonicalTest(BoardApiTestCase):
         self.assertEqual(event["payload"]["tool_calls"],
                          [{"name": "run_command",
                            "arguments": '{"command": "ls"}'}])
+
+    def test_card_events_carry_run_id(self):
+        card = self._create_card()
+        self._write_goal_events(
+            card, [(1, "note", None, {"text": "hello"})], run_id="abc123")
+        status, body = _request(
+            self.base + "/api/board/cards/%s/events" % card["id"])
+        self.assertEqual(status, 200)
+        (event,) = body["events"]
+        self.assertEqual(event["run_id"], "abc123")
+
+    def test_card_events_legacy_rows_have_null_run_id(self):
+        card = self._create_card()
+        self._write_goal_events(card, [(1, "note", None, {"text": "old"})])
+        status, body = _request(
+            self.base + "/api/board/cards/%s/events" % card["id"])
+        self.assertEqual(status, 200)
+        (event,) = body["events"]
+        self.assertIsNone(event["run_id"])
 
 
 if __name__ == "__main__":

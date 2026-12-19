@@ -18,6 +18,7 @@ from board_api_helpers import (  # noqa: F401
     BoardApiTestCase,
     UNKNOWN_ID,
     _request,
+    inspect_connect,
 )
 
 
@@ -70,7 +71,11 @@ class BoardApiGoalDbTest(BoardApiTestCase):
         status, body = _request(
             self.base + "/api/board/cards/%s/iterations" % card["id"])
         self.assertEqual(status, 200)
-        iterations = body["iterations"]
+        groups = body["iterations"]
+        self.assertEqual(len(groups), 1)
+        self.assertIsNone(groups[0]["run_id"])
+        self.assertIsNone(groups[0]["first_event"])
+        iterations = groups[0]["iterations"]
         self.assertEqual([i["number"] for i in iterations], [1, 2])
         self.assertEqual(iterations[0]["status"], "complete")
         self.assertEqual(iterations[0]["started"], 100.0)
@@ -79,6 +84,71 @@ class BoardApiGoalDbTest(BoardApiTestCase):
         # tokens is currently always NULL (the engine never passes it).
         self.assertIsNone(iterations[0]["tokens"])
         self.assertIsNone(iterations[1]["finished"])
+
+    def test_card_iterations_groups_by_run(self):
+        card = self._create_card()
+        self._write_run_iterations(card, "run-a", [
+            (1, "complete", 100.0, 101.0, 3, None),
+            (2, "failed", 102.0, 103.0, 5, None),
+        ])
+        self._write_run_iterations(card, "run-b", [
+            (1, "running", 200.0, None, None, None),
+        ])
+        self._write_goal_events(
+            card, [(1, "note", None, {"text": "a"}),
+                   (2, "note", None, {"text": "b"})], run_id="run-a")
+        self._write_goal_events(
+            card, [(1, "note", None, {"text": "c"})], run_id="run-b")
+        # Stamp distinct created timestamps so first_event ordering is
+        # deterministic: the helper uses time.time(); overwrite created.
+        conn = inspect_connect(card["goal_db"])
+        try:
+            conn.execute("UPDATE events SET created = 50.0 "
+                         "WHERE run_id = 'run-a'")
+            conn.execute("UPDATE events SET created = 300.0 "
+                         "WHERE run_id = 'run-b'")
+            conn.commit()
+        finally:
+            conn.close()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/iterations" % card["id"])
+        self.assertEqual(status, 200)
+        groups = body["iterations"]
+        self.assertEqual([g["run_id"] for g in groups], ["run-a", "run-b"])
+        self.assertEqual(groups[0]["first_event"], 50.0)
+        self.assertEqual(groups[1]["first_event"], 300.0)
+        self.assertEqual([i["number"] for i in groups[0]["iterations"]],
+                         [1, 2])
+        self.assertEqual([i["status"] for i in groups[0]["iterations"]],
+                         ["complete", "failed"])
+        self.assertEqual([i["number"] for i in groups[1]["iterations"]], [1])
+
+    def test_card_iterations_legacy_group_sorts_first(self):
+        card = self._create_card()
+        self._write_iterations(card, [
+            (1, "complete", 100.0, 101.0, 3, None),
+        ])
+        self._write_run_iterations(card, "run-a", [
+            (1, "complete", 200.0, 201.0, 2, None),
+        ])
+        status, body = _request(
+            self.base + "/api/board/cards/%s/iterations" % card["id"])
+        self.assertEqual(status, 200)
+        groups = body["iterations"]
+        self.assertEqual([g["run_id"] for g in groups], [None, "run-a"])
+
+    def test_card_iterations_run_with_no_events_has_null_first_event(self):
+        card = self._create_card()
+        self._write_run_iterations(card, "run-a", [
+            (1, "complete", 100.0, 101.0, 3, None),
+        ])
+        status, body = _request(
+            self.base + "/api/board/cards/%s/iterations" % card["id"])
+        self.assertEqual(status, 200)
+        groups = body["iterations"]
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(groups[0]["run_id"], "run-a")
+        self.assertIsNone(groups[0]["first_event"])
 
     def test_card_iterations_empty(self):
         card = self._create_card()

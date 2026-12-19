@@ -296,12 +296,14 @@ def card_events(card_id: str, after_seq: int = 0, limit: int = 200) -> dict:
 
 
 def card_iterations(card_id: str) -> list[dict]:
-    """The goal DB's ``iterations`` rows, oldest first.
+    """The goal DB's ``iterations`` rows, grouped by run, oldest first.
 
-    Each row is ``{number, status, started, finished, steps, tokens}``.
-    ``tokens`` is the iteration's summed token usage (prompt +
-    completion across every model call), recorded by the loop engine;
-    it is NULL when no model call in the iteration reported usage.
+    Each group is ``{run_id, first_event, iterations}`` (see
+    :func:`_read_goal_iterations`); each iteration row is
+    ``{number, status, started, finished, steps, tokens}``. ``tokens``
+    is the iteration's summed token usage (prompt + completion across
+    every model call), recorded by the loop engine; it is NULL when no
+    model call in the iteration reported usage.
     """
     validate_card_id(card_id)
     store = paths.get_board_store()

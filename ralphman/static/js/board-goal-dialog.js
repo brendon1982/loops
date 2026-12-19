@@ -44,7 +44,8 @@ function createGoalDialogModule(deps) {
     expandedSeqs: deps.expandedSeqs,
     // Goal-dialog Events tab: the full event list (kept so
     // selection changes re-render without a refetch), the goal DB's
-    // iterations rows, and the selected iteration (null = "All").
+    // iterations rows grouped by run, and the selection: a run-group
+    // key + iteration number, or null for "All".
     goalEvents: [],
     goalIterations: [],
     goalIterationSelection: null,
@@ -118,8 +119,8 @@ function createGoalDialogModule(deps) {
 
   // Full re-render of the events thread (open goal, reconnect refetch).
   // The full list is kept in state so the iteration rail's selection
-  // can re-render from cache; only the selected iteration's rows are
-  // in the DOM.
+  // can re-render from cache; only the selected run+iteration's rows
+  // are in the DOM.
   function renderEvents(events) {
     state.goalEvents = (events || []).slice();
     // Seed the dedupe tracker with the replayed seqs: the SSE channel
@@ -133,8 +134,9 @@ function createGoalDialogModule(deps) {
   }
 
   // Re-render the events thread from the cached list, filtered to the
-  // selected iteration (null = "All"). Expansion state is seq-keyed
-  // (state.expandedSeqs), so it survives the re-render as-is.
+  // selected run group + iteration (null = "All", which shows every
+  // run's rows). Expansion state is seq-keyed (state.expandedSeqs),
+  // so it survives the re-render as-is.
   function renderFilteredEvents() {
     clear(el.goalEvents);
     eventGroupCell = { value: undefined };
@@ -158,47 +160,91 @@ function createGoalDialogModule(deps) {
   }
 
   function eventMatchesSelection(event) {
-    return state.goalIterationSelection === null
-      || (event.iteration || 0) === state.goalIterationSelection;
+    const selection = state.goalIterationSelection;
+    if (selection === null) return true;
+    return (event.run_id || null) === selection.runKey
+      && (event.iteration || 0) === selection.number;
   }
 
   // -- goal dialog: the iteration rail ---------------------------------------
   //
   // A slim horizontal list above the events thread: an "All" entry plus
-  // one entry per iteration from the goal DB's iterations table
-  // (GET /api/board/cards/<id>/iterations). Each entry shows the
-  // iteration number, status (NULL while running renders as
+  // one composite entry per iteration ("run N · iter M · status …"),
+  // grouped by engine run from the goal DB's iterations table
+  // (GET /api/board/cards/<id>/iterations returns the rows in run
+  // groups: {run_id, first_event, iterations}). The API orders groups
+  // oldest first; numbered runs count only real runs in that order.
+  // Legacy rows (NULL run_id — pre-identity history) form their own
+  // group labeled "earlier runs" instead of borrowing a run number.
+  // Each entry also shows status (NULL while running renders as
   // "running"), duration (finished - started) and step count. Tokens
   // are never rendered (the column is always NULL). Selecting an entry
   // filters the rendered stream client-side; the default selection is
-  // the latest iteration (mirroring the Runs view's auto-open).
+  // the latest run's latest iteration (mirroring the Runs view's
+  // auto-open).
+
+  // The selection's run-group key: a run_id string, or null for the
+  // legacy "earlier runs" group (and for "All", carried by
+  // number === null).
+  function groupRunKey(group) {
+    return group.run_id == null ? null : group.run_id;
+  }
 
   function renderIterationRail() {
     clear(el.goalEventsRail);
-    const iterations = state.goalIterations;
-    if (!iterations.length) {
+    const groups = state.goalIterations;
+    if (!groups.length) {
       setHidden(el.goalEventsRail, true);
       return;
     }
     setHidden(el.goalEventsRail, false);
     const selection = state.goalIterationSelection;
-    const entries = [{ number: null }].concat(iterations);
-    for (const entry of entries) {
+    const all = h("button", {
+      type: "button",
+      class: "board-iter-entry",
+      text: "All",
+      on: { click: () => selectGoalIteration(null, null) },
+    });
+    all.classList.toggle("selected", selection === null);
+    el.goalEventsRail.appendChild(all);
+    for (const { label, group, runKey, iteration } of railEntries(groups)) {
       const button = h("button", {
         type: "button",
         class: "board-iter-entry",
-        text: entry.number === null
-          ? "All" : iterationEntryText(entry),
-        on: { click: () => selectGoalIteration(entry.number) },
+        text: label,
+        on: { click: () => selectGoalIteration(runKey, iteration) },
       });
-      button.classList.toggle("selected", entry.number === selection);
+      button.classList.toggle("selected", selection !== null
+        && selection.runKey === runKey
+        && selection.number === iteration);
       el.goalEventsRail.appendChild(button);
     }
   }
 
-  function iterationEntryText(entry) {
+  // Flat rail entries (label, group, run key, iteration) for every
+  // iteration row across the groups.
+  function railEntries(groups) {
+    const entries = [];
+    let runNumber = 0;
+    for (const group of groups) {
+      const runKey = groupRunKey(group);
+      // Numbered runs count only real runs (API order, oldest first);
+      // the legacy NULL-run_id group keeps runKey null and is labeled
+      // separately, never folded into the numbering.
+      if (runKey !== null) runNumber += 1;
+      const runLabel = runKey === null
+        ? "earlier runs" : "run " + runNumber;
+      for (const iteration of group.iterations) {
+        entries.push({ label: iterationEntryText(runLabel, iteration),
+          group, runKey, iteration: iteration.number });
+      }
+    }
+    return entries;
+  }
+
+  function iterationEntryText(runLabel, entry) {
     const status = entry.status || "running";
-    const parts = ["iter " + entry.number, status];
+    const parts = [runLabel, "iter " + entry.number, status];
     const duration = iterationDuration(entry);
     if (duration !== null) parts.push(formatDurationSeconds(duration));
     parts.push((entry.steps || 0) + " steps");
@@ -210,30 +256,36 @@ function createGoalDialogModule(deps) {
     return Math.max(0, entry.finished - entry.started);
   }
 
-  function selectGoalIteration(number) {
-    state.goalIterationSelection = number;
+  function selectGoalIteration(runKey, number) {
+    state.goalIterationSelection =
+      number === null ? null : { runKey, number };
     renderIterationRail();
     renderFilteredEvents();
   }
 
-  // Fetch the goal DB's iterations rows and refresh the rail. The
-  // selection is preserved when it still exists; otherwise it falls
-  // back to the latest iteration (or "All" when there are none).
+  // Fetch the goal DB's iterations rows (grouped by run) and refresh
+  // the rail. The selection is preserved when its (run, iteration)
+  // pair still exists; otherwise it falls back to the latest run's
+  // latest iteration (or "All" when there are none).
   async function loadGoalIterations(cardId) {
     try {
       const data = await api.cardIterations(cardId);
       if (shared.getSelectedGoal() !== cardId) return;
       state.goalIterations = data.iterations || [];
-      const numbers = state.goalIterations.map((it) => it.number);
       const previous = state.goalIterationSelection;
-      if (previous !== null
-          && numbers.indexOf(previous) === -1) {
+      if (previous !== null && !selectionExists(previous)) {
         state.goalIterationSelection = null;
       }
-      if (state.goalIterationSelection === null && numbers.length) {
-        // Default selection: the latest iteration (mirrors the Runs
-        // view's auto-open).
-        state.goalIterationSelection = numbers[numbers.length - 1];
+      if (state.goalIterationSelection === null
+          && state.goalIterations.length) {
+        // Default selection: the latest run's latest iteration
+        // (mirrors the Runs view's auto-open).
+        const last = state.goalIterations[state.goalIterations.length - 1];
+        const lastIteration = last.iterations[last.iterations.length - 1];
+        if (lastIteration) {
+          state.goalIterationSelection =
+            { runKey: groupRunKey(last), number: lastIteration.number };
+        }
       }
       renderIterationRail();
       if (state.goalIterationSelection !== previous) {
@@ -245,6 +297,16 @@ function createGoalDialogModule(deps) {
       state.goalIterations = [];
       renderIterationRail();
     }
+  }
+
+  function selectionExists(selection) {
+    for (const group of state.goalIterations) {
+      if (groupRunKey(group) !== selection.runKey) continue;
+      if (group.iterations.some((it) => it.number === selection.number)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // -- goal dialog: history --------------------------------------------------

@@ -6,9 +6,42 @@
 
 const assert = require("assert");
 const { describe, it, expect, flush, run } = require("./harness.js");
-const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY,
+const { feature, goal, FEATURES, CARD_G1, EVENTS, ITERATIONS, HISTORY,
   FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage, bootBoard } =
   require("./board-fixtures.js");
+
+// A goal with two engine runs: iteration 1 exists in both, stamped
+// with distinct run ids (the retried-goal history the rail must keep
+// readable run by run), plus a legacy pre-identity group. The API
+// returns groups oldest-first; the events fixture mirrors the groups.
+const RUN_EVENTS = {
+  cardId: "g3", afterSeq: 0, lastSeq: 4,
+  events: [
+    { seq: 1, run_id: null, iteration: 1, kind: "model_message", step: null,
+      payload: { content: "legacy note" }, created: 10 },
+    { seq: 2, run_id: "run-a", iteration: 1, kind: "model_message", step: null,
+      payload: { content: "run-a first try" }, created: 20 },
+    { seq: 3, run_id: "run-b", iteration: 1, kind: "model_message", step: null,
+      payload: { content: "run-b retry first" }, created: 30 },
+    { seq: 4, run_id: "run-b", iteration: 2, kind: "model_message", step: null,
+      payload: { content: "run-b second try" }, created: 40 },
+  ],
+};
+const RUN_ITERATIONS = { iterations: [
+  { run_id: null, first_event: null,
+    iterations: [{ number: 1, status: "complete", started: 5,
+      finished: 10, steps: 1, tokens: null }] },
+  { run_id: "run-a", first_event: 20,
+    iterations: [{ number: 1, status: "failed", started: 20,
+      finished: 25, steps: 1, tokens: null }] },
+  { run_id: "run-b", first_event: 30,
+    iterations: [
+      { number: 1, status: "complete", started: 30, finished: 35,
+        steps: 1, tokens: null },
+      { number: 2, status: "running", started: 40, finished: null,
+        steps: 1, tokens: null },
+    ] },
+] };
 
 describe("Board view: goal dialog", () => {
   let dom, ctx, board, confirmDialog, fetchMock, streamStub;
@@ -30,6 +63,24 @@ describe("Board view: goal dialog", () => {
 
   function goalRow(container, id) {
     return Array.from(container.children).find((c) => c.dataset.goalId === id);
+  }
+
+  // Boot the board against the two-run fixture (g3's dialog).
+  function setupTwoRuns() {
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/cards/g3",
+        body: Object.assign({}, FEATURES.features[1].cards[0],
+          { goal: { title: "Wip goal", body: "" } }) },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+        body: (url) => eventsPage(url, RUN_EVENTS) },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/iterations/,
+        body: RUN_ITERATIONS },
+    ]);
+  }
+
+  function railEntries() {
+    return Array.from(dom.getElementById("goal-events-rail").children);
   }
 
 // -- goal dialog ---------------------------------------------------------
@@ -234,6 +285,89 @@ it("opening a goal replays its events into the thread", async () => {
   expect(events).toHaveLength(1);
   expect(events[0].textContent).toContain("Let me look.");
   expect(events[0].textContent).toContain("run_command");
+});
+
+it("the iteration rail groups entries by run", async () => {
+  setupTwoRuns();
+  await board.refresh();
+  await board.openGoal("g3");
+  // The rail loads in parallel with the event replay; flush lets the
+  // iterations fetch resolve before asserting.
+  await flush();
+  // "All" plus one composite entry per iteration, grouped by run in
+  // API order (legacy first, then run 1, then run 2).
+  const entries = railEntries();
+  expect(entries).toHaveLength(5);
+  expect(entries[0].textContent).toBe("All");
+  expect(entries[1].textContent).toContain("earlier runs \u00b7 iter 1");
+  expect(entries[2].textContent).toContain("run 1 \u00b7 iter 1");
+  expect(entries[3].textContent).toContain("run 2 \u00b7 iter 1");
+  expect(entries[4].textContent).toContain("run 2 \u00b7 iter 2");
+  // Default selection: the latest run's latest iteration.
+  expect(entries[4].hasClass("selected")).toBe(true);
+  // Events filter to that run + iteration only.
+  const events = dom.getElementById("goal-events").children;
+  expect(events).toHaveLength(1);
+  expect(events[0].textContent).toContain("run-b second try");
+});
+
+it("selecting a run's iteration filters the thread to that run and iteration", async () => {
+  setupTwoRuns();
+  await board.refresh();
+  await board.openGoal("g3");
+  await flush();
+  // The retried goal's iteration 1 exists in two runs: selecting
+  // "run 1 · iter 1" must show only run-a's row, never run-b's.
+  railEntries()[2].click();
+  const events = dom.getElementById("goal-events").children;
+  expect(events).toHaveLength(1);
+  expect(events[0].textContent).toContain("run-a first try");
+  // The rail re-renders on selection, so re-read it for the classes.
+  const afterClick = railEntries();
+  expect(afterClick[2].hasClass("selected")).toBe(true);
+  expect(afterClick[3].hasClass("selected")).toBe(false);
+  // "All" shows every run's rows, as before.
+  afterClick[0].click();
+  expect(dom.getElementById("goal-events").children).toHaveLength(4);
+  expect(railEntries()[0].hasClass("selected")).toBe(true);
+});
+
+it("legacy iterations with a NULL run_id render as an earlier-runs group", async () => {
+  setupTwoRuns();
+  await board.refresh();
+  await board.openGoal("g3");
+  await flush();
+  // The NULL-run_id group gets its own entry labeled "earlier runs"
+  // (never merged into a numbered run) and does not crash on NULL.
+  const entries = railEntries();
+  expect(entries[1].textContent).toContain("earlier runs");
+  entries[1].click();
+  const events = dom.getElementById("goal-events").children;
+  expect(events).toHaveLength(1);
+  expect(events[0].textContent).toContain("legacy note");
+});
+
+it("a single legacy run's rail matches the pre-grouping shape", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g3",
+      body: Object.assign({}, FEATURES.features[1].cards[0],
+        { goal: { title: "Wip goal", body: "" } }) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+      body: (url) => eventsPage(url, EVENTS) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/iterations/,
+      body: ITERATIONS },
+  ]);
+  await board.refresh();
+  await board.openGoal("g3");
+  await flush();
+  // The fixture is one NULL-run_id group with iteration 1:
+  // "All" + one entry, auto-selected, thread filtered to iteration 1.
+  const entries = railEntries();
+  expect(entries).toHaveLength(2);
+  expect(entries[1].textContent).toContain("earlier runs \u00b7 iter 1");
+  expect(entries[1].hasClass("selected")).toBe(true);
+  expect(dom.getElementById("goal-events").children).toHaveLength(1);
 });
 
 it("tool calls render as collapsed bubbles that expand on click", async () => {

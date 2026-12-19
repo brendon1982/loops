@@ -169,18 +169,22 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
         return _request(self.base + "/api/board/cards/%s/move" % card_id,
                         "POST", body)
 
-    def _write_goal_events(self, card, rows):
+    def _write_goal_events(self, card, rows, run_id=None):
         """Insert event rows directly into the card's goal DB.
 
         ``rows`` is a list of (iteration, kind, step, payload_dict).
+        Every row carries ``run_id`` (NULL by default, matching
+        pre-identity legacy history; pass a run id to stamp all rows
+        with it).
         """
         conn = inspect_connect(card["goal_db"])
         try:
             for iteration, kind, step, payload in rows:
                 conn.execute(
-                    "INSERT INTO events (iteration, kind, step, payload, "
-                    "created) VALUES (?, ?, ?, ?, ?)",
-                    (iteration, kind, step, json.dumps(payload), time.time()))
+                    "INSERT INTO events (run_id, iteration, kind, step, "
+                    "payload, created) VALUES (?, ?, ?, ?, ?, ?)",
+                    (run_id, iteration, kind, step, json.dumps(payload),
+                     time.time()))
             conn.commit()
         finally:
             conn.close()
@@ -189,7 +193,7 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
         """Insert iteration rows directly into the card's goal DB.
 
         ``rows`` is a list of (number, status, started, finished, steps,
-        tokens) tuples.
+        tokens) tuples. Rows carry a NULL ``run_id`` (legacy shape).
         """
         conn = inspect_connect(card["goal_db"])
         try:
@@ -198,6 +202,24 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
                     "INSERT OR REPLACE INTO iterations "
                     "(number, status, started, finished, steps, tokens) "
                     "VALUES (?, ?, ?, ?, ?, ?)", row)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _write_run_iterations(self, card, run_id, rows):
+        """Insert iteration rows stamped with a run id.
+
+        ``rows`` is a list of (number, status, started, finished, steps,
+        tokens) tuples, same shape as :meth:`_write_iterations`.
+        """
+        conn = inspect_connect(card["goal_db"])
+        try:
+            for row in rows:
+                conn.execute(
+                    "INSERT OR REPLACE INTO iterations "
+                    "(run_id, number, status, started, finished, steps, "
+                    "tokens) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (run_id,) + tuple(row))
             conn.commit()
         finally:
             conn.close()

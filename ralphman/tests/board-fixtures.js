@@ -57,6 +57,16 @@ const CARD_G1 = Object.assign({}, FEATURES.features[0].cards[0], {
 // the log-renderer suite); re-exported here for the board tests.
 const { EVENTS_DB: EVENTS } = require("./log-fixtures.js");
 
+// The iterations endpoint's grouped-by-run body (the API returns run
+// groups: {run_id, first_event, iterations}, oldest run first). The
+// default fixture is one legacy (NULL run_id) group holding iteration 1,
+// matching EVENTS_DB; multi-run tests supply their own route body.
+const ITERATIONS = { iterations: [
+  { run_id: null, first_event: null,
+    iterations: [{ number: 1, status: "running", started: 100,
+      finished: null, steps: 2, tokens: null }] },
+] };
+
 // A paged events route body: the client pages through the event history
 // (api.fetchAllEvents), so a static body would be fetched again at
 // after_seq=2 and duplicate every event. This mirrors the server: return
@@ -190,6 +200,7 @@ function bootBoard(routes) {
       body: { history: FEATURE_HISTORY } },
     { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
     { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/iterations/, body: ITERATIONS },
     { method: "GET", url: "/api/board/cards/g3/history", body: { history: HISTORY } },
     { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
   ]);
@@ -267,7 +278,7 @@ function bootBoard(routes) {
 
 module.exports = {
   INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS,
-  EVENTS_DB: EVENTS, HISTORY,
+  EVENTS_DB: EVENTS, ITERATIONS, HISTORY,
   FEATURE_HISTORY, FEATURE_HISTORY_ATTENTION,
   SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED, eventsPage,
   createStreamStub, createNavStub, bootBoard,

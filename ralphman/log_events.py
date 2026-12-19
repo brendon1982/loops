@@ -93,9 +93,10 @@ def canonical_event_row(row: dict) -> dict:
     """Convert one goal-DB ``events`` row to the canonical wire model.
 
     ``row`` is the raw dict from the ``events`` table (``seq``,
-    ``iteration``, ``kind``, ``step``, ``payload`` as a JSON string or
-    parsed dict, ``created``). ``payload`` is parsed and flattened;
-    ``seq``/``created`` are kept as the row carries them.
+    ``run_id``, ``iteration``, ``kind``, ``step``, ``payload`` as a
+    JSON string or parsed dict, ``created``). ``payload`` is parsed
+    and flattened; ``seq``/``run_id``/``created`` are kept as the row
+    carries them (``run_id`` is None for pre-identity legacy rows).
     """
     payload = row.get("payload")
     if isinstance(payload, str):
@@ -109,6 +110,7 @@ def canonical_event_row(row: dict) -> dict:
         payload = {"raw": payload}
     return {
         "seq": row.get("seq"),
+        "run_id": row.get("run_id"),
         "iteration": row.get("iteration"),
         "kind": row.get("kind"),
         "step": row.get("step"),
