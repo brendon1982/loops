@@ -1,4 +1,4 @@
-# Current status (updated 2026-12-19; Phase 5 completed 2026-12-18)
+# Current status (updated 2026-12-19; Phases 5 and 6 completed 2026-12-18/19)
 
 ## Verified transitional setup (the live operating model)
 
@@ -70,8 +70,8 @@ live launch path until the relocation move happens.
 | 3-pre — Distribution seed | Done (4 goals); bridge launcher since proven live |
 | 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`); move mechanics now delivered as `tools/relocate_data.py` + `06-data-relocation.md` (validated on copies; live move is a manual user step) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
-| 6 — Chat scope swap | **Running** (4 goals on the board; kicked off 2026-12-19) |
-| Follow-up (agreed, not yet on the board) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. |
+| **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
+| Follow-up (agreed, deprioritized to the end per user decision) | Prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables drop) → slim board note to mechanics → skills mechanism. Sequence + rationale in `03-future-phases.md`. Deprioritized because the bridge launcher keeps `docs/` reachable via `--root`; they belong to the final-distribution work. |
 | 7 — UI scoping | Not started |
 
 ## Phase 5 outcome (done)

@@ -57,7 +57,10 @@ paths no longer match reality. Entries predating the new fields keep
 working — the fields are optional with derived defaults, so old rows
 need no migration action.
 
-## Phase 6 — Chat scope swap
+## Phase 6 — Chat scope swap (DONE 2026-12-19)
+
+Spec retained as the design record; validation evidence in
+`05-phase6-validation.md`.
 
 `set_workspace_scope(path)` tool: mutates the chat's scoped root
 (stored on the chat row, re-read each turn — same freshness pattern as

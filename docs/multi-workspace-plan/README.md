@@ -17,6 +17,7 @@ writer per data dir).
 | `02-history.md` | Phase 0/1/2/3-pre detail: exercises, findings, validation records | Only for historical context — these phases are DONE. |
 | `03-future-phases.md` | Phase 5 spec (done, design record); Phase 6, 7, superseded 3/4, open items, manual steps; the agreed post-Phase-6 follow-up plan (prompt consolidation, board-note slim, skills) | When working on Phase 6 or planning what comes after. |
 | `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
+| `05-phase6-validation.md` | Phase 6 end-to-end validation record (scope swap behavior, evidence) | When you need proof of the scope-swap behavior. |
 | `06-data-relocation.md` | Data-dir relocation procedure + `tools/relocate_data.py` (dry-run, copy-verify-remove, rollback, DR notes, validation evidence) | Before moving the data dir, or when changing anything path-derivation related. |
 
 ## Summary of where things stand
@@ -24,14 +25,18 @@ writer per data dir).
 - **Done**: Phase 0 (dev worktree exercise), Phase 1 (terminology
   pass), Phase 2 (control plane + registry), Phase 3-pre (distribution
   seed — launch from `dist/`), Phase 5 (feature worktrees — validated
-  end to end; record in `04-validation.md`).
-- **Next**: Phase 6 (chat scope swap) — running on the board. After it,
-  the agreed follow-up sequence (detail in `03-future-phases.md`):
+  end to end; record in `04-validation.md`), Phase 6 (chat scope
+  swap — validated; record in `05-phase6-validation.md`).
+- **Next**: the data-location independence work is done and merged
+  (persisted/derived paths no longer assume the data dir lives in the
+  source tree); the relocation tooling (`tools/relocate_data.py` +
+  `06-data-relocation.md`) is ready and the live move is a manual user
+  step. After the relocation, the agreed follow-up sequence (detail in
+  `03-future-phases.md`, deprioritized to the end per user decision):
   prompt-consolidation cleanup (loop-prompt collapse + pipeline-tables
   drop), slim the board guidance note to mechanics, then the skills
   mechanism (board-authoring + goal-drafting as first tenants). Then
   merge-chat exploration (user-driven), Phase 7 (UI scoping). Old
   Phases 3/4 (data hierarchy + move script) were superseded by the
   distribution model, but the move mechanics themselves are now
-  delivered as tooling: `tools/relocate_data.py` +
-  `06-data-relocation.md` (the live move is a manual user step).
+  delivered as tooling.
