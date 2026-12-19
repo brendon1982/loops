@@ -19,6 +19,8 @@ writer per data dir).
 | `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
 | `05-phase6-validation.md` | Phase 6 end-to-end validation record (scope swap behavior, evidence) | When you need proof of the scope-swap behavior. |
 | `06-data-relocation.md` | Data-dir relocation procedure + `tools/relocate_data.py` (dry-run, copy-verify-remove, rollback, DR notes, validation evidence) | Before moving the data dir, or when changing anything path-derivation related. |
+| `07-phase7-validation.md` | Phase 7 end-to-end validation record (control plane launch/supervision/drift/route split) | When you need proof of the control-plane behavior. |
+| `08-board-instancing-validation.md` | `--instance` board-isolation validation record (instanced vs shared files, isolation evidence) | When you need proof of the instance data contract. |
 
 ## Summary of where things stand
 

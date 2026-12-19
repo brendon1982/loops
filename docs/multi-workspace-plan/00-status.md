@@ -75,6 +75,13 @@ live launch path until the relocation move happens.
 | **7 — Control-plane extraction** | **Done** (3 goals: `ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
 | 8 — UI scoping | Not started (depends on Phase 7, which has landed) |
 
+**`--instance` board isolation is complete** (2026-12-19, commit
+`c37f5f5`): the board catalogue carries the instance suffix like the
+chat/settings/log files, so instances sharing a data dir see disjoint
+boards; goal databases stay shared by card-id uniqueness; the default
+no-instance path is unchanged. Contract in `03-future-phases.md`,
+validation record in `08-board-instancing-validation.md`.
+
 ## Phase 5 outcome (done)
 
 All five goals landed (commits `1e348b0`, `acd9b79`, `65fc71e`,

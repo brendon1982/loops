@@ -49,7 +49,7 @@ to stick - the databases are authoritative.
 cd ralphman
 python server.py            # serves http://127.0.0.1:8000
 python server.py --port 9000
-python server.py --instance beta            # suffixed pid/log/settings/chat files
+python server.py --instance beta            # suffixed board/chat/settings files + server log
 python server.py --instance smoke --data-dir "%TEMP%\ralphman-smoke"
 ```
 
@@ -63,10 +63,13 @@ Either:
 * pass `--data-dir <temp dir>` (optionally with `--instance <name>`) so all
   runtime files land in a throwaway directory, or
 * use a throwaway instance name and delete the leftovers afterwards:
-  `data/chats-<instance>.db`, `data/chats-<instance>.log`,
-  `data/chats-<instance>.pid`, `data/loop-<instance>.pid`,
-  `data/settings-<instance>.json` and the `data/chats/chat-*.db` files
-  created for its chats.
+  `data/board-<instance>.db`, `data/chats-<instance>.db`,
+  `data/settings-<instance>.json`, `data/server-<instance>.log`, and
+  the `data/chats/chat-*.db` files created for its chats.
+  (Goal databases under `data/goals/` are deliberately NOT
+  instance-suffixed — card ids are globally unique — so delete only the
+  `goal-<card_id>.db` files its cards created. `server.lock`/
+  `server.pid` and the `.ralph/` tree are shared per data dir.)
 
 The automated test suite already redirects everything into temp dirs via
 `server.configure(root=..., data_dir=...)` and never touches `data/`.

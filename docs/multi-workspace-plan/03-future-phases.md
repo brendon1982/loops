@@ -246,6 +246,34 @@ Sequencing honored: this landed **before** the data-directory
 relocation manual step, so the relocated workspace can be registered
 into a real, separate control plane.
 
+## --instance board isolation (DONE 2026-12-19)
+
+The `--instance` flag now carries the complete per-server data
+contract, validated end to end on a scratch instance (record:
+`08-board-instancing-validation.md`):
+
+- **Instanced** (suffixed `board-<instance>.db`, `chats-<instance>.db`,
+  `settings-<instance>.json`, `server-<instance>.log`): the board
+  catalogue, the chat catalogue, settings, and the server log. Two
+  servers with different instance names sharing one data dir see
+  disjoint boards — verified by creating a card on one instance and
+  confirming a no-instance server on the same data dir cannot see it.
+- **Shared by design** (unsuffixed): goal databases
+  (`goals/goal-<card_id>.db`) — card ids are globally unique, so
+  per-card goal files cannot collide across instances. Also shared:
+  the `server.lock`/`server.pid` data-dir lock (one server per data
+  dir regardless of instance name) and the `.ralph/` export tree.
+- The default (no-instance) server keeps the unsuffixed names —
+  `board.db`, `chats.db`, `settings.json`, `server.log` — so the live
+  setup is unaffected (purely additive, no migration).
+
+This closes the earlier gap where `--instance` suffixed only the
+chat/settings/log files while the board catalogue stayed shared — a
+second instance silently saw (and could mutate) the first instance's
+board. The instance name is also the identity recorded on cards
+(`cards.instance`), so a board row can always be traced to the
+instance that created it.
+
 ## Phase 8 — UI scoping (next)
 
 Largely falls out of server-per-workspace: each server serves its own
