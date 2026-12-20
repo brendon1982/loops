@@ -93,8 +93,9 @@ button.icon-only {
   color: var(--warn);
 }
 
-/* Skills section: one row per skill (checkbox + name + origin +
-   description), spanning both grid columns like a hint. */
+/* Skills section: one row per skill (name + origin badge +
+   description + Chat/Loop enable checkboxes), spanning both grid
+   columns like a hint. */
 .skills-list {
   grid-column: 1 / -1;
   display: flex;
@@ -112,6 +113,8 @@ button.icon-only {
   display: inline-flex;
   align-items: baseline;
   gap: 0.4rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .skill-origin {

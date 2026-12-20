@@ -48,9 +48,11 @@ const api = {
   },
   settings() { return api.request("GET", "/api/settings"); },
   saveSettings(payload) { return api.request("POST", "/api/settings", payload); },
-  // Every skill resolvable for this workspace (enabled or not): the
-  // settings view lists them with per-skill enable toggles bound to the
-  // ``skills`` settings map.
+  // Every skill resolvable for this workspace: each entry carries the
+  // per-consumer effective state (``enabled_chat`` / ``enabled_loop``)
+  // so the settings view can seed both checkbox columns (Chat/Loop,
+  // the ``skills`` settings maps) from one request; ``maps`` mirrors
+  // the effective per-consumer enable maps.
   skills() { return api.request("GET", "/api/skills"); },
   listChats() { return api.request("GET", "/api/chats"); },
   createChat(title) { return api.request("POST", "/api/chats", { title }); },
