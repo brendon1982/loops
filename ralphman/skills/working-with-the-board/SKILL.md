@@ -1,12 +1,12 @@
 ---
 name: working-with-the-board
-description: How to compose, sequence, and steer board work — features, goals, depends_on chains, watches, and goal-brief quality. Load before creating or orchestrating cards.
+description: How to compose, sequence, and steer board work — features, goals, depends_on chains, watches, and goal-brief quality. Load before creating or orchestrating goals.
 ---
 
 # Working with the board
 
 The shared task board organizes work as features and their child
-goals (cards). This is the authoring playbook: how to compose a
+goals. This is the authoring playbook: how to compose a
 feature, sequence its goals, and steer running work. This skill is
 the authoritative machine-readable copy of the board playbooks; any
 human-facing doc on the same material is a reference, not the source.
@@ -15,9 +15,9 @@ human-facing doc on the same material is a reference, not the source.
 
 A goal moves through columns: backlog -> todo -> wip -> done/failed.
 You never move goals to wip or done yourself — the scheduler picks
-todo cards automatically and records the outcome. `goal_stop` is the
+todo goals automatically and records the outcome. `goal_stop` is the
 manual lever: it cancels a running goal's loop. `goal_update` only
-works on backlog cards; `goal_move` out of a column the scheduler
+works on backlog goals; `goal_move` out of a column the scheduler
 owns is refused.
 
 Every goal belongs to a feature (`feature_id` is required on
@@ -29,12 +29,12 @@ Every goal belongs to a feature (`feature_id` is required on
 When composing a feature:
 
 1. Create it in **draft** with its goals in **backlog** (the scheduler
-   only picks up todo cards).
+   only picks up todo goals).
 2. Flip the feature to **running**.
 3. Move the goals you want the scheduler to run into **todo**.
 
 If the goals are linked with `depends_on`, move them all to todo at
-once: the scheduler sequences them and skips a card until its
+once: the scheduler sequences them and skips a goal until its
 dependencies are done, so you do not promote them one at a time as
 each finishes. A feature completes on its own once all of its goals
 are done; a failed goal under a running feature flags it for
@@ -43,7 +43,7 @@ attention.
 ## Ordering: links, not prose
 
 Ordering lives in links (`depends_on` / `blocks`), not in prose. At
-the card level, the scheduler skips a card until its `depends_on`
+the goal level, the scheduler skips a goal until its `depends_on`
 links are done — this is what lets you queue a whole linked chain
 into todo at once instead of promoting each goal as its predecessor
 finishes. At the feature level, a `depends_on` link gates the whole
@@ -82,7 +82,7 @@ Use `goal_comment` to steer the loop: comments you add are sent to the
 loop by default and reach the goal's next iteration, never the
 running one.
 
-`board_search` is the FTS entry point for finding cards,
+`board_search` is the FTS entry point for finding goals,
 `board_query` for SQL-level inspection, `board_stats` for aggregates.
 
 ## Watches park the turn
@@ -97,7 +97,7 @@ poll a watched condition — the watch is the mechanism.
 A `complete` watch on a feature only fires once ALL of its goals are
 done (the coordinator's rollup auto-completes the feature). A feature
 with goals still in backlog can never complete — the scheduler only
-runs todo cards — so a 'complete' watch against it is a watch that
+runs todo goals — so a 'complete' watch against it is a watch that
 can never fire. Promote the goals first.
 
 ## Goal-brief quality
@@ -105,7 +105,7 @@ can never fire. Promote the goals first.
 When you create or refine goals for work the scheduler should pick
 up, write the goal body as a complete brief: a verifiable objective,
 the concrete files/state involved, scope boundaries, and how
-completion is proven. The loop agent sees nothing but the card. The
+completion is proven. The loop agent sees nothing but the goal. The
 `goal-drafting` skill carries the full five-part formula.
 
 ## Worktrees and merging

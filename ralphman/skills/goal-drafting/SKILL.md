@@ -1,14 +1,14 @@
 ---
 name: goal-drafting
-description: The goal-writing recipe — load before composing any feature or goal card on the board.
+description: The goal-writing recipe — load before composing any feature or goal on the board.
 ---
 
 # Goal drafting
 
 A goal body is the complete brief a fresh-context loop agent gets when
-it picks up the card. The agent has no memory of previous iterations
+it picks up the goal. The agent has no memory of previous iterations
 and no access to your conversation, so anything it needs to know must
-be in the card.
+be in the goal.
 
 ## The formula
 
@@ -28,7 +28,7 @@ the promise the loop is checked against: a run completes when it can
 demonstrate this state, and fails when it provably cannot reach it.
 
 Write it so a stranger could tell whether it was achieved without
-reading the rest of the card.
+reading the rest of the goal.
 
 > Bad: "Improve the health screen."
 > Good: "The health screen uses the full window width with a
@@ -85,7 +85,7 @@ How completion is proven:
   the change. Fence every goal.
 - **Steps that encode a diagnosis you haven't made** — if you haven't
   looked, write "diagnose first", not a fix for a guessed cause.
-- **Ephemeral identifiers** — no goal numbers, card ids, or file
+- **Ephemeral identifiers** — no goal numbers or file
   numbers in the goal text or in code the goal produces.
 - **Restating AGENTS.md** — project conventions apply automatically;
   only call out goal-specific constraints.
