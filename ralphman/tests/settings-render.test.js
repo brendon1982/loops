@@ -83,8 +83,9 @@ describe("Settings view: rendering", () => {
       "setting-code-tools-dry-run-default",
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
+      "setting-skills-dir",
     ];
-    expect(fieldIds).toHaveLength(37);
+    expect(fieldIds).toHaveLength(38);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -121,8 +122,9 @@ describe("Settings view: rendering", () => {
       "setting-code-tools-dry-run-default",
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
+      "setting-skills-dir",
     ];
-    expect(fieldIds).toHaveLength(37);
+    expect(fieldIds).toHaveLength(38);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -253,73 +255,8 @@ describe("Settings view: rendering", () => {
     expect(fetchMock.lastBody.duplicateDetectionEnabled).toBe(false);
   });
 
-  // -- skills section -------------------------------------------------
-
-  it("renders a row per skill from GET /api/skills", async () => {
-    setup();
-    await mod.refresh();
-    const rows = Array.from(el.settingSkills.children);
-    expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain("deploy-checklist");
-    expect(rows[0].textContent).toContain("workspace");
-    expect(rows[1].textContent).toContain("goal-drafting");
-    expect(rows[1].textContent).toContain("built-in");
-    // Enabled skills are plain rows; disabled ones carry the "disabled"
-    // class (visibly muted) but stay listed so they can be re-enabled.
-    expect(rows[0].hasClass("disabled")).toBe(false);
-    expect(rows[1].hasClass("disabled")).toBe(true);
-    const boxes = rows.map((row) => row.querySelector("input"));
-    expect(boxes[0].checked).toBe(true);
-    expect(boxes[1].checked).toBe(false);
-  });
-
-  it("toggling a skill checkbox persists the skills map on save", async () => {
-    setup([
-      { method: "GET", url: "/api/settings",
-        body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "GET", url: "/api/skills", body: { skills: SKILL_ENTRIES } },
-      { method: "POST", url: "/api/settings", body: (u, o) => ({ ok: true, settings: JSON.parse((o && o.body) || "{}") }) },
-    ]);
-    await mod.refresh();
-    const rows = Array.from(el.settingSkills.children);
-    // Disable the enabled skill.
-    const box = rows[0].querySelector("input");
-    box.checked = false;
-    box.dispatchEvent({ type: "change" });
-    expect(rows[0].hasClass("disabled")).toBe(true);
-    el.btnSaveSettings.click();
-    await flush();
-    const payload = fetchMock.lastBody;
-    expect(payload.skills["deploy-checklist"]).toBe(false);
-    // Absent names mean enabled: an untouched enabled skill is not
-    // forced into the map.
-    expect(payload.skills["goal-drafting"]).toBeUndefined();
-  });
-
-  it("keeps a disabled skill that is no longer resolvable across save", async () => {
-    // An entry for a skill the listing no longer knows stays rendered
-    // (disabled) and survives a save.
-    const custom = Object.assign({}, SETTINGS,
-      { skills: { "renamed-away": false } });
-    setup([
-      { method: "GET", url: "/api/settings",
-        body: { settings: custom, defaults: custom } },
-      { method: "GET", url: "/api/skills",
-        body: { skills: [{ name: "deploy-checklist",
-          description: "", origin: "workspace", enabled: true }] } },
-      { method: "POST", url: "/api/settings", body: (u, o) => ({ ok: true, settings: JSON.parse((o && o.body) || "{}") }) },
-    ]);
-    await mod.refresh();
-    const rows = Array.from(el.settingSkills.children);
-    expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toContain("deploy-checklist");
-    expect(rows[1].textContent).toContain("renamed-away");
-    expect(rows[1].hasClass("disabled")).toBe(true);
-    el.btnSaveSettings.click();
-    await flush();
-    expect(fetchMock.lastBody.skills["renamed-away"]).toBe(false);
-  });
-
+  // The skills section tests (Chat/Loop columns, per-consumer save
+  // shape) live in settings-skills.test.js.
 
   // -- save button / reset ---------------------------------------------
   it("sends chatSystemPrompt in the save payload", async () => {

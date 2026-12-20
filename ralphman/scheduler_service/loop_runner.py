@@ -126,6 +126,8 @@ def _build_loop_settings() -> _loop_settings.Settings:
         project_guidance_hint=data["projectGuidanceHint"],
         interval=float(data["interval"]),
         board_path=paths.BOARD_DB_FILE,
+        skills=data.get("skills"),
+        skills_dir=data.get("skillsDir"),
     )
 
 

@@ -243,6 +243,8 @@ def run_loop(
                 now=state.now(),
                 comments=comments,
                 worktree=worktree,
+                skills=settings.skills,
+                skills_dir=settings.skills_dir,
             )
             state.emit(iteration, "system_prompt", None, {
                 "content": system_prompt,

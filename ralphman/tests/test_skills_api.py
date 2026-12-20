@@ -165,8 +165,11 @@ class SkillsApiTest(PathsTemplateMixin, unittest.TestCase):
             self.assertEqual(resp.status, 200)
             return json.loads(resp.read().decode("utf-8"))
 
+    def _skills_response(self):
+        return self._get_json("/api/skills")
+
     def _skills_listing(self):
-        return self._get_json("/api/skills")["skills"]
+        return self._skills_response()["skills"]
 
     # -- tests -----------------------------------------------------------
 
@@ -180,37 +183,71 @@ class SkillsApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(by_name["goal-drafting"]["origin"],
                          "built-in")
         for entry in listing:
-            self.assertTrue(entry["enabled"], entry)
+            self.assertTrue(entry["enabled_chat"], entry)
             self.assertIsInstance(entry["description"], str)
 
+    def test_listing_carries_per_consumer_enabled_flags(self):
+        # Both columns reflect the consumer defaults: chat on for
+        # everything; the loop default-off for the board-orchestration
+        # skills (goal-drafting), on for the rest.
+        listing = self._skills_listing()
+        by_name = {entry["name"]: entry for entry in listing}
+        self.assertTrue(by_name["goal-drafting"]["enabled_chat"])
+        self.assertFalse(by_name["goal-drafting"]["enabled_loop"])
+        self.assertTrue(by_name["deploy-checklist"]["enabled_chat"])
+        self.assertTrue(by_name["deploy-checklist"]["enabled_loop"])
+        # Every entry carries both flags (no stale chat-only shape).
+        for entry in listing:
+            self.assertIn("enabled_chat", entry)
+            self.assertIn("enabled_loop", entry)
+
+    def test_response_carries_the_effective_per_consumer_maps(self):
+        # ``maps`` mirrors the listing: every skill name, effective
+        # per consumer, so a client never recomputes the defaults.
+        response = self._skills_response()
+        maps = response["maps"]
+        self.assertEqual(set(maps), {"chat", "loop"})
+        for entry in response["skills"]:
+            self.assertTrue(maps["chat"][entry["name"]])
+            self.assertEqual(
+                maps["loop"][entry["name"]], entry["enabled_loop"])
+
     def test_disabled_skill_is_listed_but_disabled(self):
-        self._post_settings({"skills": {"goal-drafting": False}})
+        self._post_settings({"skills": {"chat": {
+            "goal-drafting": False}}})
         listing = self._skills_listing()
         by_name = {entry["name"]: entry for entry in listing}
         self.assertIn("goal-drafting", by_name)
-        self.assertFalse(by_name["goal-drafting"]["enabled"])
-        self.assertTrue(by_name["deploy-checklist"]["enabled"])
+        self.assertFalse(by_name["goal-drafting"]["enabled_chat"])
+        self.assertTrue(by_name["deploy-checklist"]["enabled_chat"])
+        # The loop column is unaffected by a chat-only disable.
+        self.assertFalse(by_name["goal-drafting"]["enabled_loop"])
+        self.assertTrue(by_name["deploy-checklist"]["enabled_loop"])
 
     def test_skills_map_round_trips_through_settings_api(self):
         saved = self._post_settings({"skills": {
-            "goal-drafting": "false",       # string form disables
-            "gone-skill": False,            # unknown-but-safe is kept
+            "chat": {
+                "goal-drafting": "false",   # string form disables
+                "gone-skill": False,        # unknown-but-safe is kept
+            },
+            "loop": {},
         }})
         self.assertEqual(saved["settings"]["skills"], {
-            "goal-drafting": False,
-            "gone-skill": False,
+            "chat": {"goal-drafting": False, "gone-skill": False},
+            "loop": {},
         })
         # Re-read through the load path: the map survives the file.
         reloaded = self._get_json("/api/settings")["settings"]
         self.assertEqual(reloaded["skills"], {
-            "goal-drafting": False,
-            "gone-skill": False,
+            "chat": {"goal-drafting": False, "gone-skill": False},
+            "loop": {},
         })
 
     def test_unsafe_skill_name_is_rejected_with_400(self):
         request = urllib.request.Request(
             self.base + "/api/settings",
-            data=json.dumps({"skills": {"../escape": False}}).encode("utf-8"),
+            data=json.dumps({"skills": {"chat": {
+                "../escape": False}}}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST")
         with self.assertRaises(urllib.error.HTTPError) as ctx:

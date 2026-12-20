@@ -13,12 +13,7 @@ import logging
 import re
 
 from shared.constants import BLOCKED_RE, COMPLETE_RE
-from shared.context_pressure import (
-    DEFAULT_KEEP_RECENT,
-    NudgeDecision,
-    collapse_tool_results,
-    nudge_text,
-)
+from shared.context_pressure import NudgeDecision, nudge_text
 from shared.duplicates import (
     ACTION_BLOCK,
     ACTION_STOP,
@@ -34,8 +29,10 @@ from shared.prompts import progress_message, reflection_message
 from shared.token_usage import accumulate
 from tools.loop_registry_v2 import execute_tool, tool_metadata
 from tools.compact import LOOP_TOOL_NAME
+from tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME
 
 from .state import _RunState
+from .tool_seams import make_loop_compact_fn, make_read_skill_fn
 
 logger = logging.getLogger("ralphman.loop.steps")
 
@@ -220,51 +217,6 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     return {"status": "step_limit", "final": ""}
 
 
-def _make_loop_compact_fn(state: _RunState, iteration: int, step: int,
-                          messages: list[dict], nudge: NudgeDecision):
-    """Build the compact callable for one assistant turn.
-
-    The callable ``compact(summary) -> dict`` the ``compact`` tool runs
-    against this iteration's in-memory message list: it collapses older
-    tool results (keep-recent) via
-    :func:`shared.context_pressure.collapse_tool_results` and records
-    the compaction as an iteration event (the message log is the
-    diagnosability surface). ``nudge`` is reset afterwards: the
-    compaction is the pressure relief, so a later crossing may nudge
-    again. The input list is never mutated in place — the new list is
-    swapped into the caller's list so every later reference (including
-    the live ``messages`` in ``execute_calls``) sees the collapse.
-    """
-    def loop_compact_fn(summary: str) -> dict:
-        before = list(messages)
-        total = sum(1 for m in before
-                    if isinstance(m, dict) and m.get("role") == "tool")
-        if total <= DEFAULT_KEEP_RECENT:
-            return {"collapsed": 0, "stripped_chars": 0}
-        collapsed = collapse_tool_results(
-            before, summary, keep_recent=DEFAULT_KEEP_RECENT)
-        stripped_chars = sum(
-            len(m.get("content") or "") for m in before
-            if isinstance(m, dict) and m.get("role") == "tool"
-        ) - sum(
-            len(m.get("content") or "") for m in collapsed
-            if isinstance(m, dict) and m.get("role") == "tool"
-        )
-        count = total - DEFAULT_KEEP_RECENT
-        messages[:] = collapsed
-        nudge.nudged = False
-        nudge.last_percent = None
-        state.emit(iteration, "compact", step, {
-            "collapsed": count,
-            "stripped_chars": stripped_chars,
-            "summary_chars": len(summary or ""),
-            "keep_recent": DEFAULT_KEEP_RECENT,
-        })
-        return {"collapsed": count, "stripped_chars": stripped_chars}
-
-    return loop_compact_fn
-
-
 def execute_calls(state: _RunState, iteration: int, step: int,
                   messages: list[dict], calls: list[dict],
                   duplicate_states: dict[str, DuplicateState],
@@ -281,8 +233,11 @@ def execute_calls(state: _RunState, iteration: int, step: int,
     blocked_commands: list[str] = []
     stuck: dict | None = None
     loop_compact_fn = (
-        _make_loop_compact_fn(state, iteration, step, messages, nudge)
+        make_loop_compact_fn(state, iteration, step, messages, nudge)
         if nudge is not None else None)
+    # The loop's ``read_skill`` resolution seam (built once per turn;
+    # only the ``read_skill`` call receives it, like ``loop_compact_fn``).
+    read_skill_fn = make_read_skill_fn(state)
     # Whether this provider's dialect accepts images in tool results
     # (the same capability that gates the ``read_image`` slot). When
     # off, any image payload a tool produced is dropped from the
@@ -416,6 +371,10 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                         loop_compact_fn=(
                             loop_compact_fn
                             if name == LOOP_TOOL_NAME else None
+                        ),
+                        read_skill_fn=(
+                            read_skill_fn
+                            if name == READ_SKILL_TOOL_NAME else None
                         ),
                     )
                     result = outcome.result

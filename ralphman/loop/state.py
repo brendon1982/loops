@@ -65,6 +65,18 @@ class _RunState:
     #: run-invariant, while this one is fresh for every retry.
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
+    def skills_resolver_settings(self) -> dict:
+        """The resolver-shaped settings dict for skill resolution.
+
+        :mod:`shared.skills` reads the ``skills`` per-consumer enable
+        maps and the ``skillsDir`` folder out of one settings dict;
+        this projects the loop ``Settings`` fields into that shape.
+        ``None`` values are tolerated by the resolver (per-consumer
+        defaults / the default folder name apply).
+        """
+        return {"skills": self.settings.skills,
+                "skillsDir": self.settings.skills_dir}
+
     def progress_text(self, progress_path: Path) -> str | None:
         """The progress text for the system prompt.
 

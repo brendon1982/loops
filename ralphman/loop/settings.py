@@ -151,6 +151,16 @@ class Settings:
     #: directory (``<workspace>/ralphman/data/board.db``); the scheduler passes the
     #: configured value from ``ralphman/paths.py``.
     board_path: str | None = None
+    #: The raw ``skills`` settings value (the per-consumer enable maps,
+    #: ``shared/skills.py``). The loop reads it through its own ``loop``
+    #: consumer map; ``None`` keeps the resolver's defaults. The resolver
+    #: is tolerant of malformed values, so the scheduler passes the
+    #: stored value through without cleaning here.
+    skills: dict | None = None
+    #: Workspace-relative folder holding workspace skills (the
+    #: ``skillsDir`` key). ``None`` falls back to the resolver's default
+    #: (``shared.skills.WORKSPACE_DIR_NAME``).
+    skills_dir: str | None = None
 
     def __post_init__(self):
         if self.search_skip_dirs is None:

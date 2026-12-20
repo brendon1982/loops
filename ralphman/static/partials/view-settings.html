@@ -161,8 +161,11 @@
             </section>
             <section class="settings-section">
               <h3>Skills</h3>
+              <label for="setting-skills-dir">Skills folder</label>
+              <input id="setting-skills-dir" type="text" placeholder=".skills">
+              <small class="hint">Workspace-relative folder holding workspace skills (e.g. .skills — the canonical workspace-relative folder; workspace skills live there).</small>
               <div id="setting-skills" class="skills-list"></div>
-              <small class="hint">Skills the agent may read on demand; uncheck a skill to keep it out of every prompt and block its read. Saved with the rest of the settings.</small>
+              <small class="hint">Skills the agent may read on demand; the Chat and Loop checkboxes enable a skill per consumer (the loop defaults off for the board-orchestration playbooks). Unchecking both keeps a skill out of every prompt and blocks its read. Saved with the rest of the settings.</small>
             </section>
             <section class="settings-section">
               <h3>Command tool execution</h3>

@@ -1,10 +1,12 @@
 """Tests for shared/skills.py — skill resolution and the level-1 listing.
 
 Covers the resolver contract: built-in skills resolve; a workspace
-``.skills/`` skill with the same name OVERRIDES the built-in (and the
+``skillsDir`` skill with the same name OVERRIDES the built-in (and the
 listing labels the origin); unsafe names (paths, traversal, drives)
-are rejected; the ``skills`` settings enable-flag seam disables a
-name everywhere.
+are rejected; the per-consumer ``skills`` enable maps
+(``skills.chat`` / ``skills.loop``) disable a name for one consumer;
+the loop's default-disabled board-orchestration skills; and the
+legacy flat map is ignored (defaults apply).
 
 Run with:  python -m unittest shared.tests.test_skills -v
 """
@@ -68,6 +70,33 @@ class ReadSkillTextTests(unittest.TestCase):
                 self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
                 self.assertIn(name, content)
                 self.assertIn("name:", content)
+
+    def test_custom_skills_dir_wins(self):
+        _make_skill(os.path.join(self.tmp, "my-skills"),
+                    "team-style", "How this team writes cards.")
+        settings = {"skillsDir": "my-skills"}
+        content, origin = skills.read_skill_text(
+            "team-style", self.tmp, settings=settings)
+        self.assertEqual(origin, skills.ORIGIN_WORKSPACE)
+        self.assertIn("How this team writes cards.", content)
+
+    def test_missing_custom_skills_dir_degrades_to_built_ins(self):
+        # The configured folder does not exist: built-ins still resolve.
+        settings = {"skillsDir": "no-such-folder"}
+        content, origin = skills.read_skill_text(
+            "goal-drafting", self.tmp, settings=settings)
+        self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
+
+    def test_bad_skills_dir_value_falls_back_to_default(self):
+        _make_skill(os.path.join(self.tmp, skills.WORKSPACE_DIR_NAME),
+                    "team-style", "Default folder.")
+        for bad in (None, 5, "", "   ", []):
+            with self.subTest(bad=bad):
+                settings = {"skillsDir": bad}
+                content, origin = skills.read_skill_text(
+                    "team-style", self.tmp, settings=settings)
+                self.assertEqual(origin, skills.ORIGIN_WORKSPACE)
+                self.assertIn("Default folder.", content)
 
     def test_missing_name_errors_cleanly(self):
         with self.assertRaises(ValueError) as ctx:
@@ -133,13 +162,15 @@ class BuiltInBoardPlaybookTests(unittest.TestCase):
 
 
 class DisabledSettingsTests(unittest.TestCase):
+    """The per-consumer enable maps (``skills.chat`` / ``skills.loop``)."""
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(
             self.tmp, ignore_errors=True))
 
     def test_disabled_skill_not_resolvable_or_listed(self):
-        settings = {"skills": {"goal-drafting": False}}
+        settings = {"skills": {"chat": {"goal-drafting": False}}}
         with self.assertRaises(ValueError):
             skills.read_skill_text("goal-drafting", self.tmp,
                                    settings=settings)
@@ -147,23 +178,116 @@ class DisabledSettingsTests(unittest.TestCase):
         self.assertIsNotNone(listing)
         self.assertNotIn("goal-drafting", listing)
 
-    def test_string_false_and_missing_keys_are_tolerated(self):
-        settings = {"skills": {"goal-drafting": "false",
-                               "other": "true", 3: False, "also": None}}
+    def test_string_false_and_malformed_entries_are_tolerated(self):
+        # The malformed part ("other"/"also"/int key) is ignored; the
+        # malformed-but-safe "goal-drafting": "false" still disables.
+        settings = {"skills": {"chat": {"goal-drafting": "false",
+                                        "other": "true",
+                                        3: False, "also": None}}}
         with self.assertRaises(ValueError):
             skills.read_skill_text("goal-drafting", self.tmp,
-                                   settings=settings)
+                                   settings=settings,
+                                   consumer="chat")
         # "other"/"also"/int key disable nothing; built-ins still show.
         listing = skills.build_skill_listing(settings)
         self.assertIn("working-with-the-board", listing)
 
-    def test_missing_malformed_settings_disable_nothing(self):
+    def test_missing_malformed_settings_disable_nothing_for_chat(self):
         for settings in (None, {}, {"skills": None},
-                         {"skills": "nope"}, {"skills": [1, 2]}):
+                         {"skills": "nope"}, {"skills": [1, 2]},
+                         {"skills": {"chat": "nope"}},
+                         {"skills": {"chat": None}}):
             with self.subTest(settings=settings):
                 content, origin = skills.read_skill_text(
                     "goal-drafting", self.tmp, settings=settings)
                 self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
+                # Chat defaults disable nothing: the listing shows both.
+                listing = skills.build_skill_listing(
+                    settings, workspace=self.tmp)
+                self.assertIn("goal-drafting", listing)
+                self.assertIn("working-with-the-board", listing)
+
+    def test_maps_are_isolated_per_consumer(self):
+        # Chat disables goal-drafting; the loop map is unaffected —
+        # a loop-side True flips goal-drafting back on even though
+        # the chat map disabled it, and the loop default-off pair
+        # (working-with-the-board) stays off.
+        settings = {"skills": {"chat": {"goal-drafting": False},
+                               "loop": {"goal-drafting": True}}}
+        content, origin = skills.read_skill_text(
+            "goal-drafting", self.tmp, settings=settings,
+            consumer="loop")
+        self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
+        listing = skills.build_skill_listing(settings, consumer="loop")
+        self.assertIn("goal-drafting", listing)
+        self.assertNotIn("working-with-the-board", listing)
+        # Chat side: the chat map disables goal-drafting, and the
+        # loop map's True does not leak into the chat consumer.
+        chat_listing = skills.build_skill_listing(settings)
+        self.assertNotIn("goal-drafting", chat_listing)
+
+    def test_loop_disable_does_not_affect_chat(self):
+        settings = {"skills": {"loop": {"team-style": False}}}
+        _make_skill(os.path.join(self.tmp, ".skills"),
+                    "team-style", "How this team writes cards.")
+        # Chat ignores the loop map: the workspace skill resolves.
+        content, origin = skills.read_skill_text(
+            "team-style", self.tmp, settings=settings)
+        self.assertEqual(origin, skills.ORIGIN_WORKSPACE)
+        listing = skills.build_skill_listing(settings, workspace=self.tmp)
+        self.assertIn("team-style", listing)
+        # For the loop consumer, the disabled name is filtered out
+        # (and the loop-default pair stays off, so nothing lists).
+        loop_listing = skills.build_skill_listing(settings,
+                                                  workspace=self.tmp,
+                                                  consumer="loop")
+        self.assertNotIn("team-style", loop_listing or "")
+
+    def test_loop_defaults_disable_board_orchestration_skills(self):
+        # Loop consumer, no settings: everything enabled EXCEPT the
+        # board-orchestration pair.
+        listing = skills.build_skill_listing(workspace=self.tmp,
+                                             consumer="loop")
+        self.assertIsNone(listing)
+        with self.assertRaises(ValueError):
+            skills.read_skill_text("goal-drafting", self.tmp,
+                                   consumer="loop")
+        with self.assertRaises(ValueError):
+            skills.read_skill_text("working-with-the-board", self.tmp,
+                                   consumer="loop")
+
+    def test_loop_enable_overrides_the_default_disabled_set(self):
+        settings = {"skills": {"loop": {"goal-drafting": True}}}
+        content, origin = skills.read_skill_text(
+            "goal-drafting", self.tmp, settings=settings,
+            consumer="loop")
+        self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
+        listing = skills.build_skill_listing(settings, consumer="loop")
+        self.assertIn("goal-drafting", listing)
+        # The other default-off skill is still off.
+        self.assertNotIn("working-with-the-board", listing)
+
+    def test_legacy_flat_map_is_ignored_defaults_apply(self):
+        # A flat map carries no per-consumer preference: it is ignored
+        # entirely and the per-consumer defaults apply.
+        settings = {"skills": {"goal-drafting": False,
+                               "working-with-the-board": True}}
+        listing = skills.build_skill_listing(settings, workspace=self.tmp)
+        # Chat defaults: everything enabled (the flat flags are dead).
+        self.assertIn("goal-drafting", listing)
+        self.assertIn("working-with-the-board", listing)
+        # Loop defaults: the board-orchestration pair stays off.
+        loop_listing = skills.build_skill_listing(settings,
+                                                  consumer="loop")
+        self.assertIsNone(loop_listing)
+
+    def test_disabled_names_include_unknown_but_safe_entries(self):
+        # A disabled entry for a name not currently resolvable still
+        # surfaces in the disabled set (list_all_skills has nothing to
+        # attach it to, but _disabled_names keeps the intent).
+        settings = {"skills": {"chat": {"renamed-away": False}}}
+        disabled = skills._disabled_names(settings, "chat")
+        self.assertIn("renamed-away", disabled)
 
 
 class DiscoverAndListingTests(unittest.TestCase):
@@ -195,10 +319,10 @@ class DiscoverAndListingTests(unittest.TestCase):
                          listing)
 
     def test_listing_absent_when_nothing_resolves(self):
-        # A workspace without .skills/ but with disabled built-ins
-        # yields no listing block at all.
-        settings = {"skills": {"goal-drafting": False,
-                               "working-with-the-board": False}}
+        # A workspace without a skills folder but with disabled
+        # built-ins yields no listing block at all.
+        settings = {"skills": {"chat": {"goal-drafting": False,
+                                        "working-with-the-board": False}}}
         self.assertIsNone(skills.build_skill_listing(settings,
                                                      workspace=self.tmp))
 

@@ -59,15 +59,19 @@ const SETTINGS = {
   chatDuplicateStopAt: 8,
   chatImageMaxSizeMB: 10,
   loopPrompt: "You are Ralph, an autonomous coding agent.",
+  skillsDir: ".skills",
 };
 
-// The default /api/skills listing used by the test routes: one enabled
-// workspace skill and one disabled built-in.
+// The default /api/skills listing used by the test routes: one skill
+// enabled for every consumer, and one built-in that is on for chat but
+// off for the loop (the loop default-off board-orchestration skill).
+// The per-consumer ``enabled_chat`` / ``enabled_loop`` flags seed the
+// row checkboxes (see settings-skills.test.js).
 const SKILL_ENTRIES = [
   { name: "deploy-checklist", description: "Steps before a deploy.",
-    origin: "workspace", enabled: true },
+    origin: "workspace", enabled_chat: true, enabled_loop: true },
   { name: "goal-drafting", description: "How to draft a goal.",
-    origin: "built-in", enabled: false },
+    origin: "built-in", enabled_chat: true, enabled_loop: false },
 ];
 let ctx, dom, el, mod, fetchMock;
 
@@ -122,6 +126,7 @@ let ctx, dom, el, mod, fetchMock;
       settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
       settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
+      settingSkillsDir: dom.getElementById("setting-skills-dir"),
       settingSkills: dom.getElementById("setting-skills"),
       settingsMessage: dom.getElementById("settings-message"),
       btnSaveSettings: dom.getElementById("btn-save-settings"),
