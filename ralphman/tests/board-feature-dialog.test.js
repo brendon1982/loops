@@ -45,8 +45,10 @@ const fs = require("fs");
 const path = require("path");
 
 function readBoardCss() {
+  // Dialog chrome and sections live in board-dialogs.css after the
+  // board stylesheet split (board.css keeps only the board message line).
   return fs.readFileSync(
-    path.join(__dirname, "..", "static", "css", "board.css"), "utf-8");
+    path.join(__dirname, "..", "static", "css", "board-dialogs.css"), "utf-8");
 }
 
 function ruleBody(css, selector) {
