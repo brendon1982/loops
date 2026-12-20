@@ -8,7 +8,15 @@ path plumbing) live in the ``tools/core`` package docstring
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
+
+try:
+    from ralphman.events_log import get_default_log
+    from ralphman.paths import get_chat_store
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from events_log import get_default_log
+    from paths import get_chat_store
 
 from tools.board_support import get_board_store, resolve_board_path
 from tools.core.host_dispatch import _host_dispatch
@@ -19,6 +27,7 @@ from tools.core.board_dispatch import _board_dispatch_with_limits
 from tools.core.outcome import ToolOutcome
 from tools.core.registry_names import BOARD_TOOLS
 from tools.core.registry_names import FEATURE_TOOLS
+from tools.core.registry_names import SUBAGENT_TOOLS
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import edit_file
 from tools.feature_watch import feature_watch
@@ -34,9 +43,12 @@ from tools.run_command import (
 from tools.run_command import run_command
 from tools.search_file import search_file
 from tools.subagent.report import subagent_report
+from tools.subagent.spawn import spawn_subagent
 from tools.subagent.transcript import subagent_transcript
 from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 from tools.write_file import write_file
+
+logger = logging.getLogger("ralphman.tools.dispatch")
 
 
 def make_execute_tool(tools: list, *, board_tools: bool = False):
@@ -55,7 +67,8 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
     """
     registered = {spec["function"]["name"] for spec in tools}
     routable = registered | (
-        (BOARD_TOOLS | FEATURE_TOOLS) if board_tools else frozenset())
+        (BOARD_TOOLS | FEATURE_TOOLS | SUBAGENT_TOOLS)
+        if board_tools else frozenset())
 
     def execute_tool(
         name: str,
@@ -384,6 +397,30 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 command=f"{name} board={resolved_board_path}",
                 metadata={"tool": name, "board_path": resolved_board_path},
             )
+
+        # The subagent spawn tool (chat registry only): create the run
+        # and enqueue the worker job. The call parks like a watch call
+        # does (the batch executor's park decision keys on the parkable
+        # registry) — the returned string is a placeholder; the real
+        # tool result is the delivery digest appended against
+        # ``tool_call_id`` when the run settles.
+        if name == "subagent":
+            try:
+                result = spawn_subagent(
+                    get_chat_store(), get_default_log(), arguments,
+                    chat_id=chat_id, tool_call_id=tool_call_id)
+            except Exception as exc:  # noqa: BLE001 — never escape a tool
+                logger.warning("subagent spawn failed (chat %s)",
+                               chat_id, exc_info=True)
+                result = "error: %s: %s" % (type(exc).__name__, exc)
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command="subagent",
+                metadata={"tool": name, "chat_id": chat_id,
+                          "tool_call_id": tool_call_id})
 
         # Remaining board tools dispatch here once they land.
         if name in BOARD_TOOLS:

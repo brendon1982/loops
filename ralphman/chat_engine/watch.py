@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 
+from .park import SUBAGENT_TOOL_NAME, dangling_parkable_calls
 from .park import dangling_watch_calls
 
 logger = logging.getLogger("ralphman.chat_engine.watch")
@@ -55,3 +56,33 @@ def _watch_parked_payload(chat_id: str, history: list[dict]) -> dict:
                              or arguments.get("feature_id") or "?")
         payload["until"] = (arguments.get("until") or "?")
     return payload
+
+
+def _parked_events(chat_id: str, history: list[dict]) -> list[tuple]:
+    """The parked-turn events: ``(event_name, payload)`` per family.
+
+    The turn parks on the set of dangling parkable calls; the client
+    keys its waiting banner on the family. A dangling subagent call
+    fires ``subagent_parked`` (the subagent delivery answers it);
+    dangling watch calls fire ``watch_parked`` as before. A batch
+    with both fires both events. Degrades to no events on an
+    unreadable history — the park itself already happened.
+    """
+    try:
+        dangling = dangling_parkable_calls(history)
+    except Exception:  # noqa: BLE001 - metadata must never break the park
+        logger.debug("parked-turn inspection failed for chat %s",
+                     chat_id, exc_info=True)
+        return []
+    events = []
+    if any(_call_tool_name(call) == SUBAGENT_TOOL_NAME for call in dangling):
+        events.append(("subagent_parked", {"chatId": chat_id}))
+    if any(_call_tool_name(call) != SUBAGENT_TOOL_NAME
+           for call in dangling):
+        events.append(("watch_parked", _watch_parked_payload(
+            chat_id, history)))
+    return events
+
+
+def _call_tool_name(call: dict) -> str:
+    return str((call.get("function") or {}).get("name") or "")

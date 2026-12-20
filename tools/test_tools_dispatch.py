@@ -59,6 +59,7 @@ class RegistryTests(unittest.TestCase):
              "feature_update", "feature_delete", "feature_stop",
              "feature_link", "feature_watch", "chat_rename",
              "set_workspace_scope", "compact", "read_skill",
+             "subagent",
              "browser_navigate", "browser_click", "browser_type",
              "browser_press_key", "browser_evaluate",
              "browser_screenshot", "browser_release",

@@ -3,7 +3,60 @@
 from __future__ import annotations
 
 from tools.subagent.report import STATUSES, TOOL_NAME as REPORT_NAME
+from tools.subagent.spawn import TOOL_NAME as SPAWN_NAME
 from tools.subagent.transcript import ROLES as TRANSCRIPT_ROLES
+
+TOOL_SPEC_SUBAGENT = {
+    "type": "function",
+    "function": {
+        "name": SPAWN_NAME,
+        "description": (
+            "Spawn a subagent: an autonomous worker that completes "
+            "one task in its own run and reports back. This call "
+            "parks the conversation: the run starts in the "
+            "background, the conversation waits, and when the run "
+            "finishes a digest of its outcome is appended against "
+            "this call and the conversation continues. "
+            "'brief' is the COMPLETE task description you write for "
+            "the subagent, like a system prompt: goal, constraints, "
+            "relevant context from the conversation, and the "
+            "acceptance criteria. The subagent CANNOT ask questions "
+            "and sees nothing of the conversation that is not in "
+            "the brief — a guessed intent is the main failure mode, "
+            "so leave nothing implied: include file paths, commands, "
+            "and conventions it must follow. Convention: put "
+            "standing context above a '## Task' heading and the task "
+            "itself below it. The subagent files its outcome with "
+            "the subagent_report tool. Use one call per "
+            "independent task; batch several calls in one message "
+            "to run them concurrently."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "brief": {
+                    "type": "string",
+                    "description": (
+                        "The COMPLETE task brief (required): "
+                        "goal, constraints, forwarded context, "
+                        "acceptance criteria — everything the "
+                        "subagent needs, with a '## Task' heading "
+                        "marking the task itself."
+                    ),
+                },
+                "label": {
+                    "type": "string",
+                    "description": (
+                        "Short display name for the run "
+                        "(optional)."
+                    ),
+                },
+            },
+            "required": ["brief"],
+            "additionalProperties": False,
+        },
+    },
+}
 
 TOOL_SPEC_REPORT = {
     "type": "function",
@@ -116,5 +169,6 @@ TOOL_SPEC_SUBAGENT_TRANSCRIPT = {
 }
 
 #: The subagent registry's own tool specs (everything else it offers is
-#: composed from the shared groups).
+#: composed from the shared groups). The ``subagent`` spawn tool is
+#: NOT here — it is chat-only (appended by ``tools/chat_registry.py``).
 SUBAGENT_OWN_TOOL_SPECS = [TOOL_SPEC_REPORT, TOOL_SPEC_SUBAGENT_TRANSCRIPT]

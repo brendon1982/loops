@@ -27,18 +27,25 @@ parkable calls), and the watch dispatcher / queue dispatch deferral
 from __future__ import annotations
 
 #: The tool names that park the turn: a call to one of these tools
-#: registers a subscription (the watch tools today) and the turn ends
-#: with the call dangling until its delivery appends the real result.
-#: The registry the whole park seam keys on — new parkable tools join
-#: here and every consumer (park decision, delivery, cancel, deferral)
-#: follows.
-PARKABLE_TOOL_NAMES = ("goal_watch", "feature_watch")
+#: starts deferred work (a watch subscription or a subagent run) and
+#: the turn ends with the call dangling until its delivery appends
+#: the real result. The registry the whole park seam keys on — new
+#: parkable tools join here and every consumer (park decision,
+#: delivery, cancel, deferral) follows.
+PARKABLE_TOOL_NAMES = ("goal_watch", "feature_watch", "subagent")
+
+#: The subagent tool name — the registry member whose park the
+#: delivery (:mod:`ralphman.subagent.parking`) and the ``subagent_parked``
+#: event key on.
+SUBAGENT_TOOL_NAME = "subagent"
 
 #: The watch tools — the registry's current members. Kept as the
 #: watch vocabulary the dispatcher, replay inference, and cancel
 #: path use (they key on the subscription family, not on
 #: parkability generally).
-WATCH_TOOL_NAMES = PARKABLE_TOOL_NAMES
+#: Frozen so a later edit of PARKABLE_TOOL_NAMES cannot retroactively
+#: widen the watch vocabulary (watch semantics are the family key).
+WATCH_TOOL_NAMES = ("goal_watch", "feature_watch")
 
 
 def is_parkable_tool(name) -> bool:

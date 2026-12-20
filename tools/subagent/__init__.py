@@ -1,7 +1,10 @@
-"""The subagent tool pair: report and transcript.
+"""The subagent tools: spawn (chat registry) and the pair the subagent
+runs with.
 
-The subagent registry (``tools/subagent_registry.py``) offers the core
-and code tools, the browser tools, a read-only board subset, the board
+The ``subagent`` spawn tool is chat-only (dispatched from
+``tools/subagent/spawn.py`` through the chat registry); the subagent
+registry (``tools/subagent_registry.py``) offers the core and code
+tools, the browser tools, a read-only board subset, the board
 insight/query/search tools, and exactly two tools of its own:
 
 * ``subagent_report`` (``tools/subagent/report.py``) — the REQUIRED
@@ -27,8 +30,11 @@ from __future__ import annotations
 
 from tools.subagent.report import TOOL_NAME as SUBAGENT_REPORT_TOOL_NAME
 from tools.subagent.report import subagent_report
+from tools.subagent.spawn import TOOL_NAME as SUBAGENT_TOOL_NAME
+from tools.subagent.spawn import spawn_subagent
 from tools.subagent.specs import (
     SUBAGENT_OWN_TOOL_SPECS,
+    TOOL_SPEC_SUBAGENT,
     TOOL_SPEC_SUBAGENT_TRANSCRIPT,
 )
 from tools.subagent.transcript import subagent_transcript
@@ -36,7 +42,10 @@ from tools.subagent.transcript import subagent_transcript
 __all__ = [
     "SUBAGENT_OWN_TOOL_SPECS",
     "SUBAGENT_REPORT_TOOL_NAME",
+    "SUBAGENT_TOOL_NAME",
+    "TOOL_SPEC_SUBAGENT",
     "TOOL_SPEC_SUBAGENT_TRANSCRIPT",
+    "spawn_subagent",
     "subagent_report",
     "subagent_transcript",
 ]

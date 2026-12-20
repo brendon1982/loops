@@ -285,6 +285,25 @@ def _add_subagent_interruptions_column(conn):
                           "INTEGER NOT NULL DEFAULT 0")
 
 
+@migrations.migration(13, "add tool_call_id column to subagent_runs table")
+def _add_subagent_tool_call_id_column(conn):
+    # The parent chat's dangling tool-call id that parked the turn and
+    # started this run. Delivery matches each dangling subagent call_id
+    # to its run with this column, so a batch of subagent calls delivers
+    # one result per call_id instead of guessing order. Nullable — a
+    # run started outside a parked turn (none today) keeps NULL.
+    migrations.add_column(conn, "subagent_runs", "tool_call_id", "TEXT")
+
+
+@migrations.migration(14, "add label column to subagent_runs table")
+def _add_subagent_label_column(conn):
+    # The parent-supplied display name for the run (the ``subagent``
+    # tool's optional ``label`` parameter). Purely presentational:
+    # the digest header and any future listing show it. Nullable — a
+    # run created without a label keeps NULL.
+    migrations.add_column(conn, "subagent_runs", "label", "TEXT")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -295,7 +314,9 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _create_subagent_runs_table,
                                            _add_subagent_report_column,
                                            _add_subagent_error_column,
-                                           _add_subagent_interruptions_column])
+                                           _add_subagent_interruptions_column,
+                                           _add_subagent_tool_call_id_column,
+                                           _add_subagent_label_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(

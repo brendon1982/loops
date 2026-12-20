@@ -24,6 +24,10 @@ from .loop_runner import (
     _run_card_loop,
     resolve_loop_instructions,
 )
+from .subagent_service import (
+    _start_subagent_worker,
+    get_subagent_worker,
+)
 from .services import (
     _start_card_link_consumer,
     _start_chat_consumer,
@@ -66,6 +70,7 @@ __all__ = [
     "_run_card_loop",
     "_start_card_link_consumer",
     "_start_chat_consumer",
+    "_start_subagent_worker",
     "_start_watch_dispatcher",
     "_stop_current_loop",
     "_wire_coordinator_hooks",
@@ -78,6 +83,7 @@ __all__ = [
     "get_health_aggregator",
     "get_log_exporter",
     "get_scheduler",
+    "get_subagent_worker",
     "get_watch_dispatcher",
     "resolve_loop_instructions",
     "run_stuck_chat_sweep",

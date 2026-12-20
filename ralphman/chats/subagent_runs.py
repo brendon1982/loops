@@ -44,9 +44,9 @@ RUN_STATUSES = ("running", "complete", "failed", "cancelled")
 
 #: The columns every run-record SELECT lists (one constant so the
 #: projection and the row converter cannot drift).
-_RUN_COLUMNS = ("id, chat_id, brief, status, iterations, tokens_in, "
-                "tokens_out, report, error, interruptions, started, "
-                "finished")
+_RUN_COLUMNS = ("id, chat_id, brief, label, status, iterations, "
+                "tokens_in, tokens_out, report, error, interruptions, "
+                "started, finished, tool_call_id")
 
 
 def _run_from_row(row) -> dict:
@@ -55,6 +55,8 @@ def _run_from_row(row) -> dict:
         "id": row["id"],
         "chat_id": row["chat_id"],
         "brief": row["brief"],
+        "label": (row["label"]
+                  if "label" in row.keys() else None),
         "status": row["status"],
         "iterations": row["iterations"],
         "tokens_in": row["tokens_in"],
@@ -63,6 +65,10 @@ def _run_from_row(row) -> dict:
         "error": row["error"] if "error" in row.keys() else None,
         "interruptions": (row["interruptions"]
                           if "interruptions" in row.keys() else 0),
+        # Rows read through a projection without the column (or a
+        # database predating the migration) simply have no call id.
+        "tool_call_id": (row["tool_call_id"]
+                         if "tool_call_id" in row.keys() else None),
         "started": row["started"],
         "finished": row["finished"],
     }
@@ -103,12 +109,18 @@ class SubagentRunOperations:
     # -- run records (catalogue) --------------------------------------------
 
     def create_subagent_run(self, chat_id: str, brief: str,
-                            run_id: str = None) -> dict:
+                            run_id: str = None,
+                            tool_call_id: str = None,
+                            label: str = None) -> dict:
         """Create a run record for a chat. Returns the stored run.
 
         The run starts in ``running`` status with zero tallies; the
         brief (the system-prompt text handed to the subagent) is
         stored verbatim. ``run_id`` defaults to a fresh uuid4 hex.
+        ``tool_call_id`` is the parent chat's dangling tool-call id
+        that parked the turn and started this run (delivery matches
+        results to calls with it); ``None`` leaves it unset.
+        ``label`` is the parent-supplied display name (optional).
         Raises :class:`ChatNotFoundError` for an unknown chat (same
         convention as every other store method).
         """
@@ -119,10 +131,10 @@ class SubagentRunOperations:
         with self._catalogue() as conn:
             conn.execute(
                 "INSERT INTO subagent_runs "
-                "(id, chat_id, brief, status, iterations, tokens_in, "
-                "tokens_out, started, finished) "
-                "VALUES (?, ?, ?, 'running', 0, 0, 0, ?, NULL)",
-                (run_id, chat_id, brief or "", now),
+                "(id, chat_id, brief, label, status, iterations, "
+                "tokens_in, tokens_out, started, finished, tool_call_id) "
+                "VALUES (?, ?, ?, ?, 'running', 0, 0, 0, ?, NULL, ?)",
+                (run_id, chat_id, brief or "", label, now, tool_call_id),
             )
             row = conn.execute(
                 "SELECT %s FROM subagent_runs WHERE id = ?" % _RUN_COLUMNS,

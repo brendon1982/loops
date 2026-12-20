@@ -13,6 +13,7 @@ import paths
 from .services import (
     _start_card_link_consumer,
     _start_chat_consumer,
+    _start_subagent_worker,
     _start_watch_dispatcher,
     get_coordinator,
     get_scheduler,
@@ -132,6 +133,10 @@ def system_start() -> tuple[bool, str]:
     # The card-link consumer's thread runs whenever the system runs
     # — the chat-card link is a durable queued write with retry.
     _start_card_link_consumer()
+    # The subagent worker's thread runs whenever the system runs —
+    # a queued subagent brief is durable work with the parked-batch
+    # delivery hook firing after every job.
+    _start_subagent_worker()
     import board_api
     board_api._publish_board("scheduler_status", scheduler_status())
     return True, " ".join(messages)
@@ -168,6 +173,12 @@ def system_stop() -> tuple[bool, str]:
     if card_link_consumer is not None and card_link_consumer.is_running:
         card_link_consumer.stop()
         messages.append("Card-link consumer stopped.")
+    # The subagent worker is stopped with the system: stopping it
+    # ends its in-flight brief (the worker cancels the run on stop).
+    subagent_worker = paths.subagent_worker
+    if subagent_worker is not None and subagent_worker.is_running:
+        subagent_worker.stop()
+        messages.append("Subagent worker stopped.")
     # The dispatcher's sweep backstop lives in the
     # coordinator's housekeeping loop, so stopping the coordinator
     # stops the sweep too; the consumer thread is left running (it is

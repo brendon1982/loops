@@ -98,7 +98,12 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         for module_name in ("events_log", "ralphman.events_log"):
             module = sys.modules.get(module_name)
             if module is not None and hasattr(module, "set_default_log"):
-                self._orig_logs[module_name] = module._default_log
+                # The ``_default_log`` global lives in the package's
+                # ``default`` submodule, not the ``__init__`` facade
+                # (which re-exports the setter only).
+                submodule = sys.modules.get(module_name + ".default")
+                self._orig_logs[module_name] = getattr(
+                    submodule, "_default_log", None)
                 module.set_default_log(None)
         self.seen = []  # user_text of every engine turn, in order
         self.seen_attachments = []  # user_attachments of each engine turn

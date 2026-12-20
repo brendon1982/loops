@@ -44,6 +44,7 @@ from tools.core import READ_IMAGE_TOOL_SPEC
 from tools.feature_link import FEATURE_LINK_TOOL_SPECS
 from tools.feature_tools import FEATURE_TOOL_SPECS
 from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
+from tools.subagent.specs import TOOL_SPEC_SUBAGENT
 
 def _base_specs() -> list:
     """The chat tool specs that do not depend on provider capabilities.
@@ -60,7 +61,7 @@ def _base_specs() -> list:
             + list(FEATURE_LINK_TOOL_SPECS)
             + list(FEATURE_WATCH_TOOL_SPECS)
             + [CHAT_RENAME_SPEC, CHAT_SCOPE_SPEC, COMPACT_SPEC,
-               READ_SKILL_SPEC]
+               READ_SKILL_SPEC, TOOL_SPEC_SUBAGENT]
             + list(BROWSER_TOOL_SPECS))
 
 

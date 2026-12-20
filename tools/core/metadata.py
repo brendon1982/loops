@@ -142,6 +142,10 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["name"] = skill
             metadata["label"] = (f'read_skill "{skill}"') if skill \
                 else "read_skill"
+        elif name == "subagent" and name in registered:
+            label = str(arguments.get("label") or "").strip()
+            metadata["label"] = (
+                f'subagent "{label}"' if label else "subagent spawn")
         elif name == "subagent_report" and name in registered:
             status = str(arguments.get("status") or "").strip()
             metadata["status"] = status or None

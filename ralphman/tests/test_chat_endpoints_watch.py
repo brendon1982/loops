@@ -45,6 +45,31 @@ import paths  # noqa: E402,F401
 from board import BoardStore  # noqa: E402
 from tools import watch_support  # noqa: E402
 
+try:
+    from ralphman.subagent.cancellation import (
+        cancellation as production_cancellation)
+except ImportError:  # ralphman/ itself on sys.path (server layout)
+    from subagent.cancellation import (  # type: ignore
+        cancellation as production_cancellation)
+
+
+def _subagent_call(call_id, brief="Do the thing."):
+    """One parked ``subagent`` tool call (the engine's parking shape)."""
+    return {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": "subagent",
+                     "arguments": json.dumps({"brief": brief})},
+    }
+
+
+def _park_subagent_call(store, chat_id, call_id, brief="Do the thing."):
+    """Persist a dangling subagent call AND its running run record."""
+    run = store.create_subagent_run(chat_id, brief, tool_call_id=call_id)
+    store.add_message(chat_id, "assistant", "",
+                      tool_calls=[_subagent_call(call_id, brief)])
+    return run
+
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
@@ -144,6 +169,117 @@ class ChatWatchEndpointsTest(ChatEndpointsTest):
         self.assertFalse(turn_manager.is_stop_set(chat_id))
         self.assertFalse(body["watchPending"])
         self.assertFalse(body["stopFlagged"])
+
+    def test_cancel_watch_terminates_subagent_runs_and_appends_results(self):
+        # The parked chat called two subagents; Stop must terminate
+        # BOTH runs (per-run cancel event through the production
+        # registry + terminal status), append one synthetic result per
+        # dangling call, and clear the stop flag.
+        chat_id = self._make_chat()
+        store = paths.get_chat_store()
+        run_a = _park_subagent_call(store, chat_id, "sub_a",
+                                    brief="Audit the migrations.")
+        run_b = _park_subagent_call(store, chat_id, "sub_b",
+                                    brief="Patch the docs.")
+        turn_manager = chat_api.turn_manager_module.manager
+        turn_manager.set_stop(chat_id)
+        # The production registry is what the worker consumes; the
+        # endpoint must cancel through exactly this object.
+        observed = []
+        original_cancel = production_cancellation.cancel
+
+        def spy_cancel(run_id):
+            observed.append(run_id)
+            return original_cancel(run_id)
+
+        self.addCleanup(
+            lambda: setattr(production_cancellation, "cancel",
+                            original_cancel))
+        production_cancellation.cancel = spy_cancel
+
+        status, body = _request(
+            self.base + "/api/chats/%s/cancel-watch" % chat_id, "POST", {})
+        self.assertEqual(status, 200)
+        # Both runs got the user-initiated termination signal.
+        self.assertEqual(sorted(observed),
+                         sorted([run_a["id"], run_b["id"]]))
+        for run in (run_a, run_b):
+            event = production_cancellation.register(run["id"])
+            self.assertTrue(event.is_set())
+        # Both run records are terminal.
+        self.assertEqual(store.get_subagent_run(run_a["id"])["status"],
+                         "cancelled")
+        self.assertEqual(store.get_subagent_run(run_b["id"])["status"],
+                         "cancelled")
+        # One synthetic result per dangling call, phrased as the
+        # user-initiated termination, against the ORIGINAL call ids.
+        messages = store.list_messages(chat_id)
+        results = [m for m in messages if m["role"] == "tool"]
+        self.assertEqual(len(results), 2)
+        for message in results:
+            self.assertEqual(message["content"],
+                             "Subagent terminated by the user. "
+                             "You may continue.")
+        self.assertEqual(sorted(m.get("tool_call_id") for m in results),
+                         ["sub_a", "sub_b"])
+        # The stop flag is cleared and the chat is no longer parked.
+        self.assertFalse(turn_manager.is_stop_set(chat_id))
+        self.assertFalse(body["watchPending"])
+        self.assertFalse(body["stopFlagged"])
+
+    def test_cancel_watch_leaves_terminal_subagent_runs_alone(self):
+        # A run that already reached a terminal status needs no cancel
+        # signal (its result arrives through the normal delivery); the
+        # dangling call is still closed with a synthetic result.
+        chat_id = self._make_chat()
+        store = paths.get_chat_store()
+        run = _park_subagent_call(store, chat_id, "sub_done")
+        store.finish_subagent_run(run["id"], "complete",
+                                  report={"summary": "done"})
+        original_cancel = production_cancellation.cancel
+        cancelled_ids = []
+
+        def spy_cancel(run_id):
+            cancelled_ids.append(run_id)
+            return original_cancel(run_id)
+
+        self.addCleanup(
+            lambda: setattr(production_cancellation, "cancel",
+                            original_cancel))
+        production_cancellation.cancel = spy_cancel
+
+        status, _body = _request(
+            self.base + "/api/chats/%s/cancel-watch" % chat_id, "POST", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(cancelled_ids, [])
+        self.assertEqual(store.get_subagent_run(run["id"])["status"],
+                         "complete")
+        messages = store.list_messages(chat_id)
+        self.assertEqual(messages[-1]["role"], "tool")
+        self.assertEqual(messages[-1].get("tool_call_id"), "sub_done")
+
+    def test_cancel_watch_mixed_batch_closes_both_families(self):
+        # One dangling watch call + one dangling subagent call: both
+        # are closed (watch subscription cancelled, subagent run
+        # terminal) with one synthetic result each.
+        chat_id = self._make_chat()
+        store = paths.get_chat_store()
+        sub_id = self._subscribe(chat_id)
+        self._park_watch_call(chat_id, call_id="watch_mix")
+        run = _park_subagent_call(store, chat_id, "sub_mix")
+
+        status, body = _request(
+            self.base + "/api/chats/%s/cancel-watch" % chat_id, "POST", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(self._subscription(sub_id)["status"],
+                         watch_support.STATUS_CANCELLED)
+        self.assertEqual(store.get_subagent_run(run["id"])["status"],
+                         "cancelled")
+        messages = store.list_messages(chat_id)
+        results = [m for m in messages if m["role"] == "tool"]
+        self.assertEqual(sorted(m.get("tool_call_id") for m in results),
+                         ["sub_mix", "watch_mix"])
+        self.assertFalse(body["watchPending"])
 
     def test_cancel_watch_unknown_chat_is_404(self):
         status, body = _request(

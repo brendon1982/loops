@@ -49,6 +49,7 @@ from ralphman.chats import ChatNotFoundError
 from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
 from ralphman.threaded_service import ThreadedService
 
+from .cancellation import SubagentCancellation
 from .recovery import resume_subagent_run
 
 try:
@@ -69,6 +70,26 @@ logger = logging.getLogger("ralphman.subagent-worker")
 POLL_INTERVAL = 0.25
 
 
+class _CompositeCancelEvent(threading.Event):
+    """Read-through OR of a per-run event and the shared fallback.
+
+    ``is_set``/``isSet`` consult BOTH wrapped events (either set means
+    cancelled); the inherited ``set``/``clear``/``wait`` operate on
+    the internal flag the runner never touches (the runner only
+    observes; the registry and the worker set the WRAPPED events).
+    """
+
+    def __init__(self, run_event: threading.Event,
+                 fallback_event: threading.Event):
+        super().__init__()
+        self._sources = (run_event, fallback_event)
+
+    def is_set(self) -> bool:
+        return any(source.is_set() for source in self._sources)
+
+    isSet = is_set  # the Event API's legacy alias, same semantics
+
+
 class SubagentWorker(ThreadedService):
     """Consumes ``subagent.job`` events and runs the briefs sequentially.
 
@@ -76,14 +97,24 @@ class SubagentWorker(ThreadedService):
     transcripts); ``event_log`` the durable :class:`events_log.EventLog`
     the thread reads; ``run_fn`` the injectable execution seam for
     tests (defaults to resolving and running the run through
-    :mod:`ralphman.subagent.runner`). ``cancel_event`` is shared across
-    the jobs the worker starts (a cancel stops the in-flight run; the
-    queue keeps draining for later jobs).
+    :mod:`ralphman.subagent.runner`).
+
+    Cancellation is PER RUN (:mod:`ralphman.subagent.cancellation`):
+    ``cancel_event_factory`` maps a run id to that run's event (the
+    production registry hands out one event per run, so cancelling one
+    run never ends a later queued job); ``cancel_event`` is the shared
+    fallback event — the runner observes a composite of both (a read-
+    through :class:`threading.Event`), so a whole-worker cancel still
+    reaches every run. ``on_run_finished`` (run_id) fires after every
+    job ends (terminal status OR raise — the hook re-reads the durable
+    status) — the parked-batch delivery hook: the chat resumes once
+    the LAST run of a parked batch ends.
     """
 
     def __init__(self, store, event_log=None, run_fn=None,
                  settings=None, poll_interval: float = POLL_INTERVAL,
                  cancel_event: threading.Event | None = None,
+                 cancel_event_factory=None, on_run_finished=None,
                  health_bus=None):
         super().__init__(name="ralphman-subagent-worker",
                          poll_interval=poll_interval,
@@ -94,6 +125,8 @@ class SubagentWorker(ThreadedService):
         self._run_fn = run_fn
         self._settings = settings
         self._cancel_event = cancel_event or threading.Event()
+        self._cancel_event_factory = cancel_event_factory
+        self._on_run_finished = on_run_finished
         self._last_run_id: str | None = None
         self._last_processed_seq: int | None = None
         self._last_pass_acked = 0
@@ -158,9 +191,30 @@ class SubagentWorker(ThreadedService):
             logger.error("subagent worker: run %s raised", run_id,
                          exc_info=True)
             return FAILED
+        finally:
+            self._fire_run_finished(run_id)
         self._last_run_id = run_id
         self._last_processed_seq = row.get("seq")
         return HANDLED
+
+    def _fire_run_finished(self, run_id: str) -> None:
+        """Post-run hook: delivery callback + cancellation unregister.
+
+        A parked chat waits on its LAST run finishing, so every
+        terminal (or raising) job hands the run id to
+        ``on_run_finished`` — the callback decides whether a parked
+        batch may deliver. The run's cancel event is dropped either
+        way; a delivery-callback failure never fails the job (the run
+        already reached its terminal status durably).
+        """
+        if self._on_run_finished is not None:
+            try:
+                self._on_run_finished(run_id)
+            except Exception:  # noqa: BLE001 — hook failure is not a job
+                logger.error("subagent worker: on_run_finished hook "
+                             "raised for run %s", run_id, exc_info=True)
+        if self._cancel_event_factory is not None:
+            self._cancel_event_factory.unregister(run_id)
 
     def _execute_job(self, run: dict) -> None:
         """Resolve the run's context and run the brief (the seam).
@@ -178,7 +232,43 @@ class SubagentWorker(ThreadedService):
         run_subagent(self.store, run["id"],
                      workspace=chat.get("scoped_root"),
                      settings=self._settings,
-                     cancel_event=self._cancel_event)
+                     cancel_event=self._run_cancel_event(run["id"]))
+
+    def _run_cancel_event(self, run_id: str) -> threading.Event:
+        """The cancel event for one run: per-run event OR-ed with the
+        shared fallback (the runner observes a single event; a set
+        fallback is a whole-worker cancel).
+
+        The runner only OBSERVES the event (``cancelled()`` reads
+        ``is_set()``); the setters are the registry's and the shared
+        event's. ``_CompositeCancelEvent`` reads through both — no
+        polling threads, no lock coupling with setters that never
+        touch the composite. The composite is per-run garbage once the
+        run ends (the registry drops its event the same moment).
+        """
+        run_event = (self._cancel_event_factory.register(run_id)
+                     if self._cancel_event_factory is not None
+                     else self._cancel_event)
+        if run_event is self._cancel_event:
+            return run_event
+        return _CompositeCancelEvent(run_event, self._cancel_event)
+
+    # -- shutdown -------------------------------------------------------------
+
+    def _on_stopped(self) -> None:
+        """Signal the shared fallback event so an in-flight run ends.
+
+        ``stop()`` joins the thread with a bounded drain, but the
+        worker's loop only checks the stop event BETWEEN passes — a
+        long brief would block the whole drain. Setting the shared
+        fallback event reaches the runner's composite cancel event
+        (the runner observes it at loop and tool boundaries and kills
+        in-flight ``run_command`` subprocess trees), so stopping the
+        worker ends the in-flight run instead of waiting it out. The
+        fallback stays set for this instance; the instance is not
+        reused after stop (a fresh worker is built per store).
+        """
+        self._cancel_event.set()
 
     # -- restart recovery ----------------------------------------------------
 
@@ -201,11 +291,11 @@ class SubagentWorker(ThreadedService):
             return
         for run in runs:
             try:
-                resume_subagent_run(self.store, run["id"],
-                                    workspace=self._recovery_workspace(
-                                        run),
-                                    settings=self._settings,
-                                    cancel_event=self._cancel_event)
+                resume_subagent_run(
+                    self.store, run["id"],
+                    workspace=self._recovery_workspace(run),
+                    settings=self._settings,
+                    cancel_event=self._run_cancel_event(run["id"]))
             except Exception:  # noqa: BLE001 — one bad run, not the pass
                 logger.error("subagent worker: recovery of run %s failed",
                              run["id"], exc_info=True)

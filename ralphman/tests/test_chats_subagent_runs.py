@@ -63,6 +63,46 @@ class SubagentRunRecordTests(ChatTemplateMixin, unittest.TestCase):
         with self.assertRaises(ChatNotFoundError):
             self.store.create_subagent_run("nope", "brief")
 
+    def test_create_run_stores_tool_call_id(self):
+        """The parked call id round-trips; the default is None."""
+        chat_id = self._make_chat()
+        run = self.store.create_subagent_run(chat_id, "brief",
+                                             tool_call_id="call-9")
+        self.assertEqual(run["tool_call_id"], "call-9")
+        self.assertEqual(
+            self.store.get_subagent_run(run["id"])["tool_call_id"],
+            "call-9")
+        plain = self.store.create_subagent_run(chat_id, "brief")
+        self.assertEqual(plain["tool_call_id"], None)
+
+    def test_create_run_stores_label(self):
+        """The parent-supplied label round-trips; the default is None."""
+        chat_id = self._make_chat()
+        run = self.store.create_subagent_run(chat_id, "brief",
+                                             label="refactor bot")
+        self.assertEqual(run["label"], "refactor bot")
+        self.assertEqual(
+            self.store.get_subagent_run(run["id"])["label"],
+            "refactor bot")
+        listed = self.store.list_subagent_runs(chat_id)
+        self.assertEqual(listed[0]["label"], "refactor bot")
+        plain = self.store.create_subagent_run(chat_id, "brief")
+        self.assertIsNone(plain["label"])
+
+    def test_list_running_runs_covers_multiple_chats(self):
+        """The recovery/pending scan is cross-chat and status-scoped."""
+        chat_a = self._make_chat("A")
+        chat_b = self._make_chat("B")
+        run_a = self.store.create_subagent_run(chat_a, "a")
+        run_b = self.store.create_subagent_run(chat_b, "b")
+        done = self.store.create_subagent_run(chat_a, "done")
+        self.store.finish_subagent_run(done["id"], "complete")
+        running = self.store.list_running_subagent_runs()
+        self.assertEqual([r["id"] for r in running],
+                         [run_a["id"], run_b["id"]])
+        self.assertEqual([r["chat_id"] for r in running],
+                         [chat_a, chat_b])
+
     def test_list_runs_per_chat_oldest_start_first(self):
         chat_id = self._make_chat()
         first = self.store.create_subagent_run(chat_id, "one")

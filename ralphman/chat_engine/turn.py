@@ -58,7 +58,7 @@ from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 # ``from chat_engine.turn import _resolve_turn_workspace`` call sites
 # keep working.
 from .scope import _resolve_turn_workspace  # noqa: F401
-from .watch import _watch_parked_payload
+from .watch import _parked_events
 
 logger = logging.getLogger("ralphman.chat_engine.turn")
 
@@ -450,27 +450,28 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": outcome["reply"]}
             if outcome.get("parked"):
-                # Watch parking: the turn parked on a watch call — end
-                # it without another model call. The waiting state is
-                # detectable from the history shape (the dangling
-                # watch call); the dispatcher resumes the chat when
-                # the watch fires. ``watch_parked`` goes out on the
-                # chat's channel first so the client shows the waiting
-                # banner without a refetch. The bus may drop slow
-                # subscribers (queue overflow); a missed event is a
-                # DELIBERATELY accepted gap — the banner then returns
-                # on the next chat open / reconnect refetch, and a send
-                # attempt still gets the server's 409. Do not "fix" it
-                # with a backstop refetch without a deliberate decision.
-                # A failed publish must never break the turn: the
-                # banner is a hint (the reconnect/open refetch is the
-                # recovery path), so the park continues regardless.
-                try:
-                    emit("watch_parked", _watch_parked_payload(
-                        chat_id, history))
-                except Exception:  # noqa: BLE001 - a hint is not the turn
-                    logger.debug("watch_parked publish failed for chat %s",
-                                 chat_id, exc_info=True)
+                # Parking: the turn parked on a parkable call — end it
+                # without another model call. The waiting state is
+                # detectable from the history shape; the delivery (watch
+                # dispatcher or subagent batch delivery) resumes the
+                # chat when the wait ends. The parked events go out on
+                # the chat's channel so the client shows the waiting
+                # banner without a refetch (``subagent_parked`` /
+                # ``watch_parked``). The bus may drop slow subscribers;
+                # a missed event is a DELIBERATELY accepted gap — the
+                # banner returns on the next chat open / reconnect
+                # refetch, and a send attempt still gets the server's
+                # 409. Do not "fix" it with a backstop refetch without a
+                # deliberate decision. A failed publish must never break
+                # the turn: the reconnect/open refetch is the recovery
+                # path, so the park continues regardless.
+                for event_name, payload in _parked_events(chat_id, history):
+                    try:
+                        emit(event_name, payload)
+                    except Exception:  # noqa: BLE001 - a hint is not the turn
+                        logger.debug(
+                            "%s publish failed for chat %s",
+                            event_name, chat_id, exc_info=True)
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": "", "parked": True}
             # The second mid-turn injection boundary: the whole batch's
