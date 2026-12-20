@@ -99,7 +99,7 @@ class BuildChatMessagesSkillsListingTest(unittest.TestCase):
         self.assertNotIn("The goal-writing recipe", system)
 
     def test_listing_disabled_skills_omitted(self):
-        settings = {"skills": {"goal-drafting": False}}
+        settings = {"skills": {"chat": {"goal-drafting": False}}}
         built = chat_engine.build_chat_messages(
             [], settings=settings, tool_specs=[_BOARD_SPEC])
         # Scope to the listing section: the board note itself names

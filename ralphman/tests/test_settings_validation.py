@@ -31,24 +31,26 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings({"nonsense": 1})
         self.assertNotIn("nonsense", result)
 
-    # -- skills map (per-skill enable flags) --------------------------
+    # -- skills per-consumer enable maps ------------------------------
 
-    def test_skills_defaults_to_empty_map(self):
+    def test_skills_defaults_to_empty_per_consumer_maps(self):
         result = loop_settings.validate_settings({"maxSteps": 5})
-        self.assertEqual(result["skills"], {})
+        self.assertEqual(result["skills"], {"chat": {}, "loop": {}})
 
     def test_skills_map_round_trips_with_bool_coercion(self):
         # Resolver semantics: False (or the string "false", trimmed and
         # case-insensitive) disables; every other value coerces to True.
         result = loop_settings.validate_settings({"skills": {
-            "a-skill": False,
-            "b-skill": "false",
-            "c-skill": " false ",
-            "d-skill": True,
-            "e-skill": "true",
-            "f-skill": "FALSE",
+            "chat": {
+                "a-skill": False,
+                "b-skill": "false",
+                "c-skill": " false ",
+                "d-skill": True,
+                "e-skill": "true",
+                "f-skill": "FALSE",
+            },
         }})
-        self.assertEqual(result["skills"], {
+        self.assertEqual(result["skills"], {"chat": {
             "a-skill": False,
             "b-skill": False,
             "c-skill": False,
@@ -56,27 +58,67 @@ class ValidateSettingsTest(unittest.TestCase):
             "e-skill": True,
             # Matched case-insensitively, per the resolver's filter.
             "f-skill": False,
-        })
+        }, "loop": {}})
 
     def test_skills_keeps_unknown_but_safe_names(self):
         # A disabled entry may reference a skill that is not currently
         # resolvable (e.g. a built-in renamed in a future release);
         # validation keeps the name instead of dropping it.
         result = loop_settings.validate_settings(
-            {"skills": {"renamed-away": False}})
-        self.assertEqual(result["skills"], {"renamed-away": False})
+            {"skills": {"loop": {"renamed-away": False}}})
+        self.assertEqual(result["skills"],
+                         {"chat": {}, "loop": {"renamed-away": False}})
 
     def test_skills_rejects_unsafe_names(self):
         for name in ["../escape", "nested/name", "C:\\evil", "", " pad "]:
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings(
-                    {"skills": {name: True}})
+                    {"skills": {"chat": {name: True}}})
 
     def test_skills_rejects_non_dict_values(self):
         with self.assertRaises(ValueError):
-            loop_settings.validate_settings({"skills": ["a-skill"]})
+            loop_settings.validate_settings(
+                {"skills": {"chat": ["a-skill"]}})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"skills": {"loop": "x"}})
         with self.assertRaises(ValueError):
             loop_settings.validate_settings({"skills": "a-skill"})
+
+    def test_skills_rejects_legacy_flat_map(self):
+        # Flat name -> boolean entries carry no per-consumer
+        # preference; the resolver ignores them, so validation rejects
+        # them rather than persisting dead data.
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"skills": {"a-skill": False}})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"skills": {"chat": {}, "unknown": {}}})
+
+    # -- skillsDir (workspace skills folder) --------------------------
+
+    def test_skills_dir_defaults_to_dot_skills(self):
+        result = loop_settings.validate_settings({"maxSteps": 5})
+        self.assertEqual(result["skillsDir"], ".skills")
+
+    def test_skills_dir_keeps_custom_value(self):
+        result = loop_settings.validate_settings(
+            {"skillsDir": "my-skills"})
+        self.assertEqual(result["skillsDir"], "my-skills")
+
+    def test_skills_dir_trims_and_blank_falls_back(self):
+        result = loop_settings.validate_settings(
+            {"skillsDir": "  my-skills  "})
+        self.assertEqual(result["skillsDir"], "my-skills")
+        result = loop_settings.validate_settings({"skillsDir": "   "})
+        self.assertEqual(result["skillsDir"], ".skills")
+
+    def test_skills_dir_rejects_non_string(self):
+        for bad in (5, True, ["x"], {}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    loop_settings.validate_settings(
+                        {"skillsDir": bad})
 
     def test_model_is_trimmed(self):
         result = loop_settings.validate_settings({"model": "  gpt-x  "})

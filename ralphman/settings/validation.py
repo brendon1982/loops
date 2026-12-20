@@ -45,8 +45,8 @@ _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
 
-def _clean_skills(data, default) -> dict:
-    """Clean the ``skills`` settings key (name -> enable-flag map).
+def _clean_skills_map(raw, consumer) -> dict:
+    """Clean one per-consumer enable map (name -> enable-flag dict).
 
     Unknown names are KEPT — a disabled entry may reference a skill not
     currently resolvable (e.g. a built-in renamed in a future release)
@@ -55,12 +55,11 @@ def _clean_skills(data, default) -> dict:
     (``shared/skills.py``): ``False`` (or the string ``"false"``)
     disables, every other value enables. A non-dict value is rejected.
     """
-    skills = data.get("skills", default)
-    if not isinstance(skills, dict):
-        raise ValueError("Skills must be an object mapping names to "
-                         "booleans.")
+    if not isinstance(raw, dict):
+        raise ValueError("skills.%s must be an object mapping names to "
+                         "booleans." % consumer)
     clean = {}
-    for name, flag in skills.items():
+    for name, flag in raw.items():
         if not is_safe_skill_name(name):
             raise ValueError(
                 "Skill names must be single folder names (letters, "
@@ -70,6 +69,47 @@ def _clean_skills(data, default) -> dict:
             or (isinstance(flag, str)
                 and flag.strip().lower() == "false"))
     return clean
+
+
+def _clean_skills(data, default) -> dict:
+    """Clean the ``skills`` settings key (per-consumer enable maps).
+
+    The key holds one enable map per consumer (``chat`` and ``loop``;
+    see ``shared/skills.py``). Both default maps are always present in
+    the output (absent map -> empty dict). A legacy FLAT map (name ->
+    bool entries at the top level) is rejected: the resolver ignores
+    flat flags entirely, so persisting them would be dead data — the
+    user must re-express preferences per consumer.
+    """
+    skills = data.get("skills", default)
+    if not isinstance(skills, dict):
+        raise ValueError("Skills must be an object mapping consumers "
+                         "to name -> boolean maps.")
+    consumers = {"chat", "loop"}
+    for key in skills:
+        if not isinstance(key, str) or key not in consumers:
+            raise ValueError(
+                "Skills must map consumer names (%s) to name -> boolean "
+                "maps; legacy flat name -> boolean entries are no longer "
+                "accepted: %r." % ("/".join(sorted(consumers)), key))
+    clean = {}
+    for consumer in sorted(consumers):
+        raw = skills.get(consumer, default.get(consumer, {}))
+        clean[consumer] = _clean_skills_map(raw, consumer)
+    return clean
+
+
+def _clean_skills_dir(data, default) -> str:
+    """Clean the ``skillsDir`` settings key (a settings string).
+
+    A non-string value is rejected; a string is kept when non-blank
+    after trimming, and falls back to the default when blank (the
+    resolver must never point at an unnamed folder).
+    """
+    value = data.get("skillsDir", default)
+    if not isinstance(value, str):
+        raise ValueError("Skills folder must be a string.")
+    return value.strip() or default
 
 
 def validate_settings(data) -> dict:
@@ -155,6 +195,7 @@ def validate_settings(data) -> dict:
     result["codeToolsWorkspaceLanguages"] = ws_langs
 
     result["skills"] = _clean_skills(data, result["skills"])
+    result["skillsDir"] = _clean_skills_dir(data, result["skillsDir"])
 
     prompt_files = data.get("promptFiles", result["promptFiles"])
     if not isinstance(prompt_files, list):

@@ -57,17 +57,19 @@ def save_settings(data) -> dict:
     return paths.get_settings_store().save(data)
 
 
-def list_skills() -> list[dict]:
+def list_skills(consumer: str = "chat") -> list[dict]:
     """Every skill resolvable for this workspace, enabled or not.
 
-    Discovery mirrors the chat resolver (``shared.skills``): workspace
-    ``.skills/`` first, then built-ins. Entries carry ``enabled`` from
-    the current ``skills`` settings key so the settings UI can list
-    disabled skills (re-enableable) alongside enabled ones.
+    Discovery mirrors the chat resolver (``shared.skills``): the
+    workspace ``skillsDir`` folder first, then built-ins. Entries carry
+    ``enabled`` from the current per-consumer ``skills`` settings map
+    (``consumer``) so the settings UI can list disabled skills
+    (re-enableable) alongside enabled ones.
     """
     from shared.skills import list_all_skills
     settings = get_settings()
-    return list_all_skills(paths.ROOT_DIR, settings=settings)
+    return list_all_skills(paths.ROOT_DIR, settings=settings,
+                           consumer=consumer)
 
 
 # --------------------------------------------------------------------------

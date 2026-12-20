@@ -63,12 +63,24 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(store.load()["contextWindow"], 64000)
 
     def test_skills_map_roundtrip(self):
-        """The skills enable-flag map survives a save/load round-trip."""
+        """The per-consumer skills enable maps survive a save/load
+        round-trip."""
         store = loop_settings.SettingsStore(path=self.path)
-        saved = store.save({"skills": {"a-skill": False, "b-skill": True}})
-        self.assertEqual(saved["skills"], {"a-skill": False, "b-skill": True})
+        saved = store.save({"skills": {"chat": {"a-skill": False},
+                                       "loop": {"b-skill": True}}})
+        self.assertEqual(saved["skills"],
+                         {"chat": {"a-skill": False},
+                          "loop": {"b-skill": True}})
         self.assertEqual(store.load()["skills"],
-                         {"a-skill": False, "b-skill": True})
+                         {"chat": {"a-skill": False},
+                          "loop": {"b-skill": True}})
+
+    def test_skills_dir_roundtrip(self):
+        """skillsDir survives a save/load round-trip."""
+        store = loop_settings.SettingsStore(path=self.path)
+        saved = store.save({"skillsDir": "my-skills"})
+        self.assertEqual(saved["skillsDir"], "my-skills")
+        self.assertEqual(store.load()["skillsDir"], "my-skills")
 
     def test_compact_at_percent_roundtrip(self):
         """compactAtPercent survives a save/load round-trip."""

@@ -9,8 +9,10 @@ order:
    (``ralphman/skills/<name>/SKILL.md``), shipped via the dist build.
    Server-resolved: immune to the chat's workspace scope. Platform
    knowledge about USING RalphMan's board.
-2. **Workspace skills** — ``<workspace>/.skills/<name>/SKILL.md``,
-   workspace-relative and per-workspace. A workspace skill with the
+2. **Workspace skills** — ``<workspace>/<skillsDir>/<name>/SKILL.md``,
+   workspace-relative and per-workspace. The folder name comes from
+   the ``skillsDir`` settings key (a workspace-relative path,
+   default :data:`WORKSPACE_DIR_NAME`). A workspace skill with the
    SAME NAME as a built-in OVERRIDES it (workspace wins).
 
 Progressive disclosure: level 1 is the always-in-context listing
@@ -19,11 +21,19 @@ labelled so an override is visible); level 2 is the full ``SKILL.md``
 read on demand through the ``read_skill`` tool
 (:func:`read_skill_text`).
 
-Settings seam: the optional ``skills`` settings key maps skill names
-to enable flags (``{"<name>": false}`` disables that name everywhere —
-listing and ``read_skill``). Missing, malformed, or absent keys mean
-"all enabled"; the helpers never break a caller over a settings value.
-A future enable/disable UI can write the same key without rework.
+Settings seam — enable maps are PER CONSUMER (``"chat"`` or
+``"loop"``; the consumer argument defaults to ``"chat"`` so existing
+call sites keep working): ``settings["skills"]["chat"]`` and
+``settings["skills"]["loop"]`` each map skill names to enable flags.
+Defaults when absent: chat enables everything; the loop enables
+everything except :data:`LOOP_DEFAULT_DISABLED` (board-orchestration
+skills that are not loop work skills). A legacy FLAT map (name ->
+bool entries at the top level of the ``skills`` key) carries no
+per-consumer preference and is IGNORED entirely — the per-consumer
+defaults apply. Missing, malformed, or absent keys mean "the defaults
+for that consumer"; the helpers never break a caller over a settings
+value. A future enable/disable UI can write the same keys without
+rework.
 """
 
 from __future__ import annotations
@@ -40,8 +50,15 @@ BUILT_IN_ROOT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "ralphman", "skills")
 
-#: The workspace-relative folder holding workspace skills.
+#: The default workspace-relative folder holding workspace skills (the
+#: ``skillsDir`` settings key falls back to this when absent or bad).
 WORKSPACE_DIR_NAME = ".skills"
+
+#: Skills that are OFF for the loop consumer when its enable map does
+#: not mention them: board-orchestration playbooks, not loop work
+#: skills. Chat never disables anything by default.
+LOOP_DEFAULT_DISABLED = frozenset(
+    ("goal-drafting", "working-with-the-board"))
 
 #: Origin labels used by the level-1 listing.
 ORIGIN_BUILT_IN = "built-in"
@@ -115,23 +132,87 @@ def _skill_meta(root: str, name: str) -> dict | None:
     return {"name": name, "meta": _parse_frontmatter(text)}
 
 
-def discover_skills(workspace, settings: dict = None) -> list[dict]:
+def _consumer_enabled(settings: dict, consumer: str, name: str) -> bool:
+    """Whether ``name`` is enabled for ``consumer``.
+
+    Reads the per-consumer map (``settings["skills"][consumer]``);
+    a name absent from the map (or an unreadable map) falls back to
+    the consumer's default — chat enables everything, the loop
+    disables :data:`LOOP_DEFAULT_DISABLED`. A legacy flat map is
+    never consulted (see the module docstring).
+    """
+    raw = (settings or {}).get("skills")
+    if isinstance(raw, dict):
+        per_consumer = raw.get(consumer)
+        if isinstance(per_consumer, dict) and name in per_consumer:
+            flag = per_consumer[name]
+            return not (flag is False
+                        or (isinstance(flag, str)
+                            and flag.strip().lower() == "false"))
+    return consumer != "loop" or name not in LOOP_DEFAULT_DISABLED
+
+
+def _disabled_names(settings: dict, consumer: str = "chat") -> set:
+    """The set of skill names DISABLED for ``consumer``.
+
+    Union of the discoverable disabled names (the per-consumer map's
+    ``False`` entries — unknown-but-safe names included) and the
+    consumer's default-disabled set (empty for chat; the loop
+    board-orchestration skills). A name listed ``True`` overrides the
+    default back on. Tolerant by contract: a missing, non-dict, or
+    malformed value never raises — it just falls back to the defaults.
+    """
+    disabled: set = set()
+    if consumer == "loop":
+        disabled.update(LOOP_DEFAULT_DISABLED)
+    raw = (settings or {}).get("skills")
+    if isinstance(raw, dict):
+        per_consumer = raw.get(consumer)
+        if isinstance(per_consumer, dict):
+            for name, flag in per_consumer.items():
+                if not isinstance(name, str):
+                    continue
+                explicit_off = flag is False or (
+                    isinstance(flag, str)
+                    and flag.strip().lower() == "false")
+                if explicit_off:
+                    disabled.add(name)
+                elif name in disabled:
+                    disabled.discard(name)
+    return disabled
+
+
+def _skill_root(workspace, settings: dict = None):
+    """The workspace skill root for this turn, or ``None``.
+
+    Joins the ``skillsDir`` settings key under the workspace root; a
+    non-string or blank value falls back to :data:`WORKSPACE_DIR_NAME`
+    (the resolver must never break over a bad settings value).
+    """
+    if not workspace:
+        return None
+    folder = (settings or {}).get("skillsDir")
+    if not isinstance(folder, str) or not folder.strip():
+        folder = WORKSPACE_DIR_NAME
+    return os.path.join(str(workspace), folder.strip())
+
+
+def discover_skills(workspace, settings: dict = None,
+                    consumer: str = "chat") -> list[dict]:
     """Return the resolvable skills for ``workspace``, ordered.
 
     Workspace skills come first (they override), then built-ins that
     the workspace does not shadow. Entries with no readable
-    ``SKILL.md`` are skipped. Names disabled through the ``skills``
-    settings key are omitted entirely (level-1 listing and resolution
-    read the same filter). Each entry is
+    ``SKILL.md`` are skipped. Names disabled for ``consumer`` are
+    omitted entirely (level-1 listing and resolution read the same
+    filter). Each entry is
     ``{"name", "description", "origin"}``.
     """
-    disabled = _disabled_names(settings)
+    disabled = _disabled_names(settings, consumer)
     entries: list[dict] = []
     seen: set = set()
     for root, origin in (
-            (os.path.join(str(workspace), WORKSPACE_DIR_NAME)
-             if workspace else None,
-             ORIGIN_WORKSPACE),
+            (_skill_root(workspace, settings), ORIGIN_WORKSPACE),
             (BUILT_IN_ROOT, ORIGIN_BUILT_IN)):
         if not root or not os.path.isdir(root):
             continue
@@ -153,23 +234,23 @@ def discover_skills(workspace, settings: dict = None) -> list[dict]:
     return entries
 
 
-def list_all_skills(workspace, settings: dict = None) -> list[dict]:
+def list_all_skills(workspace, settings: dict = None,
+                    consumer: str = "chat") -> list[dict]:
     """Every skill name resolvable for ``workspace``, enabled or not.
 
     Same discovery as :func:`discover_skills` (workspace skills first,
     then non-shadowed built-ins), but WITHOUT the disabled filter:
     each entry additionally carries ``enabled`` (per
-    :func:`_disabled_names`). The settings UI uses this to keep
-    disabled skills visible (re-enableable); resolution and the level-1
-    listing keep using the filtered :func:`discover_skills`.
+    :func:`_disabled_names` for ``consumer``). The settings UI uses
+    this to keep disabled skills visible (re-enableable); resolution
+    and the level-1 listing keep using the filtered
+    :func:`discover_skills`.
     """
-    disabled = _disabled_names(settings)
+    disabled = _disabled_names(settings, consumer)
     entries: list[dict] = []
     seen: set = set()
     for root, origin in (
-            (os.path.join(str(workspace), WORKSPACE_DIR_NAME)
-             if workspace else None,
-             ORIGIN_WORKSPACE),
+            (_skill_root(workspace, settings), ORIGIN_WORKSPACE),
             (BUILT_IN_ROOT, ORIGIN_BUILT_IN)):
         if not root or not os.path.isdir(root):
             continue
@@ -192,26 +273,29 @@ def list_all_skills(workspace, settings: dict = None) -> list[dict]:
 
 
 def read_skill_text(name, workspace, settings: dict = None,
-                    max_chars: int = DEFAULT_MAX_SKILL_CHARS):
+                    max_chars: int = DEFAULT_MAX_SKILL_CHARS,
+                    consumer: str = "chat"):
     """Resolve ``name`` and return ``(content, origin)``, or raise.
 
-    Resolution order: the workspace's ``.skills/<name>/`` first, then
-    the built-in root — a workspace skill with the same name overrides
-    the built-in. ``ValueError`` for a rejected name (path traversal,
-    absolute paths, separators, blank) or a skill that does not
-    resolve / is disabled / carries no readable ``SKILL.md``.
+    Resolution order: the workspace's skills folder (``skillsDir``)
+    first, then the built-in root — a workspace skill with the same
+    name overrides the built-in. ``ValueError`` for a rejected name
+    (path traversal, absolute paths, separators, blank) or a skill
+    that does not resolve / is disabled for ``consumer`` / carries no
+    readable ``SKILL.md``.
     """
     if not is_safe_skill_name(name):
         raise ValueError(
             "invalid skill name %r: a skill name is a single folder "
             "name (letters, digits, dot, dash, underscore); paths are "
             "never accepted" % (name,))
-    if name in _disabled_names(settings):
-        raise ValueError("skill %r is disabled in settings" % (name,))
+    if not _consumer_enabled(settings, consumer, name):
+        raise ValueError("skill %r is disabled for %r in settings"
+                         % (name, consumer))
     roots = []
-    if workspace:
-        roots.append((os.path.join(str(workspace), WORKSPACE_DIR_NAME),
-                      ORIGIN_WORKSPACE))
+    workspace_root = _skill_root(workspace, settings)
+    if workspace_root:
+        roots.append((workspace_root, ORIGIN_WORKSPACE))
     roots.append((BUILT_IN_ROOT, ORIGIN_BUILT_IN))
     for root, origin in roots:
         text = _read_skill_file(os.path.join(root, name, SKILL_FILE))
@@ -223,16 +307,18 @@ def read_skill_text(name, workspace, settings: dict = None,
     raise ValueError("no skill named %r found" % (name,))
 
 
-def build_skill_listing(settings: dict = None, workspace=None) -> str | None:
+def build_skill_listing(settings: dict = None, workspace=None,
+                        consumer: str = "chat") -> str | None:
     """The level-1 listing text, or ``None`` when there is nothing to show.
 
     One line per skill — ``- <name>: <description> (<origin>)`` — under
     a two-line preamble naming the ``read_skill`` tool. Level 1 is
     deliberately cheap: name + description only, no bodies. ``None``
-    when every skill is disabled (the caller then omits the block
-    entirely) or when nothing resolves.
+    when every skill is disabled for ``consumer`` (the caller then
+    omits the block entirely) or when nothing resolves.
     """
-    entries = discover_skills(workspace, settings=settings)
+    entries = discover_skills(workspace, settings=settings,
+                              consumer=consumer)
     if not entries:
         return None
     lines = [
@@ -247,24 +333,3 @@ def build_skill_listing(settings: dict = None, workspace=None) -> str | None:
         else:
             lines.append("- %s (%s)" % (entry["name"], entry["origin"]))
     return "\n".join(lines)
-
-
-def _disabled_names(settings: dict) -> set:
-    """The set of skill names the ``skills`` settings key disables.
-
-    Tolerant by contract: a missing, non-dict, or malformed ``skills``
-    value disables nothing (all enabled). A name maps to ``False`` (or
-    the string ``"false"``) to be disabled; every other value (or a
-    missing one) leaves it enabled.
-    """
-    raw = (settings or {}).get("skills")
-    if not isinstance(raw, dict):
-        return set()
-    disabled = set()
-    for name, flag in raw.items():
-        if not isinstance(name, str):
-            continue
-        if flag is False or (isinstance(flag, str)
-                             and flag.strip().lower() == "false"):
-            disabled.add(name)
-    return disabled

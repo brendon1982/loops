@@ -4,7 +4,7 @@ Skills are folders holding ``SKILL.md`` (YAML frontmatter +
 instructions). Level 1 is the always-in-context listing injected
 ``shared.skills.build_skill_listing``; this tool is level 2 — the
 model reads the full body on demand, by NAME only. Resolution
-(workspace ``.skills/`` first, then built-ins) lives entirely in
+((``skillsDir`` folder first, then built-ins) lives entirely in
 :mod:`shared.skills`; this module is the pure tool function and spec.
 
 Name validation rejects path traversal (absolute paths, ``..``,

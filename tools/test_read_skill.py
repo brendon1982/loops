@@ -80,7 +80,7 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertIn("error", result)
 
     def test_disabled_skill_returns_error_string(self):
-        settings = {"skills": {BUILT_IN: False}}
+        settings = {"skills": {"chat": {BUILT_IN: False}}}
         result = read_skill_tool({"name": BUILT_IN}, settings=settings)
         self.assertIn("error", result)
         self.assertIn("disabled", result)

@@ -84,12 +84,12 @@ def _make_read_skill_fn(workspace, settings: dict):
     against this turn's effective workspace (the chat's scope when
     set — ``turn._resolve_turn_workspace`` already resolved it before
     the batch executor runs) plus the built-in root, through the
-    shared resolver (:mod:`shared.skills`). The dispatch branch calls
-    it so the resolution logic lives in one place; the tool factory
-    seam keeps future settings plumbing (the ``skills`` enable-flag
-    key) off the dispatch layer. Errors surface as ``error:``
-    strings (the resolver raises ``ValueError``; the dispatcher
-    converts).
+    shared resolver (:mod:`shared.skills`), against the ``chat``
+    consumer's enable map. The dispatch branch calls it so the
+    resolution logic lives in one place; the tool factory seam keeps
+    the settings plumbing (the ``skills`` per-consumer enable maps)
+    off the dispatch layer. Errors surface as ``error:`` strings (the
+    resolver raises ``ValueError``; the dispatcher converts).
     """
     from shared.skills import read_skill_text
 

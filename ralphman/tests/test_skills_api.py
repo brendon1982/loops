@@ -184,7 +184,8 @@ class SkillsApiTest(PathsTemplateMixin, unittest.TestCase):
             self.assertIsInstance(entry["description"], str)
 
     def test_disabled_skill_is_listed_but_disabled(self):
-        self._post_settings({"skills": {"goal-drafting": False}})
+        self._post_settings({"skills": {"chat": {
+            "goal-drafting": False}}})
         listing = self._skills_listing()
         by_name = {entry["name"]: entry for entry in listing}
         self.assertIn("goal-drafting", by_name)
@@ -193,24 +194,28 @@ class SkillsApiTest(PathsTemplateMixin, unittest.TestCase):
 
     def test_skills_map_round_trips_through_settings_api(self):
         saved = self._post_settings({"skills": {
-            "goal-drafting": "false",       # string form disables
-            "gone-skill": False,            # unknown-but-safe is kept
+            "chat": {
+                "goal-drafting": "false",   # string form disables
+                "gone-skill": False,        # unknown-but-safe is kept
+            },
+            "loop": {},
         }})
         self.assertEqual(saved["settings"]["skills"], {
-            "goal-drafting": False,
-            "gone-skill": False,
+            "chat": {"goal-drafting": False, "gone-skill": False},
+            "loop": {},
         })
         # Re-read through the load path: the map survives the file.
         reloaded = self._get_json("/api/settings")["settings"]
         self.assertEqual(reloaded["skills"], {
-            "goal-drafting": False,
-            "gone-skill": False,
+            "chat": {"goal-drafting": False, "gone-skill": False},
+            "loop": {},
         })
 
     def test_unsafe_skill_name_is_rejected_with_400(self):
         request = urllib.request.Request(
             self.base + "/api/settings",
-            data=json.dumps({"skills": {"../escape": False}}).encode("utf-8"),
+            data=json.dumps({"skills": {"chat": {
+                "../escape": False}}}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST")
         with self.assertRaises(urllib.error.HTTPError) as ctx:
