@@ -40,18 +40,26 @@ logger = logging.getLogger("ralphman.chat_engine.repair")
 
 #: The persisted placeholder result for a call that was announced but
 #: never executed. Wording matters to the model: it must read as a
-#: deliberate system cancellation, not a tool failure to retry.
+#: deliberate system cancellation of THAT execution, not a standing
+#: prohibition on the tool. A blanket "do not retry" made the model
+#: refuse to re-issue a genuinely-needed call later (the placeholder is
+#: bound to this call_id, but the model reads it as a rule about the
+#: tool), so the text states the fact and leaves future calls open.
 ORPHAN_CALL_RESULT = (
     "cancelled: this call was stopped by the user before it ran and "
-    "will not be executed. Do not retry it; continue from here."
+    "did not execute. This only cancelled this one call; if the user "
+    "asks for it again, you may make it normally."
 )
 
 #: The persisted placeholder result for a call that WAS running when
 #: the user stopped the turn: the tool was interrupted mid-execution
-#: (e.g. its subprocess killed), so it produced no real result.
+#: (e.g. its subprocess killed), so it produced no real result. As with
+#: ORPHAN_CALL_RESULT, the text cancels only this execution and must not
+#: read as a standing prohibition on re-issuing the call later.
 INTERRUPTED_CALL_RESULT = (
     "cancelled: this call was interrupted mid-execution by the user's "
-    "stop and produced no result. Do not retry it; continue from here."
+    "stop and produced no result. This only cancelled this one call; if "
+    "the user asks for it again, you may make it normally."
 )
 
 
