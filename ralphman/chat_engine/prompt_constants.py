@@ -58,7 +58,7 @@ COMPACT_TOOL_NOTE = (
 #: The note carries the board's PURPOSE and the skill gate, nothing
 #: else. Every other fact lives at its natural point of contact:
 #: board mechanics, composition choreography, sequencing, and steering
-#: live in the ``working-with-the-board`` skill; goal-card writing in
+#: live in the ``working-with-the-board`` skill; goal writing in
 #: ``goal-drafting``; watch pause semantics and the completion trap in
 #: the watch tools' own descriptions. The gate makes the skills
 #: mandatory before any board action, so restating their content here
@@ -68,18 +68,18 @@ BOARD_GUIDANCE_NOTE = (
     "the Ralph loop: a persistent agent loop that runs to completion "
     "on one goal, iterating across many turns with fresh context each "
     "time. Ralph loops are triggered through the shared task board: "
-    "each goal card is one Ralph loop, grouped into features. A "
-    "scheduler watches the board and runs todo cards automatically, "
-    "sequencing them by their depends_on links; you never execute "
-    "board work yourself - you decompose it into cards and supervise "
-    "the loops that pick them up. "
+    "each goal is one Ralph loop, and goals are grouped into "
+    "features. A scheduler watches the board and runs todo goals "
+    "automatically, sequencing them by their depends_on links; you "
+    "never execute board work yourself - you decompose it into goals "
+    "and features and supervise the loops that pick them up. "
     "\n"
     "\n"
     "Strict requirement: before taking ANY action on the board - "
-    "writing cards, moving or linking goals, stopping or watching a "
+    "writing goals, moving or linking goals, stopping or watching a "
     "goal, commenting - you must first load both board skills with "
-    "read_skill: 'goal-drafting' (how to write a goal card so the "
-    "loop that receives it can succeed) and 'working-with-the-board' "
+    "read_skill: 'goal-drafting' (how to write a goal so the loop "
+    "that receives it can succeed) and 'working-with-the-board' "
     "(the board's mechanics, composition, sequencing, and steering). "
     "The board's rules of ownership and turn semantics live in those "
     "skills and in the tool descriptions, not here."

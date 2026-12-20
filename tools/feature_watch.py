@@ -78,7 +78,7 @@ TOOL_SPEC_WATCH = {
             "feature auto-completes only when ALL of its goals are "
             "done: a 'complete' watch on a feature with goals still in "
             "backlog can never fire, because the scheduler only runs "
-            "todo cards — promote them first. The watch survives "
+            "todo goals — promote them first. The watch survives "
             "restarts and never blocks. If the feature is deleted "
             "before the condition is met, the watch expires silently."
         ),

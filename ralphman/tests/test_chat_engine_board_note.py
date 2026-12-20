@@ -125,9 +125,10 @@ class NoteContentTest(unittest.TestCase):
         # supervises rather than executes.
         note = chat_engine.BOARD_GUIDANCE_NOTE
         self.assertIn("Ralph loop", note)
-        self.assertIn("grouped into features", note)
+        self.assertIn("grouped into "
+                      "features", note)
         self.assertIn("scheduler", note)
-        self.assertIn("todo cards", note)
+        self.assertIn("todo goals", note)
         self.assertIn("you never execute board work yourself", note)
 
     def test_note_requires_both_skills_before_any_board_action(self):
@@ -149,6 +150,12 @@ class NoteContentTest(unittest.TestCase):
                          "predecessor FEATURE completes",
                          "shared branch", "Never poll"):
             self.assertNotIn(fragment, note)
+
+    def test_note_uses_feature_and_goal_vocabulary_only(self):
+        # The user-facing vocabulary is features and goals; "card"
+        # is internal jargon (storage tables) and must not leak into
+        # the prompt.
+        self.assertNotIn("card", chat_engine.BOARD_GUIDANCE_NOTE.lower())
 
 
 
