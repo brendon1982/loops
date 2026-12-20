@@ -19,12 +19,21 @@
 //   buildField — the shell's labelled key/value field builder, used to
 //                render the quick-add create's resolved values into
 //                the Advanced disclosure.
+// After a quick-add create the form stays open in a "created" state:
+// the disclosure shows the server-resolved values and a Done button
+// returns to the list.
 //   callbacks  — the shell functions the form drives: setMessage (the
 //                active message span) and refresh (the registry refetch
 //                after a successful save).
 
 function createWorkspacesFormModule(deps) {
   const { el, state, api, confirm: confirmFn, buildField, callbacks } = deps;
+
+  // True while the form shows a completed quick-add create (the
+  // "created" state): the disclosure holds the resolved values, the
+  // fields are inert, and the only exits (Done/Escape) skip the
+  // unsaved-changes confirmation.
+  let formCreated = false;
 
   // The sentinel mode for a fresh create; an entry id is edit mode.
   const NEW_FORM = "__new__";
@@ -101,9 +110,11 @@ function createWorkspacesFormModule(deps) {
       el.addModeSwitch.hidden = !isAdd;
       if (el.modeQuick) {
         el.modeQuick.setAttribute("aria-pressed", String(quick));
+        el.modeQuick.classList.toggle("active", quick);
       }
       if (el.modeFull) {
         el.modeFull.setAttribute("aria-pressed", String(!quick));
+        el.modeFull.classList.toggle("active", !quick);
       }
     }
     if (el.fullControls) el.fullControls.hidden = quick;
@@ -113,20 +124,36 @@ function createWorkspacesFormModule(deps) {
         ? "Workspace folder" : "Workspace directory";
     }
     // The disclosure resets on every mode change: its content only
-    // ever describes the last quick-add create, and a successful
-    // create closes the form anyway.
+    // ever describes a completed create, which is always behind us
+    // once a mode switch happens (the create's Done/exit closes the
+    // form).
     if (el.advanced) el.advanced.hidden = !quick;
     clearAdvanced();
   }
 
+  // Clear the disclosure's content and collapse it.
   function clearAdvanced() {
     if (el.advancedResolved) el.advancedResolved.textContent = "";
     if (el.advanced) el.advanced.open = false;
   }
 
+  // Leave the "created" state and return the form elements to a fresh
+  // add/edit: every field re-enabled, the save button back to Add/Save,
+  // Cancel visible. The disclosure content is cleared by the next
+  // openForm/mode change, not here.
+  function exitCreatedState() {
+    for (const field of FORM_FIELDS) {
+      if (field.el()) field.el().disabled = false;
+    }
+    el.save.disabled = false;
+    if (el.cancel) el.cancel.hidden = false;
+    formCreated = false;
+  }
+
   // Render the create response's server-resolved values (data dir,
-  // port) into the Advanced disclosure, which stays EXPANDED so the
-  // user reads them before leaving the screen.
+  // port) into the Advanced disclosure, EXPANDED: the form stays open
+  // in its "created" state so the user reads the values before
+  // leaving the screen (Done returns to the list).
   function renderResolved(entry) {
     if (!el.advancedResolved) return;
     el.advancedResolved.textContent = "";
@@ -154,6 +181,10 @@ function createWorkspacesFormModule(deps) {
 
   function openForm(mode, entry) {
     state.form = mode;
+    // A fresh form is never a completed create: reset the created-state
+    // chrome (disabled fields, Done label, hidden Cancel) before filling
+    // the fields with this mode's values.
+    exitCreatedState();
     // The form is its own screen: it replaces the list screen while
     // open, so the list neither shifts nor reflows underneath it.
     el.formView.hidden = false;
@@ -233,7 +264,11 @@ function createWorkspacesFormModule(deps) {
   ];
 
   // True while any tracked field differs from its baseline snapshot.
+  // The "created" state is never dirty: the form shows the finished
+  // create's result (its fields are disabled), and its exits go
+  // straight back to the list.
   function formIsDirty() {
+    if (formCreated) return false;
     if (state.form == null || !state.formSnapshot) return false;
     return FORM_FIELDS.some((field) =>
       field.el().value !== state.formSnapshot[field.key]);
@@ -256,7 +291,9 @@ function createWorkspacesFormModule(deps) {
 
   // Close the form, confirming first when there are unsaved changes
   // (the deps' in-app confirmation): Cancel and Escape funnel through
-  // here. A declined confirm leaves the form open.
+  // here. A declined confirm leaves the form open. The "created" state
+  // is never dirty (formIsDirty short-circuits), so its Done button
+  // closes without a confirmation.
   async function cancelForm() {
     if (formIsDirty()) {
       const ok = await confirmFn("Discard unsaved changes?\n"
@@ -287,6 +324,9 @@ function createWorkspacesFormModule(deps) {
 
   function closeForm(message) {
     state.form = null;
+    // Leaving the "created" state: the next open re-enables everything
+    // (openForm also resets, but the flag must not survive the close).
+    if (formCreated) exitCreatedState();
     el.form.hidden = true;
     // Back to the list screen; the message (e.g. the add success
     // line) belongs to the list panel's header.
@@ -363,22 +403,25 @@ function createWorkspacesFormModule(deps) {
   }
 
   async function submitForm() {
+    // In the "created" state the form is a result screen, not an
+    // input: a submit (Enter/Done) just closes it — no re-create.
+    if (formCreated) {
+      closeForm();
+      return;
+    }
     const problem = validateForm();
     if (problem) {
       callbacks.setMessage(problem, true);
       return;
     }
     const payload = collectForm();
-    // Capture the quick-add mode BEFORE the request: the success line
-    // and the resolved-values disclosure depend on it.
+    // Capture the quick-add mode BEFORE the request: the created-state
+    // and its resolved-values disclosure depend on it.
     const quick = isQuickAdd();
+    let created = null;
     try {
       if (state.form === NEW_FORM) {
-        const created = await api.createWorkspace(payload);
-        // The quick-add resolved values render into the disclosure
-        // under the form (the form then closes; the next quick add
-        // resets the disclosure).
-        if (quick) renderResolved(created);
+        created = await api.createWorkspace(payload);
       } else {
         await api.updateWorkspace(state.form, payload);
       }
@@ -387,22 +430,54 @@ function createWorkspacesFormModule(deps) {
       return;
     }
     // Capture the mode BEFORE closing: closeForm() resets state.form,
-    // so the success line (add mode only) must be decided while the
-    // mode is still known.
+    // so the success line (full add mode only) must be decided while
+    // the mode is still known.
     const isAdd = state.form === NEW_FORM;
-    closeForm();
-    await callbacks.refresh();
-    // The confirmation survives the refresh it announces: refresh()
-    // ends with setMessage("") on success, so the line is set after
-    // the refresh instead of racing it. It goes through domSetMessage
-    // directly: unlike setMessage, it must NOT force the form open —
-    // the add form was just closed by closeForm().
-    if (isAdd) {
-      domSetMessage(el.message, "Workspace \"" + payload.name +
-        "\" added." + (quick
-          ? " The server resolved the data directory and port — see Advanced."
-          : ""));
+    if (quick) {
+      // The quick-add create keeps the user on the form screen in a
+      // "created" state: the resolved data dir and port render into
+      // the expanded disclosure so they are actually readable, and
+      // Done returns to the list.
+      enterCreatedState(created);
+    } else {
+      closeForm();
     }
+    // Refresh FIRST of the confirmation line: refresh() ends with
+    // setMessage("") on success, so the line is set after the refresh
+    // instead of racing it. In the quick path the form screen is
+    // still visible, so setMessage targets the form's own message
+    // span; the full-add line goes through domSetMessage directly on
+    // the list span (the form screen just closed).
+    await callbacks.refresh();
+    if (quick) {
+      callbacks.setMessage("Workspace \"" + payload.name +
+        "\" added. The server resolved the data directory and port — "
+        + "see Advanced.");
+    } else if (isAdd) {
+      domSetMessage(el.message, "Workspace \"" + payload.name +
+        "\" added.");
+    }
+  }
+
+  // Put the form into the quick-add create's "created" state: the
+  // resolved data dir and port render into the EXPANDED Advanced
+  // disclosure (readable without any click), the fields go inert,
+  // and the save button becomes "Done" — the single action that
+  // returns to the list (the title/back affordance works too).
+  // The add-mode switch retires with the input form: it has no role
+  // on a result screen, and the next open restores it.
+  function enterCreatedState(entry) {
+    formCreated = true;
+    el.formTitle.textContent = "Workspace added";
+    el.formContext.hidden = true;
+    renderResolved(entry);
+    if (el.addModeSwitch) el.addModeSwitch.hidden = true;
+    for (const field of FORM_FIELDS) {
+      if (field.el()) field.el().disabled = true;
+    }
+    el.save.textContent = "Done";
+    el.save.disabled = false;
+    if (el.cancel) el.cancel.hidden = true;
   }
 
   return { NEW_FORM, FORM_FIELDS, suggestDataDir, suggestPort,

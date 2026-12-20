@@ -110,24 +110,39 @@
   color: var(--muted);
 }
 
-/* The add-mode switch (Quick add / Full control): a button cluster
-   under the edit-context line, add mode only. The active button gets
-   the accent treatment via aria-pressed (workspaces-form.js sets it),
-   so the pair reads as a two-state toggle rather than two actions. */
+/* The add-mode switch (Quick add / Full control): a tab row under the
+   edit-context line, add mode only, following the board dialogs'
+   tab pattern (board-dialogs.css .board-tabs). That sheet does not
+   load on the control plane, so the tab styling is replicated here
+   with the shared design tokens. workspaces-form.js toggles the
+   .active class on the selected tab. */
 .workspace-add-mode {
-  margin: -0.5rem 0 0.25rem;
+  display: flex;
+  gap: 4px;
+  margin: -0.5rem 0 0.5rem;
 }
 
-.workspace-add-mode .btn,
-.workspace-add-mode button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+.workspace-add-tab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.8rem;
 }
 
-/* The quick-add Advanced disclosure: collapsed by default, filled by
-   workspaces-form.js with the server-resolved data dir and port after
-   a successful create. The summary keeps the muted label language so
-   it reads as a secondary affordance, not a section heading. */
+.workspace-add-tab.active {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* The quick-add Advanced disclosure: collapsed by default; after a
+   successful create the form's "created" state expands it and fills
+   it with the server-resolved data dir and port (workspaces-form.js),
+   so the values are readable without any click. The summary keeps the
+   muted label language so it reads as a secondary affordance, not a
+   section heading. */
 .workspace-advanced {
   grid-column: 1 / -1;
   margin-top: 0.25rem;

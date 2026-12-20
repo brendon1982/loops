@@ -41,13 +41,14 @@
         <p id="workspace-form-context" class="workspace-form-context" hidden></p>
         <!-- Add mode only: the mode switch between Quick add (name +
              workspace folder; the server derives the data dir and
-             port) and Full control (every field). Hidden in edit
-             mode (workspaces-form.js). -->
-        <div id="workspace-add-mode-switch" class="btn-cluster workspace-add-mode" hidden>
+             port) and Full control (every field), styled as a tab row
+             (workspace.css) with the .active class on the selected
+             tab (workspaces-form.js). Hidden in edit mode. -->
+        <div id="workspace-add-mode-switch" class="workspace-add-mode" hidden>
           <button id="btn-add-mode-quick" type="button"
-                  aria-pressed="true">Quick add</button>
+                  class="workspace-add-tab active" aria-pressed="true">Quick add</button>
           <button id="btn-add-mode-full" type="button"
-                  aria-pressed="false">Full control</button>
+                  class="workspace-add-tab" aria-pressed="false">Full control</button>
         </div>
         <section class="settings-section">
           <h3>Identity</h3>
@@ -94,9 +95,11 @@
           <small class="hint-example">e.g. python server.py --data-dir C:\systems\research-data</small>
         </section>
         </div>
-        <!-- Quick add only: after a successful create, the server-resolved
-             data directory and port land here inside a collapsed
-             Advanced disclosure (workspaces-form.js renders it). -->
+        <!-- Quick add only: after a successful create, the form stays
+             open in a "created" state and the server-resolved data
+             directory and port land here inside the EXPANDED Advanced
+             disclosure (workspaces-form.js renders it); Done returns
+             to the list. -->
         <details id="workspace-advanced" class="workspace-advanced" hidden>
           <summary>Advanced</summary>
           <div id="workspace-advanced-resolved" class="workspace-advanced-resolved"></div>
