@@ -23,6 +23,7 @@ system prompt (tool usage, work loop, promise markers); does not repeat it.
      `chat_engine_helpers.py`; the per-area JS/CSS test-module splits).
   3. Move code/tests to a module where they cohesively belong —
      justification must be cohesion, not line count.
+- Fuller reference for the client-side organization and split protocol: `docs/client-side-conventions.md`.
 - Never delete tests to reduce line count; never merge a test's assertions
   into an unrelated test (hides the deletion, buries coverage in the wrong
   module). The canonical test-removal rule is in Test discipline.
