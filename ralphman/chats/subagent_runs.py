@@ -35,6 +35,7 @@ import time
 import uuid
 
 from .base import _compaction_from_row, _message_from_row
+from .subagent_projection import publish_subagent_message
 
 #: The run status vocabulary. ``running`` is the state a freshly
 #: created run starts in; the terminal states are what a finished run
@@ -324,6 +325,12 @@ class SubagentRunOperations:
         validation and durability contract as :meth:`add_message`
         (per-message commit; the catalogue ``updated`` stamp is left
         alone — a background run does not reorder the chat list).
+
+        After the commit, a best-effort ``subagent_message`` event is
+        published on the chat's own channel (the append seam of the
+        live subagents dialog: the row is the single record, the
+        event is a push hint — a failed publish never breaks the
+        append; clients reconcile on the next open or refetch).
         """
         self._ensure_open()
         if role not in ("system", "user", "assistant", "tool"):
@@ -358,7 +365,32 @@ class SubagentRunOperations:
                         ).fetchone()
                 finally:
                     self._chat_busy[chat_id] -= 1
-        return _message_from_row(row)
+        message = _message_from_row(row)
+        publish_subagent_message(self, chat_id, run_id, message)
+        return message
+
+    def list_subagent_model_seqs(self, run_id: str) -> list[int]:
+        """Seqs of the run's assistant rows, oldest first.
+
+        The projection anchor for the event-view shaping: the
+        iteration numbering depends on every assistant row before a
+        row, not just the ones in a paged read's page, so the reader
+        fetches the seq spine once per request (seq-only scan).
+        """
+        run = self._resolve_run(run_id)
+        chat_id = run["chat_id"]
+        with self._connect_chat(chat_id) as conn:
+            with self._chat_read_lock(chat_id):
+                self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
+                try:
+                    with conn:
+                        rows = conn.execute(
+                            "SELECT seq FROM messages "
+                            "WHERE subagent_run_id = ? AND role = 'assistant' "
+                            "ORDER BY seq ASC", (run_id,)).fetchall()
+                finally:
+                    self._chat_busy[chat_id] -= 1
+        return [row["seq"] for row in rows]
 
     def list_subagent_messages(self, run_id: str, after_seq: int = 0,
                                limit: int = None) -> list[dict]:

@@ -21,6 +21,9 @@ const KNOWN_EVENTS = [
   "duplicate_warning", "duplicate_blocked", "chat_updated",
   "context_usage", "compaction_recorded", "watch_parked",
   "watch_resumed", "queued", "queue_removed", "queue_drained",
+  // One projected subagent-transcript row, published at append time
+  // on the chat's own channel (the subagents dialog patches in place).
+  "subagent_message",
 ];
 
 // Event types the server publishes on the global "chats" channel:
