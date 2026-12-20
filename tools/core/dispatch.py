@@ -33,6 +33,8 @@ from tools.run_command import (
 )
 from tools.run_command import run_command
 from tools.search_file import search_file
+from tools.subagent.report import subagent_report
+from tools.subagent.transcript import subagent_transcript
 from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 from tools.write_file import write_file
 
@@ -245,6 +247,45 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 metadata={"tool": name, "path": path, "hunks": len(edits)},
             )
 
+
+        # The subagent pair is registered in the subagent registry
+        # only; a call from any other registry is already reported as
+        # unknown by the routable gate above.
+        if name == "subagent_report":
+            try:
+                result = subagent_report(arguments)
+            except Exception as exc:  # noqa: BLE001 - never escape a tool
+                result = f"error: {type(exc).__name__}: {exc}"
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command="subagent_report",
+                metadata={"tool": name, "status": arguments.get("status")},
+            )
+
+        if name == "subagent_transcript":
+            run_id = str(arguments.get("run_id", ""))
+            try:
+                result = subagent_transcript(
+                    run_id,
+                    role=arguments.get("role"),
+                    tool_name=arguments.get("tool_name"),
+                    after=arguments.get("after"),
+                    limit=arguments.get("limit"),
+                    tail=arguments.get("tail"),
+                )
+            except Exception as exc:  # noqa: BLE001 - never escape a tool
+                result = f"error: {type(exc).__name__}: {exc}"
+            return ToolOutcome(
+                result=result,
+                exit_code=None,
+                duration_s=0.0,
+                timed_out=False,
+                command=f"subagent_transcript {run_id}",
+                metadata={"tool": name, "run_id": run_id},
+            )
 
         host_outcome = _host_dispatch(
             name, arguments, workspace=workspace,

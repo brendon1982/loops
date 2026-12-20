@@ -142,6 +142,18 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
             metadata["name"] = skill
             metadata["label"] = (f'read_skill "{skill}"') if skill \
                 else "read_skill"
+        elif name == "subagent_report" and name in registered:
+            status = str(arguments.get("status") or "").strip()
+            metadata["status"] = status or None
+            metadata["label"] = (
+                f'subagent_report (status={status})' if status
+                else "subagent_report")
+        elif name == "subagent_transcript" and name in registered:
+            run_id = str(arguments.get("run_id") or "").strip()
+            metadata["run_id"] = run_id
+            metadata["label"] = (
+                f'subagent_transcript {run_id}' if run_id
+                else "subagent_transcript")
         elif name == "compact" and name in registered:
             metadata["label"] = "compact"
         elif name in BROWSER_TOOLS and name in registered:
