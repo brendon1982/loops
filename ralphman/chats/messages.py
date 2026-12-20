@@ -278,7 +278,12 @@ class MessageOperations:
                 pass
 
     def list_messages(self, chat_id: str) -> list[dict]:
-        """Return the chat's messages, oldest first."""
+        """Return the chat's messages, oldest first.
+
+        Subagent-run transcript rows (``subagent_run_id`` non-NULL) are
+        excluded: they are run-scoped records (see
+        :mod:`ralphman.chats.subagent_runs`), not chat messages.
+        """
         with self._connect_chat(chat_id) as conn:
             # The read lock keeps the timer's flush commit off this
             # connection while the SELECT runs (see _chat_read_lock).
@@ -289,7 +294,9 @@ class MessageOperations:
                         rows = conn.execute(
                             "SELECT seq, role, content, tool_calls, "
                             "tool_call_id, usage, attachments, created "
-                            "FROM messages ORDER BY seq ASC"
+                            "FROM messages "
+                            "WHERE subagent_run_id IS NULL "
+                            "ORDER BY seq ASC"
                         ).fetchall()
                 finally:
                     self._chat_busy[chat_id] -= 1
@@ -302,7 +309,13 @@ class MessageOperations:
                 self._chat_busy[chat_id] = self._chat_busy.get(chat_id, 0) + 1
                 try:
                     with conn:
-                        conn.execute("DELETE FROM messages")
+                        # Chat messages only: subagent-run transcript
+                        # rows are deleted with the run's chat row in the
+                        # catalogue, and a chat-message clear must not
+                        # wipe a live run's transcript.
+                        conn.execute(
+                            "DELETE FROM messages "
+                            "WHERE subagent_run_id IS NULL")
                 finally:
                     self._chat_busy[chat_id] -= 1
         self._touch(chat_id, time.time())

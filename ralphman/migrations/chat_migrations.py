@@ -204,20 +204,70 @@ def _add_queued_attachments_column(conn):
     migrations.add_column(conn, "queued_messages", "attachments", "TEXT")
 
 
+@migrations.migration(7, "create subagent_runs table")
+def _create_subagent_runs_table(conn):
+    # One row per subagent run, scoped to its parent chat. The table
+    # lives in the catalogue database: listing a chat's runs must not
+    # require opening the chat's own database (the stop-flags /
+    # card-links precedent — chat-scoped state that resolves before
+    # the per-chat database exists). No foreign key into ``chats``
+    # (SQLite cannot cross-statement constrain in this schema style);
+    # ``delete_chat`` removes a chat's run rows explicitly. The run's
+    # TRANSCRIPT is not here: transcript rows reuse the per-chat
+    # ``messages``/``compactions`` tables of the parent chat, scoped by
+    # the ``subagent_run_id`` column (see the per-chat migration).
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS subagent_runs (
+               id TEXT PRIMARY KEY,
+               chat_id TEXT NOT NULL,
+               brief TEXT NOT NULL DEFAULT '',
+               status TEXT NOT NULL DEFAULT 'running',
+               iterations INTEGER NOT NULL DEFAULT 0,
+               tokens_in INTEGER NOT NULL DEFAULT 0,
+               tokens_out INTEGER NOT NULL DEFAULT 0,
+               started REAL NOT NULL,
+               finished REAL
+           )"""
+    )
+
+
+@migrations.migration(8, "add subagent_run_id column to messages table")
+def _add_subagent_run_id_to_messages(conn):
+    # The run-scoping column for the parent chat's transcript tables.
+    # Nullable: NULL means "a plain chat message" (every pre-existing
+    # row and every normal ``add_message`` write), so no backfill and
+    # no behaviour change for the chat's own message list. A non-NULL
+    # value scopes the row to one subagent run's transcript (which
+    # lives in the parent chat's per-chat database — same row shape,
+    # shared seq sequence; see ``ralphman/chats/subagent_runs.py``).
+    migrations.add_column(conn, "messages", "subagent_run_id", "TEXT")
+
+
+@migrations.migration(9, "add subagent_run_id column to compactions table")
+def _add_subagent_run_id_to_compactions(conn):
+    # The same run scoping on the compactions table: a compaction of a
+    # subagent run's transcript is recorded against the run, not the
+    # chat. Nullable — NULL means "the chat's own compaction".
+    migrations.add_column(conn, "compactions", "subagent_run_id", "TEXT")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
                                            _add_position_column,
                                            _create_chat_stop_flags_table,
                                            _create_chat_card_links_table,
-                                           _add_scoped_root_column])
+                                           _add_scoped_root_column,
+                                           _create_subagent_runs_table])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
     "chat-messages", [_create_messages_table, _add_usage_column,
                       _create_compactions_table, _add_attachments_column,
                       _create_queued_messages_table,
-                      _add_queued_attachments_column])
+                      _add_queued_attachments_column,
+                      _add_subagent_run_id_to_messages,
+                      _add_subagent_run_id_to_compactions])
 
 migrations.register(CHATS_SCHEMA)
 migrations.register(CHAT_MESSAGES_SCHEMA)

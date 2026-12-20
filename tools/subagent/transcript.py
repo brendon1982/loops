@@ -30,10 +30,52 @@ from tools.board_insight.support import (
 from tools.feature_tools import _fmt_time
 
 #: The store seam: ``run_transcripts(run_id) -> iterable of row
-#: mappings``. ``None`` means no persistence is wired yet; the tool
-#: reports that instead of failing. The persistence layer replaces
-#: this binding (documented TODO — see module docstring).
-run_transcripts = None
+#: mappings``. ``None`` means no store binding is in effect; the tool
+#: reports that instead of failing. The default binding (installed at
+#: import) reads a run's transcript from the real
+#: :class:`~ralphman.chats.store.ChatStore` through the lazily
+#: configured paths module; tests may swap in a fake (and restore
+#: ``_DEFAULT_RUN_TRANSCRIPTS``). Rows are projected from the stored
+#: message rows at read time — messages are the single record (there
+#: is deliberately no events mirror table). The tool's ``name`` filter
+#: matches a tool row's tool-call name from its ``tool_calls`` JSON.
+def _default_run_transcripts(run_id):
+    """Project one run's stored transcript rows for the seam.
+
+    An unconfigured ``paths`` module (no chat store constructed) has no
+    reachable persistence: report it the same way the ``None`` binding
+    does rather than building a store over default (real-data) paths.
+    """
+    try:
+        from ralphman import paths
+    except ImportError:
+        # Running without the ralphman package on sys.path (the tools
+        # suites import this module standalone): no store is reachable.
+        return None
+    store = paths.chat_store
+    if store is None:
+        # Unconfigured paths module: never construct a store here (that
+        # would open the default data directory as a side effect).
+        return None
+    rows = []
+    for message in store.list_subagent_messages(run_id):
+        row = {"seq": message["seq"], "role": message["role"],
+               "content": message["content"],
+               "created": message["created"]}
+        if message["role"] == "tool" and message.get("tool_calls"):
+            calls = message["tool_calls"]
+            if isinstance(calls, list) and calls:
+                first = calls[0]
+                if isinstance(first, dict) and first.get("name"):
+                    row["name"] = first["name"]
+        rows.append(row)
+    return rows
+
+
+#: The default binding, kept so tests can restore it after swapping.
+_DEFAULT_RUN_TRANSCRIPTS = _default_run_transcripts
+
+run_transcripts = _DEFAULT_RUN_TRANSCRIPTS
 
 #: The role vocabulary the transcript filters accept.
 ROLES = ("user", "assistant", "tool")
@@ -70,11 +112,21 @@ def subagent_transcript(run_id: str, role: str = None,
     if tail and after is not None:
         return "error: tail cannot be combined with after"
     if run_transcripts is None:
+        # No store binding in effect (a test swapped the seam to None):
+        # report it instead of calling through a non-callable.
         return ("error: no transcript store is wired for run %s"
                 % run_id)
-
     try:
-        rows = list(run_transcripts(run_id))
+        result = run_transcripts(run_id)
+    except Exception as exc:  # noqa: BLE001 - degrade to a tool result
+        return "error: %s: %s" % (type(exc).__name__, exc)
+    if result is None:
+        # The default binding reports an unreachable store this way
+        # (unconfigured paths module) — same message as no binding.
+        return ("error: no transcript store is wired for run %s"
+                % run_id)
+    try:
+        rows = list(result)
     except Exception as exc:  # noqa: BLE001 - degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
 

@@ -35,12 +35,14 @@ from .compactions import CompactionOperations
 from .messages import MessageOperations
 from .queued import QueuedMessageOperations
 from .stop_flags import StopFlagOperations
+from .subagent_runs import SubagentRunOperations
 from .workspace_scope import WorkspaceScopeOperations
 
 
 class ChatStore(MessageOperations, CompactionOperations,
                 StopFlagOperations, QueuedMessageOperations,
-                CardLinkOperations, WorkspaceScopeOperations):
+                CardLinkOperations, WorkspaceScopeOperations,
+                SubagentRunOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract
@@ -61,19 +63,11 @@ class ChatStore(MessageOperations, CompactionOperations,
         self.journal_mode = journal_mode
         os.makedirs(os.path.dirname(self.catalogue_path), exist_ok=True)
         os.makedirs(self.directory, exist_ok=True)
-        # Cached per-chat connections, keyed by chat id. They are closed on
-        # delete_chat so the chat's database file is never left locked.
-        # Connections are opened with check_same_thread=False so they can be
-        # closed from whichever thread handles a delete request (on Windows
-        # an open handle from another thread would keep the file locked).
+        # Cached per-chat and catalogue connections, keyed by id / single
+        # handle; both closed in close() (per-chat ones also on
+        # delete_chat). check_same_thread=False on both: the HTTP server
+        # thread may use or close connections opened by the main thread.
         self._chat_connections: dict[str, sqlite3.Connection] = {}
-        # Cached catalogue connection. Opening a SQLite connection and
-        # committing costs ~9ms on this platform, which dominated message
-        # writes (every add_message touches the catalogue). The connection
-        # is cached like the per-chat ones and closed in close().
-        # check_same_thread=False matches the per-chat connections: the
-        # HTTP server thread may close or use the catalogue connection
-        # opened by the main thread during delete_chat.
         self._catalogue_connection: sqlite3.Connection | None = None
         # Writes are buffered on the cached connections and flushed every
         # _COMMIT_EVERY writes, after at most _FLUSH_INTERVAL seconds of
@@ -85,33 +79,20 @@ class ChatStore(MessageOperations, CompactionOperations,
         # Guards _pending_writes and the flush path so the timer thread
         # never races with add_message/_touch on the shared connections.
         self._write_lock = threading.Lock()
-        # Guards every statement on the shared catalogue connection
-        # (reads, _touch's UPDATE, commits, rollbacks). sqlite3
-        # connections are not safe for concurrent use across threads:
-        # a commit while another thread has a statement in progress
-        # fails with "cannot commit transaction - SQL statements in
-        # progress" or "bad parameter or other API misuse". Held only
-        # for the short catalogue statements, never across a chat
-        # connection's work. Lock order: _write_lock ->
+        # Serialise every statement on the shared catalogue connection
+        # and every use of a chat's cached connection with the timer's
+        # flush commit: sqlite3 connections are not safe for concurrent
+        # use across threads (a commit while another thread has a
+        # statement in progress fails with "cannot commit transaction -
+        # SQL statements in progress" or "bad parameter or other API
+        # misuse"). Locks are held only for the short statements, never
+        # across another connection's work. Lock order: _write_lock ->
         # _catalogue_write_lock -> _chat_lock -> _chat_conn_lock.
         self._catalogue_lock = threading.Lock()
-        # Serialises every use of the cached catalogue connection with
-        # the timer's commit. sqlite3 connections are not safe for
-        # concurrent use across threads: a commit while another thread
-        # has a statement in progress fails with "cannot commit
-        # transaction - SQL statements in progress" or "bad parameter or
-        # other API misuse". The lock is held only for the short
-        # catalogue statements (the _touch UPDATE, the flush commit),
-        # never across the per-message commit in add_message.
         self._catalogue_write_lock = threading.Lock()
-        # Per-chat locks, created lazily by _chat_lock(). They serialise
-        # every use of a chat's cached connection with the timer's flush
-        # commit: sqlite3 connections are not safe for concurrent use
-        # across threads (a commit while another thread has a statement
-        # in progress fails with "cannot commit transaction - SQL
-        # statements in progress" or "bad parameter or other API
-        # misuse"). Per-chat (not one global lock) so parallel writers
-        # to distinct chats stay fully concurrent.
+        # Per-chat locks, created lazily by _chat_lock(): per-chat (not
+        # one global lock) so parallel writers to distinct chats stay
+        # fully concurrent.
         self._chat_locks: dict[str, threading.Lock] = {}
         # Per-chat write counters, incremented under the chat's lock by
         # add_message and reset by the timer's flush commit. The timer
@@ -119,33 +100,19 @@ class ChatStore(MessageOperations, CompactionOperations,
         # pending, so an idle chat is never touched mid-statement (the
         # catalogue lock covers the shared catalogue connection).
         self._chat_pending: dict[str, int] = {}
-        # Per-chat read locks, created lazily by _chat_read_lock().
-        # Readers (list_messages, clear_messages) take them so the
+        # Per-chat read locks, created lazily by _chat_read_lock():
+        # readers (list_messages, clear_messages) take them so the
         # timer's flush commit never runs while a read statement is in
-        # progress on the same connection (sqlite3 raises "cannot
-        # commit transaction - SQL statements in progress" otherwise).
-        # Writers use _chat_lock() instead: a reader holding the read
-        # lock excludes the timer, and a writer holding the write lock
-        # excludes both readers and the timer.
+        # progress. Writers use _chat_lock() instead.
         self._chat_read_locks: dict[str, threading.Lock] = {}
-        # Guards the _chat_connections dict itself: _connect_chat may
-        # create a connection while the timer's flush iterates the dict,
-        # and delete_chat/close pop entries. Held only for the dict
-        # lookup/insert (never across statements), and always taken
-        # *inside* the per-chat locks so the lock order stays
-        # _write_lock -> _catalogue_write_lock -> _chat_lock ->
-        # _chat_conn_lock.
+        # Guards the _chat_connections dict itself (dict lookup/insert
+        # only, never across statements), always taken *inside* the
+        # per-chat locks to keep the lock order above.
         self._chat_conn_lock = threading.Lock()
         # Per-chat statement counters, incremented under the chat's
-        # read lock by readers and under the chat's write lock by
-        # writers, decremented when the statement finishes. The timer
-        # skips a chat whose counter is non-zero: its connection may be
-        # mid-statement on another thread, and committing it would fail
-        # (and the commit would be a no-op anyway — the statement's own
-        # transaction is committed by its owner). This closes the
-        # statement-in-progress window that the per-chat locks alone
-        # leave open (a reader's `with conn:` commit runs outside its
-        # read lock).
+        # read/write lock and decremented when the statement finishes.
+        # The timer skips a chat whose counter is non-zero: its
+        # connection may be mid-statement on another thread.
         self._chat_busy: dict[str, int] = {}
         # Set by close(): after that, every public method raises
         # ChatStoreClosedError instead of touching closed connections.
@@ -402,6 +369,12 @@ class ChatStore(MessageOperations, CompactionOperations,
             # gone simply does not exist (no orphans). Same
             # transaction as the other chat-scoped cleanup above.
             conn.execute("DELETE FROM chat_card_links WHERE chat_id = ?",
+                         (chat_id,))
+            # The subagent run records are chat-scoped catalogue rows
+            # too: deleting the chat deletes its runs (no orphans).
+            # The runs' transcript rows live in the per-chat database
+            # file removed below, so they go with it.
+            conn.execute("DELETE FROM subagent_runs WHERE chat_id = ?",
                          (chat_id,))
         self._flush_now()
         # Close any open connections to the chat's database *before* removing

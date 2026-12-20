@@ -87,11 +87,12 @@ class CompactionStorageTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
-                self.assertEqual(schema.current_version(conn), 7)
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
+                # ``subagent_run_id`` is appended by the later
+                # subagent-run scoping migration.
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
                                         "tool_call_id", "created", "usage",
-                                        "attachments"])
+                                        "attachments", "subagent_run_id"])
                 self.assertIsNotNone(_table_ddl(conn, "compactions"))
                 count = conn.execute(
                     "SELECT COUNT(*) FROM compactions").fetchone()[0]
