@@ -127,7 +127,7 @@ class BuiltInBoardPlaybookTests(unittest.TestCase):
                          "verifiable objective",
                          "feature/<feature-id>",
                          "reconcile-first sequence",
-                         "cut from stale",
+                         "cut from a stale trunk",
                          "explicit-only"):
             self.assertIn(fragment, content)
 
