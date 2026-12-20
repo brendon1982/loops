@@ -9,7 +9,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from unittest import mock
 
-from tools.run_command import detect_shell, run_command, shell_argv
+from tools.run_command import (
+    BASE_DESCRIPTION,
+    build_shell_aware_description,
+    detect_shell,
+    run_command,
+    shell_argv,
+)
+
+#: A resolved shell triple per invocation kind, exercising distinct
+#: executable paths and human labels.
+SHELL_TRIPLES = {
+    "posix": (["/bin/bash"], "posix", "Git Bash"),
+    "powershell": (["C:/pwsh.exe"], "powershell", "PowerShell"),
+    "cmd": (["C:/Windows/cmd.exe"], "cmd", "cmd.exe"),
+}
 from tools.tools_helpers import detect_test_shell
 
 
@@ -150,6 +164,46 @@ class DetectShellTests(unittest.TestCase):
             shell, kind, label = detect_shell()
         self.assertEqual(kind, "posix")
         self.assertEqual(label, "Git Bash")
+
+
+class BuildShellAwareDescriptionTests(unittest.TestCase):
+    """The description builder is pure and argument-driven."""
+
+    def test_names_human_label_for_every_kind(self):
+        for kind, (shell, actual_kind, label) in SHELL_TRIPLES.items():
+            desc = build_shell_aware_description(shell, actual_kind, label)
+            self.assertIn(label, desc, f"{kind} description omits label")
+
+    def test_base_sentence_survives_unchanged(self):
+        for _kind, (shell, actual_kind, label) in SHELL_TRIPLES.items():
+            desc = build_shell_aware_description(shell, actual_kind, label)
+            self.assertTrue(desc.startswith(BASE_DESCRIPTION))
+            self.assertIn(
+                "Run one non-interactive shell command in the workspace.",
+                desc,
+            )
+
+    def test_invocation_clause_matches_real_argv(self):
+        # The clause must convey what shell_argv actually produces:
+        # assert against the real argv, not a restated literal.
+        for kind, (shell, actual_kind, label) in SHELL_TRIPLES.items():
+            argv = shell_argv(shell, actual_kind, "echo hi")
+            flags = argv[len(shell):-1]
+            self.assertTrue(flags, f"{kind}: shell_argv has no flags")
+            desc = build_shell_aware_description(shell, actual_kind, label)
+            self.assertIn(" ".join(flags), desc)
+            # the command placeholder convention is quoted
+            self.assertIn("<command>", desc)
+            # every executable path is named in the clause
+            self.assertIn(" ".join(shell), desc)
+
+    def test_builder_is_pure(self):
+        base = build_shell_aware_description(["/bin/bash"], "posix", "Git Bash")
+        with mock.patch.dict(
+            "os.environ", {"RALPH_SHELL": "C:\\Windows\\cmd.exe", "COMSPEC": "nope"}
+        ):
+            self.assertEqual(base, build_shell_aware_description(
+                ["/bin/bash"], "posix", "Git Bash"))
 
 
 if __name__ == "__main__":

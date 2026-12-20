@@ -46,6 +46,49 @@ TOOL_SPEC = {
 }
 
 
+#: Base sentence of the run_command description. TOOL_SPEC carries it as
+#: a static literal; the shell-aware builder appends the shell clause on
+#: top of it so both wordings stay in sync.
+BASE_DESCRIPTION = (
+    "Run one non-interactive shell command in the workspace. "
+    "Returns exit code, duration, and combined stdout/stderr."
+)
+
+# Stand-in command used to probe shell_argv's real argument layout so the
+# description's invocation clause cannot drift from what actually runs.
+_ARGV_PROBE = "\x00command\x00"
+
+
+def shell_invocation_clause(
+    shell: list[str], kind: str, human_label: str
+) -> str:
+    """Return the clause describing how a command reaches ``shell``.
+
+    The flag layout is probed from :func:`shell_argv` itself (never
+    restated as a literal) so the description stays in sync with the
+    argv that actually executes.
+    """
+    argv = shell_argv(shell, kind, _ARGV_PROBE)
+    flags = " ".join(argv[len(shell):-1])
+    return (
+        f"Commands run through {human_label} "
+        f"(`{' '.join(shell)} {flags} \"<command>\"`)."
+    )
+
+
+def build_shell_aware_description(
+    shell: list[str], kind: str, human_label: str
+) -> str:
+    """Compose the ``run_command`` description for a resolved shell.
+
+    Pure and argument-driven: takes the resolved shell triple (as
+    returned by :func:`detect_shell`, or an injected shell) and never
+    consults the environment, so the description always matches what
+    actually executes.
+    """
+    return f"{BASE_DESCRIPTION} {shell_invocation_clause(shell, kind, human_label)}"
+
+
 def detect_shell() -> tuple[list[str], str, str]:
     """Return ([executable], invocation_kind, human_label)."""
     override = os.environ.get("RALPH_SHELL")
