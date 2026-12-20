@@ -1,20 +1,25 @@
-"""Repo-wide guardrail: no Python file may exceed 500 lines.
+"""Repo-wide guardrail: no Python, client-side JS, or CSS file may exceed
+500 lines.
 
 This test walks every Python file in the repository (skipping
-``__pycache__``, ``.venv``, ``node_modules``, and vendored directories)
-and fails if any file exceeds ``MAX_LINES`` unless it appears in
-``ALLOWLIST``.
+``__pycache__``, ``.venv``, ``node_modules``, ``dist``, and vendored
+directories) plus every JS/CSS file under the client-side roots
+(``ralphman/static/js``, ``ralphman/static/css``, ``ralphman/tests``),
+and fails if any file exceeds ``MAX_LINES`` unless it appears in the
+relevant allowlist.
 
 Allowlist policy
 ----------------
-The entries below are legacy oversized files that were already over the
-limit when this guardrail was introduced. They are grandfathered in so
-the suite stays green while the split goals land.
+The Python allowlist is empty: every legacy oversized file has been
+split. The JS/CSS allowlist is likewise empty (every over-limit client
+file was split by the preceding split goals). Both lists are frozen at
+empty, so any entry would be new.
 
 * Allowlist entries MUST be removed as the corresponding split goals
   land (a file that drops to <= 500 lines must be taken off the list).
-* NEW entries are NOT allowed. If a file you are touching is over 500
-  lines, split it instead (see AGENTS.md, "File size limit").
+* NEW entries are NOT allowed for any language. If a file you are
+  touching is over 500 lines, split it instead (see AGENTS.md,
+  "File size limit").
 """
 
 import os
@@ -44,7 +49,10 @@ def resolve_scan_root() -> Path:
 
 MAX_LINES = 500
 
-# Directories that are never walked.
+# Directories that are never walked. ``dist`` is build output copied by
+# build_dist.py, so source files exist twice; the guardrail does not own
+# the copies. Exclusion matches by path *part*, so nested third-party
+# dirs (e.g. static/js/vendor) are covered too.
 EXCLUDED_DIRS = {
     "__pycache__",
     ".venv",
@@ -54,11 +62,25 @@ EXCLUDED_DIRS = {
     "vendor",
     "vendored",
     "third_party",
+    "dist",
 }
+
+# Client-side roots scanned for *.js and *.css. An explicit list rather
+# than "everywhere", so future asset types are added deliberately.
+CLIENT_ROOTS = (
+    "ralphman/static/js",
+    "ralphman/static/css",
+    "ralphman/tests",
+)
 
 # Legacy oversized files (grandfathered). See module docstring: this list
 # only shrinks; do not add new entries.
 ALLOWLIST = set()
+
+# JS/CSS allowlist: EMPTY. Every over-limit client-side file was split
+# into per-area modules by the preceding split goals. Same policy as the
+# Python allowlist: only shrinks; do not add new entries.
+JS_CSS_ALLOWLIST = set()
 
 
 def iter_python_files(root):
@@ -69,55 +91,93 @@ def iter_python_files(root):
         yield path
 
 
+def iter_client_files(root):
+    """Yield every JS/CSS file under the client-side roots of *root*,
+    skipping excluded dirs."""
+    for client_root in CLIENT_ROOTS:
+        base = root / client_root
+        if not base.is_dir():
+            continue
+        for pattern in ("*.js", "*.css"):
+            for path in base.rglob(pattern):
+                if any(part in EXCLUDED_DIRS for part in path.parts):
+                    continue
+                yield path
+
+
 def count_lines(path):
     with open(path, encoding="utf-8", errors="replace") as fh:
         return sum(1 for _ in fh)
 
 
+def offenders_for(paths, allowlist):
+    """Return sorted (rel_path, lines) pairs over *paths* that exceed the
+    limit and are not allowlisted."""
+    offenders = []
+    for path in paths:
+        rel = path.relative_to(resolve_scan_root()).as_posix()
+        if rel in allowlist:
+            continue
+        lines = count_lines(path)
+        if lines > MAX_LINES:
+            offenders.append((rel, lines))
+    offenders.sort(key=lambda item: -item[1])
+    return offenders
+
+
+FIX_HINTS = (
+    "Acceptable fixes: trim comments/docstrings, split the file "
+    "mechanically by area, or move code/tests to a module where "
+    "they cohesively belong (see AGENTS.md, 'File size limit'). "
+    "If the file contains tests: do NOT delete tests or merge "
+    "their assertions into unrelated tests to reduce line count "
+    "— that violates the test-discipline rules in AGENTS.md. "
+    "New allowlist entries are not allowed; the allowlist only "
+    "shrinks as split goals land."
+)
+
+
 class FileSizeGuardrailTests(unittest.TestCase):
     def test_no_python_file_exceeds_limit(self):
         root = resolve_scan_root()
-        offenders = []
-        for path in iter_python_files(root):
-            rel = path.relative_to(root).as_posix()
-            if rel in ALLOWLIST:
-                continue
-            lines = count_lines(path)
-            if lines > MAX_LINES:
-                offenders.append((rel, lines))
-
+        offenders = offenders_for(iter_python_files(root), ALLOWLIST)
         if offenders:
-            offenders.sort(key=lambda item: -item[1])
             listing = "\n".join(
                 f"  {rel}: {lines} lines" for rel, lines in offenders
             )
             self.fail(
                 f"{len(offenders)} Python file(s) exceed the {MAX_LINES}-line "
-                f"limit:\n{listing}\n\n"
-                "Acceptable fixes: trim comments/docstrings, split the file "
-                "mechanically by area, or move code/tests to a module where "
-                "they cohesively belong (see AGENTS.md, 'File size limit'). "
-                "If the file contains tests: do NOT delete tests or merge "
-                "their assertions into unrelated tests to reduce line count "
-                "— that violates the test-discipline rules in AGENTS.md. "
-                "New allowlist entries are not allowed; the allowlist only "
-                "shrinks as split goals land."
+                f"limit:\n{listing}\n\n{FIX_HINTS}"
+            )
+
+    def test_no_js_or_css_file_exceeds_limit(self):
+        root = resolve_scan_root()
+        offenders = offenders_for(iter_client_files(root), JS_CSS_ALLOWLIST)
+        if offenders:
+            listing = "\n".join(
+                f"  {rel}: {lines} lines" for rel, lines in offenders
+            )
+            self.fail(
+                f"{len(offenders)} JS/CSS file(s) exceed the {MAX_LINES}-line "
+                f"limit:\n{listing}\n\n{FIX_HINTS}"
             )
 
     def test_allowlist_contains_no_stale_entries(self):
         """Allowlist entries must still exist and still be oversized.
 
         A file that has dropped to <= 500 lines must be removed from the
-        allowlist so the list only shrinks.
+        allowlist so the list only shrinks. Applies to the Python and the
+        JS/CSS allowlists alike.
         """
         stale = []
-        for rel in sorted(ALLOWLIST):
-            path = REPO_ROOT / rel
-            if not path.exists():
-                stale.append(f"{rel} (file no longer exists)")
-                continue
-            if count_lines(path) <= MAX_LINES:
-                stale.append(f"{rel} (now <= {MAX_LINES} lines)")
+        for allowlist in (ALLOWLIST, JS_CSS_ALLOWLIST):
+            for rel in sorted(allowlist):
+                path = REPO_ROOT / rel
+                if not path.exists():
+                    stale.append(f"{rel} (file no longer exists)")
+                    continue
+                if count_lines(path) <= MAX_LINES:
+                    stale.append(f"{rel} (now <= {MAX_LINES} lines)")
         self.assertEqual(
             [],
             stale,
