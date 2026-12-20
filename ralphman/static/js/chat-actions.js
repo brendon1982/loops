@@ -118,13 +118,14 @@ function createChatActionsModule(deps) {
   // Send a message: the POST returns 202 immediately; the turn runs on a
   // worker thread and its messages arrive as `message` events on the
   // stream. A thinking indicator shows while the turn runs. While a
-  // turn is running the same POST enqueues on the server (the queue is
-  // drained when the turn ends): the composer clears, the strip updates
-  // and the message joins the queue instead of the transcript.
+  // turn is running — or while the chat is parked on a watch — the
+  // same POST enqueues on the server (the queue is drained when the
+  // chat is free again): the composer clears, the strip updates and
+  // the message joins the queue instead of the transcript.
   // Attachments ride the queue like text and are shown as a small
   // indicator on the strip row; the dispatched turn carries them.
   async function send() {
-    if (!state.selected || state.watchPending) return;
+    if (!state.selected) return;
     const text = el.chatInput.value.trim();
     // A send carries text OR at least one attachment (or both); an
     // empty composer with no attachments is a no-op.
@@ -132,7 +133,7 @@ function createChatActionsModule(deps) {
     if (!text && !hasAttachments) return;
     callbacks.setMessage("");
     try {
-      if (state.turnRunning) {
+      if (state.turnRunning || state.watchPending) {
         // The busy send carries attachments like any other: the
         // server queues them with the text and the dispatched turn
         // receives them. The tray clears with the textarea — the
@@ -180,22 +181,56 @@ function createChatActionsModule(deps) {
     }
   }
 
-  // The escape hatch while a watch is pending — cancel the
-  // chat's pending watch. The server appends the synthetic tool result
-  // against the dangling call (the history closes) and clears the
-  // stop flag; the returned record is re-rendered so the waiting
-  // indicator and the composer reset immediately.
+  // The escape hatch while the chat is parked — cancel its dangling
+  // parkable calls (watch subscriptions OR subagent runs; the server
+  // handles both families through the same endpoint). The server
+  // appends the synthetic tool result against each dangling call (the
+  // history closes) and clears the stop flag; the returned record is
+  // re-rendered so the waiting indicator and the composer reset
+  // immediately. The status line names the terminated family.
   async function cancelWatch() {
     if (!state.selected || !state.watchPending) return;
+    const terminated = danglingTerminatedNames();
     try {
       const chat = await api.cancelWatch(state.selected);
       callbacks.renderMessages(chat.messages || []);
       callbacks.setWatchPending(chat.watchPending);
       callbacks.setStopFlagged(chat.stopFlagged);
-      callbacks.setMessage("Watch cancelled.");
+      const hasSubagent = terminated.indexOf("subagent") !== -1;
+      const hasWatch = terminated.some(
+        (name) => name !== "subagent");
+      const parts = [];
+      if (hasWatch) parts.push("Watch cancelled.");
+      if (hasSubagent) parts.push("Subagent run(s) terminated.");
+      callbacks.setMessage(parts.join(" ") || "Cancelled.");
     } catch (err) {
       callbacks.setMessage(err.message, "error");
     }
+  }
+
+  // The names of the currently dangling parkable calls, read from the
+  // rendered transcript state (chat.js keeps every message in
+  // state.allMessages). Used only to phrase the cancel status line;
+  // an empty list falls back to the generic wording.
+  function danglingTerminatedNames() {
+    const names = [];
+    const answered = new Set();
+    const messages = (state && state.allMessages) || [];
+    for (const message of messages) {
+      if (message.role === "tool" && message.tool_call_id != null) {
+        answered.add(String(message.tool_call_id));
+      }
+    }
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      for (const call of message.tool_calls || []) {
+        if (call.id && !answered.has(String(call.id))) {
+          const name = (call.function || {}).name || "";
+          if (names.indexOf(name) === -1) names.push(name);
+        }
+      }
+    }
+    return names;
   }
 
   return { open, create, remove, send, stop, cancelWatch };

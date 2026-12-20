@@ -71,6 +71,7 @@ from tools.core.dispatch import make_execute_tool
 from tools.core.metadata import make_tool_metadata
 from tools.core.outcome import ToolOutcome
 from tools.core.registry_names import BOARD_TOOLS
+from tools.core.registry_names import SUBAGENT_TOOLS
 from tools.core.registry_names import CHAT_RENAME_TOOL_SPEC
 from tools.core.registry_names import CODE_TOOL_SPECS
 from tools.core.registry_names import CODE_TOOLS
@@ -84,6 +85,7 @@ from tools.core.registry_names import READONLY_CODE_TOOL_SPECS
 
 __all__ = [
     "BOARD_TOOLS",
+    "SUBAGENT_TOOLS",
     "CHAT_RENAME_TOOL_SPEC",
     "CODE_TOOLS",
     "CODE_TOOL_SPECS",

@@ -208,12 +208,13 @@ describe("button cluster styling", () => {
     const clusterRe = /<div[^>]*class="[^"]*btn-cluster[^"]*"[^>]*>/g;
     const matches = html.match(clusterRe) || [];
     // The board view contributes three clusters (header system controls,
-    // feature dialog header, goal dialog header); the chat view header
-    // contributes one (context meter + Delete Chat); the health view
-    // header contributes one (verdict badge + Refresh). The workspaces
-    // view's two clusters are control-plane-only and no longer ship
-    // in the workspace UI's index HTML.
-    expect(matches.length).toBe(6);
+    // feature dialog header, goal dialog header); the chat view
+    // contributes two (header context meter + subagents + Delete Chat,
+    // and the subagents dialog header); the health view header
+    // contributes one (verdict badge + Refresh). The workspaces view's
+    // two clusters are control-plane-only and no longer ship in the
+    // workspace UI's index HTML.
+    expect(matches.length).toBe(7);
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();
   });
 });

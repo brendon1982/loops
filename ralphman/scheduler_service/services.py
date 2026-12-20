@@ -325,6 +325,27 @@ def _start_watch_dispatcher() -> None:
     get_watch_dispatcher().start()
 
 
+def get_subagent_worker():
+    """Re-export: the worker lives in ``.subagent_service`` (file-size split)."""
+    from .subagent_service import get_subagent_worker as _get
+    return _get()
+
+
+
+def _subagent_delivery_hook(run_id: str) -> None:
+    """Re-export: the hook lives in ``.subagent_service`` (file-size split)."""
+    from .subagent_service import _subagent_delivery_hook as _hook
+    _hook(run_id)
+
+
+
+def _start_subagent_worker() -> None:
+    """Re-export: the worker start lives in ``.subagent_service``."""
+    from .subagent_service import _start_subagent_worker as _start
+    _start()
+
+
+
 def _wire_coordinator_hooks(scheduler) -> None:
     """Wire the coordinator's hooks onto the scheduler (idempotent).
 

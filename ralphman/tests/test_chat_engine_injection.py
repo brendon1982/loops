@@ -138,8 +138,10 @@ def _enqueue_after_first_call(fn, queue, batch):
     return wrapped
 
 
-def _record(text, attachments=None):
-    return {"text": text, "attachments": attachments}
+def _record(text, attachments=None, row_id=None):
+    # ``id`` mirrors the queue row's real shape (store records carry
+    # one): the injection boundary publishes ``queue_removed`` with it.
+    return {"id": row_id, "text": text, "attachments": attachments}
 
 
 class InjectionBoundaryTest(ChatEngineTestCase):
@@ -197,6 +199,35 @@ class InjectionBoundaryTest(ChatEngineTestCase):
                           "first", "second"])
         # One clear for the whole batch — not one per message.
         self.assertEqual(cleared, [True])
+
+    def test_injected_row_publishes_queue_removed_per_id(self):
+        # The injection pops the row and persists it as a user
+        # message: each injected record publishes ``queue_removed``
+        # (its id) on the chat's channel so the strip row the earlier
+        # ``queued`` event appended is dropped in place — no stale row
+        # survives the turn when the end-of-turn dispatch finds an
+        # empty queue.
+        responses = [
+            {"content": "", "tool_calls": [_write_call("call1")]},
+            {"content": "done"},
+        ]
+        chat_fn, _calls = fake_chat_fn(responses)
+        queue = _FakeQueue()
+        chat_fn = _enqueue_after_first_call(
+            chat_fn, queue,
+            [_record("first", row_id="qrow1"),
+             _record("second", row_id="qrow2")])
+        events = []
+        self._turn(chat_fn, drain_queued=queue, emit=lambda t, p: events.append((t, p)),
+                   clear_stop_flag=lambda: None)
+        removed = [(t, p) for t, p in events if t == "queue_removed"]
+        self.assertEqual(
+            removed,
+            [("queue_removed", {"chatId": self.chat["id"], "id": "qrow1"}),
+             ("queue_removed", {"chatId": self.chat["id"], "id": "qrow2"})])
+        # One publish per injected row — the strip must drop each row
+        # exactly where it was appended.
+        self.assertEqual(len(removed), 2)
 
     def test_injected_attachment_is_persisted(self):
         responses = [

@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""The registry-call execution surface of the subagent runner.
+
+The settings-to-``execute_tool`` translation (every knob the shared
+tool layer accepts, read from the run's :class:`SubagentSettings`)
+plus the small argument-parsing helper the tool branches share.
+Extracted from the runner so the iteration loop and the terminal
+transitions stay readable — same call surface the loop engine's
+``execute_calls`` passes, minus the loop registry.
+"""
+
+from __future__ import annotations
+
+import json
+
+
+def parse_arguments(raw_arguments: str) -> dict:
+    """Parse tool arguments; ``ValueError`` when not a JSON object."""
+    try:
+        arguments = json.loads(raw_arguments or "{}")
+    except json.JSONDecodeError as exc:
+        raise ValueError("not valid JSON: %s" % exc) from exc
+    if not isinstance(arguments, dict):
+        raise ValueError("arguments must be a JSON object")
+    return arguments
+
+
+def registry_kwargs(context) -> dict:
+    """The registry ``execute_tool`` keyword surface, from settings.
+
+    Every knob the shared tool layer accepts (the loop's execution
+    call passes the same list from its own settings): process/timeout,
+    output caps, write guards, and the code-tool surface. The compact
+    callable is the run-scoped one (:func:`.compaction.make_run_compact_fn`).
+    """
+    settings = context.settings
+    return dict(
+        workspace=context.workspace,
+        shell=context.shell,
+        shell_kind=context.shell_kind,
+        timeout=settings.command_timeout,
+        max_output=settings.max_output,
+        cancel_check=context.cancelled,
+        poll_interval=settings.poll_interval,
+        kill_grace_timeout=settings.kill_grace_timeout,
+        taskkill_timeout=settings.taskkill_timeout,
+        max_write_size=settings.max_write_size,
+        max_hunks=settings.max_edit_hunks,
+        read_image_max_size=settings.read_image_max_size,
+        search_skip_dirs=settings.search_skip_dirs,
+        search_context_lines=settings.search_context_lines,
+        search_max_matches=settings.search_max_matches,
+        search_line_max_chars=settings.search_line_max_chars,
+        code_tools_enabled=settings.code_tools_enabled,
+        code_outline_max_file_size=settings.code_tools_max_file_size,
+        code_outline_max_entries=settings.code_outline_max_entries,
+        code_search_def_max_results=settings.code_search_def_max_results,
+        code_search_def_max_bytes=settings.code_search_def_max_bytes,
+        code_search_node_max_results=settings.code_search_node_max_results,
+        code_edit_node_max_replacement_lines=(
+            settings.code_edit_node_max_replacements),
+        code_dry_run_default=settings.code_tools_dry_run_default,
+        code_workspace_languages=settings.code_workspace_languages,
+        compact_fn=context.compact_fn,
+        compact_summary_max_chars=settings.compact_summary_max_chars,
+    )

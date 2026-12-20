@@ -405,9 +405,9 @@
   outline-offset: 2px;
 }
 
-/* Watch parking: the watch-pending waiting indicator. Shown while the open
-   chat has a dangling watch call (server-provided watchPending flag);
-   the composer is disabled at the same time. Styled as a banner across
+/* Parked chat: the watch-pending waiting indicator. Shown while the open
+   chat has a dangling parkable call (watch or subagent; the server-provided
+   watchPending flag); the composer keeps queueing at the same time. Styled as a banner across
    the top of the chat scroll area (.chat-scroll sits above the
    transcript): a subtle warn-tinted strip, same border radius as the
    transcript box. */
@@ -437,3 +437,37 @@
 
 .chat-context-meter.warn { color: var(--warn); }
 .chat-context-meter.danger { color: var(--danger); }
+
+/* Subagents dialog (chat-subagents.js): the run header block above
+   the transcript — the brief, the failure error, and the delivered
+   report fields. Muted, small text; each block hides when absent, and
+   the whole header hides when there is nothing to show. The dialog
+   shell, the tab row and the events thread reuse the board dialog
+   styling (board-dialogs.css overlay + .board-tabs, runs.css
+   .board-events row rhythm). */
+.subagent-run-header {
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.subagent-run-brief {
+  margin: 0 0 0.3rem;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.subagent-run-error {
+  margin: 0 0 0.3rem;
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+.subagent-run-report .subagent-report-block {
+  margin: 0 0 0.4rem;
+  white-space: pre-wrap;
+}
+
+.subagent-run-report .subagent-report-block strong {
+  color: var(--text);
+}

@@ -32,12 +32,14 @@
 //   updateListItemTitle — the chat-list module's in-place title patch
 //               (chat_updated rename handling); chat.js passes
 //               list.updateListItemTitle through.
+//   subagents — the chat-subagents module (the `subagent_message`
+//               live path + the reconnect run-list refresh).
 //
 // sortChats lives in chat-helpers.js; renderContextMeter lives in
 // chat-helpers.js (all loaded before this file).
 
 function createChatStreamModule(deps) {
-  const { el, state, api, stream, callbacks } = deps;
+  const { el, state, api, stream, callbacks, subagents } = deps;
   const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
           renderMessages, renderList, refresh, updateListItemTitle,
           markCompactedToolCalls, setStopFlagged, refreshQueue,
@@ -91,25 +93,39 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       setTurnRunning(true);
     });
-    // Watch parking, push-driven, in both directions: the engine
-    // publishes `watch_parked` on the chat's own channel when the turn
-    // parks on a watch call (banner, composer lock, and Cancel watch
-    // button appear without a refetch) and `watch_resumed` when a
-    // fired subscription is delivered (banner and composer lock clear
-    // without waiting for a chat swap or reconnect). The structured
-    // payload (name/target/until) stays available for a richer banner
-    // later; setWatchPending owns all of the UI state — the handlers
-    // do not duplicate it. A MISSED event in either direction (the bus
-    // drops slow subscribers) is a deliberately accepted gap: the
-    // banner then reconciles on the next open / reconnect refetch, and
-    // a send attempt while parked still gets the server's 409.
-    stream.subscribe("watch_parked", (payload) => {
+    // Parked-turn notifications, push-driven, in both directions: the
+    // engine publishes `watch_parked` (a watch subscription parked the
+    // turn), `subagent_parked` (a subagent batch parked it), and their
+    // `*_resumed` counterparts when the delivery answers the batch on
+    // the chat's own channel (banner and composer state change without
+    // a refetch). Both families drive the SAME waiting banner through
+    // setWatchPending — the UI state is family-neutral; the watch
+    // payload's structured fields (name/target/until) stay available
+    // for a richer banner later. A MISSED event in either direction
+    // (the bus drops slow subscribers) is a deliberately accepted gap:
+    // the banner then reconciles on the next open / reconnect refetch,
+    // and a send attempt while parked still gets the server's 409.
+    const setParked = (pending) => (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      if (callbacks.setWatchPending) callbacks.setWatchPending(true);
-    });
-    stream.subscribe("watch_resumed", (payload) => {
+      if (callbacks.setWatchPending) callbacks.setWatchPending(pending);
+    };
+    stream.subscribe("watch_parked", setParked(true));
+    stream.subscribe("subagent_parked", setParked(true));
+    stream.subscribe("watch_resumed", setParked(false));
+    stream.subscribe("subagent_resumed", setParked(false));
+    // Subagent transcripts: the engine publishes every appended run
+    // row as `subagent_message` ({chatId, runId, event}) on the
+    // chat's own channel. The subagents dialog (chat-subagents.js)
+    // patches the open tab in place and keeps other runs' cached
+    // transcripts in sync (patch-in-place, no per-event refetch);
+    // events that land while the dialog is closed only refresh the
+    // run list, so the header button's visibility follows the runs'
+    // status. The events for OTHER chats are dropped before any
+    // handler runs.
+    stream.subscribe("subagent_message", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      if (callbacks.setWatchPending) callbacks.setWatchPending(false);
+      const handled = subagents && subagents.appendLiveEvent(payload);
+      if (!handled && subagents) subagents.refreshRuns();
     });
     // Duplicate-ladder events: show a system-style line so the user can
     // see why the turn stalled on repeated tool calls.
@@ -239,6 +255,10 @@ function createChatStreamModule(deps) {
     stream.subscribe("reconnect", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
       renderMessages(payload.messages || []);
+      // Subagent state is recovery-backed too: a run event missed
+      // while the connection was down has no other delivery, so the
+      // run list (and with it the header button's visibility) refetches.
+      if (subagents) subagents.refreshRuns();
       setTurnRunning(Boolean(payload.turnRunning));
       // Watch parking: the reconnect payload carries the refetched chat
       // record, so the watch-pending flag is reconciled here too (the

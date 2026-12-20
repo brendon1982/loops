@@ -178,15 +178,47 @@ class QueuedMessageStorageTest(ChatTemplateMixin, unittest.TestCase):
         conn = inspect_connect(path)
         try:
             conn.execute("DROP TABLE IF EXISTS queued_messages")
+            # Recreate it exactly as migration 6 left it: the
+            # attachments column is absent again so migration 7 must
+            # re-add it.
             conn.execute("""CREATE TABLE queued_messages (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     text TEXT NOT NULL,
                     created REAL NOT NULL
                 )""")
-            # Pre-migration databases carried ``user_version`` 6 (the
-            # queued-table migration); stamp it so the reopen actually
-            # runs migration 7 instead of skipping an already-stamped DB.
-            conn.execute("PRAGMA user_version = 6")
+            # The db was stamped by the full current schema before this
+            # rebuild, so ``messages``/``compactions`` still carry the
+            # subagent-run scoping columns. Rebuild them in their
+            # pre-subagent-run shape too, keeping one pre-existing
+            # message row: the later scoping migrations (8/9) must then
+            # add the column to these rebuilt tables as well, not die
+            # on "duplicate column name" against the current-shape ones.
+            conn.execute("DROP TABLE IF EXISTS messages")
+            conn.execute("""CREATE TABLE messages (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    role TEXT NOT NULL,
+                    content TEXT NOT NULL DEFAULT '',
+                    tool_calls TEXT,
+                    tool_call_id TEXT,
+                    created REAL NOT NULL,
+                    usage TEXT,
+                    attachments TEXT
+                )""")
+            conn.execute(
+                "INSERT INTO messages (role, content, created) "
+                "VALUES ('user', 'legacy message', 1.0)")
+            conn.execute("DROP TABLE IF EXISTS compactions")
+            conn.execute("""CREATE TABLE compactions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    tool_call_ids TEXT NOT NULL,
+                    summary TEXT NOT NULL DEFAULT '',
+                    created REAL NOT NULL
+                )""")
+            # Stamp the version the queued-table migration itself set
+            # (migration 6), so the reopen actually runs the attachments
+            # migration (7) and the later scoping migrations (8/9)
+            # instead of skipping an already-stamped DB.
+            conn.execute("PRAGMA user_version = 5")
             conn.execute(
                 "INSERT INTO queued_messages (text, created) "
                 "VALUES ('legacy', 1.0)")

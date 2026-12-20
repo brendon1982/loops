@@ -17,6 +17,7 @@ from tools.code_outline import TOOL_SPEC as CODE_OUTLINE_SPEC
 from tools.code_symbol_at import TOOL_SPEC as CODE_SYMBOL_AT_SPEC
 from tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
+from tools.subagent.specs import TOOL_SPEC_SUBAGENT
 from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
 from tools.read_image import TOOL_SPEC as READ_IMAGE_SPEC
@@ -129,6 +130,12 @@ FEATURE_CARD_TOOLS = frozenset({
     "feature_link",
     "feature_watch",
 })
+
+#: The subagent spawn tool: chat-registry only (the loop registries
+#: must never see it). Listed here so ``execute_tool()`` and
+#: ``tool_metadata()`` can route it, and so the park seam's
+#: ``PARKABLE_TOOL_NAMES`` membership stays visible from one place.
+SUBAGENT_TOOLS = frozenset({"subagent"})
 
 #: The combined board-tool vocabulary: the goal tools plus the feature
 #: tools, exactly as the chat engine's prompt-assembly gates read them

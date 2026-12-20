@@ -25,6 +25,14 @@ FEATURE_TRANSITION_TOPIC = "feature.transition"
 #: instead of leaving the chat unclassified forever.
 CHAT_CLASSIFY_TOPIC = "chat.classify"
 
+#: The subagent-job handoff topic: producers (the subagent tool, when
+#: the sibling goal wires it) publish ``subagent.job`` rows carrying a
+#: run id; the dedicated subagent worker thread reads that topic and
+#: runs each brief sequentially. Dedicated on purpose — a subagent run
+#: shares no queue with the board goal loops or the chat classifier, so
+#: a long brief never blocks those consumers.
+SUBAGENT_JOB_TOPIC = "subagent.job"
+
 #: The board channel name (kept in sync with board_api.BOARD_CHANNEL).
 BOARD_CHANNEL = "board"
 

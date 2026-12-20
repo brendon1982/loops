@@ -159,6 +159,19 @@ const api = {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id)
       + "/events?after_seq=" + (afterSeq || 0));
   },
+  // Subagents dialog (per-chat subagent runs): the run catalogue
+  // (oldest start first) and one run's transcript page in the
+  // canonical event-view shape (same after_seq discipline as
+  // cardEvents above).
+  subagentRuns(chatId) {
+    return api.request("GET", "/api/chats/" + encodeURIComponent(chatId)
+      + "/subagent-runs");
+  },
+  subagentEvents(chatId, runId, afterSeq) {
+    return api.request("GET", "/api/chats/" + encodeURIComponent(chatId)
+      + "/subagent-runs/" + encodeURIComponent(runId)
+      + "/events?after_seq=" + (afterSeq || 0));
+  },
   cardHistory(id) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id) + "/history");
   },

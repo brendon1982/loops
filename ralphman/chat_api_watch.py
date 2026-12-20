@@ -7,10 +7,9 @@ route handlers and tests keep working.
 
 from __future__ import annotations
 
-import json
 import logging
 
-from chat_engine.context import _dangling_watch_calls
+from chat_engine.park import SUBAGENT_TOOL_NAME, dangling_parkable_calls
 import paths
 import turns as turn_manager_module
 
@@ -20,33 +19,44 @@ logger = logging.getLogger("ralphman.chat-api")
 
 
 def cancel_watch(chat_id: str) -> dict:
-    """Cancel the chat's pending watch: the escape hatch while waiting.
+    """Cancel the chat's pending wait: the escape hatch while parked.
 
-    With watch parking the user is blocked while a watch is
-    pending — if the watched goal never reaches its condition the chat
-    is locked. This endpoint is the explicit way out:
+    A parked chat's queued messages wait while a watch subscription or
+    a subagent batch is pending — if the watched goal never reaches its
+    condition, or a run wedges, the chat stays parked. This endpoint is
+    the explicit way out, per dangling parkable call:
 
-    * the chat's pending watch subscription rows are marked
-      ``cancelled`` (best-effort — the escape hatch must work even for
-      orphans whose rows were lost);
-    * a synthetic ``tool`` result is appended against the dangling
-      watch call_id saying the watch was cancelled by the user, so the
-      history stays well-formed (the one place a synthetic tool result
-      is legitimate: the call exists, the condition will never be
-      evaluated, the history must close);
-    * the chat-level stop flag is cleared (the user has acted; the
-      loop is theirs to restart).
+    * a subagent call: the run(s) linked by ``tool_call_id`` are
+      signalled through the worker's cancellation registry (the runner
+      observes the event at loop and tool boundaries and kills
+      in-flight ``run_command`` subprocess trees); every still-running
+      run is transitioned to ``cancelled`` here so the durable record
+      is authoritative even when no worker is watching (the worker's
+      status re-check makes a late arrival a no-op), and the synthetic
+      result says the subagent was terminated by the user;
+    * a watch call: the chat's pending watch subscription rows are
+      marked ``cancelled`` (best-effort — the escape hatch must work
+      even for orphans whose rows were lost), and the synthetic result
+      says the watch was cancelled by the user;
+    * either way: a synthetic ``tool`` result is appended against the
+      dangling call_id (the one place a synthetic tool result is
+      legitimate: the call exists, the wait is over, the history must
+      close), and the chat-level stop flag is cleared (the user has
+      acted; the loop is theirs to restart).
 
     Raises :class:`ChatNotFoundError` for an unknown chat and
-    :class:`ValueError` when no watch is pending (the route maps it to
+    :class:`ValueError` when nothing is pending (the route maps it to
     409).
     """
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404
     messages = store.list_messages(chat_id)
-    dangling = _dangling_watch_calls(messages)
+    # Parkable-call seam: every dangling parkable call is closed below
+    # regardless of family — the registry is the single predicate.
+    dangling = dangling_parkable_calls(messages)
     if not dangling:
         raise ValueError("No watch is pending for this chat.")
+    _cancel_subagent_runs(store, chat_id, dangling)
     # Cancel the chat's pending subscription rows (best-effort: the
     # history-closing result below is the authoritative unblock).
     try:
@@ -54,14 +64,11 @@ def cancel_watch(chat_id: str) -> dict:
     except Exception:  # noqa: BLE001 - the result closes the history anyway
         logger.warning("watch subscription cancel failed for chat %s",
                        chat_id, exc_info=True)
-    # Close the history: one synthetic result per dangling watch call.
+    # Close the history: one synthetic result per dangling call.
     for call in dangling:
         name = (call.get("function") or {}).get("name", "watch")
-        store.add_message(
-            chat_id, "tool",
-            "Watch cancelled by the user (%s). The condition will not "
-            "be evaluated; you may continue." % name,
-            tool_call_id=call.get("id"))
+        store.add_message(chat_id, "tool", _cancel_result_text(name),
+                          tool_call_id=call.get("id"))
     # The user has acted: clear the chat-level stop flag.
     turn_manager_module.manager.clear_stop(chat_id)
     # Return the decorated record (messages + watchPending/turnRunning/
@@ -73,34 +80,65 @@ def cancel_watch(chat_id: str) -> dict:
     return chat
 
 
-def _reject_if_watch_pending(store, chat_id: str) -> None:
-    """Raise :class:`ValueError` while the chat has a dangling watch call.
+def _cancel_result_text(name: str) -> str:
+    """The synthetic result for one dangling call, per family."""
+    if name == SUBAGENT_TOOL_NAME:
+        return "Subagent terminated by the user. You may continue."
+    return ("Watch cancelled by the user (%s). The condition will not "
+            "be evaluated; you may continue." % name)
 
-    The parked-turn guard (watch parking): the last assistant message
-    carries a watch tool call whose result has not arrived yet (the
-    dispatcher appends it when the watch fires). The error names the
-    pending watch (tool name, target id, condition) so the user knows
-    what the chat is waiting for.
+
+def _cancel_subagent_runs(store, chat_id: str, dangling: list) -> None:
+    """Signal and terminalize the subagent runs behind dangling calls.
+
+    Each dangling ``subagent`` call is matched to its run by the stored
+    ``tool_call_id``. A still-``running`` run gets the user-initiated
+    termination: the per-run cancel event through the production
+    registry (what the worker hands to the runner — a set event kills
+    the in-flight subprocess trees at the next boundary) plus the
+    terminal ``cancelled`` status here, so a chat cancelled between
+    worker polls is authoritative even with no worker process. An
+    already-terminal run needs no signal (its result arrives through
+    the normal delivery); a vanished run record just gets its synthetic
+    result below.
+    """
+    subagent_call_ids = {
+        str(call.get("id")) for call in dangling
+        if ((call.get("function") or {}).get("name")) == SUBAGENT_TOOL_NAME}
+    if not subagent_call_ids:
+        return
+    try:
+        runs = store.list_subagent_runs(chat_id)
+    except Exception:  # noqa: BLE001 - the results close the history anyway
+        logger.warning("subagent cancel: run scan failed for chat %s",
+                       chat_id, exc_info=True)
+        return
+    for run in runs:
+        if str(run.get("tool_call_id") or "") not in subagent_call_ids:
+            continue
+        try:
+            if run.get("status") == "running":
+                _signal_run_cancel(run["id"])
+                store.finish_subagent_run(run["id"], "cancelled",
+                                          error="cancelled by the user")
+        except KeyError:
+            logger.debug("subagent cancel: run %s vanished (chat %s)",
+                         run.get("id"), chat_id)
+        except Exception:  # noqa: BLE001 - never wedge the escape hatch
+            logger.warning("subagent cancel failed for run %s (chat %s)",
+                           run.get("id"), chat_id, exc_info=True)
+
+
+def _signal_run_cancel(run_id: str) -> None:
+    """Set the run's cancel event through the production registry.
+
+    Imported lazily: the chat-stop path must work in processes that
+    carry no subagent worker, and the registry module is cheap but
+    must not become a hard import edge of the API surface.
     """
     try:
-        messages = store.list_messages(chat_id)
-    except Exception:  # noqa: BLE001 - an unreadable chat is not the guard
-        return
-    dangling = _dangling_watch_calls(messages)
-    if not dangling:
-        return
-    call = dangling[0]
-    name = (call.get("function") or {}).get("name", "watch")
-    try:
-        arguments = json.loads(
-            (call.get("function") or {}).get("arguments") or "{}")
-    except (TypeError, ValueError):
-        arguments = {}
-    target = (arguments.get("goal_id") or arguments.get("feature_id")
-              or "?")
-    condition = arguments.get("until") or "?"
-    raise ValueError(
-        "This chat is waiting for a watch to complete (%s: %s '%s', "
-        "condition '%s'). You cannot send messages until the watch "
-        "fires or is cancelled." % (name, "goal" if "goal_id" in arguments
-                                    else "feature", target, condition))
+        from ralphman.subagent.cancellation import cancellation
+    except ImportError:
+        from subagent.cancellation import cancellation
+    cancellation.cancel(run_id)
+

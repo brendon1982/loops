@@ -163,3 +163,46 @@ function chatTitle(chats, id) {
   const chat = chats.find((c) => c.id === id);
   return (chat && chat.title) || "Chat";
 }
+
+// -- header-button icon table ------------------------------------------------
+// Static button markup for the chat view's icon-adorned controls: a
+// table of [button, markup, position] built from icon() constants (no
+// user data — the trusted-markup innerHTML rule in dom.js). Extracted
+// from chat.js so the chat view modules share one icon-painting path;
+// callers pass their own element map (and any extra entries, e.g. the
+// subagents header button the chat-subagents module owns). Icon-only
+// buttons keep their aria-label + title in the partial; the svg itself
+// is aria-hidden.
+function buildIconButtonTable(el, extra) {
+  const table = [
+    // New Chat: plus icon before the label (the partial owns the text).
+    [el.btnNewChat, icon("plus"), "afterbegin"],
+    // Send: paper-airplane icon after the label.
+    [el.btnSendChat, icon("paper-airplane"), "beforeend"],
+    // Stop: stop icon after the label.
+    [el.btnStopChat, icon("stop"), "beforeend"],
+    // Delete Chat: icon-only compact trash button (the partial owns
+    // the aria-label, title and disabled state).
+    [el.btnDeleteChat, icon("trash"), "afterbegin"],
+    // Attach: paperclip inside the input area (the partial owns the
+    // positioning; only the glyph is markup).
+    [el.btnAttachFile, icon("paper-clip"), "afterbegin"],
+    // Message-line dismiss: x-mark icon in place of the × character.
+    [el.btnDismissMessage, icon("x-mark", { size: "sm" }), "afterbegin"],
+  ];
+  return extra ? table.concat([extra]) : table;
+}
+
+// The icon table entries are [button, markup, prepend]; prepend
+// says whether the icon goes before (true) or after (false) the
+// button's existing label text. The .icon guard keeps a re-wire
+// from duplicating an icon; the innerHTML string concat is safe
+// here because the parsed label is plain text (a text node serialises
+// without markup), and every markup string is a trusted constant.
+function paintButtonIcons(table) {
+  for (const [button, markup, prepend] of table || []) {
+    if (!button || button.querySelector(".icon")) continue;
+    button.innerHTML = prepend ? markup + button.innerHTML
+      : button.innerHTML + markup;
+  }
+}

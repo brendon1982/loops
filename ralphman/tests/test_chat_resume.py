@@ -12,8 +12,9 @@ Two behaviours are covered:
   the assistant message carrying the call is persisted with NO tool
   result, no second model call runs, and the turn completes with
   ``parked=True``. While the call dangles, ``chat_api.send_chat_message``
-  rejects the user message; once the dispatcher-appended result lands
-  the user path succeeds again. The placeholder machinery is deleted.
+  enqueues the user message (the busy path; the dispatcher defers the
+  drain while parked); once the dispatcher-appended result lands the
+  queued message dispatches. The placeholder machinery is deleted.
 
 The model is faked via the ``chat_fn`` injection point; the board
 store is a real ``BoardStore`` (template-backed) so the pending
@@ -235,7 +236,7 @@ class ApiResumeTest(unittest.TestCase):
 
 
 class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
-    """Watch parking: the engine parks on a watch call; the user path blocks."""
+    """Watch parking: the engine parks on a watch call; sends queue."""
 
     def setUp(self):
         super().setUp()
@@ -277,6 +278,13 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         turn_manager_module.manager.wait_all(timeout=5.0)
         turn_manager_module.manager._turns.clear()
         turn_manager_module.manager._completions.clear()
+        # The dispatcher's armed set is module state: a parked send
+        # arms the chat, and the hook's registration is manager state
+        # cleared above — empty the set so this test's arming cannot
+        # suppress a later test's (same discipline as
+        # ``queue_dispatch_helpers.QueueDispatchTest.tearDown``).
+        from queue_dispatch import _armed
+        _armed.clear()
         if paths.chat_store is not None:
             paths.chat_store.close()
         # Restore every paths global this test overrode (configure(),
@@ -301,12 +309,18 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
     def append_dangling_watch_call(self, chat_id, call_id="watch_dangle",
                                    goal_id="g"):
         """Persist an assistant message with an unmatched watch call."""
+        return self._append_dangling_call(chat_id, call_id, "goal_watch",
+                                          {"goal_id": goal_id,
+                                           "until": "done"})
+
+    def _append_dangling_call(self, chat_id, call_id, tool_name,
+                              arguments):
+        """Persist an assistant message with one unmatched tool call."""
         tool_calls = [{
             "id": call_id,
             "type": "function",
-            "function": {"name": "goal_watch",
-                         "arguments": json.dumps(
-                             {"goal_id": goal_id, "until": "done"})},
+            "function": {"name": tool_name,
+                         "arguments": json.dumps(arguments)},
         }]
         self.chat_store.add_message(chat_id, "assistant", "",
                                     tool_calls=tool_calls)
@@ -365,30 +379,33 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(dict(rows[0])["target_id"], card["id"])
 
-    def test_send_message_rejected_while_watch_pending(self):
-        # A dangling watch call blocks the user path: the error names
-        # the pending watch (tool, target, condition).
+    def test_send_message_enqueues_while_watch_pending(self):
+        # A dangling watch call sends the message down the busy path:
+        # the row joins the queue (never wedged between the call and
+        # its result) and NO turn is spawned — the dispatcher's watch
+        # guard defers the drain until the watch fires or is cancelled.
         chat_id = self.chat_store.create_chat("Watch")["id"]
         card = self.make_card(title="Ship the widget")
         self.append_dangling_watch_call(chat_id, goal_id=card["id"])
 
-        with self.assertRaises(ValueError) as ctx:
-            chat_api.send_chat_message(chat_id, "hello")
-        message = str(ctx.exception)
-        self.assertIn("goal_watch", message)
-        self.assertIn(card["id"], message)
-        self.assertIn("done", message)
+        chat_api.send_chat_message(chat_id, "hello")
+
+        queued = self.chat_store.list_queued(chat_id)
+        self.assertEqual([item["text"] for item in queued], ["hello"])
         # No turn was started for the chat.
         self.assertFalse(
             turn_manager_module.manager.is_running(chat_id))
 
     def test_send_message_succeeds_after_result_lands(self):
-        # Once the dispatcher-appended result answers the dangling
-        # call, the user path is unblocked again.
+        # A parked send enqueues and defers; once the dispatcher-
+        # appended result answers the dangling call and a turn
+        # completes, the queued message dispatches.
         chat_id = self.chat_store.create_chat("Watch")["id"]
         call_id = self.append_dangling_watch_call(chat_id)
-        with self.assertRaises(ValueError):
-            chat_api.send_chat_message(chat_id, "hello")
+        chat_api.send_chat_message(chat_id, "hello")
+        self.assertEqual(
+            [item["text"] for item in self.chat_store.list_queued(chat_id)],
+            ["hello"])
 
         self.chat_store.add_message(chat_id, "tool", "Watch fired.",
                                     tool_call_id=call_id)
@@ -401,10 +418,21 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
             return {"reply": "noted"}
 
         chat_api.chat_engine.run_chat_turn = fake_turn
-        chat_api.send_chat_message(chat_id, "hello")
-        self.assertTrue(wait_until(
-            lambda: not turn_manager_module.manager.is_running(chat_id)))
-        self.assertEqual(seen["user_text"], "hello")
+        # Drain the queue exactly as the completion hook does (the
+        # parked send armed it). The spawn is faked at the same seam
+        # the hook's spawn rides (``_spawn_turn``): one dispatched
+        # turn carrying "hello" — the batch's records, never None.
+        spawned = []
+
+        def fake_spawn(chat_id_, store_, items):
+            spawned.append([item["text"] for item in items])
+
+        from queue_dispatch import dispatch_queued
+        self.assertTrue(dispatch_queued(self.chat_store, chat_id,
+                                        fake_spawn))
+        self.assertEqual(spawned, [["hello"]])
+        self.assertEqual(self.chat_store.list_queued(chat_id), [])
+        self.assertIsNone(seen.get("user_text"))
 
     def test_get_chat_reports_watch_pending_flag(self):
         # The server-provided UI flag: ``watchPending`` is True while a
@@ -414,6 +442,20 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         call_id = self.append_dangling_watch_call(chat_id)
         self.assertTrue(chat_api.get_chat(chat_id)["watchPending"])
         self.chat_store.add_message(chat_id, "tool", "Watch fired.",
+                                    tool_call_id=call_id)
+        self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
+
+    def test_get_chat_reports_parked_flag_for_subagent_call(self):
+        # The flag is the parkable set, not the watch family: a
+        # dangling subagent call parks the chat the same way a watch
+        # does (the UI's waiting banner and stop affordances are
+        # family-neutral), and the delivered result clears it.
+        chat_id = self.chat_store.create_chat("Parked on a subagent")["id"]
+        self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
+        call_id = self._append_dangling_call(
+            chat_id, "sub_dangle", "subagent", {"brief": "Audit it."})
+        self.assertTrue(chat_api.get_chat(chat_id)["watchPending"])
+        self.chat_store.add_message(chat_id, "tool", "Subagent digest.",
                                     tool_call_id=call_id)
         self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
 

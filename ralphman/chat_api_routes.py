@@ -12,10 +12,11 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 import ask_agent_templates
 import chat_api
+import chat_api_subagents
 import paths
 from board import CardNotFoundError, FeatureNotFoundError
 from chats import ChatNotFoundError, QueueFullError
@@ -110,6 +111,32 @@ def handle_chats_get(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/"):
+        # Subagent surfaces (runs list + per-run event stream). Checked
+        # before the generic /api/chats/<id> branch below.
+        parts = [p for p in unquote(path[len("/api/chats/"):]).split("/") if p]
+        if len(parts) == 2 and parts[1] == "subagent-runs":
+            try:
+                runs = chat_api_subagents.subagent_runs_for_chat(parts[0])
+                return handler._send_json({"runs": runs})
+            except ChatNotFoundError as exc:
+                return handler._send_error_json(str(exc), 404)
+        if len(parts) == 4 and parts[1] == "subagent-runs" \
+                and parts[3] == "events":
+            params = parse_qs(parsed.query)
+            try:
+                after_seq = int(params.get("after_seq", ["0"])[0])
+                limit = int(params.get(
+                    "limit", [str(chat_api_subagents.EVENTS_PAGE_LIMIT)])[0])
+                if after_seq < 0 or limit < 0:
+                    raise ValueError("after_seq and limit must be >= 0.")
+                return handler._send_json(
+                    chat_api_subagents.subagent_run_events(
+                        parts[0], parts[2], after_seq=after_seq, limit=limit))
+            except ChatNotFoundError as exc:
+                return handler._send_error_json(str(exc), 404)
+            except ValueError as exc:
+                return handler._send_error_json(str(exc), 400)
     if path.startswith("/api/chats/"):
         chat_id = unquote(path[len("/api/chats/"):])
         try:

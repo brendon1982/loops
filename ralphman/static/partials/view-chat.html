@@ -18,16 +18,26 @@
               <div class="btn-cluster">
                 <span id="chat-context-meter" class="chat-context-meter"
                       hidden></span>
+                <!-- Subagents button: opens the subagents dialog. The
+                     context meter (before it) yields width first via
+                     CSS min-width truncation; the Delete button's
+                     position in the cluster is fixed by the partial
+                     (last child, unchanged). Hidden unless the open
+                     chat has at least one subagent run. -->
+                <button id="btn-subagents-chat" class="icon-only" hidden
+                        title="View subagent runs" aria-label="View subagent runs"></button>
                 <button id="btn-delete-chat" class="danger icon-only"
                         disabled title="Delete chat" aria-label="Delete chat"></button>
               </div>
             </div>
             <div class="chat-scroll">
               <p id="chat-watch-pending" class="chat-watch-pending" hidden>
-                Waiting for a watch to fire — this chat is paused until the
-                watched condition is met.
+                <span id="chat-parked-note">
+                  Waiting for a watch to fire — this chat is paused until
+                  the watched condition is met.
+                </span>
                 <button id="btn-cancel-watch" class="danger" hidden>
-                  Cancel watch
+                  Stop waiting
                 </button>
               </p>
               <div id="chat-messages" class="chat-messages"></div>
@@ -63,6 +73,39 @@
               <span id="chat-message-text"></span>
               <button id="btn-dismiss-message" class="chat-message-dismiss"
                       title="Dismiss" aria-label="Dismiss"></button>
+            </div>
+          </div>
+        </div>
+        <!-- Subagents dialog: one tab per run of the open chat
+             (mirroring the goal dialog's iteration tabs). Each tab
+             shows the run's header block (label, status, brief, and
+             the delivered report) plus the run's transcript rendered
+             through the shared log-event renderer. Read-only: run
+             controls are not part of this dialog. -->
+        <div id="subagents-dialog" class="board-dialog-overlay" hidden>
+          <div class="board-dialog" role="dialog" aria-modal="true"
+               aria-labelledby="subagents-dialog-title">
+            <div class="panel-header board-dialog-header">
+              <h2 id="subagents-dialog-title"
+                  class="board-dialog-title">Subagents</h2>
+              <div class="btn-cluster board-dialog-cluster">
+                <button id="btn-subagents-close" class="icon-only"
+                        title="Close the subagents dialog"
+                        aria-label="Close the subagents dialog"></button>
+              </div>
+            </div>
+            <div id="subagents-tabs" class="board-tabs"></div>
+            <div class="board-dialog-section">
+              <div id="subagent-run-header" class="subagent-run-header"
+                   hidden>
+                <p id="subagent-run-brief" class="subagent-run-brief"
+                   hidden></p>
+                <p id="subagent-run-error" class="subagent-run-error"
+                   hidden></p>
+                <div id="subagent-run-report" class="subagent-run-report"
+                     hidden></div>
+              </div>
+              <div id="subagent-events" class="board-events"></div>
             </div>
           </div>
         </div>

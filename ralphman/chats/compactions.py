@@ -56,9 +56,11 @@ class CompactionOperations:
         """Return the chat's recorded compactions, oldest first.
 
         Each record carries ``id``, ``tool_call_ids`` (list), ``summary``
-        and ``created``. An empty list means no compactions yet. Raises
-        :class:`ChatNotFoundError` for an unknown chat (same convention
-        as :meth:`list_messages`).
+        and ``created``. Subagent-run compactions (``subagent_run_id``
+        non-NULL) are excluded — they belong to a run's transcript, not
+        the chat's (see :mod:`ralphman.chats.subagent_runs`). An empty
+        list means no compactions yet. Raises :class:`ChatNotFoundError`
+        for an unknown chat (same convention as :meth:`list_messages`).
         """
         with self._connect_chat(chat_id) as conn:
             with self._chat_read_lock(chat_id):
@@ -67,7 +69,9 @@ class CompactionOperations:
                     with conn:
                         rows = conn.execute(
                             "SELECT id, tool_call_ids, summary, created "
-                            "FROM compactions ORDER BY id ASC"
+                            "FROM compactions "
+                            "WHERE subagent_run_id IS NULL "
+                            "ORDER BY id ASC"
                         ).fetchall()
                 finally:
                     self._chat_busy[chat_id] -= 1

@@ -30,11 +30,11 @@ from .context import (
     CHAT_DUPLICATE_BLOCK_AT,
     CHAT_DUPLICATE_STOP_AT_DEFAULT,
     CHAT_DUPLICATE_WARN_AT,
-    _dangling_watch_calls,
     api_key_from_env,
     build_chat_messages,
     resolve_chat_context,
 )
+from .park import dangling_parkable_calls
 from .repair import (
     INTERRUPTED_CALL_RESULT,
     repair_orphan_tool_calls,
@@ -58,7 +58,7 @@ from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 # ``from chat_engine.turn import _resolve_turn_workspace`` call sites
 # keep working.
 from .scope import _resolve_turn_workspace  # noqa: F401
-from .watch import _watch_parked_payload
+from .watch import _parked_events
 
 logger = logging.getLogger("ralphman.chat_engine.turn")
 
@@ -134,6 +134,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     mid-turn. ``clear_stop_flag()`` runs once before any injected
     message is persisted (the injection counts as "the user has
     spoken"); default None — the stop flag is left alone.
+
+    Every injected record also publishes a ``queue_removed`` event
+    (per row id) through ``emit``, on the chat's own channel: the
+    strip row the earlier ``queued`` event appended is dropped in
+    place, so a message injected mid-turn never leaves a stale row
+    after the turn ends (the end-of-turn dispatch only publishes
+    ``queue_drained`` when IT drains a batch).
     """
     from functools import partial
 
@@ -255,7 +262,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         drained, the stop flag cleared once for the whole batch, and
         every record persisted as its own user message in insertion
         order — reaching the bus and the live transcript through the
-        engine's ``_add`` path.
+        engine's ``_add`` path. Each drained row also publishes
+        ``queue_removed`` (its id) so the strip row the earlier
+        ``queued`` event appended is dropped in place — the injection
+        pops the row, so the strip must not keep it.
         """
         items = drain_queued() or []
         if not items:
@@ -265,6 +275,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         for item in items:
             _add("user", item.get("text"),
                  attachments=item.get("attachments"))
+            emit("queue_removed", {"chatId": chat_id,
+                                   "id": item.get("id")})
         return True
 
     base_url = str(settings.get("baseUrl", "")).rstrip("/")
@@ -295,9 +307,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         history = store.list_messages(chat_id)
     elif user_text is not None:
         # Watch parking: a chat with a dangling watch call is parked —
-        # the user path is blocked upstream (``chat_api.send_chat_message``
-        # rejects while a watch is pending), so no placeholder is ever
-        # needed here. A resume turn runs from the persisted history
+        # upstream, the only paths that could wedge a user message
+        # between the call and its result are blocked while parked
+        # (mid-turn injection defers at the boundaries, and queued
+        # sends wait in the queue), so no placeholder is ever needed
+        # here. A resume turn runs from the persisted history
         # only: the dispatcher-appended result is already stored, no
         # user text is appended.
         _add("user", user_text, attachments=user_attachments)
@@ -373,10 +387,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             raise TurnCancelled("Turn cancelled.")
         # Mid-turn injection boundary: queued messages picked up at the
         # loop top (next to the cancel check) land BEFORE the model
-        # call; a history whose last turn parked on a watch call is
-        # exempt — a parked turn defers like end-of-turn dispatch
-        # does, and the messages stay queued for the resume turn.
-        if drain_queued is not None and not _dangling_watch_calls(history):
+        # call; a history with dangling parkable calls is parked —
+        # a parked turn defers like end-of-turn dispatch does, and the
+        # messages stay queued for the resume turn.
+        if drain_queued is not None and not dangling_parkable_calls(history):
             if _inject_queued():
                 _rebind_api_view()
         # Advisory nudge toward the compact tool when the last known
@@ -436,27 +450,28 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": outcome["reply"]}
             if outcome.get("parked"):
-                # Watch parking: the turn parked on a watch call — end
-                # it without another model call. The waiting state is
-                # detectable from the history shape (the dangling
-                # watch call); the dispatcher resumes the chat when
-                # the watch fires. ``watch_parked`` goes out on the
-                # chat's channel first so the client shows the waiting
-                # banner without a refetch. The bus may drop slow
-                # subscribers (queue overflow); a missed event is a
-                # DELIBERATELY accepted gap — the banner then returns
-                # on the next chat open / reconnect refetch, and a send
-                # attempt still gets the server's 409. Do not "fix" it
-                # with a backstop refetch without a deliberate decision.
-                # A failed publish must never break the turn: the
-                # banner is a hint (the reconnect/open refetch is the
-                # recovery path), so the park continues regardless.
-                try:
-                    emit("watch_parked", _watch_parked_payload(
-                        chat_id, history))
-                except Exception:  # noqa: BLE001 - a hint is not the turn
-                    logger.debug("watch_parked publish failed for chat %s",
-                                 chat_id, exc_info=True)
+                # Parking: the turn parked on a parkable call — end it
+                # without another model call. The waiting state is
+                # detectable from the history shape; the delivery (watch
+                # dispatcher or subagent batch delivery) resumes the
+                # chat when the wait ends. The parked events go out on
+                # the chat's channel so the client shows the waiting
+                # banner without a refetch (``subagent_parked`` /
+                # ``watch_parked``). The bus may drop slow subscribers;
+                # a missed event is a DELIBERATELY accepted gap — the
+                # banner returns on the next chat open / reconnect
+                # refetch, and a send attempt still gets the server's
+                # 409. Do not "fix" it with a backstop refetch without a
+                # deliberate decision. A failed publish must never break
+                # the turn: the reconnect/open refetch is the recovery
+                # path, so the park continues regardless.
+                for event_name, payload in _parked_events(chat_id, history):
+                    try:
+                        emit(event_name, payload)
+                    except Exception:  # noqa: BLE001 - a hint is not the turn
+                        logger.debug(
+                            "%s publish failed for chat %s",
+                            event_name, chat_id, exc_info=True)
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": "", "parked": True}
             # The second mid-turn injection boundary: the whole batch's
@@ -465,7 +480,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             # with tool calls. Skipped for a parked turn, same as the
             # loop-top boundary.
             if (drain_queued is not None
-                    and not _dangling_watch_calls(history)):
+                    and not dangling_parkable_calls(history)):
                 if _inject_queued():
                     _rebind_api_view()
             reflection = outcome.get("reflection")

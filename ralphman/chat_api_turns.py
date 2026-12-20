@@ -14,7 +14,7 @@ import sys
 
 import chat_classifier
 import chat_engine
-from chat_engine.context import _dangling_watch_calls
+from chat_engine.park import dangling_parkable_calls
 import chats
 import events as event_bus_module
 import paths
@@ -26,7 +26,6 @@ logger = logging.getLogger("ralphman.chat-api")
 from chat_api import (
     _detect_chat_shell,
     _publish_queue_event,
-    _reject_if_watch_pending,
     get_settings,
 )
 
@@ -122,15 +121,18 @@ def send_chat_message(chat_id: str, text: str,
                       attachments: list = None) -> dict:
     """Validate a message and start a chat turn on a worker thread.
 
-    When a turn is already running for the chat the message is
-    enqueued instead — attachments included — and returned with the
-    chat record; the queue is drained when the running turn ends by
-    the queue dispatcher
-    (:mod:`queue_dispatch`). Raises :class:`ValueError` for
-    an empty message and :class:`ChatNotFoundError` for an unknown
-    chat. The stop flag is deliberately NOT cleared on the enqueue
-    path: a queued message is not a user action on the running turn,
-    and the flag clear belongs to dispatch time.
+    When a turn is already running for the chat — or the chat is
+    parked on a watch call — the message is enqueued instead —
+    attachments included — and returned with the chat record; the
+    queue is drained when the running turn ends by the queue
+    dispatcher (:mod:`queue_dispatch`). While parked the dispatch is
+    deferred (the dispatcher's watch guard): the row waits in the
+    queue until the watch fires or is cancelled and the resulting
+    turn completes. Raises :class:`ValueError` for an empty message
+    and :class:`ChatNotFoundError` for an unknown chat. The stop
+    flag is deliberately NOT cleared on the enqueue path: a queued
+    message is not a user action on the running turn, and the flag
+    clear belongs to dispatch time.
     """
     text = (text or "").strip()
     # Attachments are validated by the route handler; an empty list is
@@ -156,7 +158,14 @@ def send_chat_message(chat_id: str, text: str,
     # inside that window and reorder the batch. A turn that starts
     # after this point (the drain won the race) leaves the message
     # queued for the next turn, which is correct.
-    if turn_manager_module.manager.is_running(chat_id):
+    # Watch parking takes the SAME enqueue path: the chat's history
+    # carries a dangling watch call, and a user message must not be
+    # wedged between the call and its result — so it joins the queue
+    # instead of spawning a turn. The dispatcher's watch guard
+    # defers the drain while parked; the row waits until the watch
+    # fires or is cancelled and the resulting turn completes.
+    if (turn_manager_module.manager.is_running(chat_id)
+            or queue_dispatch._watch_pending(store, chat_id)):
         with queue_dispatch._dispatch_lock:
             record = store.enqueue(chat_id, text, attachments)
         queue_dispatch.arm_queue_dispatch(chat_id)
@@ -175,13 +184,6 @@ def send_chat_message(chat_id: str, text: str,
     # the chat-level stop flag (the user has spoken; the loop is theirs
     # to restart). The message is accepted even while the flag is set.
     turn_manager_module.manager.clear_stop(chat_id)
-    # Watch parking: user messages are blocked while a watch is pending. The
-    # chat's history carries a dangling watch call (the parked turn's
-    # call with no result yet): a user message wedged between the call
-    # and its result would break the history's well-formedness. The
-    # escape hatch is cancel-watch (cancel-watch); the error names the
-    # pending watch so the user knows what they are waiting for.
-    _reject_if_watch_pending(store, chat_id)
     settings = get_settings()
     shell, shell_kind, shell_label = _detect_chat_shell()
     _spawn_turn(chat_id, store, text, settings, shell, shell_kind,
@@ -340,7 +342,7 @@ def stop_chat_turn(chat_id: str) -> bool:
         messages = paths.get_chat_store().list_messages(chat_id)
     except Exception:  # noqa: BLE001 - an unreadable chat is not stoppable
         return False
-    if _dangling_watch_calls(messages):
+    if dangling_parkable_calls(messages):
         manager.set_stop(chat_id)
         return True
     return False

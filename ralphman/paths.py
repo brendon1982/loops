@@ -129,6 +129,12 @@ chat_consumer = None
 # running instance first.
 card_link_consumer = None
 
+# The in-server subagent worker: the dedicated thread that reads
+# ``subagent.job`` rows off the durable queue and runs the briefs
+# sequentially. Built lazily by scheduler_service.get_subagent_worker();
+# configure() stops any running instance first.
+subagent_worker = None
+
 # Control-plane workspace registry: the registry store (CRUD over the
 # machine's known workspaces). Built lazily by
 # registry.routes.get_registry_store() so merely importing this module
@@ -280,7 +286,7 @@ def configure(root=None, instance=None, data_dir=None,
     global BOARD_DB_FILE, board_store, board_journal_mode
     global scheduler, coordinator, log_exporter
     global watch_dispatcher, chat_consumer
-    global card_link_consumer
+    global card_link_consumer, subagent_worker
     global health_bus, health_aggregator
     # Recompute the location-derived constants from APP_DIR so they
     # always follow it (in production APP_DIR never changes, so this is
@@ -356,6 +362,12 @@ def configure(root=None, instance=None, data_dir=None,
     if chat_consumer is not None:
         chat_consumer.stop()
     chat_consumer = None
+    # Stop the subagent worker before repointing the chat store: it
+    # runs briefs against the store (and cancels its in-flight run),
+    # and its thread must not outlive the store it reads.
+    if subagent_worker is not None:
+        subagent_worker.stop()
+    subagent_worker = None
     # Stop the card-link consumer before repointing the chat store:
     # it verifies chats against the store before writing links, and
     # its consumer thread must not outlive the store it watches.

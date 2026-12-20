@@ -36,10 +36,12 @@ function createChatModule(deps) {
     chats: [],
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
-    // Watch parking: the open chat has a dangling watch call (server-provided
-    // watchPending flag on the chat record). While true the composer is
-    // disabled and the waiting indicator shows; the server rejects
-    // sends in this state anyway.
+    // Parked state: the open chat has a dangling parkable call (a watch
+    // subscription or a subagent batch — the server-provided
+    // watchPending flag on the chat record). While true the waiting
+    // indicator shows and sends join the queue (the server enqueues
+    // them; the drain is deferred until the delivery answers or the
+    // user cancels).
     watchPending: false,
     // The queued messages of the open chat, oldest first
     // ({ id, text, created } records — rendered by chat-queue.js in
@@ -94,30 +96,32 @@ function createChatModule(deps) {
     updateComposerEnabled();
   }
 
-  // Watch parking: the composer is usable only when no turn is running AND
-  // the open chat has no dangling watch call. The server rejects sends
-  // while a watch is pending; the UI mirrors that so the user is not
-  // typing into a rejected box.
+  // Watch parking: the composer stays usable while the chat is
+  // parked — the server enqueues a parked chat's sends (the same
+  // busy path) and the drain is deferred until the watch fires or is
+  // cancelled. Only a running turn disables Send (the strip already
+  // communicates "your message is queued").
   function updateComposerEnabled() {
     if (el.btnSendChat) {
-      el.btnSendChat.disabled = state.turnRunning || state.watchPending;
+      el.btnSendChat.disabled = state.turnRunning;
     }
     if (el.chatInput) {
-      el.chatInput.disabled = state.watchPending;
+      el.chatInput.disabled = false;
     }
     if (el.chatWatchPending) {
       setHidden(el.chatWatchPending, !state.watchPending);
     }
-    // The Cancel watch button pairs with the waiting
-    // indicator — the escape hatch while a watch is pending.
+    // The cancel button pairs with the waiting indicator — the
+    // escape hatch while the chat is parked (watch or subagent).
     if (el.btnCancelWatch) {
       setHidden(el.btnCancelWatch, !state.watchPending);
     }
     updateStopButton();
   }
 
-  // Watch parking: set the watch-pending flag from the server's authoritative
-  // chat record (chat.watchPending) and refresh the composer UI. Called
+  // Parked state: set the watchPending flag from the server's
+  // authoritative chat record (chat.watchPending) and refresh the
+  // composer UI, the waiting banner, and its cancel affordance. Called
   // on chat open and on the reconnect reconcile; cleared on chat switch.
   function setWatchPending(pending) {
     state.watchPending = Boolean(pending);
@@ -196,8 +200,16 @@ function createChatModule(deps) {
     }
     if (state.selected) {
       setPanelVisible(true);
+      // Push-driven subagent state: the dialog never survives a chat
+      // switch (close it); otherwise re-check the new selection's run
+      // list so the header button's visibility follows it.
+      if (subagents.isOpen()) subagents.close();
+      subagents.checkRuns(state.selected);
       return;
     }
+    if (subagents.isOpen()) subagents.close();
+    // No selection: the header button hides (no fetch).
+    subagents.checkRuns(null);
     setPanelVisible(false);
     state.seqTracker.reset();
     state.expandedSeqs.clear();
@@ -207,8 +219,9 @@ function createChatModule(deps) {
     state.allMessages = [];
     state.renderedFrom = 0;
     windowModule.detach();
-    // Watch parking: no chat selected means no watch state; clear the flag so
-    // the waiting indicator and the composer reset with the thread.
+    // Parked state: no chat selected means no parked state; clear the
+    // flag so the waiting indicator and the composer reset with the
+    // thread.
     setWatchPending(false);
     // Attachments never leak across chats: the pending tray is cleared
     // with the thread.
@@ -320,6 +333,19 @@ function createChatModule(deps) {
     el, state, callbacks: { setMessage },
   });
 
+  // The subagents dialog (chat-subagents.js, loaded before this
+  // file): the header button's visibility and the tab-per-run
+  // transcript viewer for the open chat. The module resolves its own
+  // dialog elements; this side only resolves the header button (it
+  // joins the icon table) and drives the open/close lifecycle from
+  // syncPanels()/wire().
+  const elBtnSubagents = byId("btn-subagents-chat");
+  const subagentIconButton =
+    [elBtnSubagents, icon("cpu-chip"), "afterbegin"];
+  const subagents = createChatSubagentsModule({
+    api, state, callbacks: { setMessage },
+  });
+
   // The queue strip (messages sent while a turn runs): rendered from
   // the chat record's `queued` list by chat-queue.js (loaded before
   // this file). Constructed with the shared state object and the error
@@ -337,7 +363,7 @@ function createChatModule(deps) {
   // the chat_updated handler can patch list items in place via
   // list.updateListItemTitle (passed through as a callback).
   const streamModule = createChatStreamModule({
-    el, state, api, stream,
+    el, state, api, stream, subagents,
     callbacks: {
       appendMessage, setTurnRunning, setMessage, renderContextMeter,
       renderMessages, renderList, refresh, markCompactedToolCalls,
@@ -405,45 +431,13 @@ function createChatModule(deps) {
     domSetMessage(el.chatMessage, text, severity);
   }
 
-  // Static button markup for the icon-adorned controls: a table of
-  // [button, markup, position] built once at module construction from
-  // icon() constants (no user data — the trusted-markup innerHTML
-  // rule in dom.js). Icon-only buttons keep their aria-label + title
-  // in the partial; the svg itself is aria-hidden. paintButtonIcons
-  // applies the table (guarded so a re-wire never duplicates an icon).
-  const ICON_BUTTONS = [
-    // New Chat: plus icon before the label (the partial owns the text).
-    [el.btnNewChat, icon("plus"), "afterbegin"],
-    // Send: paper-airplane icon after the label.
-    [el.btnSendChat, icon("paper-airplane"), "beforeend"],
-    // Stop: stop icon after the label.
-    [el.btnStopChat, icon("stop"), "beforeend"],
-    // Delete Chat: icon-only compact trash button (the partial owns
-    // the aria-label, title and disabled state).
-    [el.btnDeleteChat, icon("trash"), "afterbegin"],
-    // Attach: paperclip inside the input area (the partial owns the
-    // positioning; only the glyph is markup).
-    [el.btnAttachFile, icon("paper-clip"), "afterbegin"],
-    // Message-line dismiss: x-mark icon in place of the × character.
-    [el.btnDismissMessage, icon("x-mark", { size: "sm" }), "afterbegin"],
-  ];
-
-  // The icon table entries are [button, markup, prepend]; prepend
-  // says whether the icon goes before (true) or after (false) the
-  // button's existing label text. The .icon guard keeps a re-wire
-  // from duplicating an icon; the innerHTML string concat is safe
-  // here because the parsed label is plain text (a text node serialises
-  // without markup), and every markup string is a trusted constant.
-  function paintButtonIcons() {
-    for (const [button, markup, prepend] of ICON_BUTTONS) {
-      if (!button || button.querySelector(".icon")) continue;
-      button.innerHTML = prepend ? markup + button.innerHTML
-        : button.innerHTML + markup;
-    }
-  }
+  // The icon-adorned controls' static markup table lives in
+  // chat-helpers.js (buildIconButtonTable + paintButtonIcons, loaded
+  // before this file); the subagents header button joins the table
+  // through the extra parameter (its own module owns its visibility).
 
   function wire() {
-    paintButtonIcons();
+    paintButtonIcons(buildIconButtonTable(el, subagentIconButton));
     el.btnNewChat.addEventListener("click", create);
     el.btnDeleteChat.addEventListener("click", () => {
       if (state.selected) remove(state.selected);
@@ -454,6 +448,15 @@ function createChatModule(deps) {
     }
     if (el.btnCancelWatch) {
       el.btnCancelWatch.addEventListener("click", cancelWatch);
+    }
+    // The subagents header button: opens the dialog for the selected
+    // chat (the button is hidden unless the chat has at least one
+    // run — the subagents module owns that visibility). The partial's
+    // button id is btn-subagents-chat; wire the resolved element.
+    if (elBtnSubagents) {
+      elBtnSubagents.addEventListener("click", () => {
+        if (state.selected) subagents.open(state.selected);
+      });
     }
     // The status line's dismiss affordance: clears the line (errors
     // included) so the user can get rid of a stale message.

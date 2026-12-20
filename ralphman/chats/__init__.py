@@ -16,6 +16,9 @@ submodules (no file exceeds ~500 lines):
   into :class:`ChatStore`).
 * :mod:`ralphman.chats.queued` — queued-message operations (mixed
   into :class:`ChatStore`).
+* :mod:`ralphman.chats.subagent_runs` — subagent-run records
+  (catalogue) and their transcripts (per-chat, run-scoped); mixed
+  into :class:`ChatStore`.
 
 This ``__init__`` re-exports the public API so every existing
 ``from ralphman import chats`` / ``import chats`` / ``from chats import
@@ -26,6 +29,7 @@ lives in the :mod:`ralphman.chats.store` module docstring.
 from __future__ import annotations
 
 from .queued import QUEUE_DEPTH_CAP, QueueFullError
+from .subagent_runs import RUN_STATUSES
 from .store import (
     CATALOGUE_DB,
     DATA_DIR,
@@ -43,5 +47,6 @@ __all__ = [
     "ChatStore",
     "ChatStoreClosedError",
     "QueueFullError",
+    "RUN_STATUSES",
     "chat_db_path",
 ]

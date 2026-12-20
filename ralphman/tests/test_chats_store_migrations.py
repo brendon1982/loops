@@ -102,7 +102,8 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             schema = get_schema("chats")
             conn = inspect_connect(self.catalogue)
             try:
-                self.assertEqual(schema.current_version(conn), 6)
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
                 # ALTER TABLE ADD COLUMN appends, so scoped_root sits last.
                 self.assertEqual(cols, ["id", "title", "created", "updated",
@@ -242,9 +243,10 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             conn = inspect_connect(self.catalogue)
             try:
                 # Migration 3 added position; the catalogue migrates on
-                # to the latest version (4 adds chat_stop_flags, 5 adds
-                # chat_card_links, 6 adds scoped_root) in the same run.
-                self.assertEqual(schema.current_version(conn), 6)
+                # to the latest version in the same run (stop flags,
+                # card links, scoped_root, subagent runs).
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
                 rows = conn.execute(
                     "SELECT id, position FROM chats "
                     "ORDER BY position ASC").fetchall()
@@ -294,9 +296,10 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             conn = inspect_connect(self.catalogue)
             try:
                 # Migration 4 added chat_stop_flags; the catalogue
-                # migrates on to the latest version (5 adds
-                # chat_card_links, 6 adds scoped_root) in the same run.
-                self.assertEqual(schema.current_version(conn), 6)
+                # migrates on to the latest version in the same run
+                # (card links, scoped_root, subagent runs).
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
                 self.assertIsNotNone(_table_ddl(conn, "chat_stop_flags"))
                 # The pre-existing row survived the migration untouched.
                 row = conn.execute(
@@ -381,11 +384,12 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
             try:
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
+                # ALTER TABLE ADD COLUMN appends, so the later
+                # subagent-run scoping column sits last.
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
-                # ALTER TABLE ADD COLUMN appends, so attachments sits last.
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
                                         "tool_call_id", "created", "usage",
-                                        "attachments"])
+                                        "attachments", "subagent_run_id"])
                 raw = conn.execute(
                     "SELECT attachments FROM messages").fetchone()[0]
                 self.assertIsNone(raw)  # no backfill
@@ -440,11 +444,12 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
                                  schema.latest_version)
                 # Migration 0002 added the nullable ``usage`` column;
                 # the attachments migration appends ``attachments`` last.
+                # ALTER TABLE ADD COLUMN appends, so the later
+                # subagent-run scoping column sits last.
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(messages)")]
-                # ALTER TABLE ADD COLUMN appends, so attachments sits last.
                 self.assertEqual(cols, ["seq", "role", "content", "tool_calls",
                                         "tool_call_id", "created", "usage",
-                                        "attachments"])
+                                        "attachments", "subagent_run_id"])
                 # Migration 0003 added the compactions table;
                 # the messages table itself is untouched by it.
                 self.assertIsNotNone(_table_ddl(conn, "compactions"))

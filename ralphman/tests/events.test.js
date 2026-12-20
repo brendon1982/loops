@@ -391,6 +391,7 @@ describe("Event stream", () => {
                         "duplicate_warning", "duplicate_blocked",
                         "chat_updated", "context_usage",
                         "compaction_recorded", "watch_parked",
+                        "subagent_parked", "subagent_resumed",
                         "queued", "queue_removed", "queue_drained"]) {
       expect(source.listeners[type]).toBeTruthy();
       expect(source.listeners[type].length > 0).toBeTruthy();

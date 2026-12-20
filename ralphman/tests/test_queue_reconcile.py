@@ -60,7 +60,6 @@ def tearDownModule():
 import chat_api  # noqa: E402
 import chat_engine  # noqa: E402
 import paths  # noqa: E402
-import queue_dispatch  # noqa: E402
 from queue_dispatch_helpers import (  # noqa: E402
     QueueDispatchTest,
     settle,
@@ -349,13 +348,13 @@ class InjectionFallbackReconcileTest(QueueDispatchTest):
     def test_watch_parked_enqueue_delivered_once_after_resume(self):
         # The chat is parked: the history carries a dangling watch
         # call (the parked turn's call, no result yet). A message sent
-        # while parked takes the busy path (enqueue) — but the free
-        # send is REJECTED (watch parking blocks user messages until
-        # the watch fires or is cancelled). The queued message waits:
-        # injection defers while the history dangles, and end-of-turn
-        # dispatch defers too. When the watch result lands, the
-        # dispatcher's resume turn injects it at its loop-top boundary
-        # (no longer dangling) — delivered exactly once.
+        # while parked takes the busy path (enqueue — a user message
+        # must not wedge between the call and its result). The queued
+        # message waits: injection defers while the history dangles,
+        # and end-of-turn dispatch defers too. When the watch result
+        # lands, the dispatcher's resume turn injects it at its
+        # loop-top boundary (no longer dangling) — delivered exactly
+        # once.
         chat_id = self._create_chat()
         # Seed the parked state exactly as the engine leaves it after
         # a parking turn (user, assistant carrying the watch call):
@@ -371,17 +370,10 @@ class InjectionFallbackReconcileTest(QueueDispatchTest):
         self.store.add_message(chat_id, "assistant", "watching",
                                tool_calls=[watch_call])
 
-        # While parked the free send is rejected: the user cannot
-        # wedge a message between the call and its result.
-        with self.assertRaises(ValueError):
-            self._send_real(chat_id, "blocked send")
-        # The queue row enqueued while parked (the same enqueue+arm the
-        # busy send path performs — a parked chat has no running turn,
-        # so the busy path is only reachable while a turn is still in
-        # flight): the message waits in the queue for the resume turn.
-        with queue_dispatch._dispatch_lock:
-            self.store.enqueue(chat_id, "while parked", None)
-            queue_dispatch.arm_queue_dispatch(chat_id)
+        # While parked a send takes the SAME busy path (enqueue +
+        # arm): the message waits in the queue for the resume turn —
+        # it is never wedged between the call and its result.
+        self._send_real(chat_id, "while parked")
         self.assertEqual([item["text"] for item in
                           self.store.list_queued(chat_id)],
                          ["while parked"])

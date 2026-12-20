@@ -206,6 +206,35 @@ class QueueDispatchLifecycleTest(QueueDispatchTest):
         self.assertTrue(self._drained(chat_id))
         self.assertEqual(self.seen, [["waiting for watch"]])
 
+    def test_send_while_parked_enqueues_and_defers(self):
+        # A parked chat's send takes the SAME busy path: the row
+        # joins the queue (202-equivalent enqueue), no turn is
+        # spawned, and the dispatcher's watch guard defers the drain
+        # until the watch result lands.
+        self._install_fake_turn()
+        chat_id = self._create_chat()
+        tool_calls = [{
+            "id": "watch_send1",
+            "type": "function",
+            "function": {"name": "goal_watch",
+                         "arguments": json.dumps(
+                             {"goal_id": "g1", "until": "done"})},
+        }]
+        self.store.add_message(chat_id, "assistant", "",
+                               tool_calls=tool_calls)
+        self._send(chat_id, "queued while parked")
+        self.assertEqual([q["text"] for q in self.store.list_queued(chat_id)],
+                         ["queued while parked"])
+        # No turn was spawned for the parked send.
+        self.assertEqual(self.seen, [])
+        self.assertFalse(self.manager.is_running(chat_id))
+        # The watch result lands; a dispatch attempt now goes through.
+        self.store.add_message(chat_id, "tool", "Watch fired.",
+                               tool_call_id="watch_send1")
+        self.assertTrue(dispatch_queued(self.store, chat_id, _spawn_queued))
+        self.assertTrue(self._drained(chat_id))
+        self.assertEqual(self.seen, [["queued while parked"]])
+
     def test_delete_while_queued_prevents_dispatch(self):
         # Deleting the queued message while it waits removes it: the
         # turn end dispatches nothing.
