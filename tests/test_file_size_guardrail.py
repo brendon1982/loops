@@ -51,8 +51,13 @@ MAX_LINES = 500
 
 # Directories that are never walked. ``dist`` is build output copied by
 # build_dist.py, so source files exist twice; the guardrail does not own
-# the copies. Exclusion matches by path *part*, so nested third-party
-# dirs (e.g. static/js/vendor) are covered too.
+# the copies. ``.worktrees`` is the board system's scratch space for
+# feature worktrees (gitignored, untracked): walking it would re-scan
+# every worktree's copy of the tree, so an unrelated in-flight feature's
+# oversized file would fail the guardrail for everyone running the suite
+# from the main checkout. The guardrail owns the *branch's* tree, not
+# each worktree's copy of it. Exclusion matches by path *part*, so nested
+# third-party dirs (e.g. static/js/vendor) are covered too.
 EXCLUDED_DIRS = {
     "__pycache__",
     ".venv",
@@ -63,6 +68,7 @@ EXCLUDED_DIRS = {
     "vendored",
     "third_party",
     "dist",
+    ".worktrees",
 }
 
 # Client-side roots scanned for *.js and *.css. An explicit list rather
