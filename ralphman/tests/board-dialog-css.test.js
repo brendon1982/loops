@@ -11,10 +11,12 @@ const fs = require("fs");
 const path = require("path");
 
 function readBoardCss() {
-  // Dialog chrome and sections live in board-dialogs.css after the
-  // board stylesheet split (board.css keeps only the board message line).
-  return fs.readFileSync(
-    path.join(__dirname, "..", "static", "css", "board-dialogs.css"), "utf-8");
+  // Dialog chrome lives in board-dialogs.css; the tab content
+  // (events thread, description card, Goal-tab blocks) lives in
+  // board-events.css. Both are part of the dialog contract.
+  const dir = path.join(__dirname, "..", "static", "css");
+  return fs.readFileSync(path.join(dir, "board-dialogs.css"), "utf-8") +
+    "\n" + fs.readFileSync(path.join(dir, "board-events.css"), "utf-8");
 }
 
 function ruleBody(css, selector) {

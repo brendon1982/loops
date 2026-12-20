@@ -56,10 +56,10 @@ describe("log-event spacing rhythm", () => {
   // every surface (the fake DOM ignores CSS — assert on rules).
 
   const runs = readCss("runs.css");
-  // The board partials were split out of board.css; both the events
-  // thread (board-dialogs.css) and the attention block (board-cards.css)
+  // The board partials were split out of board.css; the events
+  // thread (board-events.css) and the attention block (board-cards.css)
   // must be searched, so concatenate them into one "board" stylesheet.
-  const board = readCss("board-dialogs.css") + "\n" + readCss("board-cards.css");
+  const board = readCss("board-events.css") + "\n" + readCss("board-cards.css");
 
   it("gives a group boundary the clear separation", () => {
     // A wrapper sibling is always a new group (the renderer wraps only

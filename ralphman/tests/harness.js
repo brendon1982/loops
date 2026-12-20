@@ -15,12 +15,15 @@
 // entry point every test file requires:
 //
 //   harness-core.js    suite registry, expect DSL, runner
-//   harness-dom.js     fake DOM (FakeElement/FakeNode, buildDom,
+//   harness-dom.js     fake DOM elements (FakeElement/FakeNode, the
+//                      HTML fragment parser)
+//   harness-doc.js     fake document (buildDom, FakeResizeObserver,
 //                      shared custom elements)
 //   harness-network.js fake fetch (installFetch)
 
 const core = require("./harness-core.js");
 const dom = require("./harness-dom.js");
+const doc = require("./harness-doc.js");
 const network = require("./harness-network.js");
 
 module.exports = {
@@ -28,9 +31,9 @@ module.exports = {
   before: core.before, beforeEach: core.beforeEach,
   afterEach: core.afterEach, after: core.after,
   expect: core.expect, run: core.run, flush: core.flush,
-  buildDom: dom.buildDom,
   FakeElement: dom.FakeElement, FakeNode: dom.FakeNode,
-  sharedCustomElements: dom.sharedCustomElements,
-  FakeResizeObserver: dom.FakeResizeObserver,
+  buildDom: doc.buildDom,
+  sharedCustomElements: doc.sharedCustomElements,
+  FakeResizeObserver: doc.FakeResizeObserver,
   installFetch: network.installFetch,
 };

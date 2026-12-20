@@ -253,9 +253,8 @@ it("appends live SSE card events and dedupes by seq", async () => {
   ]);
   await board.refresh();
   await board.openGoal("g3");
-  // The default selection is the latest iteration (1 here), so the
-  // thread shows iteration 1's rows: only the model_message wrapper
-  // (the fixture's standalone tool_call row renders no bubble).
+  // Default selection: iteration 1; standalone tool_call rows render
+  // no bubble.
   expect(dom.getElementById("goal-events").children).toHaveLength(1);
   // A live event with a new seq is appended.
   streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_result",
@@ -276,9 +275,8 @@ it("appends live SSE card events and dedupes by seq", async () => {
   expect(dom.getElementById("goal-events").children).toHaveLength(2);
 });
 it("card_event rows still append to the dialog while board events keep arriving", async () => {
-  // The card channel is no longer exclusive: the server multiplexes the
-  // board base layer onto it, so board events and card_event rows share
-  // one stream. Both must work while the goal dialog is open.
+  // The server multiplexes board base-layer events onto the card
+  // channel; both must work while the goal dialog is open.
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
@@ -301,8 +299,6 @@ it("card_event rows still append to the dialog while board events keep arriving"
     && String(c.url).includes("/api/board/features")).length;
   expect(after).toBe(before + 1);
   expect(board.state.selectedGoal).toBe("g3");
-  // The default selection is the latest iteration (1 here), so the
-  // thread shows iteration 1's rows.
   // A card_event row still appends to the dialog (dedupe by seq keeps
   // the overlap with the paged replay out).
   streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_result",
@@ -349,8 +345,6 @@ it("skips and logs a live card_event whose builder returns a non-Node", async ()
     console.error = realError;
   }
   // No DOMException, no append, one logged failure naming the context.
-  // (The thread shows iteration 1's rows: the default selection is the
-  // latest iteration, and the standalone tool_call row renders nothing.)
   expect(dom.getElementById("goal-events").children).toHaveLength(1);
   expect(errors).toHaveLength(1);
   expect(String(errors[0][0])).toContain("[board] goal dialog event append");
@@ -419,9 +413,8 @@ it("the Events and History tabs still work from the Goal tab", async () => {
   dom.getElementById("goal-tab-events").click();
   expect(dom.getElementById("goal-detail").hidden).toBeTruthy();
   expect(dom.getElementById("goal-events-wrap").hidden).toBeFalsy();
-  // The default selection is the latest iteration (1 here), so the
-  // thread shows iteration 1's rows: only the model_message wrapper
-  // (the standalone tool_call row renders no bubble).
+  // Default selection: iteration 1; standalone tool_call rows render
+  // no bubble.
   expect(dom.getElementById("goal-events").children).toHaveLength(1);
   dom.getElementById("goal-tab-history").click();
   await flush();
@@ -473,12 +466,9 @@ it("stops paging when the server returns an empty page", async () => {
 });
 it("stops paging when the server keeps returning the same lastSeq", async () => {
   // A pathological server that always reports lastSeq 2 regardless of
-  // after_seq: the loop must break instead of spinning. The first page
-  // (after_seq=0) legitimately advances to after_seq=2; the second
-  // probe returns the same page with lastSeq 2 <= afterSeq 2, which
-  // trips the guard. The replay keeps every event it fetched (the
-  // seq tracker only guards the live SSE append path), so the
-  // duplicated page renders twice.
+  // after_seq: the loop must break instead of spinning. The replay
+  // keeps every event it fetched (the seq tracker only guards the live
+  // SSE append path), so the duplicated page renders twice.
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",

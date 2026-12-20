@@ -9,9 +9,9 @@ it("the comment textarea resizes vertically only and the plus button tracks the 
   // board-feature-dialog.test.js).
   const fs = require("fs");
   const path = require("path");
-  // Comment-box rules live in board-dialogs.css after the board split.
+  // Comment-box rules live in board-events.css (the Goal-tab blocks).
   const css = fs.readFileSync(
-    path.join(__dirname, "..", "static", "css", "board-dialogs.css"), "utf-8");
+    path.join(__dirname, "..", "static", "css", "board-events.css"), "utf-8");
   const ruleBody = (selector) => {
     const re = new RegExp(
       "(?:^|[},])\\s*" + selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +

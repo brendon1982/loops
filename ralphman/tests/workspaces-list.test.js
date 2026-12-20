@@ -1,10 +1,7 @@
 "use strict";
 
-// Tests for the control plane's switcher view's list screen:
-// nav/registration contract, row rendering (identity fields, status
-// badge, empty state, card layout), navigation to a running workspace's
-// UI, and the row actions (start / stop / delete) with their
-// confirm-before-destructive prompts.
+// Switcher list screen: nav/registration, row rendering, navigation to
+// a running workspace's UI, and row actions with their confirm prompts.
 
 const { describe, it, expect, installFetch, flush, run } = require("./harness.js");
 const acc = require("./workspaces-test-helpers.js");
@@ -13,18 +10,12 @@ const { workspacesFixture, statusFixture, CONTROL_HTML,
 
 describe("Workspaces switcher view: list screen", () => {
   let setup = acc.setup;
-  // Per-boot accessors: setup() (workspaces-test-helpers.js) refills
-  // these getters' backing state on every call; reading them inside
-  // each test (not at import time) is what keeps them in sync with
-  // boot.
+  // Per-boot accessors, refreshed by the setup() wrapper below so they
+  // track setup()'s backing state.
   let dom = acc.dom, ctx = acc.ctx, mod = acc.mod, fetchMock = acc.fetchMock;
   const _setup = setup;
   setup = (options) => {
     const m = _setup(options);
-    // Refresh synchronously: _setup() reassigns the backing state
-    // before its first await, so callers that do not await setup
-    // still see the new module before touching the DOM (matches
-    // the original single-file semantics).
     dom = acc.dom; ctx = acc.ctx; mod = acc.mod; fetchMock = acc.fetchMock;
     return m;
   };
@@ -136,9 +127,6 @@ it("shows the live status badge with the pid on running rows", async () => {
 });
 
 it("renders a neutral status when the status fetch fails", async () => {
-  // The mock returns the FIRST matching route, so a failure route
-  // appended after the default success route would be shadowed:
-  // rebuild the mock with the failure route first.
   setup();
   fetchMock.restore();
   fetchMock = installFetch([

@@ -1,14 +1,14 @@
 "use strict";
 
-// Tests for the settings view rendering and behavior: the form's
-// structural pins (labelled sections in order, field-in-section
-// membership, per-field hints), form population from GET /api/settings,
-// save-payload assembly, the skills section, load/save/reset message
-// lines, modified markers, and the load/refresh contracts.
+// Tests for the settings view rendering: the form's structural pins
+// (labelled sections in order, field-in-section membership, per-field
+// hints), form population from GET /api/settings, save-payload
+// assembly, the skills section, and the save button / reset flow.
+// Load errors, refresh behavior, and modified markers live in
+// settings-markers.test.js.
 //
 // Split from the former monolithic settings.test.js by surface area;
-// shared boot/fixtures live in settings-test-helpers.js. Every test
-// moved verbatim.
+// shared boot/fixtures live in settings-test-helpers.js.
 
 const { describe, it, expect, afterEach, flush, run } = require("./harness.js");
 const helpers = require("./settings-test-helpers.js");
@@ -193,8 +193,7 @@ describe("Settings view: rendering", () => {
   it("edits to ordinary fields flow into the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingModel.value = "  gpt-edited  ";
@@ -233,8 +232,7 @@ describe("Settings view: rendering", () => {
   it("sends loopPrompt in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingLoopPrompt.value = "  Trim me.  ";
@@ -246,8 +244,7 @@ describe("Settings view: rendering", () => {
   it("sends duplicateDetectionEnabled in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingDuplicateDetectionEnabled.checked = false;
@@ -258,8 +255,6 @@ describe("Settings view: rendering", () => {
 
   // -- skills section -------------------------------------------------
 
-
-  // -- skills section -------------------------------------------------
   it("renders a row per skill from GET /api/skills", async () => {
     setup();
     await mod.refresh();
@@ -283,11 +278,7 @@ describe("Settings view: rendering", () => {
       { method: "GET", url: "/api/settings",
         body: { settings: SETTINGS, defaults: SETTINGS } },
       { method: "GET", url: "/api/skills", body: { skills: SKILL_ENTRIES } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({
-          ok: true,
-          settings: JSON.parse((options && options.body) || "{}"),
-        }) },
+      { method: "POST", url: "/api/settings", body: (u, o) => ({ ok: true, settings: JSON.parse((o && o.body) || "{}") }) },
     ]);
     await mod.refresh();
     const rows = Array.from(el.settingSkills.children);
@@ -306,9 +297,8 @@ describe("Settings view: rendering", () => {
   });
 
   it("keeps a disabled skill that is no longer resolvable across save", async () => {
-    // The settings carry an entry for a skill the listing no longer
-    // knows (e.g. a built-in renamed in a future release): the row is
-    // still rendered (disabled) and the entry survives a save.
+    // An entry for a skill the listing no longer knows stays rendered
+    // (disabled) and survives a save.
     const custom = Object.assign({}, SETTINGS,
       { skills: { "renamed-away": false } });
     setup([
@@ -317,11 +307,7 @@ describe("Settings view: rendering", () => {
       { method: "GET", url: "/api/skills",
         body: { skills: [{ name: "deploy-checklist",
           description: "", origin: "workspace", enabled: true }] } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({
-          ok: true,
-          settings: JSON.parse((options && options.body) || "{}"),
-        }) },
+      { method: "POST", url: "/api/settings", body: (u, o) => ({ ok: true, settings: JSON.parse((o && o.body) || "{}") }) },
     ]);
     await mod.refresh();
     const rows = Array.from(el.settingSkills.children);
@@ -339,8 +325,7 @@ describe("Settings view: rendering", () => {
   it("sends chatSystemPrompt in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingChatSystemPrompt.value = "  Be terse.  ";
@@ -361,8 +346,7 @@ describe("Settings view: rendering", () => {
   it("the save button issues a save request with the form values", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingMaxIterations.value = "42";
@@ -381,8 +365,7 @@ describe("Settings view: rendering", () => {
   it("sends progressSteps in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingProgressSteps.value = "8";
@@ -394,8 +377,7 @@ describe("Settings view: rendering", () => {
   it("sends chatDuplicateStopAt in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingChatDuplicateStopAt.value = "12";
@@ -407,8 +389,7 @@ describe("Settings view: rendering", () => {
   it("sends chatDuplicateDetectionEnabled in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingChatDuplicateDetectionEnabled.checked = false;
@@ -420,8 +401,7 @@ describe("Settings view: rendering", () => {
   it("sends chatImageMaxSizeMB in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingChatImageMaxSizeMB.value = "20";
@@ -433,8 +413,7 @@ describe("Settings view: rendering", () => {
   it("accepts an empty search skip dirs list", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingSearchSkipDirs.value = "";
@@ -446,8 +425,7 @@ describe("Settings view: rendering", () => {
   it("sends the search settings in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingSearchSkipDirs.value = ".git, logs";
@@ -465,8 +443,7 @@ describe("Settings view: rendering", () => {
   it("sends compactSummaryMaxChars in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     expect(el.settingCompactSummaryMaxChars.value).toBe("8000");
@@ -479,8 +456,7 @@ describe("Settings view: rendering", () => {
   it("sends the new tool settings in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
     el.settingMaxTokens.value = "4096";
@@ -511,161 +487,6 @@ describe("Settings view: rendering", () => {
     expect(fetchMock.lastBody.progressPromptLimit).toBe(30000);
   });
 
-
-  // -- load errors / refresh behavior ----------------------------------
-  it("reports server-side errors in the message line", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings", status: 400, body: { error: "bad value" } },
-    ]);
-    await mod.refresh();
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toBe("bad value");
-    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
-  });
-
-  it("the reset button restores the defaults", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxIterations.value = "7";
-    el.btnResetSettings.click();
-    await flush();
-    expect(el.settingMaxIterations.value).toBe("100");
-    expect(el.settingsMessage.textContent).toContain("Defaults loaded");
-  });
-
-
-  // -- modified markers --------------------------------------------------
-  it("marks no field when every value equals the default", async () => {
-    setup();
-    await mod.refresh();
-    const marked = el.settingsForm.findAll(
-      (node) => node.hasClass("modified"));
-    expect(marked).toHaveLength(0);
-  });
-
-  it("marks a field whose value differs from the default", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxIterations.value = "10";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
-    expect(el.settingMaxIterations.hasClass("modified")).toBe(true);
-  });
-
-  it("unmarks the field again when the edit is reverted", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxIterations.value = "10";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
-    expect(el.settingMaxIterations.hasClass("modified")).toBe(true);
-    el.settingMaxIterations.value = "100";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
-    expect(el.settingMaxIterations.hasClass("modified")).toBe(false);
-  });
-
-  it("marks text fields by trimmed string and checkboxes by boolean", async () => {
-    setup();
-    await mod.refresh();
-    // Whitespace-only edits do not count as modified for text fields.
-    el.settingModel.value = "  gpt-test  ";
-    el.settingModel.dispatchEvent({ type: "input" });
-    expect(el.settingModel.hasClass("modified")).toBe(false);
-    el.settingModel.value = "other-model";
-    el.settingModel.dispatchEvent({ type: "input" });
-    expect(el.settingModel.hasClass("modified")).toBe(true);
-    // Checkbox: toggling marks, toggling back unmarks.
-    el.settingVerbose.checked = false;
-    el.settingVerbose.dispatchEvent({ type: "change" });
-    expect(el.settingVerbose.hasClass("modified")).toBe(true);
-    el.settingVerbose.checked = true;
-    el.settingVerbose.dispatchEvent({ type: "change" });
-    expect(el.settingVerbose.hasClass("modified")).toBe(false);
-  });
-
-  it("marks the big textareas by trimmed text", async () => {
-    setup();
-    await mod.refresh();
-    el.settingLoopPrompt.value = "  " + SETTINGS.loopPrompt + "  ";
-    el.settingLoopPrompt.dispatchEvent({ type: "input" });
-    expect(el.settingLoopPrompt.hasClass("modified")).toBe(false);
-    el.settingLoopPrompt.value = "Something else entirely.";
-    el.settingLoopPrompt.dispatchEvent({ type: "input" });
-    expect(el.settingLoopPrompt.hasClass("modified")).toBe(true);
-    el.settingChatSystemPrompt.value = "Be terse.";
-    el.settingChatSystemPrompt.dispatchEvent({ type: "input" });
-    expect(el.settingChatSystemPrompt.hasClass("modified")).toBe(true);
-  });
-
-  it("reset marks exactly the fields that changed", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxIterations.value = "10";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
-    el.settingModel.value = "custom";
-    el.settingModel.dispatchEvent({ type: "input" });
-    el.btnResetSettings.click();
-    await flush();
-    // The changed fields are back to their defaults: unmarked.
-    expect(el.settingMaxIterations.hasClass("modified")).toBe(false);
-    expect(el.settingModel.hasClass("modified")).toBe(false);
-    // No field is marked after a reset.
-    const marked = el.settingsForm.findAll(
-      (node) => node.hasClass("modified"));
-    expect(marked).toHaveLength(0);
-  });
-
-  it("reports API errors on load in the message line", async () => {
-    setup([{ method: "GET", url: "/api/settings", status: 500, body: { error: "boom" } }]);
-    await mod.refresh();
-    expect(el.settingsMessage.textContent).toBe("boom");
-    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
-  });
-
-  it("does not re-fetch settings while the settings view is shown", async () => {
-    setup();
-    await mod.refresh();
-    const before = fetchMock.calls.filter((c) => c.method === "GET"
-      && c.url === "/api/settings").length;
-    // Simulate the user editing a field, then several polling ticks pass.
-    el.settingMaxIterations.value = "77";
-    await flush();
-    await flush();
-    const after = fetchMock.calls.filter((c) => c.method === "GET"
-      && c.url === "/api/settings").length;
-    expect(after).toBe(before);
-    // The in-progress edit is untouched.
-    expect(el.settingMaxIterations.value).toBe("77");
-  });
-
-  it("re-fetches settings when the user navigates back to the view", async () => {
-    setup();
-    await mod.refresh();
-    const before = fetchMock.calls.filter((c) => c.method === "GET"
-      && c.url === "/api/settings").length;
-    // Navigate away and back: the nav onShow hook triggers a refresh.
-    const views = {
-      settings: dom.getElementById("settings-view"),
-      chat: dom.getElementById("chat-view"),
-      board: dom.getElementById("board-view"),
-      logs: dom.getElementById("logs-view"),
-      events: dom.getElementById("events-view"),
-      health: dom.getElementById("health-view"),
-      workspaces: dom.getElementById("workspaces-view"),
-    };
-    const navButtons = dom.querySelectorAll("nav.side-nav button");
-    const nav = ctx.createNavModule({
-      el: { views, navButtons },
-      onShow: (view) => { if (view === "settings") mod.refresh(); },
-    });
-    nav.wire();
-    nav.show("chat");
-    nav.show("settings");
-    await flush();
-    const after = fetchMock.calls.filter((c) => c.method === "GET"
-      && c.url === "/api/settings").length;
-    expect(after).toBe(before + 1);
-  });
 });
 
 run();
