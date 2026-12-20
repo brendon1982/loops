@@ -103,6 +103,8 @@ class ChannelParityTest(unittest.TestCase):
         "interval": ("interval", "--interval", "RALPH_INTERVAL"),
         "duplicate_detection_enabled": ("duplicateDetectionEnabled", None,
                                          None),
+        "skills": ("skills", None, None),
+        "skills_dir": ("skillsDir", None, None),
     }
 
     def test_every_expected_field_exists_in_all_channels(self):
@@ -166,13 +168,11 @@ class ChannelParityTest(unittest.TestCase):
         # it in ``ralphman/settings.py`` (DEFAULTS + validation) and the
         # engine ``Settings`` field.
         "read_image_max_size",
-        # ``skills`` (per-skill enable flags) is consumed by the shared
-        # resolver (``shared/skills.py``) used by the chat surfaces;
-        # the engine ``Settings`` dataclass has no counterpart field and
-        # the frozen v1 CLI never sees skill flags. The parity check
-        # covers it in the ``ralphman.settings`` channel only
-        # (DEFAULTS + validation + settings UI).
-        "skills",
+        # ``loop_prompt`` (above) covers the loop's instruction text;
+        # the skills knobs (``skills`` / ``skillsDir``) are covered by
+        # EXPECTED with no CLI counterpart, following the
+        # ``prompt_files`` precedent (long-form / map values, engine
+        # Settings fields, no v1 CLI flag).
     }
 
     def test_expected_map_covers_all_settings_fields(self):

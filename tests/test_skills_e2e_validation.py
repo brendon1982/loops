@@ -195,16 +195,17 @@ class SkillsEndToEndValidationTest(unittest.TestCase):
 
 
 class RegistryValidationTest(unittest.TestCase):
-    def test_read_skill_is_chat_registry_only(self):
-        # Skills are board-context knowledge: the chat registry
-        # offers read_skill; the v2 loop registry never sees it
-        # (the chat_rename / set_workspace_scope isolation contract).
+    def test_read_skill_is_in_both_registries(self):
+        # read_skill is offered by both consumers: the chat registry
+        # (board-context knowledge) and the v2 loop registry (the loop
+        # resolves skills against its workspace with the ``loop``
+        # consumer's enable map — see ralphman/loop/tool_seams.py).
         from tools.chat_registry import TOOLS as CHAT_SPECS
         from tools.loop_registry_v2 import TOOLS as V2_SPECS
         self.assertIn("read_skill",
                       {s["function"]["name"] for s in CHAT_SPECS})
-        self.assertNotIn("read_skill",
-                         {s["function"]["name"] for s in V2_SPECS})
+        self.assertIn("read_skill",
+                      {s["function"]["name"] for s in V2_SPECS})
 
     def test_dispatch_metadata_labels_the_call_with_the_skill_name(self):
         metadata = chat_tool_metadata("read_skill",

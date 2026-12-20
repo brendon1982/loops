@@ -26,6 +26,7 @@ from shared.prompts import (  # noqa: E402
     workspace_note,
 )
 from shared.prompt_files import guidance_sections
+from shared.skills import build_skill_listing
 from tools.code.descriptions import supported_languages_text
 from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
 from tools.nudge import tool_precedence_nudge
@@ -126,6 +127,8 @@ def build_system_prompt(
     now: float | None = None,
     comments: list[dict] | None = None,
     worktree: bool = False,
+    skills: dict | None = None,
+    skills_dir: str | None = None,
 ) -> str:
     base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
@@ -166,6 +169,17 @@ def build_system_prompt(
     # append pattern as the chat engine's note), so the model always
     # knows the loop's compact tool exists.
     parts.append(COMPACT_TOOL_NOTE)
+    # The level-1 skills listing rides on every system prompt too,
+    # resolved against the run's workspace (the worktree when the loop
+    # runs in one) with the ``loop`` consumer's enable map — the loop
+    # defaults (board-orchestration skills off) apply automatically.
+    # Omitted entirely when nothing is resolvable/enabled (the
+    # builder returns ``None``).
+    skills_listing = build_skill_listing(
+        {"skills": skills, "skillsDir": skills_dir},
+        workspace=workspace, consumer="loop")
+    if skills_listing:
+        parts.append(skills_listing)
     if guidance is not None:
         parts.append(guidance)
     # The shell the commands actually run in is described in the

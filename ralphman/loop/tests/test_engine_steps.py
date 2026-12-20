@@ -118,6 +118,74 @@ class TestBoardPathPlumbing(EngineTestBase):
         self.assertIsNone(Settings().board_path)
 
 
+class TestReadSkillWiring(EngineTestBase):
+    """The loop dispatches ``read_skill`` with the loop consumer's
+    enable map, resolved against the run's workspace."""
+
+    def _tool_result(self, sink, call_id):
+        for event in sink.events:
+            if event["kind"] == "tool_result" and \
+                    event["payload"].get("call_id") == call_id:
+                return event["payload"]["result"]
+        return None
+
+    def test_read_skill_dispatches_against_the_workspace(self):
+        skills_dir = self.workspace / ".skills"
+        skills_dir.mkdir()
+        (skills_dir / "team-style").mkdir()
+        (skills_dir / "team-style" / "SKILL.md").write_text(
+            "---\nname: team-style\ndescription: Team style.\n---\n\n"
+            "TEAM STYLE BODY.\n", encoding="utf-8")
+
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_skill", {"name": "team-style"})]},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+        self.assertEqual(result.status, "complete")
+        tool_result = self._tool_result(sink, "c1")
+        self.assertIsNotNone(tool_result)
+        self.assertIn("[workspace skill: team-style]", tool_result)
+        self.assertIn("TEAM STYLE BODY.", tool_result)
+
+    def test_read_skill_applies_the_loop_consumer_defaults(self):
+        # ``goal-drafting`` is a built-in the loop consumer disables by
+        # default: the tool reports a disabled error even though the
+        # workspace and the built-in root both hold it.
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_skill", {"name": "goal-drafting"})]},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        result = run_loop(GOAL, self.workspace, sink, self.settings(),
+                          chat=chat)
+        self.assertEqual(result.status, "complete")
+        tool_result = self._tool_result(sink, "c1")
+        self.assertIsNotNone(tool_result)
+        self.assertIn("error", tool_result)
+        self.assertIn("disabled", tool_result)
+
+    def test_loop_map_can_reenable_a_default_off_skill(self):
+        sink = MemorySink()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_skill", {"name": "goal-drafting"})]},
+            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
+        ])
+        settings = self.settings(
+            skills={"loop": {"goal-drafting": True}})
+        result = run_loop(GOAL, self.workspace, sink, settings, chat=chat)
+        self.assertEqual(result.status, "complete")
+        tool_result = self._tool_result(sink, "c1")
+        self.assertIsNotNone(tool_result)
+        self.assertIn("[built-in skill: goal-drafting]", tool_result)
+        self.assertNotIn("error", tool_result)
+
+
 class TestInstructions(EngineTestBase):
     """``run_loop(instructions=...)`` drives the emitted system prompt."""
 

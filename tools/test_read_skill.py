@@ -3,9 +3,9 @@
 The tool is the level-2 read: the model passes a skill NAME, the
 shared resolver (``shared.skills``) returns the SKILL.md body, and
 dispatch routes through the engine-wired ``read_skill_fn`` when present
-or falls back to the pure tool function. Registry isolation follows
-the ``chat_rename`` contract: the chat registry offers it, the loop
-registries must never see it.
+or falls back to the pure tool function. Both the chat registry and
+the v2 loop registry offer it; each host wires the tool with its own
+consumer's enable map (``loop`` consumer for loop runs).
 
 Run with:  python -m unittest tools.test_read_skill -v
 """
@@ -136,15 +136,38 @@ class RegistryExecuteTests(unittest.TestCase):
         self.assertEqual(metadata["label"],
                          'read_skill "%s"' % BUILT_IN)
 
+    def test_loop_registry_dispatch_uses_the_loop_consumer(self):
+        # The loop registry wires the tool with the ``loop`` consumer's
+        # enable map through ``read_skill_fn`` (the host seam), so the
+        # loop defaults apply: a skill disabled for the loop consumer
+        # errors even though chat would resolve it.
+        seen = []
+
+        def read_skill_fn(name):
+            seen.append(name)
+            return "[built-in skill: %s]\n\nloop body." % name
+
+        outcome = self._loop_execute(TOOL_NAME, {"name": BUILT_IN},
+                                     read_skill_fn=read_skill_fn)
+        self.assertEqual(seen, [BUILT_IN])
+        self.assertIn("loop body.", outcome.result)
+
+    def _loop_execute(self, name, arguments, **kwargs):
+        from tools.loop_registry_v2 import execute_tool as loop_execute
+        return loop_execute(
+            name, arguments,
+            workspace=Path(tempfile.mkdtemp()), shell=["/bin/sh"],
+            shell_kind="posix", timeout=5, max_output=1000, **kwargs)
+
 
 class RegistryIsolationTests(unittest.TestCase):
     def test_chat_registry_offers_read_skill(self):
         names = {spec["function"]["name"] for spec in CHAT_TOOLS}
         self.assertIn(TOOL_NAME, names)
 
-    def test_v2_loop_registry_does_not_offer_read_skill(self):
+    def test_v2_loop_registry_offers_read_skill(self):
         names = {spec["function"]["name"] for spec in V2_TOOLS}
-        self.assertNotIn(TOOL_NAME, names)
+        self.assertIn(TOOL_NAME, names)
 
 
 if __name__ == "__main__":

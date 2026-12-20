@@ -68,7 +68,9 @@ class RegistrySplitTests(unittest.TestCase):
 
     def test_loop_registry_exposes_core_tools(self):
         """The v2 loop registry is the core tools, the six code_*
-        tools, and the loop-only progress_update/compact tools."""
+        tools, and the loop-only progress_update/compact tools, plus
+        ``read_skill`` (the loop consumer resolves skills against the
+        loop's workspace)."""
         names = [spec["function"]["name"] for spec in LOOP_TOOLS]
         self.assertEqual(
             names,
@@ -76,7 +78,7 @@ class RegistrySplitTests(unittest.TestCase):
              "search_file",
              "code_outline", "code_symbol_at", "code_search_def",
              "code_search_node", "code_edit_node", "code_wrap_node",
-             "progress_update", "compact"] + BROWSER_NAMES,
+             "progress_update", "compact", "read_skill"] + BROWSER_NAMES,
         )
 
     def test_registries_do_not_share_the_tools_list_object(self):
