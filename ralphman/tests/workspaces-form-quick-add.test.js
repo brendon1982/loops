@@ -55,6 +55,13 @@ it("add opens in Quick add: switch visible, quick active, full controls hidden",
   // The active mode is marked via aria-pressed on both buttons.
   expect(quick.getAttribute("aria-pressed")).toBe("true");
   expect(full.getAttribute("aria-pressed")).toBe("false");
+  // The switch is a tab row (board-dialog convention): the active
+  // tab carries the .active class, the other does not.
+  expect(switchEl.hasClass("workspace-add-mode")).toBeTruthy();
+  expect(quick.hasClass("workspace-add-tab")).toBeTruthy();
+  expect(full.hasClass("workspace-add-tab")).toBeTruthy();
+  expect(quick.hasClass("active")).toBeTruthy();
+  expect(full.hasClass("active")).toBeFalsy();
   expect(mod.isQuickAdd()).toBe(true);
   // The full-control containers are hidden; the quick-add directory
   // label is reworded.
@@ -79,16 +86,21 @@ it("switching to Full control flips the containers, label and pressed marks", as
   const full = dom.getElementById("btn-add-mode-full");
   expect(quick.getAttribute("aria-pressed")).toBe("false");
   expect(full.getAttribute("aria-pressed")).toBe("true");
+  // The active tab swaps with the mode.
+  expect(full.hasClass("active")).toBeTruthy();
+  expect(quick.hasClass("active")).toBeFalsy();
   expect(dom.getElementById("workspace-full-controls").hidden).toBeFalsy();
   expect(dom.getElementById("workspace-identity-full").hidden).toBeFalsy();
   expect(dom.getElementById("workspace-directory-label").textContent)
     .toBe("Workspace directory");
   // The quick-add-only disclosure is hidden in full mode.
   expect(dom.getElementById("workspace-advanced").hidden).toBe(true);
-  // Switching back restores quick add.
+  // Switching back restores quick add, including its active tab.
   quick.click();
   expect(mod.isQuickAdd()).toBe(true);
   expect(dom.getElementById("workspace-full-controls").hidden).toBe(true);
+  expect(quick.hasClass("active")).toBeTruthy();
+  expect(full.hasClass("active")).toBeFalsy();
 });
 
 it("edit mode has no mode switch and shows the full controls", async () => {

@@ -101,9 +101,11 @@ function createWorkspacesFormModule(deps) {
       el.addModeSwitch.hidden = !isAdd;
       if (el.modeQuick) {
         el.modeQuick.setAttribute("aria-pressed", String(quick));
+        el.modeQuick.classList.toggle("active", quick);
       }
       if (el.modeFull) {
         el.modeFull.setAttribute("aria-pressed", String(!quick));
+        el.modeFull.classList.toggle("active", !quick);
       }
     }
     if (el.fullControls) el.fullControls.hidden = quick;
