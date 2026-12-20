@@ -118,7 +118,7 @@ class ChatAskAgentEndpointsTest(ChatEndpointsTest):
     def test_feature_uses_feature_store_and_status_options(self):
         self._fake_turn()
         feature = self._create_feature()
-        status, body = self._ask(feature["id"], "feature", "decompose")
+        status, body = self._ask(feature["id"], "feature", "start-feature")
         self.assertEqual(status, 202, body)
         chat_id = body["chat_id"]
         store = paths.get_chat_store()

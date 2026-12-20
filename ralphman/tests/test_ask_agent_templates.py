@@ -66,6 +66,7 @@ class AskAgentTemplatesTest(unittest.TestCase):
         known = {"refine", "start-work", "delete", "ask-question",
                  "stop-loop", "steer", "verify", "follow-up",
                  "remediate", "retry", "decompose", "start-feature",
+                 "start-feature-no-merge",
                  "stop", "failed-goals", "review-progress",
                  "retrospective", "follow-ups", "diagnose-round-cap",
                  "review"}

@@ -16,7 +16,6 @@ const { FEATURES, SYSTEM_STOPPED, bootBoard, createNavStub } =
 const OPTION_MAPS = {
   goal: {
     backlog: [
-      { id: "refine", label: "Refine write-up" },
       { id: "start-work", label: "Start work" },
       { id: "delete", label: "Delete" },
       { id: "ask-question", label: "Ask a custom question" },
@@ -28,8 +27,8 @@ const OPTION_MAPS = {
   },
   feature: {
     draft: [
-      { id: "decompose", label: "Decompose into goals" },
-      { id: "start-feature", label: "Start feature" },
+      { id: "start-feature", label: "Start feature and merge when done" },
+      { id: "start-feature-no-merge", label: "Start feature (do not merge)" },
       { id: "delete", label: "Delete" },
       { id: "ask-question", label: "Ask a custom question" },
     ],
@@ -129,7 +128,8 @@ it("clicking Ask agent… opens the menu filtered by the feature's status", asyn
   const panel = menuPanel();
   expect(panel).toBeTruthy();
   expect(optionIds(panel)).toEqual(
-    ["decompose", "start-feature", "delete", "ask-question"]);
+    ["start-feature", "start-feature-no-merge", "delete",
+     "ask-question"]);
   // The subdued section header sits above every option row.
   const header = panel.querySelectorAll(".board-action-menu-section");
   expect(header).toHaveLength(1);
@@ -207,13 +207,13 @@ it("clicking an option posts the ask-agent request and navigates to the chat", a
   dom.getElementById("btn-feature-ask-agent").click();
   await settle();
   const button = menuPanel().querySelectorAll("button")
-    .find((b) => b.dataset.optionId === "decompose");
+    .find((b) => b.dataset.optionId === "start-feature");
   button.click();
   await settle();
   const posts = askPosts();
   expect(posts).toHaveLength(1);
   expect(JSON.parse(posts[0].options.body)).toEqual({
-    card_id: "f1", card_kind: "feature", option: "decompose",
+    card_id: "f1", card_kind: "feature", option: "start-feature",
   });
   // The menu closed, the feature dialog closed, and the nav seam was
   // handed the chat view + the returned chat id (open before show would
@@ -251,7 +251,7 @@ it("an ask failure shows the error on the message line and stays put", async () 
   dom.getElementById("btn-feature-ask-agent").click();
   await settle();
   menuPanel().querySelectorAll("button")
-    .find((b) => b.dataset.optionId === "decompose").click();
+    .find((b) => b.dataset.optionId === "start-feature").click();
   await settle();
   expect(navStub.shownViews).toEqual([]);
   expect(navStub.openedChats).toEqual([]);
@@ -326,7 +326,7 @@ it("the goal dialog's menu renders the goal column's options", async () => {
   const panel = goalMenuPanel();
   expect(panel).toBeTruthy();
   expect(optionIds(panel)).toEqual(
-    ["refine", "start-work", "delete", "ask-question"]);
+    ["start-work", "delete", "ask-question"]);
 });
 
 it("a failed goal offers remediate (goal kind in the payload)", async () => {
@@ -464,7 +464,7 @@ it("a failed goal offers remediate (goal kind in the payload)", async () => {
     dom.getElementById("btn-feature-ask-agent").click();
     await settle();
     menuPanel().querySelectorAll("button")
-      .find((b) => b.dataset.optionId === "decompose").click();
+      .find((b) => b.dataset.optionId === "start-feature").click();
     await settle();
     // The POST is pending; close the dialog mid-flight.
     dom.getElementById("btn-feature-close").click();

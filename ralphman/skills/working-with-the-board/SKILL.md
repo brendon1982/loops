@@ -62,8 +62,10 @@ predecessor feature completes.
 The manual gate is the fallback for dependencies you leave unlinked
 (e.g. when the dependent needs something the link cannot express):
 hold the dependent feature in draft / its goals in backlog until the
-predecessor's branch is merged into master, because its own worktree
-would otherwise be cut from stale master. Link them instead whenever
+predecessor's branch is merged into the trunk, because its own worktree
+would otherwise be cut from a stale trunk. (Trunk = the repository's
+primary integration branch — `master`, `main`, or whatever it is
+named; check, do not assume.) Link them instead whenever
 the dependency is real — the scheduler then gates the group for you.
 
 ### Linked-feature groups: the short composition recipe
@@ -122,23 +124,24 @@ completion is proven. The loop agent sees nothing but the goal. The
 Features run in git worktrees: when a feature's first goal enters
 wip, the coordinator creates a worktree and a branch
 (`feature/<feature-id>`) off the source checkout, and every goal
-under that feature commits to that branch — never to master, and
-never merged or pushed by the loop. Consequences for you when
-sequencing features:
+under that feature commits to that branch — never to the trunk, and
+never merged or pushed by the loop. (Trunk = the repository's primary
+integration branch, whatever it is named — `master`, `main`, etc.)
+Consequences for you when sequencing features:
 
-1. A feature's commits are NOT on master until someone merges the
+1. A feature's commits are NOT on the trunk until someone merges the
    branch — the merge is a manual step, and it follows a
-   reconcile-first sequence: merge master INTO the worktree, run the
-   full test suite against the reconciled state, and only then merge
-   the worktree branch INTO master. Master should only ever receive
-   merges that are known-good.
+   reconcile-first sequence: merge the trunk INTO the worktree, run
+   the full test suite against the reconciled state, and only then
+   merge the worktree branch INTO the trunk. The trunk should only
+   ever receive merges that are known-good.
 2. This matters most when features run in parallel: independent
-   features can run simultaneously and each reconciles master before
-   merging out. A linked feature whose predecessor already has a
+   features can run simultaneously and each reconciles the trunk
+   before merging out. A linked feature whose predecessor already has a
    worktree ADOPTS it — the whole linked group commits to one branch
    and merges once (see the recipe above), so the dependent feature
    can build on the predecessor's code even though a goal being
-   'done' means committed on the branch, NOT merged to master.
+   'done' means committed on the branch, NOT merged to the trunk.
    Features you leave unlinked still rely on the manual gate.
 3. Worktree cleanup is explicit-only — removing a worktree is a
    deliberate step, never automatic on feature completion.

@@ -27,10 +27,6 @@ PLACEHOLDERS = ("{title}", "{id}")
 
 GOAL_OPTIONS: dict[str, list[dict]] = {
     "backlog": [
-        {"id": "refine", "label": "Refine write-up",
-         "template": "Help me refine the write-up of goal {title} ({id}): "
-                     "what is ambiguous, what acceptance criteria are "
-                     "missing, and how could the description be improved?"},
         {"id": "start-work", "label": "Start work",
          "template": "Start working on goal {title} ({id}) now: move it to "
                      "the todo column and begin the implementation."},
@@ -51,9 +47,6 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
     "wip": [
         {"id": "stop-loop", "label": "Stop the loop",
          "template": "Stop the loop running on goal {title} ({id})."},
-        {"id": "steer", "label": "Leave a steering comment",
-         "template": "Leave a steering comment on goal {title} ({id}) to "
-                     "guide the loop that is working on it."},
         {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about goal {title} ({id})."},
     ],
@@ -80,7 +73,8 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
                      "setup so the work can succeed."},
         {"id": "retry", "label": "Retry as-is",
          "template": "Retry goal {title} ({id}) exactly as it is: move it "
-                     "back to todo and start the work again unchanged."},
+                     "back to the todo column and start the work again "
+                     "unchanged."},
         {"id": "delete", "label": "Delete",
          "template": "Delete goal {title} ({id}) from the board."},
         {"id": "ask-question", "label": "Ask a custom question",
@@ -90,13 +84,17 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
 
 FEATURE_OPTIONS: dict[str, list[dict]] = {
     "draft": [
-        {"id": "decompose", "label": "Decompose into goals",
-         "template": "Decompose feature {title} ({id}) into concrete "
-                     "goal cards on the board."},
-        {"id": "start-feature", "label": "Start feature",
+        {"id": "start-feature", "label": "Start feature and merge when done",
          "template": "Start work on feature {title} ({id}): move the "
                      "feature to running and begin working through its "
-                     "goals."},
+                     "goals, merging the feature branch into main when "
+                     "done."},
+        {"id": "start-feature-no-merge",
+         "label": "Start feature (do not merge)",
+         "template": "Start work on feature {title} ({id}): move the "
+                     "feature to running and begin working through its "
+                     "goals, but do NOT merge the feature branch into "
+                     "main."},
         {"id": "delete", "label": "Delete",
          "template": "Delete feature {title} ({id}) from the board."},
         {"id": "ask-question", "label": "Ask a custom question",
