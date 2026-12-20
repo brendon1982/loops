@@ -14,7 +14,7 @@ import sys
 
 import chat_classifier
 import chat_engine
-from chat_engine.context import _dangling_watch_calls
+from chat_engine.park import dangling_parkable_calls
 import chats
 import events as event_bus_module
 import paths
@@ -342,7 +342,7 @@ def stop_chat_turn(chat_id: str) -> bool:
         messages = paths.get_chat_store().list_messages(chat_id)
     except Exception:  # noqa: BLE001 - an unreadable chat is not stoppable
         return False
-    if _dangling_watch_calls(messages):
+    if dangling_parkable_calls(messages):
         manager.set_stop(chat_id)
         return True
     return False

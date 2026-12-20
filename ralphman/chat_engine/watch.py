@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 
-from .context import _dangling_watch_calls
+from .park import dangling_watch_calls
 
 logger = logging.getLogger("ralphman.chat_engine.watch")
 
@@ -33,7 +33,10 @@ def _watch_parked_payload(chat_id: str, history: list[dict]) -> dict:
     payload = {"chatId": chat_id, "name": "watch", "target": "?",
                "until": "?"}
     try:
-        dangling = _dangling_watch_calls(history)
+        # The parkable seam (N dangling calls accepted); the payload
+        # today describes the first one — the generalized multi-call
+        # payload shape is a later concern, the seam is not.
+        dangling = dangling_watch_calls(history)
     except Exception:  # noqa: BLE001 - metadata must never break the park
         logger.debug("watch-parked inspection failed for chat %s",
                      chat_id, exc_info=True)

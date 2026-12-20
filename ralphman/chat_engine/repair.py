@@ -34,7 +34,7 @@ _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
-from .context import _orphan_tool_calls
+from .park import orphan_tool_calls
 
 logger = logging.getLogger("ralphman.chat_engine.repair")
 
@@ -68,7 +68,7 @@ def repair_orphan_tool_calls(store, chat_id: str, history: list[dict]) -> int:
     append-only, so a repaired history stays a valid transcript and
     the repair survives restarts.
     """
-    orphans = _orphan_tool_calls(history)
+    orphans = orphan_tool_calls(history)
     if not orphans:
         return 0
     repaired = 0

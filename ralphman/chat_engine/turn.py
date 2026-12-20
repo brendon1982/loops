@@ -30,11 +30,11 @@ from .context import (
     CHAT_DUPLICATE_BLOCK_AT,
     CHAT_DUPLICATE_STOP_AT_DEFAULT,
     CHAT_DUPLICATE_WARN_AT,
-    _dangling_watch_calls,
     api_key_from_env,
     build_chat_messages,
     resolve_chat_context,
 )
+from .park import dangling_parkable_calls
 from .repair import (
     INTERRUPTED_CALL_RESULT,
     repair_orphan_tool_calls,
@@ -387,10 +387,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             raise TurnCancelled("Turn cancelled.")
         # Mid-turn injection boundary: queued messages picked up at the
         # loop top (next to the cancel check) land BEFORE the model
-        # call; a history whose last turn parked on a watch call is
-        # exempt — a parked turn defers like end-of-turn dispatch
-        # does, and the messages stay queued for the resume turn.
-        if drain_queued is not None and not _dangling_watch_calls(history):
+        # call; a history with dangling parkable calls is parked —
+        # a parked turn defers like end-of-turn dispatch does, and the
+        # messages stay queued for the resume turn.
+        if drain_queued is not None and not dangling_parkable_calls(history):
             if _inject_queued():
                 _rebind_api_view()
         # Advisory nudge toward the compact tool when the last known
@@ -479,7 +479,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
             # with tool calls. Skipped for a parked turn, same as the
             # loop-top boundary.
             if (drain_queued is not None
-                    and not _dangling_watch_calls(history)):
+                    and not dangling_parkable_calls(history)):
                 if _inject_queued():
                     _rebind_api_view()
             reflection = outcome.get("reflection")

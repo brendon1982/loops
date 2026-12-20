@@ -43,8 +43,8 @@ from shared.normalization import normalize_tool_result
 from .context import (
     STOPPED_DUPLICATE_REPLY,
     TurnCancelled as _TurnCancelled,
-    is_watch_tool,
 )
+from .park import is_parkable_tool
 from .tools_fn import _load_compactions
 
 from tools.chat_registry import (
@@ -72,7 +72,7 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
 
     * ``{"stopped": True, "reply": ...}`` — the duplicate ladder hit
       the stop threshold; the reply message is already persisted.
-    * ``{"parked": True}`` — a watch call in the batch parked the
+    * ``{"parked": True}`` — a parkable call in the batch parked the
       turn; no result was appended for it.
     * ``{"reflection": (name, target)}`` — calls were blocked; the
       loop appends the reflection user message before continuing.
@@ -98,15 +98,15 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
         blocked_commands: list = []
         blocked_targets: list = []
         stop_requested = False
-        # Watch parking: when the assistant message carries watch tool
-        # calls, the turn parks after this message: the watch calls are
-        # executed (the subscription is registered) but their results
-        # are NOT appended and no further model call runs. The turn
-        # completes normally; the waiting state is the dangling watch
-        # call in the persisted history. The dispatcher appends the
-        # real tool result against the original call_id when the watch
-        # fires, then starts the resume turn.
-        parked = False
+        # Parking: when the assistant message carries a parkable tool
+        # call (see :mod:`ralphman.chat_engine.park`), the turn parks
+        # after this message: the call is executed (its subscription
+        # registers) but its result is NOT appended and no further
+        # model call runs. The turn completes normally; the waiting
+        # state is the dangling call in the persisted history. The
+        # delivery appends the real tool result against the original
+        # call_id when the call fires, then starts the resume turn.
+        parked = False  # set when ANY parkable call is in the batch
         # Cancel persistence: the call ids of this batch already
         # answered by a persisted result. The cancel checks below (the
         # between-calls check and the in-flight tool's cancel_check)
@@ -148,7 +148,10 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             # The image payloads for this call's outcome (reset per
             # call: the append/persist below consumes them).
             images = None
-            if is_watch_tool(name):
+            if is_parkable_tool(name):
+                # Parkable call: the turn parks after this batch
+                # (the park decision keys on the registry, not on
+                # the watch family specifically).
                 parked = True
             raw_arguments = call.get("function", {}).get("arguments") or "{}"
             try:
@@ -292,12 +295,12 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 # rebuilt view; skip the generic append/persist/refresh
                 # below for this call.
                 continue
-            elif is_watch_tool(name):
-                # Watch parking: park — the watch call stays dangling
-                # in the persisted history; no tool result is appended
+            elif is_parkable_tool(name):
+                # Parked: the parkable call stays dangling in the
+                # persisted history; no tool result is appended
                 # (neither to the API view nor to the store). The real
-                # result arrives from the dispatcher against this same
-                # call_id when the watch fires.
+                # result arrives from the delivery against this same
+                # call_id when the call fires.
                 pass
             else:
                 tool_message = {
@@ -309,9 +312,9 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                     tool_message["attachments"] = images
                 messages.append(tool_message)
             # Every other tool result is appended to the API view and
-            # persisted like any other message (watch results are not
-            # persisted - see the park branch above).
-            if not is_watch_tool(name):
+            # persisted like any other message (parkable-call results
+            # are not persisted - see the park branch above).
+            if not is_parkable_tool(name):
                 executed_ids.add(call_id)
                 if images:
                     add_message("tool", result, tool_call_id=call_id,

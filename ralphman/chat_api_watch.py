@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 
-from chat_engine.context import _dangling_watch_calls
+from chat_engine.park import dangling_parkable_calls
 import paths
 import turns as turn_manager_module
 
@@ -44,7 +44,10 @@ def cancel_watch(chat_id: str) -> dict:
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404
     messages = store.list_messages(chat_id)
-    dangling = _dangling_watch_calls(messages)
+    # Parkable-call seam: while watch tools are the registry's only
+    # members this is exactly the pending-watch set; every dangling
+    # call is closed below regardless.
+    dangling = dangling_parkable_calls(messages)
     if not dangling:
         raise ValueError("No watch is pending for this chat.")
     # Cancel the chat's pending subscription rows (best-effort: the

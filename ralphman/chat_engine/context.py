@@ -376,97 +376,38 @@ from ralphman.chat_engine.cancel import TurnCancelled  # noqa: F401,E402
 
 
 
-#: The tool names that park the turn (watch parking): a call to one of
-#: these tools registers a watch subscription and the turn ends with
-#: the call dangling until the dispatcher delivers the real result.
-WATCH_TOOL_NAMES = ("goal_watch", "feature_watch")
+# The parkable-call seam lives in :mod:`ralphman.chat_engine.park`
+# (the registry of parkable tool names and the dangling-call history
+# helpers). Re-exported / aliased here so every existing
+# ``from chat_engine.context import ...`` call site keeps working.
+from ralphman.chat_engine import park as _park  # noqa: E402
 
-
-def is_watch_tool(name) -> bool:
-    """Whether ``name`` is a watch tool (the parking trigger)."""
-    return name in WATCH_TOOL_NAMES
-
-
-def _answered_call_ids(history: list[dict]) -> set:
-    """The set of tool-call ids answered by a ``tool``-role result."""
-    answered = set()
-    for message in history:
-        if message.get("role") == "tool":
-            tool_call_id = message.get("tool_call_id")
-            if tool_call_id is not None:
-                answered.add(str(tool_call_id))
-    return answered
-
-
-def _dangling_calls(history: list[dict]) -> list[dict]:
-    """Every tool call in ``history`` whose result never landed.
-
-    Returns the call dicts (each with its ``id``) from all assistant
-    messages that have no matching ``tool``-role result. Watch calls
-    among them are the parking signal (see :func:`_dangling_watch_calls`);
-    non-watch danglers are orphans — the turn that announced them never
-    persisted their results (a cancellation mid-batch, a crashed
-    worker).
-    """
-    answered = _answered_call_ids(history)
-    dangling = []
-    for message in history:
-        if message.get("role") != "assistant":
-            continue
-        for call in message.get("tool_calls") or []:
-            call_id = call.get("id")
-            if not call_id:
-                continue
-            if str(call_id) in answered:
-                continue
-            dangling.append(call)
-    return dangling
+PARKABLE_TOOL_NAMES = _park.PARKABLE_TOOL_NAMES  # noqa: F401
+WATCH_TOOL_NAMES = _park.WATCH_TOOL_NAMES  # noqa: F401
+is_parkable_tool = _park.is_parkable_tool  # noqa: F401
+is_watch_tool = _park.is_watch_tool  # noqa: F401
 
 
 def _orphan_tool_calls(history: list[dict]) -> list[dict]:
-    """Non-watch dangling tool calls: the transcript-repair candidates.
+    """Non-parkable dangling tool calls: the transcript-repair candidates.
 
-    The complement of :func:`_dangling_watch_calls` over
-    :func:`_dangling_calls`: a dangling call to a tool that never parks
-    the turn. A well-formed history never contains one — the batch
-    executor persists a result for every non-watch call, and the cancel
-    path persists interruption placeholders for every announced call a
-    cancelled batch never answered. A leak path that still produces
-    this shape (a crash mid-cancel, a lost shutdown generation) is
-    repaired by the turn-start guard before the first model call: an
-    unrepaired orphan makes every later API view malformed.
+    Thin alias over :func:`~ralphman.chat_engine.park.orphan_tool_calls`
+    (the parkable-call seam lives in :mod:`ralphman.chat_engine.park`).
     """
-    return [call for call in _dangling_calls(history)
-            if not is_watch_tool((call.get("function") or {}).get("name", ""))]
+    return _park.orphan_tool_calls(history)
 
 
 def _dangling_watch_calls(history: list[dict]) -> list[dict]:
     """Every watch call in ``history`` that has no result yet.
 
-    Returns the list of call dicts (each with its ``id``) from *all*
-    assistant messages whose ``tool_calls`` entry names a watch tool
-    and has no matching ``tool``-role result yet (a dangling watch
-    call). An empty list means the chat is not parked. Every assistant
-    message is considered, not just the last: several watch calls may
-    be parked across turns (the engine parks one turn per watch call,
-    and a queued delivery appends results after all parked calls), and
-    the chat stays parked until *none* remain.
+    Thin alias over :func:`~ralphman.chat_engine.park.dangling_watch_calls`
+    (the parkable-call seam lives in :mod:`ralphman.chat_engine.park`;
+    the underscore name is kept so every existing
+    ``from chat_engine.context import _dangling_watch_calls`` call
+    site keeps working).
     """
-    answered = _answered_call_ids(history)
-    dangling = []
-    for message in history:
-        if message.get("role") != "assistant":
-            continue
-        for call in message.get("tool_calls") or []:
-            call_id = call.get("id")
-            if not call_id:
-                continue
-            if str(call_id) in answered:
-                continue
-            name = (call.get("function") or {}).get("name", "")
-            if is_watch_tool(name):
-                dangling.append(call)
-    return dangling
+    return _park.dangling_watch_calls(history)
+
 
 
 def resolve_chat_context(store, chat_id: str) -> str:

@@ -28,9 +28,9 @@ from ._common import turn_manager_module
 from . import message_text
 
 try:
-    from ralphman.chat_engine.context import _dangling_watch_calls
+    from ralphman.chat_engine.park import dangling_parkable_calls
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from chat_engine.context import _dangling_watch_calls
+    from chat_engine.park import dangling_parkable_calls
 
 logger = logging.getLogger("ralphman.watch-dispatcher")
 
@@ -358,18 +358,25 @@ class DeliveryMixin:
                          exc_info=True)
 
     def _find_dangling_call_id(self, chat_id: str) -> str | None:
-        """The original call_id of the chat's dangling watch call.
+        """The original call_id of the chat's dangling parkable call.
 
-        The parked turn's watch call is the delivery target: the
-        result must be appended against the same call_id the model
-        issued. Returns ``None`` when no dangling watch call is found
-        (the caller appends a standalone result).
+        The parked turn's call is the delivery target: the result must
+        be appended against the same call_id the model issued.
+        SINGLE-TARGET CONTRACT: a subscription delivers one result
+        against the first dangling parkable call in the history (the
+        oldest parked call; the chat parks one turn per call, so the
+        oldest dangle is this subscription's turn). Per-call targeting
+        for N dangling calls is a later goal's concern — the seam
+        (:func:`chat_engine.park.dangling_parkable_calls`) already
+        returns every dangle. Returns ``None`` when no dangling
+        parkable call is found (the caller appends a standalone
+        result).
         """
         try:
             messages = self.chat_store.list_messages(chat_id)
         except Exception:  # noqa: BLE001 - degrade to a standalone result
             return None
-        dangling = _dangling_watch_calls(messages)
+        dangling = dangling_parkable_calls(messages)
         if not dangling:
             return None
         return dangling[0].get("id")

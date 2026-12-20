@@ -178,15 +178,20 @@ def _requeue_many(store, chat_id: str, items: list) -> None:
 
 
 def _watch_pending(store, chat_id: str) -> bool:
-    """True while the chat's history carries a dangling watch call."""
+    """True while the chat's history carries a dangling parkable call.
+
+    The deferral keys on the parkable-call seam
+    (:mod:`chat_engine.park`) — the watch tools are the registry's
+    current members, so the guard is unchanged for watches today.
+    """
     try:
-        from chat_engine.context import _dangling_watch_calls
+        from chat_engine.park import dangling_parkable_calls
         messages = store.list_messages(chat_id)
-    except Exception:  # noqa: BLE001 - an unreadable chat is not a watch
+    except Exception:  # noqa: BLE001 - an unreadable chat is not parked
         logger.debug("watch-pending check failed for chat %s",
                      chat_id, exc_info=True)
         return False
-    return bool(_dangling_watch_calls(messages))
+    return bool(dangling_parkable_calls(messages))
 
 
 def dispatch_queued(store, chat_id: str, spawn) -> bool:
@@ -221,8 +226,9 @@ def dispatch_queued(store, chat_id: str, spawn) -> bool:
             # Leave the queue intact; do not drop messages.
             return False
         if _watch_pending(store, chat_id):
-            # Watch parking: queued messages wait until the watch
-            # fires or is cancelled and the resulting turn completes.
+            # Parked: queued messages wait until a parkable call is
+            # delivered (or cancelled) and the resulting turn
+            # completes.
             return False
         items = _drain_all(store, chat_id)
         if not items:
