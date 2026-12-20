@@ -55,40 +55,35 @@ COMPACT_TOOL_NOTE = (
 #: specs include a board tool; registries without board tools (and
 #: the classifier's trimmed-history path) get nothing appended.
 #:
-#: The note carries only MECHANICS the model cannot infer from the tool
-#: specs - column ownership, watch semantics, the lifecycle facts that
-#: prevent wrong actions. The authoring playbooks that used to ride here
-#: (feature composition choreography, depends_on chaining recipes,
-#: worktree/merge sequencing, goal-brief quality) live in the
-#: ``working-with-the-board`` skill and the ``goal-drafting`` skill,
-#: one ``read_skill`` call away; the closing line points there so a
-#: board-using chat knows the deeper guidance exists. Only the
-#: lifecycle *facts* stay here (link gating, one shared branch); the
-#: steps that act on them are the skill's recipe.
+#: The note carries the board's PURPOSE and the skill gate, nothing
+#: else. Every other fact lives at its natural point of contact:
+#: board mechanics, composition choreography, sequencing, and steering
+#: live in the ``working-with-the-board`` skill; goal writing in
+#: ``goal-drafting``; watch pause semantics and the completion trap in
+#: the watch tools' own descriptions. The gate makes the skills
+#: mandatory before any board action, so restating their content here
+#: would only duplicate and drift.
 BOARD_GUIDANCE_NOTE = (
-    "The shared task board organizes work as features and their child "
-    "goals (cards). A goal moves through columns: backlog -> todo -> "
-    "wip -> done/failed. You never move goals to wip or done yourself "
-    "- the scheduler picks todo cards automatically and records the "
-    "outcome. goal_stop is the manual lever: it cancels a running "
-    "goal's loop. goal_update only works on backlog cards; goal_move "
-    "out of a column the scheduler owns is refused. Every goal belongs "
-    "to a feature (feature_id is required on goal_create); features "
-    "track the lifecycle draft -> running -> complete, with attention "
-    "for trouble. Ordering lives in depends_on/blocks links: between "
-    "goals, the scheduler skips a card until its depends_on links are "
-    "done; between features, a feature's goals stay skipped until its "
-    "predecessor FEATURE completes, and a linked feature group commits "
-    "to one shared branch. Registering a goal_watch or feature_watch parks the turn: "
-    "the call is executed, but the turn ends there - do not expect to "
-    "continue after a watch call; when the condition fires, the "
-    "dispatcher starts a new turn, and you respond then. Never poll a "
-    "watched condition - the watch is the mechanism. For composition "
-    "playbooks (feature choreography, depends_on chaining, worktrees "
-    "and merging, goal-brief quality), load the "
-    "working-with-the-board skill with read_skill before creating or "
-    "orchestrating cards; the Skills available listing names every "
-    "skill."
+    "This system's primary mechanism for big or long-running work is "
+    "the Ralph loop: a persistent agent loop that runs to completion "
+    "on one goal, iterating across many turns with fresh context each "
+    "time. Ralph loops are triggered through the shared task board: "
+    "each goal is one Ralph loop, and goals are grouped into "
+    "features. A scheduler watches the board and runs the todo goals "
+    "of running features automatically, sequencing them by their "
+    "depends_on links; you never execute board work yourself - you "
+    "decompose it into goals and features and supervise the loops "
+    "that pick them up. "
+    "\n"
+    "\n"
+    "Strict requirement: before taking ANY action on the board - "
+    "writing goals, moving or linking goals, stopping or watching a "
+    "goal, commenting - you must first load both board skills with "
+    "read_skill: 'goal-drafting' (how to write a goal so the loop "
+    "that receives it can succeed) and 'working-with-the-board' "
+    "(the board's mechanics, composition, sequencing, and steering). "
+    "The board's rules of ownership and turn semantics live in those "
+    "skills and in the tool descriptions, not here."
 )
 
 #: The context-pressure nudge. Injected as a user-style message

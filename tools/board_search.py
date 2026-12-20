@@ -63,13 +63,13 @@ TOOL_SPEC_SEARCH = {
         "name": "board_search",
         "description": (
             "Full-text search over goal titles, descriptions, "
-            "goal text, card comments, and feature "
+            "goal text, goal comments, and feature "
             "titles/descriptions (FTS5). The query is an FTS5 MATCH "
             "expression (supports phrases, AND/OR/NOT, and prefix "
             "terms like 'sched*'). Optionally filter by board column "
             "(feature results are exempt). Returns matching goals "
             "and features ordered by relevance, each with its id, "
-            "title, column (goals only), matched source (card, goal, "
+            "title, column (goals only), matched source (goal, "
             "comment, or feature), and a snippet of the "
             "matched text."
         ),

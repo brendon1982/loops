@@ -264,9 +264,9 @@ def _spawn_queued(chat_id: str, store, items: list) -> None:
     """
     from chat_api import _detect_chat_shell, get_settings
     from chat_api_turns import _spawn_turn
-    shell, shell_kind, _shell_label = _detect_chat_shell()
+    shell, shell_kind, shell_label = _detect_chat_shell()
     _spawn_turn(chat_id, store, "", get_settings(), shell, shell_kind,
-                queued_items=items)
+                shell_label, queued_items=items)
 
 
 def _on_complete(chat_id: str, turn) -> None:

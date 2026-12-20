@@ -102,10 +102,13 @@ class BuildChatMessagesSkillsListingTest(unittest.TestCase):
         settings = {"skills": {"goal-drafting": False}}
         built = chat_engine.build_chat_messages(
             [], settings=settings, tool_specs=[_BOARD_SPEC])
-        system = built[0]["content"]
-        self.assertNotIn("goal-drafting", system)
+        # Scope to the listing section: the board note itself names
+        # goal-drafting in its skill gate, so a whole-message check
+        # would pass even if the listing dropped it.
+        listing = built[0]["content"].split("Skills available", 1)[1]
+        self.assertNotIn("goal-drafting", listing)
         # The other built-in still lists.
-        self.assertIn("working-with-the-board", system)
+        self.assertIn("working-with-the-board", listing)
 
     def test_listing_appears_after_board_note_and_before_guidance(self):
         with open(os.path.join(self._tmp, "AGENTS.md"), "w",

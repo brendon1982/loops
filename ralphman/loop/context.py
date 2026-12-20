@@ -116,7 +116,6 @@ def build_system_prompt(
     goal_path: Path,
     progress_path: Path,
     goal_override: str | None,
-    shell_label: str,
     instructions: str | None = None,
     progress_text: str | None = None,
     prompt_files: list[str] | None = None,
@@ -169,10 +168,12 @@ def build_system_prompt(
     parts.append(COMPACT_TOOL_NOTE)
     if guidance is not None:
         parts.append(guidance)
+    # The shell the commands actually run in is described in the
+    # ``run_command`` tool description (see
+    # ``tools.shell_aware_tools``), not as a run-context line.
     run_context = [
         "# Run context",
         f"Workspace: {workspace}",
-        f"Shell: {shell_label}",
     ]
     # Run-context timestamps: the model compares comment timestamps
     # against these to frame comment freshness (all local, no timezone).

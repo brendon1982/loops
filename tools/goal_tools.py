@@ -323,7 +323,7 @@ def goal_delete(store, goal_id: str) -> str:
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
     return (f"deleted goal {goal_id} ({goal['title']!r}); "
-            f"card_history rows survive")
+            f"goal history rows survive")
 
 
 def goal_move(store, goal_id: str, column: str, position=None) -> str:

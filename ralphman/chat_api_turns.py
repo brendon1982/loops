@@ -32,8 +32,8 @@ from chat_api import (
 
 
 def _run_engine_turn(store, chat_id: str, text, settings, shell,
-                     shell_kind, turn, attachments=None,
-                     user_messages=None) -> None:
+                     shell_kind, turn, shell_label=None,
+                     attachments=None, user_messages=None) -> None:
     """Run one engine turn with the shared kwargs block.
 
     The single call site for ``chat_engine.run_chat_turn``: both the
@@ -55,6 +55,7 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
         workspace=paths.ROOT_DIR,
         shell=shell,
         shell_kind=shell_kind,
+        shell_label=shell_label,
         command_timeout=float(settings["commandTimeout"]),
         max_output=int(settings["maxOutput"]),
         max_tokens=int(settings["maxTokens"]),
@@ -182,14 +183,15 @@ def send_chat_message(chat_id: str, text: str,
     # pending watch so the user knows what they are waiting for.
     _reject_if_watch_pending(store, chat_id)
     settings = get_settings()
-    shell, shell_kind, _shell_label = _detect_chat_shell()
+    shell, shell_kind, shell_label = _detect_chat_shell()
     _spawn_turn(chat_id, store, text, settings, shell, shell_kind,
-                attachments=attachments)
+                shell_label, attachments=attachments)
     return store.get_chat(chat_id)
 
 
 def _spawn_turn(chat_id: str, store, text: str, settings: dict, shell,
-                shell_kind: str, attachments: list = None,
+                shell_kind: str, shell_label: str = None,
+                attachments: list = None,
                 queued_items: list = None) -> None:
     """Start the chat turn worker for ``text`` (send + dispatch shared).
 
@@ -216,7 +218,8 @@ def _spawn_turn(chat_id: str, store, text: str, settings: dict, shell,
     def run(turn):
         try:
             _run_engine_turn(store, chat_id, text, settings, shell,
-                             shell_kind, turn, attachments=attachments,
+                             shell_kind, turn, shell_label=shell_label,
+                             attachments=attachments,
                              user_messages=queued_items)
             turn.state = "completed"
             # Auto-classify the chat after its first turn: a cheap guard
@@ -283,12 +286,12 @@ def resume_chat_turn(chat_id: str) -> dict:
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404
     settings = get_settings()
-    shell, shell_kind, _shell_label = _detect_chat_shell()
+    shell, shell_kind, shell_label = _detect_chat_shell()
 
     def run(turn):
         try:
             _run_engine_turn(store, chat_id, None, settings, shell,
-                             shell_kind, turn)
+                             shell_kind, turn, shell_label=shell_label)
             turn.state = "completed"
         except chat_engine.TurnCancelled:
             turn.state = "cancelled"

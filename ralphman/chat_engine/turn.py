@@ -64,7 +64,8 @@ logger = logging.getLogger("ralphman.chat_engine.turn")
 
 
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
-                  workspace, shell, shell_kind: str, command_timeout: float,
+                  workspace, shell, shell_kind: str,
+                  shell_label: str = None, command_timeout: float,
                   max_output: int, api_key: str = None,
                   chat_fn=None, emit=None, should_cancel=None,
                   duplicate_stop_at: int = CHAT_DUPLICATE_STOP_AT_DEFAULT,
@@ -144,6 +145,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # this single parameter — no second workspace channel exists.
     workspace = _resolve_turn_workspace(store, chat_id, workspace)
     from tools.chat_registry import tools_for
+    from tools.shell_aware_tools import shell_aware_specs
     from shared.duplicates import DuplicateThresholds
     from shared.provider_capabilities import capabilities_for
     from shared.prompts import chat_reflection_message
@@ -190,8 +192,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     provider_caps = capabilities_for(settings.get("provider"))
     tool_result_images = provider_caps.tool_result_images
     # The chat tool list is provider-gated: ``read_image`` is offered
-    # only when the provider accepts images in tool results.
+    # only when the provider accepts images in tool results. The
+    # ``run_command`` description names the shell this turn actually
+    # executes with (the resolved triple from ``chat_api``'s detection);
+    # without a label the list stays static.
     chat_tools = tools_for(provider_caps)
+    if shell_label:
+        chat_tools = shell_aware_specs(chat_tools, shell, shell_kind,
+                                       shell_label)
 
     duplicate_states: dict = {}
     if api_key is None:
