@@ -176,6 +176,59 @@ class ChatClassifierLoggingTest(PathsTemplateMixin, unittest.TestCase):
         self.assertIn(chat_id, warnings[0].getMessage())
         self.assertIn("empty title", warnings[0].getMessage())
 
+    def test_vanished_chat_is_terminal_not_error(self):
+        """A chat deleted mid-classification raises the terminal
+        ``ChatClassificationGone`` (no ERROR traceback), logs at
+        debug, and never reaches the model call."""
+        store = paths.get_chat_store()
+        chat = store.create_chat()
+        chat_id = chat["id"]
+        store.add_message(chat_id, "user", "hello")
+        store.delete_chat(chat_id)
+        calls = []
+
+        def failing_chat(base_url, api_key, model, messages, tools, **kwargs):
+            calls.append(1)
+            return {"content": "Whatever"}
+
+        records = []
+
+        class _Collector(logging.Handler):
+            def emit(self, record):
+                records.append(record)
+
+        logger_obj = logging.getLogger("ralphman.chat-classifier")
+        collector = _Collector()
+        logger_obj.addHandler(collector)
+        original_level = logger_obj.level
+        logger_obj.setLevel(logging.DEBUG)
+        try:
+            with self.assertRaises(
+                    chat_classifier.ChatClassificationGone):
+                chat_classifier.classify_chat(store, chat_id, {},
+                                              chat_fn=failing_chat)
+        finally:
+            logger_obj.removeHandler(collector)
+            logger_obj.setLevel(original_level)
+        # The model call is never made: the store's existence check
+        # fails before the one-shot call.
+        self.assertEqual(calls, [])
+        errors = [r for r in records if r.levelno == logging.ERROR]
+        self.assertEqual(errors, [])
+        debugs = [r for r in records if r.levelno == logging.DEBUG]
+        self.assertTrue(any(chat_id in r.getMessage() for r in debugs))
+
+    def test_missing_chat_detection_survives_dual_import(self):
+        """``is_chat_missing_error`` matches by class name so the
+        package-qualified and top-level copies of the exception are
+        both recognised (the dual-import pattern)."""
+        from chats.base import ChatNotFoundError as TopLevel
+        self.assertTrue(
+            chat_classifier.is_chat_missing_error(TopLevel("gone")))
+        # Any other exception type is not a chat-absence signal.
+        self.assertFalse(
+            chat_classifier.is_chat_missing_error(RuntimeError("x")))
+
     def test_failing_claim_release_logs_debug(self):
         """A failing claim release produces a DEBUG record
         (deliberate best-effort fallback, logging discipline)."""

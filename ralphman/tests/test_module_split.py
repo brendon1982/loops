@@ -96,6 +96,7 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "maybe_classify_chat", "classify_chat", "clean_title",
             "is_default_title", "build_classify_messages",
             "release_claim", "MAX_CLASSIFY_MESSAGES",
+            "is_chat_missing_error", "ChatClassificationGone",
         ])
 
     def test_chat_consumer(self):

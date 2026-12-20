@@ -154,6 +154,33 @@ def clean_title(raw: str) -> str:
     return title
 
 
+class ChatClassificationGone(Exception):
+    """The chat vanished before classification could finish.
+
+    Terminal, not retryable: the chat consumer acks the job as done
+    (there is nothing left to classify) instead of burning its retry
+    budget. Raised by :func:`classify_chat` when the store reports a
+    ``ChatNotFoundError`` mid-classification (the chat was deleted
+    between the claim and the read); the raise replaces what would
+    otherwise be an ERROR traceback for an expected outcome.
+    """
+
+    def __init__(self, chat_id: str):
+        super().__init__("Chat no longer exists: %s" % chat_id)
+        self.chat_id = chat_id
+
+
+def is_chat_missing_error(exc: BaseException) -> bool:
+    """True when the exception is the store's chat-absence signal.
+
+    Matched by name: the exception class must be recognised across
+    the dual-import styles (``chats`` vs ``ralphman.chats`` are
+    distinct module objects in one process), so an ``isinstance``
+    check would miss one of them.
+    """
+    return type(exc).__name__ == "ChatNotFoundError"
+
+
 def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
                   api_key: str | None = None) -> bool:
     """Run the one-shot classification and rename. Returns True on success.
@@ -164,6 +191,13 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
     (to the module logger, not stderr) and False is returned;
     the caller (the chat consumer) retries and eventually
     releases the claim.
+
+    One exception is terminal, not a failure: a ``ChatNotFoundError``
+    (the chat was deleted before it could be classified) is logged at
+    debug and False is returned without a traceback — the retry
+    decision lives with the caller, which recognises the same signal
+    via :func:`is_chat_missing_error` raised through
+    :class:`ChatClassificationGone`.
     """
     try:
         import chat_engine
@@ -199,7 +233,15 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
         import chat_api
         chat_api.rename_chat(chat_id, title)
         return True
-    except Exception:  # noqa: BLE001 - classification must never break a turn
+    except Exception as exc:  # noqa: BLE001 - classification must never break a turn
+        if is_chat_missing_error(exc):
+            # The chat was deleted before it could be classified:
+            # there is nothing to rename and no retry can help.
+            # Deliberate skip, debug level (logging discipline);
+            # the caller decides how to ack the job.
+            logger.debug("chat classifier %s: chat no longer exists; "
+                         "nothing to classify", chat_id)
+            raise ChatClassificationGone(chat_id) from exc
         # This is the site that was hiding the real cause; the
         # full traceback must reach the log (logging discipline).
         logger.error("chat classifier %s failed", chat_id, exc_info=True)

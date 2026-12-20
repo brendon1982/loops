@@ -27,6 +27,12 @@ Design (settled per the goal)
   (``chat_classifier.release_claim``) so a later turn's cheap guard
   passes and re-enqueues the job; the job is acked either way (a
   poisoned job must not wedge the consumer).
+* **Terminal outcome: the chat vanished** — a ``ChatNotFoundError``
+  from the store (the chat was deleted before or during
+  classification) is not retryable: there is nothing to rename. The
+  classifier raises :class:`chat_classifier.ChatClassificationGone`
+  and the job is acked ``handled`` immediately (logged at debug),
+  instead of burning the retry budget on an ERROR traceback.
 * **Failure isolation** — the turn already completed before the job was
   enqueued; nothing in this module can touch it. A job that raises is
   logged with the subsystem name and traceback.
@@ -148,7 +154,8 @@ class ChatConsumer(ThreadedService):
         a malformed job is never this consumer's work; the rejection is
         logged with the row's ids by the decoder). ``handled``: the job
         ran (or was skipped by the claim guard, or exhausted its
-        attempts and released the claim — a later turn re-enqueues).
+        attempts and released the claim — a later turn re-enqueues, or
+        the chat no longer exists — a terminal, non-retryable outcome).
         ``failed``: the classification raised — the loop retries the row.
         """
         try:
@@ -159,6 +166,13 @@ class ChatConsumer(ThreadedService):
             return IGNORED
         try:
             self._classify(chat_id)
+        except chat_classifier.ChatClassificationGone:
+            # The chat was deleted before it could be classified:
+            # terminal, nothing to retry. Deliberate skip, debug level
+            # (logging discipline); the row is acked and gone for good.
+            logger.debug("chat consumer: chat %s no longer exists; "
+                         "job acked", chat_id)
+            return HANDLED
         except Exception:  # noqa: BLE001 - the thread must stay alive
             # keep the per-item swallow (a poisoned job must
             # not wedge the consumer) but log with the subsystem name

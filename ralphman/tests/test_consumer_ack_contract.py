@@ -268,6 +268,28 @@ class ChatConsumerAckContractTests(unittest.TestCase):
         # Nothing left to read.
         self.assertEqual(consumer.consume_once(), 0)
 
+    def test_vanished_chat_row_is_acked_without_retry(self):
+        """A chat deleted before/during classification is terminal:
+        the job is acked once (no retry burn, no dead-letter, no
+        claim-release storm)."""
+        calls = []
+
+        def classify(store, chat_id, settings):
+            calls.append(chat_id)
+            raise chat_consumer.chat_classifier.ChatClassificationGone(
+                chat_id)
+
+        self.log.publish(events_log.CHAT_CLASSIFY_TOPIC,
+                         events_log.CHAT_CLASSIFY_TOPIC,
+                         events_log.contract.make_chat_classify("chat-gone"),
+                         bus=None)
+        consumer = self._consumer(classify)
+        self.assertEqual(consumer.consume_once(), 1)
+        # Exactly one attempt: the terminal outcome is not retried.
+        self.assertEqual(calls, ["chat-gone"])
+        self.assertEqual(self.log.get_cursor(chat_consumer.CONSUMER_NAME), 1)
+        self.assertEqual(self.log.dead_letters(), [])
+
     def test_ignored_row_is_acked(self):
         """A row with no chatId is not this consumer's work: acked."""
         self.log.publish(events_log.CHAT_CLASSIFY_TOPIC,
