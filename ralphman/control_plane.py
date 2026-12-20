@@ -173,16 +173,19 @@ class ControlPlaneHandler(server_handler.RalphManHandler):
     def do_POST(self):
         if self._registry_or_404():
             return
+        self._discard_request_body()
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):
         if self._registry_or_404():
             return
+        self._discard_request_body()
         return self._send_error_json("Not found", 404)
 
     def do_DELETE(self):
         if self._registry_or_404():
             return
+        self._discard_request_body()
         return self._send_error_json("Not found", 404)
 
 
