@@ -44,7 +44,6 @@ class V2SystemPromptNudgeTest(unittest.TestCase):
             goal_path=self.workspace / "GOAL.md",
             progress_path=self.workspace / "PROGRESS.md",
             goal_override=GOAL,
-            shell_label="test-shell",
             instructions="BASE INSTRUCTIONS MARKER",
         )
         kwargs.update(overrides)

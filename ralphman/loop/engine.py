@@ -59,6 +59,19 @@ class LoopResult:
     final: str = ""
 
 
+def _attach_shell_state(chat, state) -> None:
+    """Hand the default chat client the run state it needs.
+
+    The default chat derives the shell-aware ``run_command``
+    description from the resolved shell triple on every model call.
+    An injected test fake carries no ``attach_shell_state`` hook and is
+    left alone.
+    """
+    hook = getattr(chat, "attach_shell_state", None)
+    if isinstance(hook, dict):
+        hook["state"] = state
+
+
 def _make_default_chat(settings: Settings):
     """Build the production model client bound to ``settings``.
 
@@ -66,24 +79,34 @@ def _make_default_chat(settings: Settings):
     contract used by the loop and by injected test fakes) and makes one
     chat call with the settings' base URL, key, model, and token cap,
     dispatched by the settings' ``provider`` value. The tool list is
-    computed per turn from the provider's capabilities
-    (``shared.provider_capabilities`` + ``tools_for``), so a provider
-    that accepts images in tool results sees the ``read_image`` slot
-    and every other provider sees the conservative list.
+    computed per call from the provider's capabilities
+    (``shared.provider_capabilities`` + ``tools_for``) and, when
+    ``state`` is attached by :func:`run_loop`, the shell-aware
+    ``run_command`` description for the shell triple the run actually
+    executes with (``tools.shell_aware_tools``) — so a provider that
+    accepts images in tool results sees the ``read_image`` slot and the
+    ``run_command`` description always names the run's shell.
     """
     from .api import chat
     from shared.provider_capabilities import capabilities_for
     from tools.loop_registry_v2 import tools_for
+    from tools.shell_aware_tools import shell_aware_specs
 
-    loop_tools = tools_for(capabilities_for(settings.provider))
+    provider_caps = capabilities_for(settings.provider)
 
     def default_chat(messages: list[dict]) -> dict:
+        loop_tools = tools_for(provider_caps)
+        state = default_chat.attach_shell_state.get("state")
+        if state is not None:
+            loop_tools = shell_aware_specs(
+                loop_tools, state.shell, state.shell_kind,
+                state.shell_label)
         return chat(settings.base_url, settings.api_key, settings.model,
                     messages, tools=loop_tools, max_tokens=settings.max_tokens,
                     provider=settings.provider)
 
+    default_chat.attach_shell_state = {}
     return default_chat
-
 
 
 def run_loop(
@@ -149,10 +172,10 @@ def run_loop(
     settings = settings or Settings()
     if cancel_event is None:
         cancel_event = threading.Event()
-    if chat is None:
-        chat = _make_default_chat(settings)
     shell, shell_kind, shell_label = resolve_shell(shell, shell_kind,
                                                    shell_label)
+    if chat is None:
+        chat = _make_default_chat(settings)
 
     state = _RunState(
         sink=sink,
@@ -188,6 +211,13 @@ def run_loop(
                 "shell": state.shell_label,
             })
 
+            # The default chat client derives the shell-aware
+            # ``run_command`` description from the run's resolved shell
+            # triple (``tools.shell_aware_tools``); attach the state so
+            # each model call builds its tool list with the shell the
+            # run executes with.
+            _attach_shell_state(chat, state)
+
             # Fetch the user comments for this iteration (the prompt is
             # rebuilt every iteration, so mid-run comments land in the
             # next iteration's prompt). A failing provider is a
@@ -203,7 +233,7 @@ def run_loop(
 
             system_prompt = build_system_prompt(
                 workspace, goal_path, progress_path,
-                goal_text, state.shell_label, instructions,
+                goal_text, instructions,
                 progress_text=state.progress_text(progress_path),
                 prompt_files=settings.prompt_files,
                 prompt_file_limit=settings.prompt_file_limit,

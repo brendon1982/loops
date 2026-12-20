@@ -38,7 +38,6 @@ class GuidanceSectionTest(unittest.TestCase):
             goal_path=self.workspace / "GOAL.md",
             progress_path=self.workspace / "PROGRESS.md",
             goal_override=GOAL,
-            shell_label="test-shell",
             instructions="BASE INSTRUCTIONS MARKER",
         )
         kwargs.update(overrides)
@@ -117,7 +116,6 @@ class RunContextTimestampTest(unittest.TestCase):
             goal_path=self.workspace / "GOAL.md",
             progress_path=self.workspace / "PROGRESS.md",
             goal_override=GOAL,
-            shell_label="test-shell",
             instructions="BASE INSTRUCTIONS MARKER",
         )
         kwargs.update(overrides)
@@ -168,7 +166,6 @@ class UserCommentsSectionTest(unittest.TestCase):
             goal_path=self.workspace / "GOAL.md",
             progress_path=self.workspace / "PROGRESS.md",
             goal_override=GOAL,
-            shell_label="test-shell",
             instructions="BASE INSTRUCTIONS MARKER",
         )
         kwargs.update(overrides)
@@ -245,7 +242,6 @@ class WorkspaceNoteTest(unittest.TestCase):
             goal_path=self.workspace / "GOAL.md",
             progress_path=self.workspace / "PROGRESS.md",
             goal_override=GOAL,
-            shell_label="test-shell",
             instructions="BASE INSTRUCTIONS MARKER",
         )
         kwargs.update(overrides)
@@ -298,7 +294,6 @@ class WorktreeClauseTest(unittest.TestCase):
             goal_path=self.workspace / "GOAL.md",
             progress_path=self.workspace / "PROGRESS.md",
             goal_override=GOAL,
-            shell_label="test-shell",
             instructions="BASE INSTRUCTIONS MARKER",
         )
         kwargs.update(overrides)
