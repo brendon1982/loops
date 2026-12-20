@@ -405,9 +405,9 @@
   outline-offset: 2px;
 }
 
-/* Watch parking: the watch-pending waiting indicator. Shown while the open
-   chat has a dangling watch call (server-provided watchPending flag);
-   the composer is disabled at the same time. Styled as a banner across
+/* Parked chat: the watch-pending waiting indicator. Shown while the open
+   chat has a dangling parkable call (watch or subagent; the server-provided
+   watchPending flag); the composer keeps queueing at the same time. Styled as a banner across
    the top of the chat scroll area (.chat-scroll sits above the
    transcript): a subtle warn-tinted strip, same border radius as the
    transcript box. */

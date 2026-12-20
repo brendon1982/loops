@@ -309,12 +309,18 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
     def append_dangling_watch_call(self, chat_id, call_id="watch_dangle",
                                    goal_id="g"):
         """Persist an assistant message with an unmatched watch call."""
+        return self._append_dangling_call(chat_id, call_id, "goal_watch",
+                                          {"goal_id": goal_id,
+                                           "until": "done"})
+
+    def _append_dangling_call(self, chat_id, call_id, tool_name,
+                              arguments):
+        """Persist an assistant message with one unmatched tool call."""
         tool_calls = [{
             "id": call_id,
             "type": "function",
-            "function": {"name": "goal_watch",
-                         "arguments": json.dumps(
-                             {"goal_id": goal_id, "until": "done"})},
+            "function": {"name": tool_name,
+                         "arguments": json.dumps(arguments)},
         }]
         self.chat_store.add_message(chat_id, "assistant", "",
                                     tool_calls=tool_calls)
@@ -436,6 +442,20 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         call_id = self.append_dangling_watch_call(chat_id)
         self.assertTrue(chat_api.get_chat(chat_id)["watchPending"])
         self.chat_store.add_message(chat_id, "tool", "Watch fired.",
+                                    tool_call_id=call_id)
+        self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
+
+    def test_get_chat_reports_parked_flag_for_subagent_call(self):
+        # The flag is the parkable set, not the watch family: a
+        # dangling subagent call parks the chat the same way a watch
+        # does (the UI's waiting banner and stop affordances are
+        # family-neutral), and the delivered result clears it.
+        chat_id = self.chat_store.create_chat("Parked on a subagent")["id"]
+        self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
+        call_id = self._append_dangling_call(
+            chat_id, "sub_dangle", "subagent", {"brief": "Audit it."})
+        self.assertTrue(chat_api.get_chat(chat_id)["watchPending"])
+        self.chat_store.add_message(chat_id, "tool", "Subagent digest.",
                                     tool_call_id=call_id)
         self.assertFalse(chat_api.get_chat(chat_id)["watchPending"])
 

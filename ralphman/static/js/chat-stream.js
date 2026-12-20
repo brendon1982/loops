@@ -93,26 +93,26 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       setTurnRunning(true);
     });
-    // Watch parking, push-driven, in both directions: the engine
-    // publishes `watch_parked` on the chat's own channel when the turn
-    // parks on a watch call (banner, composer lock, and Cancel watch
-    // button appear without a refetch) and `watch_resumed` when a
-    // fired subscription is delivered (banner and composer lock clear
-    // without waiting for a chat swap or reconnect). The structured
-    // payload (name/target/until) stays available for a richer banner
-    // later; setWatchPending owns all of the UI state — the handlers
-    // do not duplicate it. A MISSED event in either direction (the bus
-    // drops slow subscribers) is a deliberately accepted gap: the
-    // banner then reconciles on the next open / reconnect refetch, and
-    // a send attempt while parked still gets the server's 409.
-    stream.subscribe("watch_parked", (payload) => {
+    // Parked-turn notifications, push-driven, in both directions: the
+    // engine publishes `watch_parked` (a watch subscription parked the
+    // turn), `subagent_parked` (a subagent batch parked it), and their
+    // `*_resumed` counterparts when the delivery answers the batch on
+    // the chat's own channel (banner and composer state change without
+    // a refetch). Both families drive the SAME waiting banner through
+    // setWatchPending — the UI state is family-neutral; the watch
+    // payload's structured fields (name/target/until) stay available
+    // for a richer banner later. A MISSED event in either direction
+    // (the bus drops slow subscribers) is a deliberately accepted gap:
+    // the banner then reconciles on the next open / reconnect refetch,
+    // and a send attempt while parked still gets the server's 409.
+    const setParked = (pending) => (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      if (callbacks.setWatchPending) callbacks.setWatchPending(true);
-    });
-    stream.subscribe("watch_resumed", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      if (callbacks.setWatchPending) callbacks.setWatchPending(false);
-    });
+      if (callbacks.setWatchPending) callbacks.setWatchPending(pending);
+    };
+    stream.subscribe("watch_parked", setParked(true));
+    stream.subscribe("subagent_parked", setParked(true));
+    stream.subscribe("watch_resumed", setParked(false));
+    stream.subscribe("subagent_resumed", setParked(false));
     // Subagent transcripts: the engine publishes every appended run
     // row as `subagent_message` ({chatId, runId, event}) on the
     // chat's own channel. The subagents dialog (chat-subagents.js)

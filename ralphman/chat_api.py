@@ -14,7 +14,8 @@ from urllib.parse import unquote
 
 import chat_classifier
 import chat_engine
-from chat_engine.context import _dangling_watch_calls, newest_attachment_seq
+from chat_engine.context import newest_attachment_seq
+from chat_engine.park import dangling_parkable_calls
 import ask_agent_templates
 import chats
 from chats import ChatNotFoundError, QueueFullError
@@ -147,9 +148,10 @@ def _decorate_chat_state(chat_id: str, chat: dict) -> None:
     """Attach the live-state fields to a chat record (in place).
 
     ``watchPending``: True while the chat's history carries a dangling
-    watch call (the parked turn) — the UI shows the waiting indicator
-    and disables the composer from the server-provided flag instead of
-    parsing the history.
+    parkable call (a watch subscription or a subagent run — the parked
+    turn) — the UI shows the waiting indicator from the server-provided
+    flag instead of parsing the history, and keeps the stop affordances
+    available.
 
     ``turnRunning``: whether a turn is currently running for the chat.
 
@@ -163,7 +165,7 @@ def _decorate_chat_state(chat_id: str, chat: dict) -> None:
     instead of vanished. The stored transcript stays whole.
     """
     store = paths.get_chat_store()
-    chat["watchPending"] = bool(_dangling_watch_calls(chat["messages"]))
+    chat["watchPending"] = bool(dangling_parkable_calls(chat["messages"]))
     _mark_compacted_messages(store, chat_id, chat["messages"])
     chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
     chat["stopFlagged"] = turn_manager_module.manager.is_stop_set(chat_id)

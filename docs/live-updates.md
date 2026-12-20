@@ -86,10 +86,18 @@ Key semantics:
 - **Reconnect = refetch.** On the `open` event a chat stream refetches
   the chat (3 retries, 1s apart) and dispatches a `reconnect` event
   with `{chatId, messages, turnRunning, contextUsage, watchPending,
-  stopFlagged}`. Channel streams treat reconnect as a no-op because
-  their handlers refetch anyway (see below). There is no
-  `Last-Event-ID` resumption — a refetched full state is the source of
-  truth, which makes dropped events harmless.
+  stopFlagged}`. `watchPending` is the parked flag (a dangling
+  parkable call — watch subscription or subagent run — in the
+  persisted history), family-neutral. Channel streams treat reconnect
+  as a no-op because their handlers refetch anyway (see below). There
+  is no `Last-Event-ID` resumption — a refetched full state is the
+  source of truth, which makes dropped events harmless.
+- **Parked-turn events are family-keyed.** A turn that parks on a
+  watch call publishes `watch_parked`; a turn that parks on a
+  subagent batch publishes `subagent_parked`; the deliveries publish
+  `watch_resumed` / `subagent_resumed`. The client's waiting banner
+  and cancel affordance are driven by all four (one state, two event
+  families) — the chat view does not distinguish them in the UI.
 - **One flat dispatch table.** Handlers register by event *type*
   (`subscribe(type, fn)`), across all streams. Each handler runs in
   its own try/catch; a throwing handler is logged and cannot break

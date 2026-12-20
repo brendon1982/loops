@@ -32,10 +32,12 @@
             </div>
             <div class="chat-scroll">
               <p id="chat-watch-pending" class="chat-watch-pending" hidden>
-                Waiting for a watch to fire — this chat is paused until the
-                watched condition is met.
+                <span id="chat-parked-note">
+                  Waiting for a watch to fire — this chat is paused until
+                  the watched condition is met.
+                </span>
                 <button id="btn-cancel-watch" class="danger" hidden>
-                  Cancel watch
+                  Stop waiting
                 </button>
               </p>
               <div id="chat-messages" class="chat-messages"></div>

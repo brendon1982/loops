@@ -36,11 +36,12 @@ function createChatModule(deps) {
     chats: [],
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
-    // Watch parking: the open chat has a dangling watch call (server-provided
+    // Parked state: the open chat has a dangling parkable call (a watch
+    // subscription or a subagent batch — the server-provided
     // watchPending flag on the chat record). While true the waiting
     // indicator shows and sends join the queue (the server enqueues
-    // them; the drain is deferred until the watch fires or is
-    // cancelled).
+    // them; the drain is deferred until the delivery answers or the
+    // user cancels).
     watchPending: false,
     // The queued messages of the open chat, oldest first
     // ({ id, text, created } records — rendered by chat-queue.js in
@@ -110,16 +111,17 @@ function createChatModule(deps) {
     if (el.chatWatchPending) {
       setHidden(el.chatWatchPending, !state.watchPending);
     }
-    // The Cancel watch button pairs with the waiting
-    // indicator — the escape hatch while a watch is pending.
+    // The cancel button pairs with the waiting indicator — the
+    // escape hatch while the chat is parked (watch or subagent).
     if (el.btnCancelWatch) {
       setHidden(el.btnCancelWatch, !state.watchPending);
     }
     updateStopButton();
   }
 
-  // Watch parking: set the watch-pending flag from the server's authoritative
-  // chat record (chat.watchPending) and refresh the composer UI. Called
+  // Parked state: set the watchPending flag from the server's
+  // authoritative chat record (chat.watchPending) and refresh the
+  // composer UI, the waiting banner, and its cancel affordance. Called
   // on chat open and on the reconnect reconcile; cleared on chat switch.
   function setWatchPending(pending) {
     state.watchPending = Boolean(pending);
@@ -217,8 +219,9 @@ function createChatModule(deps) {
     state.allMessages = [];
     state.renderedFrom = 0;
     windowModule.detach();
-    // Watch parking: no chat selected means no watch state; clear the flag so
-    // the waiting indicator and the composer reset with the thread.
+    // Parked state: no chat selected means no parked state; clear the
+    // flag so the waiting indicator and the composer reset with the
+    // thread.
     setWatchPending(false);
     // Attachments never leak across chats: the pending tray is cleared
     // with the thread.

@@ -181,22 +181,56 @@ function createChatActionsModule(deps) {
     }
   }
 
-  // The escape hatch while a watch is pending — cancel the
-  // chat's pending watch. The server appends the synthetic tool result
-  // against the dangling call (the history closes) and clears the
-  // stop flag; the returned record is re-rendered so the waiting
-  // indicator and the composer reset immediately.
+  // The escape hatch while the chat is parked — cancel its dangling
+  // parkable calls (watch subscriptions OR subagent runs; the server
+  // handles both families through the same endpoint). The server
+  // appends the synthetic tool result against each dangling call (the
+  // history closes) and clears the stop flag; the returned record is
+  // re-rendered so the waiting indicator and the composer reset
+  // immediately. The status line names the terminated family.
   async function cancelWatch() {
     if (!state.selected || !state.watchPending) return;
+    const terminated = danglingTerminatedNames();
     try {
       const chat = await api.cancelWatch(state.selected);
       callbacks.renderMessages(chat.messages || []);
       callbacks.setWatchPending(chat.watchPending);
       callbacks.setStopFlagged(chat.stopFlagged);
-      callbacks.setMessage("Watch cancelled.");
+      const hasSubagent = terminated.indexOf("subagent") !== -1;
+      const hasWatch = terminated.some(
+        (name) => name !== "subagent");
+      const parts = [];
+      if (hasWatch) parts.push("Watch cancelled.");
+      if (hasSubagent) parts.push("Subagent run(s) terminated.");
+      callbacks.setMessage(parts.join(" ") || "Cancelled.");
     } catch (err) {
       callbacks.setMessage(err.message, "error");
     }
+  }
+
+  // The names of the currently dangling parkable calls, read from the
+  // rendered transcript state (chat.js keeps every message in
+  // state.allMessages). Used only to phrase the cancel status line;
+  // an empty list falls back to the generic wording.
+  function danglingTerminatedNames() {
+    const names = [];
+    const answered = new Set();
+    const messages = (state && state.allMessages) || [];
+    for (const message of messages) {
+      if (message.role === "tool" && message.tool_call_id != null) {
+        answered.add(String(message.tool_call_id));
+      }
+    }
+    for (const message of messages) {
+      if (message.role !== "assistant") continue;
+      for (const call of message.tool_calls || []) {
+        if (call.id && !answered.has(String(call.id))) {
+          const name = (call.function || {}).name || "";
+          if (names.indexOf(name) === -1) names.push(name);
+        }
+      }
+    }
+    return names;
   }
 
   return { open, create, remove, send, stop, cancelWatch };
