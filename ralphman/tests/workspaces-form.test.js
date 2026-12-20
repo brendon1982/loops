@@ -54,6 +54,9 @@ it("the Add button opens a blank form; submit posts the create payload", async (
   expect(dom.getElementById("workspace-form-title").textContent)
     .toBe("Add workspace");
   expect(dom.getElementById("workspace-name").value).toBe("");
+  // This test exercises the FULL control field set; the add form
+  // defaults to quick add, so switch first.
+  dom.getElementById("btn-add-mode-full").click();
   dom.getElementById("workspace-name").value = "gamma";
   dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
   dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";
@@ -182,6 +185,8 @@ it("add mode suggests a data dir and free port for empty fields", async () => {
   await mod.refresh();
   await flush();
   mod.openAddForm();
+  // Suggestions fill the full-control fields, so switch off quick add.
+  dom.getElementById("btn-add-mode-full").click();
   const dirField = dom.getElementById("workspace-directory");
   const dataField = dom.getElementById("workspace-data-dir");
   const portField = dom.getElementById("workspace-port");
@@ -205,6 +210,9 @@ it("suggestions never overwrite typed input", async () => {
   await mod.refresh();
   await flush();
   mod.openAddForm();
+  // The suggestion pass fills full-control fields: switch off quick
+  // add first.
+  dom.getElementById("btn-add-mode-full").click();
   const dirField = dom.getElementById("workspace-directory");
   dirField.value = "C:\\ws\\gamma";
   // The user typed their own data dir and port BEFORE leaving the
@@ -363,6 +371,8 @@ it("a create with unset optionals omits dist_dir and launch_command", async () =
         { id: "w3", name: "gamma", port: 8003 }) },
   ] });
   dom.getElementById("btn-add-workspace").click();
+  // Full control field set (the add form defaults to quick add).
+  dom.getElementById("btn-add-mode-full").click();
   dom.getElementById("workspace-name").value = "gamma";
   dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
   dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";
@@ -383,6 +393,9 @@ it("the form validates the optional fields' shape client-side", async () => {
   // would otherwise race with the validation messages below.
   await flush();
   mod.openAddForm();
+  // This test validates the full-control fields' shape; quick add
+  // skips them entirely (see workspaces-form-quick-add.test.js).
+  dom.getElementById("btn-add-mode-full").click();
   dom.getElementById("workspace-name").value = "gamma";
   dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
   dom.getElementById("workspace-data-dir").value = "C:\\data\\gamma";

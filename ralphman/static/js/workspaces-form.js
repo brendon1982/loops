@@ -11,16 +11,20 @@
 //
 // Closure dependencies are explicit (createWorkspacesFormModule(deps)):
 //   el, state — the shell's element map and module state (state.form /
-//               state.formSnapshot are the form's own fields).
+//               state.formSnapshot are the form's own fields;
+//               state.addMode is the add form's quick/full mode).
 //   api        — the workspaces API client (same object workspaces.js
 //                uses).
 //   confirmFn  — the in-app confirmation dialogue (workspaces.js's deps).
+//   buildField — the shell's labelled key/value field builder, used to
+//                render the quick-add create's resolved values into
+//                the Advanced disclosure.
 //   callbacks  — the shell functions the form drives: setMessage (the
 //                active message span) and refresh (the registry refetch
 //                after a successful save).
 
 function createWorkspacesFormModule(deps) {
-  const { el, state, api, confirm: confirmFn, callbacks } = deps;
+  const { el, state, api, confirm: confirmFn, buildField, callbacks } = deps;
 
   // The sentinel mode for a fresh create; an entry id is edit mode.
   const NEW_FORM = "__new__";
@@ -66,12 +70,82 @@ function createWorkspacesFormModule(deps) {
     field.value = value;
   }
 
+  // -- add modes ----------------------------------------------------------------
+
+  // The add form's two modes: "quick" (the default — name + workspace
+  // folder only; the server derives the data dir and port) and "full"
+  // (the complete field set). Edit mode has no mode choice: it always
+  // shows the full field set.
+  function isQuickAdd() {
+    return state.form === NEW_FORM && state.addMode !== "full";
+  }
+
+  // Switch the add form's mode. The field ELEMENTS are shared across
+  // modes (only their containers toggle visibility), so switching
+  // never loses typed values. The directory label is reworded per
+  // mode: "Workspace folder" in quick mode, "Workspace directory"
+  // elsewhere.
+  function setAddMode(mode) {
+    state.addMode = mode === "full" ? "full" : "quick";
+    updateAddModeVisibility();
+  }
+
+  // Apply state.addMode to the DOM: the mode switch is add-mode only,
+  // the full-control containers toggle on mode, and the quick add's
+  // resolved-values disclosure resets (collapsed, empty, hidden until
+  // a create lands).
+  function updateAddModeVisibility() {
+    const isAdd = state.form === NEW_FORM;
+    const quick = isQuickAdd();
+    if (el.addModeSwitch) {
+      el.addModeSwitch.hidden = !isAdd;
+      if (el.modeQuick) {
+        el.modeQuick.setAttribute("aria-pressed", String(quick));
+      }
+      if (el.modeFull) {
+        el.modeFull.setAttribute("aria-pressed", String(!quick));
+      }
+    }
+    if (el.fullControls) el.fullControls.hidden = quick;
+    if (el.identityFull) el.identityFull.hidden = quick;
+    if (el.directoryLabel) {
+      el.directoryLabel.textContent = quick
+        ? "Workspace folder" : "Workspace directory";
+    }
+    // The disclosure resets on every mode change: its content only
+    // ever describes the last quick-add create, and a successful
+    // create closes the form anyway.
+    if (el.advanced) el.advanced.hidden = !quick;
+    clearAdvanced();
+  }
+
+  function clearAdvanced() {
+    if (el.advancedResolved) el.advancedResolved.textContent = "";
+    if (el.advanced) el.advanced.open = false;
+  }
+
+  // Render the create response's server-resolved values (data dir,
+  // port) into the Advanced disclosure, which stays EXPANDED so the
+  // user reads them before leaving the screen.
+  function renderResolved(entry) {
+    if (!el.advancedResolved) return;
+    el.advancedResolved.textContent = "";
+    el.advancedResolved.appendChild(
+      buildField("Data directory",
+        (entry && entry.data_dir) || ""));
+    el.advancedResolved.appendChild(
+      buildField("Port", String((entry && entry.port) || "")));
+    if (el.advanced) el.advanced.open = true;
+  }
+
   // The add form's suggestion pass: once the workspace directory has a
   // value, an empty data-dir field takes "<workspace directory>\\data"
   // and an empty port field takes a free port. Runs on the directory
   // field's change and blur; both entry points funnel through here.
+  // Skipped in quick-add mode: the fields it fills are hidden and the
+  // server derives them.
   function applyAddSuggestions() {
-    if (state.form !== NEW_FORM) return;
+    if (state.form !== NEW_FORM || isQuickAdd()) return;
     const dir = el.workspaceDirectory.value.trim();
     if (!dir) return;
     fillIfEmpty(el.dataDir, suggestDataDir(dir));
@@ -96,6 +170,9 @@ function createWorkspacesFormModule(deps) {
       el.formTitle.textContent = "Add workspace";
       el.formContext.textContent = "";
       el.formContext.hidden = true;
+      // A fresh add always opens in quick mode: the mode switch is
+      // reset to quick (clearing and collapsing the disclosure).
+      setAddMode("quick");
       el.name.value = "";
       el.workspaceDirectory.value = "";
       el.dataDir.value = "";
@@ -133,6 +210,10 @@ function createWorkspacesFormModule(deps) {
       el.launchCommand.value = entry.launch_command || "";
       el.port.value = String(entry.port);
       el.save.textContent = "Save";
+      // Edit mode has no mode choice: setAddMode's visibility pass
+      // hides the switch, shows the full field set (isQuickAdd is
+      // false outside the add form) and resets the disclosure.
+      setAddMode("quick");
     }
     updateModifiedMarks();
   }
@@ -225,7 +306,10 @@ function createWorkspacesFormModule(deps) {
     if (!/^\//.test(workspaceDirectory) && !/^[A-Za-z]:/.test(workspaceDirectory)) {
       return "Workspace directory must be an absolute path.";
     }
-    const dataDir = el.dataDir.value.trim();
+    // Quick add validates only name + workspace folder: the
+    // full-control fields are hidden and the server derives them, so
+    // their values must never block the create.
+    if (isQuickAdd()) return "";    const dataDir = el.dataDir.value.trim();
     if (!dataDir) return "Data directory must not be empty.";
     if (!/^\//.test(dataDir) && !/^[A-Za-z]:/.test(dataDir)) {
       return "Data directory must be an absolute path.";
@@ -243,6 +327,15 @@ function createWorkspacesFormModule(deps) {
   }
 
   function collectForm() {
+    // Quick add posts ONLY name + workspace_directory: the server
+    // derives the data dir and port (the create response carries the
+    // resolved values for the Advanced disclosure).
+    if (isQuickAdd()) {
+      return {
+        name: el.name.value.trim(),
+        workspace_directory: el.workspaceDirectory.value.trim(),
+      };
+    }
     const payload = {
       name: el.name.value.trim(),
       workspace_directory: el.workspaceDirectory.value.trim(),
@@ -276,9 +369,16 @@ function createWorkspacesFormModule(deps) {
       return;
     }
     const payload = collectForm();
+    // Capture the quick-add mode BEFORE the request: the success line
+    // and the resolved-values disclosure depend on it.
+    const quick = isQuickAdd();
     try {
       if (state.form === NEW_FORM) {
-        await api.createWorkspace(payload);
+        const created = await api.createWorkspace(payload);
+        // The quick-add resolved values render into the disclosure
+        // under the form (the form then closes; the next quick add
+        // resets the disclosure).
+        if (quick) renderResolved(created);
       } else {
         await api.updateWorkspace(state.form, payload);
       }
@@ -298,12 +398,16 @@ function createWorkspacesFormModule(deps) {
     // directly: unlike setMessage, it must NOT force the form open —
     // the add form was just closed by closeForm().
     if (isAdd) {
-      domSetMessage(el.message, "Workspace \"" + payload.name + "\" added.");
+      domSetMessage(el.message, "Workspace \"" + payload.name +
+        "\" added." + (quick
+          ? " The server resolved the data directory and port — see Advanced."
+          : ""));
     }
   }
 
   return { NEW_FORM, FORM_FIELDS, suggestDataDir, suggestPort,
            applyAddSuggestions, formIsDirty, updateModifiedMarks,
            cancelForm, onFormKeydown, openAddForm, openEditForm,
-           closeForm, validateForm, collectForm, submitForm };
+           closeForm, validateForm, collectForm, submitForm,
+           isQuickAdd, setAddMode, updateAddModeVisibility };
 }

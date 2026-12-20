@@ -110,6 +110,50 @@
   color: var(--muted);
 }
 
+/* The add-mode switch (Quick add / Full control): a button cluster
+   under the edit-context line, add mode only. The active button gets
+   the accent treatment via aria-pressed (workspaces-form.js sets it),
+   so the pair reads as a two-state toggle rather than two actions. */
+.workspace-add-mode {
+  margin: -0.5rem 0 0.25rem;
+}
+
+.workspace-add-mode .btn,
+.workspace-add-mode button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* The quick-add Advanced disclosure: collapsed by default, filled by
+   workspaces-form.js with the server-resolved data dir and port after
+   a successful create. The summary keeps the muted label language so
+   it reads as a secondary affordance, not a section heading. */
+.workspace-advanced {
+  grid-column: 1 / -1;
+  margin-top: 0.25rem;
+}
+
+.workspace-advanced > summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.workspace-advanced > summary:hover {
+  color: var(--text);
+}
+
+/* The resolved-values block inside the disclosure: the same labelled
+   key/value field rows the list rows use (buildField), muted label
+   treatment inherited from .workspace-field-label. */
+.workspace-advanced-resolved {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.75rem;
+  padding: 0.4rem 0 0;
+}
+
 /* The form screen's header: the title is the back affordance and sits
    at the LEFT end (the shared panel-header's space-between would
    otherwise be ambiguous with a single visible child; the message
