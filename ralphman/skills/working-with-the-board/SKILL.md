@@ -14,11 +14,19 @@ human-facing doc on the same material is a reference, not the source.
 ## Board mechanics
 
 A goal moves through columns: backlog -> todo -> wip -> done/failed.
-You never move goals to wip or done yourself — the scheduler picks
-todo goals automatically and records the outcome. `goal_stop` is the
-manual lever: it cancels a running goal's loop. `goal_update` only
-works on backlog goals; `goal_move` out of a column the scheduler
-owns is refused.
+You never move goals to wip or done yourself — the scheduler runs a
+goal automatically and records the outcome. `goal_stop` is the manual
+lever: it cancels a running goal's loop. `goal_update` only works on
+backlog goals; `goal_move` out of a column the scheduler owns is
+refused.
+
+**The pickup rule is a conjunction — all of it, every time:** a goal
+runs only when (1) it is in **todo**, (2) its **feature is running**,
+(3) no feature is in attention or has the needs-attention flag (any
+such feature halts the whole queue), and (4) its feature is not gated
+by an incomplete `depends_on` predecessor feature. Being in todo
+alone schedules nothing: a goal in todo under a draft feature is
+stranded, not queued.
 
 Every goal belongs to a feature (`feature_id` is required on
 `goal_create`). Features track the bigger lifecycle: draft -> running
@@ -28,9 +36,10 @@ Every goal belongs to a feature (`feature_id` is required on
 
 When composing a feature:
 
-1. Create it in **draft** with its goals in **backlog** (the scheduler
-   only picks up todo goals).
-2. Flip the feature to **running**.
+1. Create it in **draft** with its goals in **backlog**.
+2. Flip the feature to **running** — this step is load-bearing, not
+   bookkeeping: the feature status is part of the pickup rule, so a
+   goal in todo under a non-running feature never runs.
 3. Move the goals you want the scheduler to run into **todo**.
 
 If the goals are linked with `depends_on`, move them all to todo at

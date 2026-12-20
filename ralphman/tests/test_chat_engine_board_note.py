@@ -128,7 +128,9 @@ class NoteContentTest(unittest.TestCase):
         self.assertIn("grouped into "
                       "features", note)
         self.assertIn("scheduler", note)
-        self.assertIn("todo goals", note)
+        # The pickup claim must carry both conjuncts: todo alone does
+        # not schedule a goal under a non-running feature.
+        self.assertIn("todo goals of running features", note)
         self.assertIn("you never execute board work yourself", note)
 
     def test_note_requires_both_skills_before_any_board_action(self):
