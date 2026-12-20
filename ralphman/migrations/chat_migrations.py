@@ -251,6 +251,40 @@ def _add_subagent_run_id_to_compactions(conn):
     migrations.add_column(conn, "compactions", "subagent_run_id", "TEXT")
 
 
+@migrations.migration(10, "add report column to subagent_runs table")
+def _add_subagent_report_column(conn):
+    # The filed report payload: the arguments the model handed to the
+    # ``subagent_report`` tool, persisted as JSON text when the run
+    # ends. Nullable — a run that ends without filing one (the
+    # failure the runner's contract defines) keeps NULL. The runner
+    # owns when the column is written; the store API owns the write.
+    migrations.add_column(conn, "subagent_runs", "report", "TEXT")
+
+
+@migrations.migration(11, "add error column to subagent_runs table")
+def _add_subagent_error_column(conn):
+    # The failure reason of a run that ended ``failed``: the runner's
+    # diagnostic text (the exception, the max-iterations message, a
+    # duplicate-loop stop). Nullable — a complete or cancelled run
+    # keeps NULL. Plain text, not a payload: readers treat it as
+    # informational (it is never the report).
+    migrations.add_column(conn, "subagent_runs", "error", "TEXT")
+
+
+@migrations.migration(12, "add interruptions counter to subagent_runs table")
+def _add_subagent_interruptions_column(conn):
+    # The restart-recovery guard's durable counter: how many times
+    # this run's resume found a dangling announced tool call (a
+    # crash between announce and result) and repaired it with an
+    # interruption placeholder. A second consecutive interruption for
+    # the same run is a crash loop and fails the run instead of
+    # resuming it again. Plain integer (DEFAULT 0): existing rows
+    # count zero past interruptions; the runner's own success paths
+    # never touch it.
+    migrations.add_column(conn, "subagent_runs", "interruptions",
+                          "INTEGER NOT NULL DEFAULT 0")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -258,7 +292,10 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _create_chat_stop_flags_table,
                                            _create_chat_card_links_table,
                                            _add_scoped_root_column,
-                                           _create_subagent_runs_table])
+                                           _create_subagent_runs_table,
+                                           _add_subagent_report_column,
+                                           _add_subagent_error_column,
+                                           _add_subagent_interruptions_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(

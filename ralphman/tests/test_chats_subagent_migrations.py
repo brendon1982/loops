@@ -105,6 +105,164 @@ class SubagentRunsCatalogueStepUpTest(ChatTemplateMixin, unittest.TestCase):
             store.close()
 
 
+class SubagentReportErrorColumnsStepUpTest(ChatTemplateMixin, unittest.TestCase):
+    """Catalogue at version 10 steps up with the error column."""
+
+    def test_v10_catalogue_gains_error_column(self):
+        self.store.close()
+        remove_db_files(self.catalogue)
+        # Build the catalogue exactly as migration 10 left it: report
+        # present, error absent, user_version = 10.
+        conn = inspect_connect(self.catalogue)
+        try:
+            conn.execute("""CREATE TABLE chats (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                classified INTEGER NOT NULL DEFAULT 0,
+                position REAL,
+                scoped_root TEXT
+            )""")
+            conn.execute("""CREATE TABLE chat_stop_flags (
+                chat_id TEXT PRIMARY KEY,
+                created REAL NOT NULL
+            )""")
+            conn.execute("""CREATE TABLE chat_card_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id TEXT NOT NULL,
+                card_id TEXT NOT NULL,
+                card_kind TEXT NOT NULL,
+                created REAL NOT NULL,
+                UNIQUE (chat_id, card_id, card_kind)
+            )""")
+            conn.execute("""CREATE TABLE subagent_runs (
+                id TEXT PRIMARY KEY,
+                chat_id TEXT NOT NULL,
+                brief TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'running',
+                iterations INTEGER NOT NULL DEFAULT 0,
+                tokens_in INTEGER NOT NULL DEFAULT 0,
+                tokens_out INTEGER NOT NULL DEFAULT 0,
+                started REAL NOT NULL,
+                finished REAL,
+                report TEXT
+            )""")
+            conn.execute("INSERT INTO chats (id, title, created, updated, "
+                         "position) VALUES ('c1', 'Existing', 1.0, 1.0, 1.0)")
+            conn.execute("PRAGMA user_version = 10")
+            conn.commit()
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue, journal_mode="OFF")
+        try:
+            schema = get_schema("chats")
+            conn = inspect_connect(self.catalogue)
+            try:
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
+                cols = [r[1] for r in
+                        conn.execute("PRAGMA table_info(subagent_runs)")]
+                self.assertIn("error", cols)
+            finally:
+                conn.close()
+            # The new column is usable through the store: a failed run
+            # carries its error text.
+            run = store.create_subagent_run("c1", "brief")
+            stored = store.update_subagent_run_status(
+                run["id"], "failed", error="model crashed")
+            self.assertEqual(stored["error"], "model crashed")
+            self.assertEqual(stored["status"], "failed")
+        finally:
+            store.close()
+
+
+class SubagentInterruptionsColumnStepUpTest(ChatTemplateMixin, unittest.TestCase):
+    """Catalogue at version 11 steps up with the interruptions counter."""
+
+    def test_v11_catalogue_gains_interruptions_column(self):
+        self.store.close()
+        remove_db_files(self.catalogue)
+        # Build the catalogue exactly as migration 11 left it: report
+        # and error present, interruptions absent, user_version = 11.
+        conn = inspect_connect(self.catalogue)
+        try:
+            conn.execute("""CREATE TABLE chats (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created REAL NOT NULL,
+                updated REAL NOT NULL,
+                classified INTEGER NOT NULL DEFAULT 0,
+                position REAL,
+                scoped_root TEXT
+            )""")
+            conn.execute("""CREATE TABLE chat_stop_flags (
+                chat_id TEXT PRIMARY KEY,
+                created REAL NOT NULL
+            )""")
+            conn.execute("""CREATE TABLE chat_card_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id TEXT NOT NULL,
+                card_id TEXT NOT NULL,
+                card_kind TEXT NOT NULL,
+                created REAL NOT NULL,
+                UNIQUE (chat_id, card_id, card_kind)
+            )""")
+            conn.execute("""CREATE TABLE subagent_runs (
+                id TEXT PRIMARY KEY,
+                chat_id TEXT NOT NULL,
+                brief TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'running',
+                iterations INTEGER NOT NULL DEFAULT 0,
+                tokens_in INTEGER NOT NULL DEFAULT 0,
+                tokens_out INTEGER NOT NULL DEFAULT 0,
+                started REAL NOT NULL,
+                finished REAL,
+                report TEXT,
+                error TEXT
+            )""")
+            # An old run row predating the counter column: it must
+            # survive the migration untouched.
+            conn.execute("INSERT INTO chats (id, title, created, updated, "
+                         "position) VALUES ('c1', 'Existing', 1.0, 1.0, 1.0)")
+            conn.execute("INSERT INTO subagent_runs (id, chat_id, brief, "
+                         "status, started) VALUES ('old1', 'c1', 'brief', "
+                         "'running', 1.0)")
+            conn.execute("PRAGMA user_version = 11")
+            conn.commit()
+        finally:
+            conn.close()
+        store = ChatStore(self.catalogue, journal_mode="OFF")
+        try:
+            schema = get_schema("chats")
+            conn = inspect_connect(self.catalogue)
+            try:
+                self.assertEqual(schema.current_version(conn),
+                                 schema.latest_version)
+                cols = [r[1] for r in
+                        conn.execute("PRAGMA table_info(subagent_runs)")]
+                self.assertEqual(cols[-1], "interruptions")  # latest-added
+                self.assertIn("error", cols)
+                # The pre-existing row survived with the DEFAULT counter.
+                row = conn.execute(
+                    "SELECT interruptions FROM subagent_runs "
+                    "WHERE id='old1'").fetchone()
+                self.assertEqual(row[0], 0)
+            finally:
+                conn.close()
+            # The counter is usable through the store's own API.
+            run = store.create_subagent_run("c1", "brief")
+            self.assertEqual(run["interruptions"], 0)
+            self.assertEqual(store.note_subagent_interruption(run["id"]), 1)
+            self.assertEqual(store.note_subagent_interruption(run["id"]), 2)
+            # The old row keeps reading cleanly through the store.
+            old = store.get_subagent_run("old1")
+            self.assertEqual(old["status"], "running")
+            self.assertEqual(old["interruptions"], 0)
+        finally:
+            store.close()
+
+
 class SubagentColumnsPerChatStepUpTest(ChatTemplateMixin, unittest.TestCase):
     """Per-chat database at version 7 steps up with both run columns."""
 

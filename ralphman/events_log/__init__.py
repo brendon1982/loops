@@ -126,6 +126,7 @@ from .constants import (
     PRUNE_INTERVAL_SECONDS,
     QUEUE_EVENT,
     RETENTION_DAYS,
+    SUBAGENT_JOB_TOPIC,
 )
 from .contract import (
     ContractError,
@@ -133,6 +134,7 @@ from .contract import (
     decode_board_card_id,
     decode_board_feature_id,
     decode_chat_classify,
+    decode_subagent_job,
     decode_event,
     decode_transition,
     is_card_event,
@@ -146,6 +148,7 @@ from .contract import (
     make_feature_id_event,
     make_feature_transition,
     make_goal_transition,
+    make_subagent_job,
 )
 from .default import (
     ack,
@@ -172,6 +175,7 @@ __all__ = [
     "GOAL_TRANSITION_TOPIC",
     "FEATURE_TRANSITION_TOPIC",
     "CHAT_CLASSIFY_TOPIC",
+    "SUBAGENT_JOB_TOPIC",
     "BOARD_CHANNEL",
     "FEATURE_CHANNEL_PREFIX",
     "PRUNE_INTERVAL_SECONDS",
@@ -182,6 +186,7 @@ __all__ = [
     "ContractError",
     "decode_event",
     "decode_chat_classify",
+    "decode_subagent_job",
     "decode_transition",
     "decode_board_card_id",
     "decode_board_feature_id",
@@ -193,6 +198,7 @@ __all__ = [
     "make_card_id_event",
     "make_card_moved",
     "make_chat_classify",
+    "make_subagent_job",
     "make_feature_event",
     "make_feature_id_event",
     "make_feature_transition",

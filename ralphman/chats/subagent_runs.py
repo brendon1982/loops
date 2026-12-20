@@ -42,6 +42,13 @@ from .base import _compaction_from_row, _message_from_row
 RUN_STATUSES = ("running", "complete", "failed", "cancelled")
 
 
+#: The columns every run-record SELECT lists (one constant so the
+#: projection and the row converter cannot drift).
+_RUN_COLUMNS = ("id, chat_id, brief, status, iterations, tokens_in, "
+                "tokens_out, report, error, interruptions, started, "
+                "finished")
+
+
 def _run_from_row(row) -> dict:
     """Build one run record from its catalogue row."""
     return {
@@ -52,9 +59,29 @@ def _run_from_row(row) -> dict:
         "iterations": row["iterations"],
         "tokens_in": row["tokens_in"],
         "tokens_out": row["tokens_out"],
+        "report": _decode_report(row["report"]),
+        "error": row["error"] if "error" in row.keys() else None,
+        "interruptions": (row["interruptions"]
+                          if "interruptions" in row.keys() else 0),
         "started": row["started"],
         "finished": row["finished"],
     }
+
+
+def _decode_report(raw) -> dict | None:
+    """Decode a stored report payload (JSON text or None).
+
+    A row written before the report column existed — or a NULL —
+    decodes to ``None``; malformed JSON is treated the same way (the
+    report is a payload, never a crash surface for readers).
+    """
+    if not raw:
+        return None
+    try:
+        decoded = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return decoded if isinstance(decoded, dict) else None
 
 
 def _token_total(value) -> int:
@@ -98,9 +125,7 @@ class SubagentRunOperations:
                 (run_id, chat_id, brief or "", now),
             )
             row = conn.execute(
-                "SELECT id, chat_id, brief, status, iterations, "
-                "tokens_in, tokens_out, started, finished "
-                "FROM subagent_runs WHERE id = ?",
+                "SELECT %s FROM subagent_runs WHERE id = ?" % _RUN_COLUMNS,
                 (run_id,),
             ).fetchone()
         self._flush_now()
@@ -110,9 +135,7 @@ class SubagentRunOperations:
         """Return one run record. Raises ``KeyError`` when unknown."""
         with self._catalogue() as conn:
             row = conn.execute(
-                "SELECT id, chat_id, brief, status, iterations, "
-                "tokens_in, tokens_out, started, finished "
-                "FROM subagent_runs WHERE id = ?",
+                "SELECT %s FROM subagent_runs WHERE id = ?" % _RUN_COLUMNS,
                 (run_id,),
             ).fetchone()
         if row is None:
@@ -123,11 +146,24 @@ class SubagentRunOperations:
         """Return the chat's run records, oldest start first."""
         with self._catalogue() as conn:
             rows = conn.execute(
-                "SELECT id, chat_id, brief, status, iterations, "
-                "tokens_in, tokens_out, started, finished "
-                "FROM subagent_runs WHERE chat_id = ? "
-                "ORDER BY started ASC, id ASC",
+                "SELECT %s FROM subagent_runs WHERE chat_id = ? "
+                "ORDER BY started ASC, id ASC" % _RUN_COLUMNS,
                 (chat_id,),
+            ).fetchall()
+        return [_run_from_row(row) for row in rows]
+
+    def list_running_subagent_runs(self) -> list[dict]:
+        """Every run record still in ``running``, oldest start first.
+
+        The restart-recovery scan: a run left ``running`` by a crash is
+        the resume candidate (the transcript is the state). Catalogue-
+        only read — no per-chat database is opened for a run that never
+        grew a transcript.
+        """
+        with self._catalogue() as conn:
+            rows = conn.execute(
+                "SELECT %s FROM subagent_runs WHERE status = 'running' "
+                "ORDER BY started ASC, id ASC" % _RUN_COLUMNS,
             ).fetchall()
         return [_run_from_row(row) for row in rows]
 
@@ -135,13 +171,16 @@ class SubagentRunOperations:
                                    iterations: int = None,
                                    tokens_in: int = None,
                                    tokens_out: int = None,
-                                   finished: bool = False) -> dict:
+                                   finished: bool = False,
+                                   error: str = None) -> dict:
         """Plain column updates on a run record. Returns the stored run.
 
         Only the provided fields change: ``iterations``/``tokens_*``
         overwrite when given (the runner reports cumulative tallies),
-        and ``finished=True`` stamps the finish time (a terminal
-        status transition). Raises ``ValueError`` for a status outside
+        ``error`` records the failure reason (``None`` leaves the
+        column alone — clearing is not a use case), and
+        ``finished=True`` stamps the finish time (a terminal status
+        transition). Raises ``ValueError`` for a status outside
         :data:`RUN_STATUSES` and ``KeyError`` for an unknown run.
         """
         self._ensure_open()
@@ -161,6 +200,83 @@ class SubagentRunOperations:
         if finished:
             sets.append("finished = ?")
             params.append(time.time())
+        if error is not None:
+            sets.append("error = ?")
+            params.append(error)
+        params.append(run_id)
+        with self._catalogue() as conn:
+            cursor = conn.execute(
+                "UPDATE subagent_runs SET %s WHERE id = ?"
+                % ", ".join(sets), params)
+            if cursor.rowcount == 0:
+                raise KeyError("Unknown subagent run: %r" % run_id)
+        self._flush_now()
+        return self.get_subagent_run(run_id)
+
+    def note_subagent_interruption(self, run_id: str) -> int:
+        """Count one restart-recovery interruption. Returns the new count.
+
+        The guard's durable state: the recovery resume repairs the
+        dangling shape with interruption placeholders and increments
+        this counter; a SECOND consecutive interruption (count >= 2)
+        is a crash loop and fails the run instead of resuming it again.
+        A run that resumes clean (nothing dangling) never calls this —
+        the counter is the consecutive-interruption signal, not a
+        lifetime tally. ``KeyError`` for an unknown run.
+        """
+        self._ensure_open()
+        with self._catalogue() as conn:
+            cursor = conn.execute(
+                "UPDATE subagent_runs SET interruptions = "
+                "COALESCE(interruptions, 0) + 1 WHERE id = ?", (run_id,))
+            if cursor.rowcount == 0:
+                raise KeyError("Unknown subagent run: %r" % run_id)
+            row = conn.execute(
+                "SELECT interruptions FROM subagent_runs WHERE id = ?",
+                (run_id,)).fetchone()
+        self._flush_now()
+        return int(row["interruptions"] or 0)
+
+    def finish_subagent_run(self, run_id: str, status: str,
+                            report: dict = None,
+                            iterations: int = None,
+                            tokens_in: int = None,
+                            tokens_out: int = None,
+                            error: str = None) -> dict:
+        """One terminal transition: status + report + tallies + finish.
+
+        The runner's end-of-run write is a single atomic statement so
+        the report payload, the failure reason, the tallies, and the
+        terminal status can never be observed half-written.
+        ``status`` must be terminal
+        (``complete``/``failed``/``cancelled``); the finish time is
+        always stamped. The report is persisted as JSON text (``None``
+        clears it); ``error`` (when given) records the failure reason.
+        Same validation as
+        :meth:`update_subagent_run_status` (``ValueError`` for a bad
+        status, ``KeyError`` for an unknown run).
+        """
+        self._ensure_open()
+        if status not in ("complete", "failed", "cancelled"):
+            raise ValueError(
+                "finish_subagent_run needs a terminal status "
+                "(complete/failed/cancelled), got: %r" % status)
+        sets = ["status = ?", "finished = ?"]
+        params = [status, time.time()]
+        if iterations is not None:
+            sets.append("iterations = ?")
+            params.append(int(iterations))
+        if tokens_in is not None:
+            sets.append("tokens_in = ?")
+            params.append(_token_total(tokens_in))
+        if tokens_out is not None:
+            sets.append("tokens_out = ?")
+            params.append(_token_total(tokens_out))
+        if error is not None:
+            sets.append("error = ?")
+            params.append(error)
+        sets.append("report = ?")
+        params.append(json.dumps(report) if report is not None else None)
         params.append(run_id)
         with self._catalogue() as conn:
             cursor = conn.execute(

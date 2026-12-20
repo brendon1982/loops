@@ -123,6 +123,12 @@ class BoardMirrorPayload(TypedDict, total=False):
     data: Any
 
 
+class SubagentJobPayload(TypedDict, total=False):
+    """The ``subagent.job`` handoff payload."""
+    type: str
+    runId: str
+
+
 # -- producer constructors ----------------------------------------------------
 
 
@@ -165,6 +171,11 @@ def make_feature_transition(feature_id: str) -> FeatureTransitionPayload:
 def make_chat_classify(chat_id: str) -> ChatClassifyPayload:
     """The ``chat.classify`` handoff payload."""
     return {"type": "chat.classify", "chatId": chat_id}
+
+
+def make_subagent_job(run_id: str) -> SubagentJobPayload:
+    """The ``subagent.job`` handoff payload."""
+    return {"type": "subagent.job", "runId": run_id}
 
 
 def make_board_mirror(event_type: str, data: Any) -> BoardMirrorPayload:
@@ -216,6 +227,8 @@ def decode_event(row: dict) -> dict:
         _require_id(row, payload, "featureId")
     elif channel == "chat.classify":
         _require_id(row, payload, "chatId")
+    elif channel == "subagent.job":
+        _require_id(row, payload, "runId")
     # Any other channel is outside the contract's taxonomy (e.g. a
     # producer's own topic): the type stamp is all we require.
     return payload
@@ -285,6 +298,17 @@ def decode_chat_classify(row: dict) -> str:
     """
     payload = decode_event(row)
     return payload["chatId"]
+
+
+def decode_subagent_job(row: dict) -> str:
+    """Decode a ``subagent.job`` row; return the run id.
+
+    Raises :class:`ContractError` when the row is not a well-formed
+    subagent job (the subagent worker treats that as ``ignored`` — a
+    malformed job is never its work).
+    """
+    payload = decode_event(row)
+    return payload["runId"]
 
 
 def decode_transition(row: dict, key: str) -> str:
