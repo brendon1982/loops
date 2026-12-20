@@ -137,10 +137,12 @@
   color: var(--text);
 }
 
-/* The quick-add Advanced disclosure: collapsed by default, filled by
-   workspaces-form.js with the server-resolved data dir and port after
-   a successful create. The summary keeps the muted label language so
-   it reads as a secondary affordance, not a section heading. */
+/* The quick-add Advanced disclosure: collapsed by default; after a
+   successful create the form's "created" state expands it and fills
+   it with the server-resolved data dir and port (workspaces-form.js),
+   so the values are readable without any click. The summary keeps the
+   muted label language so it reads as a secondary affordance, not a
+   section heading. */
 .workspace-advanced {
   grid-column: 1 / -1;
   margin-top: 0.25rem;
