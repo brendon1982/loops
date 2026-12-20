@@ -172,6 +172,29 @@ class RegistryApiTest(PathsTemplateMixin, unittest.TestCase):
         status, _ = _request(self.base + "/api/workspaces/" + entry_id)
         self.assertEqual(status, 404)
 
+    # -- create-time default resolution ---------------------------------------
+
+    def test_post_with_only_name_and_workspace_directory_resolves_defaults(self):
+        status, created = _request(
+            self.base + "/api/workspaces", "POST",
+            {"name": "resolved",
+             "workspace_directory": os.path.join(self.tmpdir, "resolved")})
+        self.assertEqual(status, 201, created)
+        # Both resolved fields come back concrete and well-formed.
+        self.assertIsInstance(created["data_dir"], str)
+        self.assertTrue(os.path.isabs(created["data_dir"]),
+                        created["data_dir"])
+        self.assertIn("RalphMan", created["data_dir"])
+        self.assertIsInstance(created["port"], int)
+        self.assertNotIsInstance(created["port"], bool)
+        self.assertGreaterEqual(created["port"], 8000)
+        self.assertLessEqual(created["port"], 65535)
+        # And the stored record is the resolved entry.
+        status, fetched = _request(
+            self.base + "/api/workspaces/" + created["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(fetched, created)
+
     # -- final-layout fields: dist location + launch command -------------------
 
     def test_dist_dir_and_launch_command_round_trip(self):

@@ -24,6 +24,12 @@ in :mod:`~ralphman.registry.drift`; the schema migrations live in
 :mod:`ralphman.migrations.registry_migrations`.
 """
 
+from .defaults import (
+    default_data_dir,
+    default_port,
+    platform_app_data_root,
+    workspace_slug,
+)
 from .drift import check_entry_drift, check_registry_drift
 from .launch import (
     STOP_GRACE_SECONDS,
@@ -58,6 +64,8 @@ __all__ = [
     "check_entry_drift",
     "check_registry_drift",
     "DEFAULT_DB_FILENAME",
+    "default_data_dir",
+    "default_port",
     "default_server_root",
     "derive_launch_command",
     "DuplicateEntryError",
@@ -74,7 +82,9 @@ __all__ = [
     "MIN_PORT",
     "RegistryError",
     "RegistryStore",
+    "platform_app_data_root",
     "spawn_detached",
     "STOP_GRACE_SECONDS",
+    "workspace_slug",
     "WorkspaceNotFoundError",
 ]

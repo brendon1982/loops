@@ -5,11 +5,11 @@ Covers: the CRUD round-trip with clock-seam timestamps, every
 validation rule (name, absolute paths, port range, worktree_root /
 dist_dir / launch_command handling), the uniqueness rules (name
 case-insensitive, data dir via normcase) with the update-path
-exclusion, the not-found / malformed-id paths, and the migration
-step-ups for the ``workspace-registry`` schema (a database stamped at
-version 0 upgrades to the current version on store construction, and a
-database at version 1 upgrades through the additive dist/launch
-migration with its pre-existing rows readable at the new defaults).
+exclusion, the not-found / malformed-id paths, and the create-time
+default resolution (omitted data_dir / port resolved under the OS
+application-data convention; explicit values still win). The
+``workspace-registry`` schema migration step-ups live in the sibling
+module ``test_registry_migrations_store`` (extracted for cohesion).
 
 Every database lives in a per-test temp dir; the real data directory
 is never touched.
@@ -32,8 +32,7 @@ sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 from shared.testing import FakeClock  # noqa: E402
 
-from ralphman import migrations  # noqa: E402
-from ralphman.migrations import registry_migrations  # noqa: E402,F401
+from ralphman.registry import defaults as registry_defaults  # noqa: E402
 from ralphman.registry.store import (  # noqa: E402
     DEFAULT_DB_FILENAME,
     DuplicateEntryError,
@@ -44,28 +43,6 @@ from ralphman.registry.store import (  # noqa: E402
 
 #: A syntactically valid but nonexistent registry entry id.
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"
-
-_SCHEMA_NAME = "workspace-registry"
-
-
-def _user_version(conn):
-    return conn.execute("PRAGMA user_version").fetchone()[0]
-
-
-def _tables(conn):
-    return sorted(r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' "
-        "AND name NOT LIKE 'sqlite_%'"))
-
-
-def _columns(conn, table):
-    return [r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)]
-
-
-def _indexes(conn):
-    return sorted(r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='index' "
-        "AND name NOT LIKE 'sqlite_%'"))
 
 
 class RegistryStoreTestCase(unittest.TestCase):
@@ -219,6 +196,79 @@ class RegistryStoreTestCase(unittest.TestCase):
                 with self.assertRaises(RegistryError):
                     self._entry(**{field: ""})
 
+    # -- create-time default resolution ---------------------------------------
+
+    def test_create_resolves_omitted_data_dir_under_app_data(self):
+        root = os.path.join(self.tmpdir, "appdata")
+        orig = registry_defaults.platform_app_data_root
+        registry_defaults.platform_app_data_root = (
+            lambda environ=None: root)
+        try:
+            entry = self.store.create_entry(
+                name="resolved", data_dir=None, port=None,
+                workspace_directory=os.path.join(self.tmpdir, "My Project"))
+        finally:
+            registry_defaults.platform_app_data_root = orig
+        self.assertEqual(
+            entry["data_dir"],
+            os.path.normpath(os.path.join(root, "RalphMan", "workspaces",
+                                          "my-project")))
+        self.assertIsInstance(entry["port"], int)
+        self.assertGreaterEqual(entry["port"],
+                                registry_defaults.PORT_SCAN_BASE)
+
+    def test_create_disambiguates_a_data_dir_collision(self):
+        root = os.path.join(self.tmpdir, "appdata")
+        orig = registry_defaults.platform_app_data_root
+        registry_defaults.platform_app_data_root = (
+            lambda environ=None: root)
+        try:
+            first = self.store.create_entry(
+                name="first", data_dir=None, port=None,
+                workspace_directory=os.path.join(self.tmpdir, "alpha"))
+            second = self.store.create_entry(
+                name="second", data_dir=None, port=None,
+                workspace_directory=os.path.join(self.tmpdir, "alpha"))
+        finally:
+            registry_defaults.platform_app_data_root = orig
+        base = os.path.normpath(os.path.join(root, "RalphMan",
+                                             "workspaces", "alpha"))
+        self.assertEqual(first["data_dir"], base)
+        self.assertEqual(second["data_dir"], base + "-2")
+
+    def test_create_explicit_values_still_win(self):
+        root = os.path.join(self.tmpdir, "appdata")
+        orig = registry_defaults.platform_app_data_root
+        registry_defaults.platform_app_data_root = (
+            lambda environ=None: root)
+        try:
+            explicit_data = os.path.join(self.tmpdir, "alpha-data")
+            entry = self.store.create_entry(
+                name="explicit", data_dir=explicit_data, port=8123,
+                workspace_directory=os.path.join(self.tmpdir, "alpha"))
+        finally:
+            registry_defaults.platform_app_data_root = orig
+        self.assertEqual(entry["data_dir"], explicit_data)
+        self.assertEqual(entry["port"], 8123)
+
+    def test_create_port_scan_skips_claimed_ports(self):
+        self._entry(port=8000)  # base claimed
+        self._entry(name="beta", port=8001,
+                    data_dir=os.path.join(self.tmpdir, "b-data"))
+        entry = self.store.create_entry(
+            name="gamma", port=None,
+            workspace_directory=os.path.join(self.tmpdir, "gamma"),
+            data_dir=os.path.join(self.tmpdir, "gamma-data"))
+        self.assertEqual(entry["port"], 8002)
+
+    def test_create_resolved_port_validation_still_applies_to_explicit(self):
+        # Resolution only fills omitted values; explicit bad ports are
+        # still rejected by the normal range check.
+        with self.assertRaises(RegistryError):
+            self._entry(port=70000)
+        with self.assertRaises(RegistryError):
+            self._entry(port="8100")
+
     def test_port_range_sanity(self):
         for bad in (0, -1, 65536, "8100", 8100.0):
             with self.subTest(port=bad):
@@ -295,150 +345,6 @@ class RegistryStoreTestCase(unittest.TestCase):
     def test_delete_unknown_id_raises_not_found(self):
         with self.assertRaises(WorkspaceNotFoundError):
             self.store.delete_entry(UNKNOWN_ID)
-
-    # -- migrations -------------------------------------------------------------
-
-    def test_fresh_database_is_migrated_at_construction(self):
-        schema = migrations.get_schema(_SCHEMA_NAME)
-        conn = migrations.connect(self.db_path, journal_mode="OFF")
-        try:
-            self.assertEqual(schema.current_version(conn),
-                             schema.latest_version)
-            self.assertEqual(_user_version(conn), schema.latest_version)
-            self.assertEqual(_tables(conn), ["workspaces"])
-            self.assertIn("workspaces_name_unique", _indexes(conn))
-            self.assertIn("workspaces_data_dir_unique", _indexes(conn))
-            columns = _columns(conn, "workspaces")
-            self.assertEqual(columns[:5],
-                             ["id", "name", "workspace_directory",
-                              "data_dir", "worktree_root"])
-            # Migration 2's additive columns land at the end of the
-            # table (ALTER TABLE ... ADD COLUMN appends).
-            self.assertEqual(columns[5:],
-                             ["port", "created", "updated",
-                              "dist_dir", "launch_command"])
-        finally:
-            conn.close()
-
-    def test_step_up_from_version_zero(self):
-        """A database stamped at version 0 upgrades on construction.
-
-        The registry schema starts at version 1, so the only pre-existing
-        state it must tolerate is a database created before the schema
-        existed (user_version 0, no workspaces table). Built on a fresh
-        path: the shared setUp database is already migrated, so a
-        re-stamp there would still see the workspaces table.
-        """
-        schema = migrations.get_schema(_SCHEMA_NAME)
-        legacy_path = os.path.join(self.tmpdir, "legacy-registry.db")
-        # A database at version 0 — exactly what a pre-registry
-        # bootstrap leaves behind. Stamped through the sanctioned
-        # connection seam; the autocommit connection writes the pragma
-        # immediately, so close() does not reset it.
-        conn = migrations.connect(legacy_path, journal_mode="OFF")
-        try:
-            conn.execute("PRAGMA user_version = 0")
-            self.assertEqual(_user_version(conn), 0)
-            self.assertEqual(_tables(conn), [])
-        finally:
-            conn.close()
-        self.assertEqual(_tables(migrations.connect(legacy_path)),
-                         [])
-
-        # Rebuild the store against the stamped database: construction
-        # must run the pending migration.
-        store = RegistryStore(legacy_path, journal_mode="OFF",
-                              clock=self.clock)
-        conn = migrations.connect(legacy_path, journal_mode="OFF")
-        try:
-            self.assertEqual(schema.current_version(conn),
-                             schema.latest_version)
-            self.assertEqual(_user_version(conn), schema.latest_version)
-            self.assertEqual(_tables(conn), ["workspaces"])
-            self.assertIn("workspaces_name_unique", _indexes(conn))
-            self.assertIn("workspaces_data_dir_unique", _indexes(conn))
-        finally:
-            conn.close()
-        # The upgraded database is fully usable.
-        entry = store.create_entry(
-            name="after-upgrade",
-            workspace_directory=os.path.join(self.tmpdir, "u"),
-            data_dir=os.path.join(self.tmpdir, "u-data"), port=8500)
-        self.assertEqual(store.get_entry(entry["id"])["name"],
-                         "after-upgrade")
-
-    def test_step_up_from_version_one_adds_the_new_columns(self):
-        """A version-1 database upgrades through migration 2 on construction.
-
-        The pre-existing row (inserted through raw SQL with the v1
-        column set, before the new columns existed) must survive the
-        upgrade and read back with the new fields at their defaults —
-        the backward-compatibility guarantee for entries created before
-        the fields existed.
-        """
-        schema = migrations.get_schema(_SCHEMA_NAME)
-        legacy_path = os.path.join(self.tmpdir, "legacy-v1.db")
-        conn = migrations.connect(legacy_path, journal_mode="OFF")
-        try:
-            # Migration 1's table, created directly (the store always
-            # migrates on construction, so a v1 database can only be
-            # built by hand — exactly the pre-existing state).
-            conn.execute(
-                """CREATE TABLE workspaces (
-                       id TEXT PRIMARY KEY,
-                       name TEXT NOT NULL,
-                       workspace_directory TEXT NOT NULL,
-                       data_dir TEXT NOT NULL,
-                       worktree_root TEXT NOT NULL DEFAULT '',
-                       port INTEGER NOT NULL,
-                       created REAL NOT NULL,
-                       updated REAL NOT NULL
-                   )""")
-            conn.execute("CREATE UNIQUE INDEX workspaces_name_unique "
-                         "ON workspaces (name)")
-            conn.execute("CREATE UNIQUE INDEX workspaces_data_dir_unique "
-                         "ON workspaces (data_dir)")
-            conn.execute(
-                "INSERT INTO workspaces (id, name, workspace_directory, "
-                "data_dir, worktree_root, port, created, updated) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                ("0123456789abcdef0123456789abcdef", "legacy",
-                 os.path.join(self.tmpdir, "legacy-ws"),
-                 os.path.join(self.tmpdir, "legacy-data"), "", 8600,
-                 900.0, 900.0))
-            conn.execute("PRAGMA user_version = 1")
-        finally:
-            conn.close()
-
-        store = RegistryStore(legacy_path, journal_mode="OFF",
-                              clock=self.clock)
-        conn = migrations.connect(legacy_path, journal_mode="OFF")
-        try:
-            self.assertEqual(schema.current_version(conn),
-                             schema.latest_version)
-            self.assertEqual(_user_version(conn), schema.latest_version)
-            columns = _columns(conn, "workspaces")
-            self.assertEqual(columns[:5],
-                             ["id", "name", "workspace_directory",
-                              "data_dir", "worktree_root"])
-            # Migration 2's additive columns land at the end of the
-            # table (ALTER TABLE ... ADD COLUMN appends).
-            self.assertEqual(columns[5:],
-                             ["port", "created", "updated",
-                              "dist_dir", "launch_command"])
-        finally:
-            conn.close()
-        # The pre-existing entry is readable with the new defaults.
-        entry = store.get_entry("0123456789abcdef0123456789abcdef")
-        self.assertEqual(entry["name"], "legacy")
-        self.assertEqual(entry["dist_dir"], "")
-        self.assertEqual(entry["launch_command"], "")
-        # And fully updatable.
-        updated = store.update_entry(entry["id"],
-                                     dist_dir=os.path.join(self.tmpdir, "d"))
-        self.assertEqual(updated["dist_dir"],
-                         os.path.join(self.tmpdir, "d"))
-
 
 if __name__ == "__main__":
     unittest.main()

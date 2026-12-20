@@ -27,6 +27,13 @@ to HTTP 400/409 by the route layer):
   When set it must be a non-blank string;
 * ``port`` must be an integer in the valid TCP range.
 
+At create time ``data_dir`` and ``port`` may be omitted (``None``):
+the store resolves them through :mod:`ralphman.registry.defaults`
+(the OS application-data dir under ``RalphMan/workspaces/<slug>``,
+and the smallest free port at or above the scan base) BEFORE
+validation, so the resolved values pass the normal checks above and
+are stored like any explicit value. Updates are untouched.
+
 Timestamps come from the clock seam (``clock.now()``); tests inject a
 ``FakeClock`` instead of asserting on real wall-clock values.
 """
@@ -50,6 +57,11 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations
     registry_migrations = migrations.registry_migrations
+
+try:
+    from ralphman.registry import defaults as _defaults
+except ImportError:  # running with ralphman/ itself on sys.path (server)
+    import defaults as _defaults
 
 try:
     from tools import sqlite_conn
@@ -186,6 +198,9 @@ class RegistryStore:
                 docstring), including name/data_dir collisions
                 (:class:`DuplicateEntryError`).
         """
+        if data_dir is None or port is None:
+            data_dir, port = self._resolve_defaults(
+                workspace_directory, data_dir, port)
         values = self._validate(name, workspace_directory, data_dir,
                                 worktree_root, dist_dir, launch_command,
                                 port, exclude_id=None)
@@ -278,6 +293,35 @@ class RegistryStore:
             if cursor.rowcount == 0:
                 raise WorkspaceNotFoundError(
                     "Workspace not found: %s" % workspace_id)
+
+    # -- create-time default resolution -------------------------------------
+
+    def _resolve_defaults(self, workspace_directory, data_dir, port):
+        """Resolve an omitted data_dir and/or port; returns (data_dir, port).
+
+        Resolution happens only when the caller omitted the value
+        (``None``); explicit values flow through untouched. The data
+        dir comes from the OS application-data convention with a
+        collision-checked slug; the port from the smallest free scan
+        port (see :mod:`ralphman.registry.defaults`).
+        """
+        if data_dir is None:
+            existing = [row["data_dir"]
+                        for row in self._all_rows("SELECT data_dir FROM "
+                                                  "workspaces")]
+            data_dir = _defaults.default_data_dir(workspace_directory,
+                                                  existing)
+        if port is None:
+            existing_ports = [row["port"]
+                              for row in self._all_rows("SELECT port FROM "
+                                                        "workspaces")]
+            port = _defaults.default_port(existing_ports)
+        return data_dir, port
+
+    def _all_rows(self, query: str) -> list:
+        """Run one read query against the registry; returns every row."""
+        with self._db() as conn:
+            return conn.execute(query).fetchall()
 
     # -- validation ---------------------------------------------------------
 
