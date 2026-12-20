@@ -1,10 +1,12 @@
 "use strict";
 
-// Chat view orchestrator (goal CS4): state, CRUD, the composer and the
-// module wiring. The pure helpers live in chat-helpers.js, the sidebar
-// list + drag-and-drop in chat-list.js, the event-stream wiring +
-// reconcile safety net in chat-stream.js, and the message-thread
-// rendering in chat-messages.js (all loaded before this file).
+// Chat view orchestrator (goal CS4): state, UI-state toggles, panel
+// sync and the module wiring. The pure helpers live in chat-helpers.js,
+// the sidebar list + drag-and-drop in chat-list.js, the event-stream
+// wiring + reconcile safety net in chat-stream.js, the message-thread
+// rendering in chat-messages.js, and the commands (open/create/remove/
+// send/stop/cancelWatch) in chat-actions.js (all loaded before this
+// file).
 
 function createChatModule(deps) {
   const { api, confirm: confirmFn, stream } = deps;
@@ -282,6 +284,29 @@ function createChatModule(deps) {
   // renderList itself (the local function below, which delegates to
   // the list module) so a reorder re-renders through the same entry
   // point as refresh and open.
+  // The commands (open, create, remove, send, stop, cancelWatch) live in
+  // chat-actions.js (loaded before this file). Constructed with the
+  // shared element map and state object and the shell functions the
+  // commands drive; the tray accessors come from the attachments and
+  // queue modules constructed below.
+  const actions = createChatActionsModule({
+    el, state, api, confirm: confirmFn, stream,
+    callbacks: {
+      setMessage, renderMessages, setTurnRunning, setWatchPending,
+      setStopFlagged, syncPanels, renderList, applyChatRecord,
+      dropLocalChat, closePreviousChatStream,
+      clearComposerTray: () => {
+        attachments.clearAttachments();
+        queue.setQueued([]);
+      },
+      setQueued: (queued) => queue.setQueued(queued),
+      hasAttachments: () => attachments.hasAttachments(),
+      getAttachments: () => attachments.getAttachments(),
+      clearAttachments: () => attachments.clearAttachments(),
+    },
+  });
+  const { open, create, remove, send, stop, cancelWatch } = actions;
+
   const list = createChatListModule({
     el, state, api, refresh, setMessage, renderList, open, remove,
   });
@@ -380,178 +405,6 @@ function createChatModule(deps) {
     domSetMessage(el.chatMessage, text, severity);
   }
 
-  // Open one chat: fetch it, then apply the record (dom.js loadGuarded).
-  // The stale guard covers the user switching chats while the request is
-  // in flight; on failure the error goes to the message line via onError.
-  // Stale means "the selection *changed* to some other chat while the
-  // request was in flight": the selection at open time is captured as
-  // `prev`, so a plain switch away from the chat being opened (prev is
-  // still the old selection) stays current, while switching to a third
-  // chat mid-flight (selected !== prev and !== id) is stale.
-  async function open(id) {
-    const prev = state.selected;
-    await loadGuarded(
-      () => api.getChat(id),
-      (chat) => {
-        // Opening a chat (even the same one again) starts with all tool
-        // bubbles collapsed: expansion state never leaks across opens.
-        state.expandedSeqs.clear();
-        // Lazy windowing: the transcript/window bookkeeping is
-        // reset here too, so a failed render can never leave the previous
-        // chat's window state behind (renderMessages sets both from the
-        // fetched record).
-        state.allMessages = [];
-        state.renderedFrom = 0;
-        state.selected = id;
-        el.chatTitle.textContent = chat.title || "Chat";
-        // Reconcile the context meter from the refetched record:
-        // the server carries the latest stored usage plus the configured
-        // window, so the meter is correct after a refresh or reconnect.
-        // Live `context_usage` events override it afterwards.
-        renderContextMeter(el.chatContextMeter, chat.contextUsage || null);
-        renderMessages(chat.messages);
-        // Watch parking: the server computes watchPending from the persisted
-        // history (dangling watch call); mirror it into the composer UI.
-        setWatchPending(chat.watchPending);
-        // The durable chat-level stop flag (Stop button state).
-        setStopFlagged(chat.stopFlagged);
-        // Attachments never leak across chats: opening a chat starts
-        // with an empty pending tray.
-        attachments.clearAttachments();
-        // The queue strip renders the fetched record's queued list
-        // (the server populates `queued` in getChat).
-        queue.setQueued(chat.queued || []);
-        setMessage("");
-        // Attach the chat:<id> stream for the newly opened chat and reset
-        // the turn UI: the server is the source of truth for whether a
-        // turn is running (a turn_started event will re-show the Stop
-        // button). The previous chat's stream is closed first: the
-        // registry keys every attachment independently and never closes
-        // one on another's attach, so every visited chat would keep its
-        // own EventSource until the browser's per-origin connection cap
-        // stalls the page. The key being attached is never closed.
-        if (stream) {
-          closePreviousChatStream(prev, id);
-          stream.attach(id);
-        }
-        setTurnRunning(false);
-        syncPanels();
-        renderList();
-      },
-      () => state.selected !== prev && state.selected !== id,
-      (err) => setMessage(err.message, "error"));
-  }
-
-  async function create() {
-    try {
-      const chat = await api.createChat("New Chat");
-      // Optimistic in-place insert: this tab created the record and knows
-      // it, so no refetch. The server's chat_created event is idempotent
-      // against this local apply.
-      applyChatRecord(chat);
-      await open(chat.id);
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
-  }
-
-  async function remove(id) {
-    const ok = await confirmFn("Delete this chat?\n\"" + chatTitle(state.chats, id) + "\" will be removed permanently.");
-    if (!ok) return;
-    try {
-      await api.deleteChat(id);
-      // Optimistic in-place removal: this tab deleted the record. When
-      // it is the open chat, dropLocalChat closes its stream and resets
-      // the panels so no EventSource lingers.
-      dropLocalChat(id);
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
-  }
-
-  // Send a message: the POST returns 202 immediately; the turn runs on a
-  // worker thread and its messages arrive as `message` events on the
-  // stream. A thinking indicator shows while the turn runs. While a
-  // turn is running the same POST enqueues on the server (the queue is
-  // drained when the turn ends): the composer clears, the strip updates
-  // and the message joins the queue instead of the transcript.
-  // Attachments ride the queue like text and are shown as a small
-  // indicator on the strip row; the dispatched turn carries them.
-  async function send() {
-    if (!state.selected || state.watchPending) return;
-    const text = el.chatInput.value.trim();
-    // A send carries text OR at least one attachment (or both); an
-    // empty composer with no attachments is a no-op.
-    const hasAttachments = attachments.hasAttachments();
-    if (!text && !hasAttachments) return;
-    setMessage("");
-    try {
-      if (state.turnRunning) {
-        // The busy send carries attachments like any other: the
-        // server queues them with the text and the dispatched turn
-        // receives them. The tray clears with the textarea — the
-        // bytes rode this POST.
-        await api.sendChatMessage(state.selected, text,
-          hasAttachments ? attachments.getAttachments() : null);
-        el.chatInput.value = "";
-        attachments.clearAttachments();
-        // No queue refresh here: the server's busy-send path publishes
-        // `queued` on the chat's own channel and the strip appends the
-        // row in place when the event lands.
-        return;
-      }
-      await api.sendChatMessage(state.selected, text,
-        attachments.getAttachments());
-      el.chatInput.value = "";
-      // The tray clears together with the textarea: the bytes rode
-      // this POST, so they are no longer pending.
-      attachments.clearAttachments();
-      setTurnRunning(true);
-      setMessage("Thinking...");
-    } catch (err) {
-      // The server's error message (e.g. an oversized image) is shown
-      // verbatim; the composer keeps its text and attachments so the
-      // user can fix and retry.
-      setMessage(err.message, "error");
-    }
-  }
-
-  // Ask the server to stop the chat: cancel the running turn (if any)
-  // AND set the chat-level stop flag (the flag suppresses
-  // future resume turns; the server returns 200 whenever the chat is
-  // in a stoppable state, not only while a turn is running).
-  async function stop() {
-    if (!state.selected) return;
-    if (!state.turnRunning && !state.watchPending && !state.stopFlagged) {
-      return;
-    }
-    try {
-      await api.stopChatTurn(state.selected);
-      setStopFlagged(true);
-      setMessage("Chat stopped. Send a message to resume.");
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
-  }
-
-  // The escape hatch while a watch is pending — cancel the
-  // chat's pending watch. The server appends the synthetic tool result
-  // against the dangling call (the history closes) and clears the
-  // stop flag; the returned record is re-rendered so the waiting
-  // indicator and the composer reset immediately.
-  async function cancelWatch() {
-    if (!state.selected || !state.watchPending) return;
-    try {
-      const chat = await api.cancelWatch(state.selected);
-      renderMessages(chat.messages || []);
-      setWatchPending(chat.watchPending);
-      setStopFlagged(chat.stopFlagged);
-      setMessage("Watch cancelled.");
-    } catch (err) {
-      setMessage(err.message, "error");
-    }
-  }
-
   // Static button markup for the icon-adorned controls: a table of
   // [button, markup, position] built once at module construction from
   // icon() constants (no user data — the trusted-markup innerHTML
@@ -624,8 +477,10 @@ function createChatModule(deps) {
     streamModule.wireStream();
   }
 
-  return { refresh, ensureLoaded, renderList, renderMessages, open, create, remove, send,
-           stop, wire, reconcile: streamModule.reconcile, state };
+  return { refresh, ensureLoaded, renderList, renderMessages,
+           open: actions.open, create: actions.create,
+           remove: actions.remove, send: actions.send, stop: actions.stop,
+           wire, reconcile: streamModule.reconcile, state };
 }
 
 // Registration (registry.js): the chat view refreshes when navigated to

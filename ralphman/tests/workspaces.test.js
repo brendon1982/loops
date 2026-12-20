@@ -72,7 +72,8 @@ describe("Workspaces switcher view", () => {
   // ToolBubbleElement unconditionally, and customElements.define is
   // harmless without a <tool-bubble> element in the page.
   const CONTROL_SCRIPTS = ["api.js", "dom.js", "icons.js", "format.js",
-    "registry.js", "tool-bubble.js", "confirm.js", "nav.js", "workspaces.js"];
+    "registry.js", "tool-bubble.js", "confirm.js", "nav.js",
+    "workspaces-form.js", "workspaces.js"];
 
   function setup(options) {
     const opts = options || {};

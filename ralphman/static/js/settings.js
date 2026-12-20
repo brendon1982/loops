@@ -360,138 +360,6 @@ function createSettingsModule(deps) {
     };
   }
 
-  // Client-side validation mirroring the server rules.
-  function validate(data) {
-    if (data.provider !== "openai-compatible" && data.provider !== "anthropic") {
-      return "API provider must be openai-compatible or anthropic.";
-    }
-    if (!data.baseUrl) return "Base URL must not be empty.";
-    if (!/^https?:\/\/.+/.test(data.baseUrl)) {
-      return "Base URL must be an http(s) URL.";
-    }
-    if (!Number.isInteger(data.maxIterations) || data.maxIterations < 1) {
-      return "Max iterations must be at least 1.";
-    }
-    if (!Number.isInteger(data.maxSteps) || data.maxSteps < 1) {
-      return "Max steps must be at least 1.";
-    }
-    if (!Number.isInteger(data.progressSteps) || data.progressSteps < 1) {
-      return "Progress steps must be at least 1.";
-    }
-    if (!Number.isInteger(data.progressPromptLimit) || data.progressPromptLimit < 1000) {
-      return "Progress prompt limit must be at least 1000.";
-    }
-    if (!Array.isArray(data.promptFiles)) {
-      return "Prompt files must be a list of workspace-relative paths.";
-    }
-    for (const entry of data.promptFiles) {
-      if (typeof entry !== "string" || !entry.trim()) {
-        return "Prompt files must be non-empty strings.";
-      }
-      if (entry.startsWith("/") || entry.startsWith("\\") || /^[A-Za-z]:/.test(entry)
-          || entry.split(/[\\/]/).includes("..")) {
-        return "Prompt files must be workspace-relative paths without '..' components.";
-      }
-    }
-    if (!Number.isInteger(data.promptFileLimit) || data.promptFileLimit < 1000) {
-      return "Prompt file limit must be at least 1000.";
-    }
-    if (!Number.isFinite(data.commandTimeout) || data.commandTimeout <= 0) {
-      return "Command timeout must be positive.";
-    }
-    if (!Number.isInteger(data.maxOutput) || data.maxOutput < 500) {
-      return "Max output must be at least 500.";
-    }
-    if (!Number.isInteger(data.maxTokens) || data.maxTokens < 1) {
-      return "Max tokens must be at least 1.";
-    }
-    if (!Number.isInteger(data.contextWindow) || data.contextWindow < 1) {
-      return "Context window must be at least 1.";
-    }
-    if (!Number.isInteger(data.compactAtPercent) || data.compactAtPercent < 1 || data.compactAtPercent > 100) {
-      return "Compact at percent must be between 1 and 100.";
-    }
-    if (!Number.isInteger(data.compactSummaryMaxChars) || data.compactSummaryMaxChars < 1000) {
-      return "Compact summary max chars must be at least 1000.";
-    }
-    if (!Number.isFinite(data.pollInterval) || data.pollInterval <= 0) {
-      return "Poll interval must be positive.";
-    }
-    if (!Number.isFinite(data.killGraceTimeout) || data.killGraceTimeout <= 0) {
-      return "Kill grace timeout must be positive.";
-    }
-    if (!Number.isFinite(data.taskkillTimeout) || data.taskkillTimeout <= 0) {
-      return "Taskkill timeout must be positive.";
-    }
-    if (!Number.isInteger(data.maxWriteSize) || data.maxWriteSize < 1) {
-      return "Max write size must be at least 1.";
-    }
-    if (!Number.isInteger(data.maxEditHunks) || data.maxEditHunks < 1) {
-      return "Max edit hunks must be at least 1.";
-    }
-    if (!Number.isInteger(data.readImageMaxSizeMB)
-        || data.readImageMaxSizeMB < 1) {
-      return "Max read image size must be at least 1 MB.";
-    }
-    if (!Number.isInteger(data.boardQueryLimit) || data.boardQueryLimit < 1) {
-      return "Board query limit must be at least 1.";
-    }
-    if (!Number.isInteger(data.boardSearchLimit) || data.boardSearchLimit < 1) {
-      return "Board search limit must be at least 1.";
-    }
-    if (!Array.isArray(data.searchSkipDirs)) {
-      return "Search skip dirs must be a list of directory names.";
-    }
-    for (const dir of data.searchSkipDirs) {
-      if (typeof dir !== "string" || !dir.trim()) {
-        return "Search skip dirs must be non-empty strings.";
-      }
-    }
-    if (!Number.isInteger(data.searchContextLines) || data.searchContextLines < 0) {
-      return "Search context lines must be at least 0.";
-    }
-    if (!Number.isInteger(data.searchMaxMatches) || data.searchMaxMatches < 1) {
-      return "Search max matches must be at least 1.";
-    }
-    if (!Number.isInteger(data.searchLineMaxChars) || data.searchLineMaxChars < 50) {
-      return "Search line max chars must be at least 50.";
-    }
-    if (!Number.isInteger(data.codeToolsMaxFileSize) || data.codeToolsMaxFileSize < 1) {
-      return "Code tools max file size must be at least 1.";
-    }
-    if (!Number.isInteger(data.codeOutlineMaxEntries) || data.codeOutlineMaxEntries < 1) {
-      return "Code outline max entries must be at least 1.";
-    }
-    if (!Number.isInteger(data.codeSearchDefMaxResults) || data.codeSearchDefMaxResults < 1) {
-      return "Code find-def max results must be at least 1.";
-    }
-    if (!Number.isInteger(data.codeSearchDefMaxBytes) || data.codeSearchDefMaxBytes < 500) {
-      return "Code find-def max bytes must be at least 500.";
-    }
-    if (!Number.isInteger(data.codeSearchNodeMaxResults) || data.codeSearchNodeMaxResults < 1) {
-      return "Code find-node max results must be at least 1.";
-    }
-    if (!Number.isInteger(data.codeEditNodeMaxReplacements) || data.codeEditNodeMaxReplacements < 1) {
-      return "Code edit-node max replacements must be at least 1.";
-    }
-    if (!Number.isFinite(data.interval) || data.interval < 0) {
-      return "Interval must be at least 0.";
-    }
-    if (!Number.isInteger(data.chatDuplicateStopAt) || data.chatDuplicateStopAt < 1) {
-      return "Chat duplicate stop threshold must be at least 1.";
-    }
-    if (!Number.isInteger(data.chatImageMaxSizeMB) || data.chatImageMaxSizeMB < 1) {
-      return "Chat image max size must be at least 1 MB.";
-    }
-    if (!data.loopPrompt) {
-      return "Loop prompt must not be empty.";
-    }
-    if (data.loopPrompt.length > 65536) {
-      return "Loop prompt must be at most 65536 characters.";
-    }
-    return "";
-  }
-
   // The last /api/skills listing, so a re-render (after a save) can
   // rebuild the rows without re-fetching.
   let lastSkillEntries = [];
@@ -513,7 +381,7 @@ function createSettingsModule(deps) {
 
   async function save() {
     const data = collect();
-    const problem = validate(data);
+    const problem = validateSettings(data);
     if (problem) {
       setMessage(problem, true);
       return false;
@@ -570,7 +438,10 @@ function createSettingsModule(deps) {
     el.settingsForm.addEventListener("change", () => markModified());
   }
 
-  return { refresh, render, save, reset, validate, collect, wire, state };
+  // validate comes from settings-validation.js (validateSettings); the
+  // public surface keeps the local name.
+  return { refresh, render, save, reset,
+           validate: validateSettings, collect, wire, state };
 }
 
 // Registration (registry.js): the settings view loads its data at boot and
