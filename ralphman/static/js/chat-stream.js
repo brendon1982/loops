@@ -32,12 +32,14 @@
 //   updateListItemTitle — the chat-list module's in-place title patch
 //               (chat_updated rename handling); chat.js passes
 //               list.updateListItemTitle through.
+//   subagents — the chat-subagents module (the `subagent_message`
+//               live path + the reconnect run-list refresh).
 //
 // sortChats lives in chat-helpers.js; renderContextMeter lives in
 // chat-helpers.js (all loaded before this file).
 
 function createChatStreamModule(deps) {
-  const { el, state, api, stream, callbacks } = deps;
+  const { el, state, api, stream, callbacks, subagents } = deps;
   const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
           renderMessages, renderList, refresh, updateListItemTitle,
           markCompactedToolCalls, setStopFlagged, refreshQueue,
@@ -110,6 +112,20 @@ function createChatStreamModule(deps) {
     stream.subscribe("watch_resumed", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
       if (callbacks.setWatchPending) callbacks.setWatchPending(false);
+    });
+    // Subagent transcripts: the engine publishes every appended run
+    // row as `subagent_message` ({chatId, runId, event}) on the
+    // chat's own channel. The subagents dialog (chat-subagents.js)
+    // patches the open tab in place and keeps other runs' cached
+    // transcripts in sync (patch-in-place, no per-event refetch);
+    // events that land while the dialog is closed only refresh the
+    // run list, so the header button's visibility follows the runs'
+    // status. The events for OTHER chats are dropped before any
+    // handler runs.
+    stream.subscribe("subagent_message", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      const handled = subagents && subagents.appendLiveEvent(payload);
+      if (!handled && subagents) subagents.refreshRuns();
     });
     // Duplicate-ladder events: show a system-style line so the user can
     // see why the turn stalled on repeated tool calls.
@@ -239,6 +255,10 @@ function createChatStreamModule(deps) {
     stream.subscribe("reconnect", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
       renderMessages(payload.messages || []);
+      // Subagent state is recovery-backed too: a run event missed
+      // while the connection was down has no other delivery, so the
+      // run list (and with it the header button's visibility) refetches.
+      if (subagents) subagents.refreshRuns();
       setTurnRunning(Boolean(payload.turnRunning));
       // Watch parking: the reconnect payload carries the refetched chat
       // record, so the watch-pending flag is reconciled here too (the

@@ -1,0 +1,321 @@
+"use strict";
+
+// Tests for the chat view's subagents dialog (static/js/
+// chat-subagents.js + the chat.js/chat-stream.js wiring): the header
+// button's visibility rule (and the delete button's fixed position in
+// the cluster), the tab-per-run transcript rendering, the run header
+// block (brief + report), and the live `subagent_message` patch path.
+
+const { describe, it, expect, flush, run } = require("./harness.js");
+const { CHAT_C1, chatsFixture } = require("./chat-test-helpers.js");
+
+// One run record per the server's shape (chats/subagent_runs.py
+// _run_from_row): the list endpoint returns them oldest start first.
+function runFixture(overrides) {
+  return Object.assign({
+    id: "r1", chat_id: "c1", brief: "Investigate the flaky test",
+    label: "flaky-hunter", status: "complete", iterations: 3,
+    tokens_in: 100, tokens_out: 50,
+    report: {
+      summary: "The flake was a missing await.",
+      files_touched: ["tests/test_x.py"],
+      test_results: "all passed",
+      open_questions: ["Should we also fix test_y?"],
+    },
+    error: null, interruptions: 0, tool_call_id: "call_1",
+    started: 1000, finished: 2000,
+  }, overrides || {});
+}
+
+// One projected event row per the server's projection shape
+// (chats/subagent_projection.py): {seq, run_id, iteration, kind,
+// step: null, payload, created}. The default kind is "tool_result",
+// whose payload carries {result} (plus the optional command /
+// exit_code): the shared renderer (log-renderer.js buildLogEventNode)
+// reads exactly those fields. The projection's vocabulary is
+// model_message / tool_result / user_message / system.
+function eventFixture(overrides) {
+  return Object.assign({
+    seq: 1, run_id: "r1", iteration: 1, kind: "tool_result",
+    step: null,
+    payload: { result: "Looking into it." },
+    created: 1000,
+  }, overrides || {});
+}
+
+const EVENTS_R1 = {
+  runId: "r1", chatId: "c1", afterSeq: 0, lastSeq: 1,
+  events: [eventFixture({})],
+};
+
+function subagentRoutes(runsBody, eventRoutes) {
+  return [
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "GET", url: "/api/chats/c1/subagent-runs", body: runsBody },
+    { method: "GET", url: /\/api\/chats\/c1\/subagent-runs\/r1\/events/,
+      body: (eventRoutes && eventRoutes.r1) || EVENTS_R1 },
+    { method: "GET", url: /\/api\/chats\/c1\/subagent-runs\/r2\/events/,
+      body: (eventRoutes && eventRoutes.r2) || {
+        runId: "r2", chatId: "c1", afterSeq: 0, lastSeq: 1,
+        events: [eventFixture({ seq: 1, run_id: "r2", iteration: 1,
+          kind: "tool_result", payload: { result: "r2 row" },
+          created: 1000 })],
+      } },
+  ];
+}
+
+describe("Chat subagents: header button, dialog tabs, live transcript", () => {
+  // Per-boot accessors: setup() (chat-test-helpers.js) refills the
+  // helpers' backing state on every call; openChat1 refreshes these
+  // locals on each boot (the getters are only live per setup).
+  const acc = require("./chat-test-helpers.js");
+  const setup = acc.setup;
+  let dom = acc.dom, chat = acc.chat;
+  let fetchMock = acc.fetchMock, streamStub = acc.streamStub;
+
+  async function openChat1() {
+    dom = acc.dom; chat = acc.chat;
+    fetchMock = acc.fetchMock; streamStub = acc.streamStub;
+    await chat.refresh();
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+  }
+
+  // The run-list fetches recorded so far (the button-visibility check
+  // and the dialog open both refetch it; the tests assert deltas).
+  function countRunFetches() {
+    return fetchMock.calls.filter((c) =>
+      /\/api\/chats\/c1\/subagent-runs$/.test(c.url)).length;
+  }
+
+  it("the delete button keeps its position as the last cluster child with the subagents button present", async () => {
+    await setup(subagentRoutes({ runs: [] }));
+    await openChat1();
+    // The chat header's cluster: the one inside #chat-thread (the
+    // dialog's own cluster lives outside the thread, later in the
+    // partial). Element-level selectors support simple selectors only.
+    const clusters = dom.getElementById("chat-thread")
+      .querySelectorAll(".btn-cluster");
+    expect(clusters).toHaveLength(1);
+    const cluster = clusters[0];
+    // Structural invariant: the Delete button is the cluster's LAST
+    // child — the subagents button slots in before it and the meter
+    // yields width, but the Delete button never moves.
+    const order = Array.prototype.map.call(cluster.children,
+      (c) => c.attributes && c.attributes.id);
+    expect(order).toEqual(["chat-context-meter", "btn-subagents-chat",
+      "btn-delete-chat"]);
+  });
+
+  it("the subagents button is hidden when the chat has no runs", async () => {
+    await setup(subagentRoutes({ runs: [] }));
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
+  });
+
+  it("the subagents button is visible when the chat has at least one run", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+  });
+
+  it("the subagents button is hidden again when the selection is cleared", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+    chat.state.selected = null;
+    chat.state.chats = [];
+    chat.renderList();
+    // syncPanels runs through the drop path in production; here the
+    // selection clear goes through the module's own sync via refresh.
+    await chat.refresh();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
+    // The dialog never survives the selection drop.
+    expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+  });
+
+  it("the dialog opens with one tab per run and renders the latest run's transcript", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({}),
+      runFixture({ id: "r2", label: null, status: "running",
+        brief: "Second run", report: null, started: 1500 })] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const dialog = dom.getElementById("subagents-dialog");
+    expect(dialog.hidden).toBeFalsy();
+    const tabs = dom.getElementById("subagents-tabs");
+    expect(tabs.children).toHaveLength(2);
+    // Tab labels: the run's label (or ordinal) + the status.
+    expect(tabs.children[0].textContent).toBe("flaky-hunter · complete");
+    expect(tabs.children[1].textContent).toBe("Run 2 · running");
+    // The latest run (r2) is the default selection and its rows are
+    // rendered through the shared log-event renderer: the renderer
+    // node carries the log-event family class on itself.
+    expect(tabs.children[1].hasClass("active")).toBeTruthy();
+    const events = dom.getElementById("subagent-events");
+    expect(events.children).toHaveLength(1);
+    expect(events.children[0].hasClass("log-event")).toBeTruthy();
+  });
+
+  it("switching tabs renders that run's rows and header block", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({}),
+      runFixture({ id: "r2", brief: "Second run" })] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const tabs = dom.getElementById("subagents-tabs");
+    // Switch to r1: its row renders and its header block shows the
+    // brief + the delivered report fields.
+    tabs.children[0].click();
+    await flush();
+    const events = dom.getElementById("subagent-events");
+    expect(events.children).toHaveLength(1);
+    expect(events.textContent).toContain("Looking into it.");
+    const header = dom.getElementById("subagent-run-header");
+    expect(header.hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-run-brief").textContent)
+      .toBe("Investigate the flaky test");
+    const report = dom.getElementById("subagent-run-report");
+    expect(report.hidden).toBeFalsy();
+    expect(report.textContent).toContain("The flake was a missing await.");
+    expect(report.textContent).toContain("- tests/test_x.py");
+    expect(report.textContent).toContain("all passed");
+    expect(report.textContent).toContain("- Should we also fix test_y?");
+    // The cached rows re-render without another events refetch.
+    const before = fetchMock.calls.length;
+    tabs.children[1].click();
+    await flush();
+    expect(fetchMock.calls.length).toBe(before);
+  });
+
+  it("closing the dialog hides it; a fresh open refetches the runs", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    // The chat-open selection check already refetched the run list.
+    const base = countRunFetches();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    // The dialog open refetched the run list on top of that.
+    expect(countRunFetches()).toBe(base + 1);
+    expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
+    dom.getElementById("btn-subagents-close").click();
+    expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
+    // And the fresh open refetched it again.
+    expect(countRunFetches()).toBe(base + 2);
+  });
+
+  it("a subagent_message event patches the open tab in place without a refetch", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({
+      id: "r2", status: "running", brief: "Second run", report: null })] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const events = dom.getElementById("subagent-events");
+    const before = events.children.length;
+    expect(before).toBe(1);
+    const callsBefore = fetchMock.calls.length;
+    // The runner appended a row to the running run and published it
+    // on the chat's channel: the open tab's thread grows in place —
+    // no events refetch, no run-list refetch.
+    streamStub.emit("subagent_message", {
+      chatId: "c1", runId: "r2",
+      event: eventFixture({ seq: 2, run_id: "r2", iteration: 2,
+        kind: "tool_result", payload: { result: "ran the tests" } }),
+    });
+    await flush();
+    expect(events.children.length).toBe(2);
+    expect(fetchMock.calls.length).toBe(callsBefore);
+    // A duplicate seq (overlap between the paged replay and the live
+    // channel) is dropped, not appended twice.
+    streamStub.emit("subagent_message", {
+      chatId: "c1", runId: "r2",
+      event: eventFixture({ seq: 2, run_id: "r2", iteration: 2,
+        kind: "tool_result", payload: { result: "dupe" } }),
+    });
+    await flush();
+    expect(events.children.length).toBe(2);
+  });
+
+  it("a subagent_message event for another chat never touches the dialog", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({
+      id: "r2", status: "running", brief: "Second run", report: null })] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const events = dom.getElementById("subagent-events");
+    const callsBefore = fetchMock.calls.length;
+    streamStub.emit("subagent_message", {
+      chatId: "c2", runId: "r9",
+      event: eventFixture({ seq: 7, run_id: "r9" }),
+    });
+    await flush();
+    expect(events.children.length).toBe(1);
+    expect(fetchMock.calls.length).toBe(callsBefore);
+  });
+
+  it("a subagent_message for a non-selected run is consumed without touching the open tab or refetching", async () => {
+    // The live discipline is patch-in-place with refetch only on
+    // reconnect: an event for a run the dialog is NOT showing keeps
+    // that run's cached transcript in sync (so a later tab switch
+    // renders from cache) without touching the open tab and without
+    // any refetch.
+    await setup(subagentRoutes({ runs: [runFixture({}),
+      runFixture({ id: "r2", label: null, status: "running",
+        brief: "Second run", report: null, started: 1500 })] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const tabs = dom.getElementById("subagents-tabs");
+    const events = dom.getElementById("subagent-events");
+    // Visit r1's tab so its transcript is cached, then return to the
+    // latest run (r2) — the dialog's default selection.
+    tabs.children[0].click();
+    await flush();
+    tabs.children[1].click();
+    await flush();
+    expect(events.children).toHaveLength(1);
+    const callsBefore = fetchMock.calls.length;
+    // The background run appended a row: the open tab is untouched
+    // and nothing refetches (the row rides the cache instead).
+    streamStub.emit("subagent_message", {
+      chatId: "c1", runId: "r1",
+      event: eventFixture({ seq: 2, run_id: "r1", iteration: 2,
+        kind: "tool_result", payload: { result: "done" } }),
+    });
+    await flush();
+    expect(events.children).toHaveLength(1);
+    expect(fetchMock.calls.length).toBe(callsBefore);
+    // The cached transcript carries the live row: switching to r1's
+    // tab renders both rows without a refetch.
+    tabs.children[0].click();
+    await flush();
+    expect(events.children).toHaveLength(2);
+    expect(events.textContent).toContain("done");
+    expect(fetchMock.calls.length).toBe(callsBefore);
+  });
+
+  it("a subagent_message event for the selected chat while the dialog is closed keeps the button in sync", async () => {
+    // A run is created while the dialog is closed: the event's run
+    // refresh makes the header button appear without a chat switch.
+    await setup(subagentRoutes({ runs: [] }));
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
+    const before = countRunFetches();
+    streamStub.emit("subagent_message", {
+      chatId: "c1", runId: "r1",
+      event: eventFixture({ seq: 1, kind: "tool_result",
+        payload: { result: "first row" } }),
+    });
+    await flush();
+    // The refresh path refetches the (still empty) run list — the
+    // button stays hidden.
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
+    expect(countRunFetches()).toBe(before + 1);
+  });
+});
+
+run();
