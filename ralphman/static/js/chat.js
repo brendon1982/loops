@@ -37,9 +37,10 @@ function createChatModule(deps) {
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
     // Watch parking: the open chat has a dangling watch call (server-provided
-    // watchPending flag on the chat record). While true the composer is
-    // disabled and the waiting indicator shows; the server rejects
-    // sends in this state anyway.
+    // watchPending flag on the chat record). While true the waiting
+    // indicator shows and sends join the queue (the server enqueues
+    // them; the drain is deferred until the watch fires or is
+    // cancelled).
     watchPending: false,
     // The queued messages of the open chat, oldest first
     // ({ id, text, created } records — rendered by chat-queue.js in
@@ -94,16 +95,17 @@ function createChatModule(deps) {
     updateComposerEnabled();
   }
 
-  // Watch parking: the composer is usable only when no turn is running AND
-  // the open chat has no dangling watch call. The server rejects sends
-  // while a watch is pending; the UI mirrors that so the user is not
-  // typing into a rejected box.
+  // Watch parking: the composer stays usable while the chat is
+  // parked — the server enqueues a parked chat's sends (the same
+  // busy path) and the drain is deferred until the watch fires or is
+  // cancelled. Only a running turn disables Send (the strip already
+  // communicates "your message is queued").
   function updateComposerEnabled() {
     if (el.btnSendChat) {
-      el.btnSendChat.disabled = state.turnRunning || state.watchPending;
+      el.btnSendChat.disabled = state.turnRunning;
     }
     if (el.chatInput) {
-      el.chatInput.disabled = state.watchPending;
+      el.chatInput.disabled = false;
     }
     if (el.chatWatchPending) {
       setHidden(el.chatWatchPending, !state.watchPending);

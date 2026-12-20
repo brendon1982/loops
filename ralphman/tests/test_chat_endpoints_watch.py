@@ -224,21 +224,26 @@ class ChatWatchEndpointsTest(ChatEndpointsTest):
         # The user has spoken: the flag is cleared.
         self.assertFalse(turn_manager.is_stop_set(chat_id))
 
-    def test_user_message_while_watch_pending_is_rejected_but_clears_flag(self):
-        # The watch-pending guard still rejects the message, but the
-        # flag clear happens first (the user has acted).
+    def test_user_message_while_watch_pending_enqueues(self):
+        # A parked chat accepts sends: the message takes the busy
+        # path (enqueue, 202) — never wedged between the watch call
+        # and its result — and the dispatcher defers the drain while
+        # the call dangles.
         chat_id = self._make_chat()
         self._park_watch_call(chat_id)
         turn_manager = chat_api.turn_manager_module.manager
         turn_manager.set_stop(chat_id)
         status, body = _request(self.base + "/api/chats/%s/messages" % chat_id,
                                 "POST", {"text": "ping"})
-        # The route maps the guard's ValueError to 400 (same contract as
-        # the watch-pending rejection); the flag clear is
-        # what matters here.
-        self.assertEqual(status, 400)
-        self.assertIn("watch", body["error"])
-        self.assertFalse(turn_manager.is_stop_set(chat_id))
+        # The enqueue path's status is 202 (same as a busy send).
+        self.assertEqual(status, 202)
+        self.assertFalse(
+            turn_manager.is_running(chat_id))
+        queued = paths.get_chat_store().list_queued(chat_id)
+        self.assertEqual([item["text"] for item in queued], ["ping"])
+        # A queued message is not an action on a running turn: the
+        # stop flag survives the enqueue and clears at dispatch time.
+        self.assertTrue(turn_manager.is_stop_set(chat_id))
 
     # -- eager subscription cleanup on deletion --------------------------------
 

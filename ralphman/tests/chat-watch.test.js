@@ -33,7 +33,7 @@ describe("Chat watch: pending state, cancel, park/resume events", () => {
     return p;
   };
 
-it("shows the waiting indicator and disables the composer when a chat opens with watchPending", async () => {
+it("shows the waiting indicator and keeps the composer usable when a chat opens with watchPending", async () => {
   const chatC1Pending = {
     ...CHAT_C1,
     watchPending: true,
@@ -57,11 +57,13 @@ it("shows the waiting indicator and disables the composer when a chat opens with
   // textContent spans both the prose and the button label — assert on
   // the button's visibility instead (shape-independent).
   expect(dom.getElementById("btn-cancel-watch").hidden).toBeFalsy();
-  expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
-  expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+  // A parked chat is NOT busy-locked: the composer stays usable so
+  // sends join the queue instead of being rejected.
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  expect(dom.getElementById("chat-input").disabled).toBeFalsy();
 });
 
-it("send() is a no-op while a watch is pending", async () => {
+it("send() enqueues while a watch is pending", async () => {
   const chatC1Pending = { ...CHAT_C1, watchPending: true };
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
@@ -77,9 +79,10 @@ it("send() is a no-op while a watch is pending", async () => {
   await flush();
   const posts = fetchMock.calls.filter((c) => c.method === "POST"
     && /\/api\/chats\/c1\/messages$/.test(c.url));
-  expect(posts).toHaveLength(0);
-  // The input is not cleared: nothing was sent.
-  expect(dom.getElementById("chat-input").value).toBe("hello again");
+  expect(posts).toHaveLength(1);
+  // The parked send takes the busy path: the composer clears and the
+  // `queued` strip row arrives via event, not a refetch.
+  expect(dom.getElementById("chat-input").value).toBe("");
 });
 
 it("the waiting indicator is hidden and the composer enabled for a normal chat", async () => {
@@ -238,8 +241,9 @@ it("reconciles the watch-pending flag on the reconnect event", async () => {
   await flush();
   expect(chat.state.watchPending).toBeTruthy();
   expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
-  expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
-  expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+  // The composer stays usable while parked: sends enqueue.
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  expect(dom.getElementById("chat-input").disabled).toBeFalsy();
   // A later reconnect without the flag clears it again.
   streamStub.emit("reconnect", {
     chatId: "c1",
@@ -261,16 +265,17 @@ it("watch_parked shows the waiting banner without a refetch", async () => {
   await flush();
   const fetchCallsBefore = fetchMock.calls.length;
   // The engine parked the turn on a watch call and published
-  // `watch_parked` on the chat's channel: the banner, composer lock,
-  // and Cancel watch button follow from setWatchPending — no fetch.
+  // `watch_parked` on the chat's channel: the banner and Cancel
+  // watch button follow from setWatchPending — no fetch. The
+  // composer stays usable (a parked send enqueues).
   streamStub.emit("watch_parked", {
     chatId: "c1", name: "goal_watch", target: "g9", until: "done",
   });
   await flush();
   expect(chat.state.watchPending).toBeTruthy();
   expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
-  expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
-  expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  expect(dom.getElementById("chat-input").disabled).toBeFalsy();
   // Events for OTHER chats never touch the selection.
   streamStub.emit("watch_parked", {
     chatId: "c2", name: "goal_watch", target: "g1", until: "done",
@@ -290,8 +295,8 @@ it("watch_resumed clears the waiting banner without a refetch", async () => {
   const fetchCallsBefore = fetchMock.calls.length;
   // The engine parks the turn, then delivers the fired subscription
   // and publishes `watch_resumed` on the chat's channel: the banner
-  // and composer lock clear the moment the result lands — no chat
-  // swap, reconnect, or refetch needed.
+  // clears the moment the result lands — no chat swap, reconnect, or
+  // refetch needed.
   streamStub.emit("watch_parked", {
     chatId: "c1", name: "goal_watch", target: "g9", until: "done",
   });
@@ -326,8 +331,8 @@ it("watch_resumed for another chat does not clear the banner", async () => {
   await flush();
   expect(chat.state.watchPending).toBeTruthy();
   expect(dom.getElementById("chat-watch-pending").hidden).toBeFalsy();
-  expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
-  expect(dom.getElementById("chat-input").disabled).toBeTruthy();
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  expect(dom.getElementById("chat-input").disabled).toBeFalsy();
 });
 
 it("a delivered watch result renders from its message event without a refetch", async () => {
@@ -379,9 +384,10 @@ function messageDivs() {
 
 // -- Watch parking: watch-pending waiting state -------------------------------
 // The server computes watchPending from the persisted history (a
-// dangling watch call); the UI mirrors it: waiting indicator visible,
-// composer disabled, send() a no-op. The flag is cleared on chat
-// switch and reconciled on the reconnect event.
+// dangling watch call); the UI mirrors it: waiting indicator visible
+// and the composer stays usable — a parked chat's sends join the
+// queue. The flag is cleared on chat switch and reconciled on the
+// reconnect event.
 
 
 });

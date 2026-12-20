@@ -32,8 +32,8 @@ QueueFullError = QueueFullError
 # Turn entry points (send/resume/stop) and the cancel-watch escape
 # hatch live in sibling modules (extracted to keep this file under the
 # file-size guardrail). The siblings import the shared helpers
-# (``_detect_chat_shell``, ``get_settings``, ``_decorate_chat_state``,
-# ``_reject_if_watch_pending``) from this module, so the re-export
+# (``_detect_chat_shell``, ``get_settings``, ``_decorate_chat_state``)
+# from this module, so the re-export
 # happens at the bottom of the file — after those helpers are defined
 # — to avoid a circular-import problem. The re-exported names keep
 # ``chat_api.send_chat_message`` and friends working for the route
@@ -482,7 +482,6 @@ def get_settings() -> dict:
 
 
 from chat_api_watch import (  # noqa: E402 - see the note above
-    _reject_if_watch_pending,
     cancel_watch,
 )
 from chat_api_turns import (  # noqa: E402

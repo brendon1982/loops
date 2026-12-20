@@ -134,6 +134,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     mid-turn. ``clear_stop_flag()`` runs once before any injected
     message is persisted (the injection counts as "the user has
     spoken"); default None — the stop flag is left alone.
+
+    Every injected record also publishes a ``queue_removed`` event
+    (per row id) through ``emit``, on the chat's own channel: the
+    strip row the earlier ``queued`` event appended is dropped in
+    place, so a message injected mid-turn never leaves a stale row
+    after the turn ends (the end-of-turn dispatch only publishes
+    ``queue_drained`` when IT drains a batch).
     """
     from functools import partial
 
@@ -255,7 +262,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         drained, the stop flag cleared once for the whole batch, and
         every record persisted as its own user message in insertion
         order — reaching the bus and the live transcript through the
-        engine's ``_add`` path.
+        engine's ``_add`` path. Each drained row also publishes
+        ``queue_removed`` (its id) so the strip row the earlier
+        ``queued`` event appended is dropped in place — the injection
+        pops the row, so the strip must not keep it.
         """
         items = drain_queued() or []
         if not items:
@@ -265,6 +275,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         for item in items:
             _add("user", item.get("text"),
                  attachments=item.get("attachments"))
+            emit("queue_removed", {"chatId": chat_id,
+                                   "id": item.get("id")})
         return True
 
     base_url = str(settings.get("baseUrl", "")).rstrip("/")
@@ -295,9 +307,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         history = store.list_messages(chat_id)
     elif user_text is not None:
         # Watch parking: a chat with a dangling watch call is parked —
-        # the user path is blocked upstream (``chat_api.send_chat_message``
-        # rejects while a watch is pending), so no placeholder is ever
-        # needed here. A resume turn runs from the persisted history
+        # upstream, the only paths that could wedge a user message
+        # between the call and its result are blocked while parked
+        # (mid-turn injection defers at the boundaries, and queued
+        # sends wait in the queue), so no placeholder is ever needed
+        # here. A resume turn runs from the persisted history
         # only: the dispatcher-appended result is already stored, no
         # user text is appended.
         _add("user", user_text, attachments=user_attachments)

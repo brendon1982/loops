@@ -118,13 +118,14 @@ function createChatActionsModule(deps) {
   // Send a message: the POST returns 202 immediately; the turn runs on a
   // worker thread and its messages arrive as `message` events on the
   // stream. A thinking indicator shows while the turn runs. While a
-  // turn is running the same POST enqueues on the server (the queue is
-  // drained when the turn ends): the composer clears, the strip updates
-  // and the message joins the queue instead of the transcript.
+  // turn is running — or while the chat is parked on a watch — the
+  // same POST enqueues on the server (the queue is drained when the
+  // chat is free again): the composer clears, the strip updates and
+  // the message joins the queue instead of the transcript.
   // Attachments ride the queue like text and are shown as a small
   // indicator on the strip row; the dispatched turn carries them.
   async function send() {
-    if (!state.selected || state.watchPending) return;
+    if (!state.selected) return;
     const text = el.chatInput.value.trim();
     // A send carries text OR at least one attachment (or both); an
     // empty composer with no attachments is a no-op.
@@ -132,7 +133,7 @@ function createChatActionsModule(deps) {
     if (!text && !hasAttachments) return;
     callbacks.setMessage("");
     try {
-      if (state.turnRunning) {
+      if (state.turnRunning || state.watchPending) {
         // The busy send carries attachments like any other: the
         // server queues them with the text and the dispatched turn
         // receives them. The tray clears with the textarea — the

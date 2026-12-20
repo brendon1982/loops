@@ -28,8 +28,9 @@ Design decisions (fixed):
   NOT dispatched — they wait until the watch fires or is cancelled
   and the resulting turn completes. A message wedged between the
   watch call and its result would break the history's
-  well-formedness, the same reason ``send_chat_message`` rejects
-  sends while a watch is pending.
+  well-formedness — the same reason ``send_chat_message`` ENQUEUES
+  (rather than spawns) sends while a watch is pending: a parked
+  chat's queue is exactly this deferral made durable.
 * **Restart durability is left to the user.** Queued rows live in the
   per-chat DB and survive restarts naturally; startup does NOT
   auto-dispatch them. The user sees the queue in the strip and can

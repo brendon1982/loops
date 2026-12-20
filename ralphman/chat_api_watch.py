@@ -7,7 +7,6 @@ route handlers and tests keep working.
 
 from __future__ import annotations
 
-import json
 import logging
 
 from chat_engine.context import _dangling_watch_calls
@@ -22,9 +21,10 @@ logger = logging.getLogger("ralphman.chat-api")
 def cancel_watch(chat_id: str) -> dict:
     """Cancel the chat's pending watch: the escape hatch while waiting.
 
-    With watch parking the user is blocked while a watch is
-    pending — if the watched goal never reaches its condition the chat
-    is locked. This endpoint is the explicit way out:
+    A parked chat's queued messages wait while a watch is pending
+    (the dispatcher defers the drain) — if the watched goal never
+    reaches its condition the chat stays parked. This endpoint is the
+    explicit way out:
 
     * the chat's pending watch subscription rows are marked
       ``cancelled`` (best-effort — the escape hatch must work even for
@@ -71,36 +71,3 @@ def cancel_watch(chat_id: str) -> dict:
     chat["messages"] = store.list_messages(chat_id)
     _decorate_chat_state(chat_id, chat)
     return chat
-
-
-def _reject_if_watch_pending(store, chat_id: str) -> None:
-    """Raise :class:`ValueError` while the chat has a dangling watch call.
-
-    The parked-turn guard (watch parking): the last assistant message
-    carries a watch tool call whose result has not arrived yet (the
-    dispatcher appends it when the watch fires). The error names the
-    pending watch (tool name, target id, condition) so the user knows
-    what the chat is waiting for.
-    """
-    try:
-        messages = store.list_messages(chat_id)
-    except Exception:  # noqa: BLE001 - an unreadable chat is not the guard
-        return
-    dangling = _dangling_watch_calls(messages)
-    if not dangling:
-        return
-    call = dangling[0]
-    name = (call.get("function") or {}).get("name", "watch")
-    try:
-        arguments = json.loads(
-            (call.get("function") or {}).get("arguments") or "{}")
-    except (TypeError, ValueError):
-        arguments = {}
-    target = (arguments.get("goal_id") or arguments.get("feature_id")
-              or "?")
-    condition = arguments.get("until") or "?"
-    raise ValueError(
-        "This chat is waiting for a watch to complete (%s: %s '%s', "
-        "condition '%s'). You cannot send messages until the watch "
-        "fires or is cancelled." % (name, "goal" if "goal_id" in arguments
-                                    else "feature", target, condition))
