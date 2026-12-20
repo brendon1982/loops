@@ -148,6 +148,7 @@ function loadClientModules(files) {
                       "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
                       "board-goal-events.js", "board-goal-detail.js", "board-goal-edit.js",
                       "board-feature-dialog.js", "instance-indicator.js",
+                      "board-cards.js", "board-system.js", "board-stream.js",
                       "board.js",
                       "runs.js", "events-view.js", "health-view.js",
                       "settings.js"];
