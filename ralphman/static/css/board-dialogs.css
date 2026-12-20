@@ -1,0 +1,227 @@
+/* board-dialogs.css — the feature/goal dialog overlays, edit popovers, ask-agent menu, and tab row; the tab content lives in board-events.css */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+/* -- dialogs ------------------------------------------------------------------ */
+/* The feature and goal dialogs are fixed overlays (the same visual
+   convention as the confirm modal): a dimmed backdrop with a centred
+   panel. The native hidden attribute must win over the overlay's
+   explicit display declaration. */
+
+.board-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 95;
+}
+
+.board-dialog {
+  /* Positioned anchor for the popovers appended inside: the
+     ask-agent menu and the inline edit form. */
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem;
+  width: min(720px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+}
+
+/* A dialog section (goal list, history): scrollable. */
+.board-dialog-section {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* The dialog header row: flex with no wrap. The action cluster
+   (Ask agent… / Edit / Stop / Close) is pinned to the row's right
+   edge (flex: 0 0 auto + nowrap — it never wraps or drops below the
+   title); a long title loses the leftover space instead and truncates
+   with an ellipsis inside its own narrowed column. The popovers
+   (.board-action-menu, the inline edit form) float downward from the
+   cluster. Overrides the generic .panel-header flex-wrap: wrap from
+   layout.css. */
+.board-dialog-header {
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+.board-dialog-header .board-dialog-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.board-dialog-header .btn-cluster {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+/* The inline edit forms (feature and goal dialogs): floating popover
+   panels anchored below the header's Edit button, the same technique as
+   the ask-agent menu (.board-action-menu) — position: absolute against
+   the relatively-positioned .board-dialog so opening Edit never
+   reflows the dialog content. The `hidden` attribute stays the
+   open/close mechanism; the native hidden rule must beat the explicit
+   flex below. */
+.board-edit-form {
+  position: absolute;
+  /* Fallback anchor: clears the header row (the trigger button's
+     location when no layout engine is available). The measured inline
+     `top` overrides it in environments with a layout engine. */
+  top: 3.5rem;
+  left: 0.75rem;
+  z-index: 10;
+  width: 360px;
+  max-width: calc(100% - 1.5rem);
+  /* Overflow handling: the form is taller than the ask-agent menu and
+     can outgrow a short dialog, so instead of flipping above the
+     header it is capped and scrolls its own overflow (same strategy
+     as .board-action-menu). */
+  max-height: calc(86vh - 96px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+/* The native hidden attribute must win over the explicit flex. */
+.board-edit-form[hidden] { display: none; }
+
+.board-edit-form input,
+.board-edit-form textarea {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+
+/* The ask-agent action menu: a compact popover anchored below the
+   "Ask agent…" trigger button in the dialog's header cluster. The
+   panel is appended to the dialog (.board-dialog, position: relative)
+   and floats over the dialog content: the module sets the offsets
+   from the trigger button's measured rect (its top edge lands 4px
+   below the button's bottom edge), with a CSS fallback just below
+   the header row for environments without geometry (the test shim). */
+.board-action-menu {
+  position: absolute;
+  top: 3.5rem;
+  left: 0;
+  z-index: 10;
+  width: 300px;
+  max-width: calc(100% - 16px);
+  /* Edge case: a tall panel (e.g. the ask-question row) can outgrow
+     the space above the trigger; the panel is height-capped and
+     scrolls its own overflow rather than overflowing the viewport. */
+  max-height: 60vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.board-action-menu-section {
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.board-action-menu-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board-action-menu-item {
+  flex-shrink: 0;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.board-action-menu-item:hover {
+  background: var(--panel);
+  border-color: var(--muted);
+}
+
+.board-action-menu-item:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.board-action-menu-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.board-action-menu-question {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  resize: vertical;
+}
+
+.board-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 0.5rem;
+  /* A chrome row like the header: it must never be compressed.
+     Flex children default to shrink: 1, so a tight dialog could squeeze
+     the tab row below its natural height. */
+  flex: none;
+}
+
+.board-tab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.8rem;
+}
+
+.board-tab.active {
+  background: var(--bg);
+  color: var(--text);
+}

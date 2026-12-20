@@ -5,21 +5,25 @@ system prompt (tool usage, work loop, promise markers); does not repeat it.
 
 ## File size limit
 
-- New Python files: **max 500 lines**. Enforced by
-  `tests/test_file_size_guardrail.py` (fails the suite on any over-limit
-  file not in the allowlist).
+- New Python files and client-side JS/CSS source and tests:
+  **max 500 lines**. Enforced by `tests/test_file_size_guardrail.py`
+  (fails the suite on any over-limit file not in the allowlist). The
+  guardrail walks every Python file repo-wide plus JS/CSS under the
+  client-side roots (`ralphman/static/js`, `ralphman/static/css`,
+  `ralphman/tests`).
 - Legacy files are in a grandfathered allowlist; it only shrinks. Never
-  add entries (the test rejects it).
-- Editing an over-limit Python file: split it as part of the change if the
+  add entries (the test rejects it). The JS/CSS allowlist is empty.
+- Editing an over-limit file: split it as part of the change if the
   goal allows (extract a cohesive module/package/mixin). Splitting must be
   mechanical — move code without changing behavior (see Pure-refactor).
 - Acceptable moves when over the limit:
   1. Trim comments/docstrings — remove redundancy, not information.
   2. Split mechanically by area — cohesive groups to sibling modules
-     (precedent: `test_chat_engine.py` → per-area modules sharing
-     `chat_engine_helpers.py`).
+     (precedents: `test_chat_engine.py` → per-area modules sharing
+     `chat_engine_helpers.py`; the per-area JS/CSS test-module splits).
   3. Move code/tests to a module where they cohesively belong —
      justification must be cohesion, not line count.
+- Fuller reference for the client-side organization and split protocol: `docs/client-side-conventions.md`.
 - Never delete tests to reduce line count; never merge a test's assertions
   into an unrelated test (hides the deletion, buries coverage in the wrong
   module). The canonical test-removal rule is in Test discipline.

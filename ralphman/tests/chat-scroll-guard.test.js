@@ -1,0 +1,238 @@
+"use strict";
+
+
+// Tests for the scroll guard: the view stays pinned to the
+// bottom while at the bottom, does not move when the user
+// scrolled up, and re-attaches the stream on refresh
+// (static/js/chat.js scroll wiring, dom.js
+// createScrollBottomGuard).
+
+const { describe, it, expect, flush, run } =
+  require("./harness.js");
+const { CHAT_C1, CHATS, chatsFixture, messageDivs } =
+  require("./chat-test-helpers.js");
+
+describe("Chat scroll guard: pin-to-bottom behavior", () => {
+  let setup = require("./chat-test-helpers.js").setup;
+  // Per-boot accessors: setup() (chat-test-helpers.js) refills these
+  // getters' backing state on every call; reading them inside each
+  // test (not at import time) is what keeps them in sync with boot.
+  const acc = require("./chat-test-helpers.js");
+  let dom = acc.dom, ctx = acc.ctx, chat = acc.chat;
+  let confirmDialog = acc.confirmDialog, fetchMock = acc.fetchMock,
+    streamStub = acc.streamStub;
+  const _setup = setup;
+  setup = (routes) => {
+    const p = _setup(routes);
+    // Refresh synchronously: _setup() reassigns the backing state
+    // before its first await, so callers that do not await setup
+    // still see the new module before touching the DOM (matches
+    // the original single-file semantics).
+    dom = acc.dom; ctx = acc.ctx; chat = acc.chat;
+    confirmDialog = acc.confirmDialog; fetchMock = acc.fetchMock;
+    streamStub = acc.streamStub;
+    return p;
+  };
+
+it("keeps the view pinned to the bottom while at the bottom", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const area = dom.getElementById("chat-messages");
+  // Simulate a scrollable thread: content taller than the viewport,
+  // pinned to the bottom. Each appended message bubble is 60px tall,
+  // so the fake DOM grows scrollHeight on append like a real browser.
+  area.clientHeight = 100;
+  area.scrollHeight = 300;
+  area.scrollTop = 200;
+  area._childHeight = 60;
+  streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+    content: "streaming" });
+  // The new message grew the content by 60px and the view followed it
+  // to the new bottom.
+  expect(area.scrollHeight).toBe(360);
+  expect(area.scrollTop).toBe(area.scrollHeight);
+});
+
+it("does not move the scroll position when the user scrolled up", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const area = dom.getElementById("chat-messages");
+  // The user scrolled up to read history: far from the bottom.
+  area.clientHeight = 100;
+  area.scrollHeight = 300;
+  area.scrollTop = 50;
+  area._childHeight = 60;
+  streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+    content: "streaming" });
+  // The message is appended (growing the content), but the scroll
+  // position is untouched.
+  expect(messageDivs()).toHaveLength(3);
+  expect(area.scrollHeight).toBe(360);
+  expect(area.scrollTop).toBe(50);
+});
+
+it("follows a tall message when the view is exactly at the bottom", async () => {
+  // Regression test for the stick-to-bottom ordering bug: the
+  // stickiness check must run BEFORE the DOM mutation. If it runs
+  // after appendChild, the new message's own height (60px, taller than
+  // the 40px bottom threshold) pushes the distance-from-bottom past
+  // the threshold and the view silently unpins itself.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const area = dom.getElementById("chat-messages");
+  // Exactly at the bottom, and the incoming message is taller than
+  // the stick-to-bottom threshold.
+  area.clientHeight = 100;
+  area.scrollHeight = 300;
+  area.scrollTop = 200;
+  area._childHeight = 60;
+  streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+    content: "a tall assistant reply" });
+  // The view must follow the tall message to the new bottom.
+  expect(area.scrollHeight).toBe(360);
+  expect(area.scrollTop).toBe(area.scrollHeight);
+});
+
+it("scrolls to the bottom when opening a chat even if scrolled up", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  const area = dom.getElementById("chat-messages");
+  // A stale scroll position from a previous view: not at the bottom.
+  area.clientHeight = 100;
+  area.scrollHeight = 300;
+  area.scrollTop = 50;
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  // Opening a chat always lands at the bottom.
+  expect(area.scrollTop).toBe(area.scrollHeight);
+});
+
+it("refresh() re-attaches the stream to the selected chat", async () => {
+  // Regression: a board interaction replaces the single EventSource
+  // with a board channel stream; when the chat view becomes active
+  // again (nav.onShow("chat") calls refresh()), the stream must be
+  // re-attached to the selected chat so live updates resume without
+  // switching chats.
+  await setup();
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.attached.length = 0;
+  await chat.refresh();
+  expect(streamStub.attached).toContain("c1");
+});
+
+it("refresh() does not re-attach the chat stream when no chat is selected", async () => {
+  await setup();
+  await chat.refresh();
+  // syncPanels() moves the stream to the global "chats" channel when
+  // the selection is cleared; a later refresh with no
+  // selection must not re-attach the chat stream.
+  streamStub.attached.length = 0;
+  await chat.refresh();
+  expect(streamStub.attached).toEqual([]);
+});
+
+it("the reconciliation net clears turnRunning when the server has no running turn", async () => {
+  // Safety net for a missed terminal event (e.g. the server's event bus
+  // dropped the subscriber): the UI thinks a turn is running, but the
+  // server says it is not. The periodic reconcile must clear the
+  // thinking indicator and re-enable Send.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+      status: 202, body: { ok: true } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  dom.getElementById("chat-input").value = "how are you";
+  dom.getElementById("btn-send-chat").click();
+  await flush();
+  await flush();
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(dom.getElementById("chat-message").textContent)
+    .toContain("Thinking...");
+  // The turn finished server-side but the terminal event never arrived
+  // (bus queue drop). The reconcile refetch reports the truth.
+  await chat.reconcile();
+  await flush();
+  const gets = fetchMock.calls.filter((c) => c.method === "GET"
+    && c.url === "/api/chats/c1");
+  // The open refetch plus the reconcile refetch.
+  expect(gets.length).toBe(2);
+  expect(chat.state.turnRunning).toBeFalsy();
+  expect(dom.getElementById("chat-message-text").textContent).toBe("");
+  expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+});
+
+it("the reconciliation net keeps the turn UI when the server says a turn is running", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    // The reconcile refetch reports the turn still running server-side.
+    { method: "GET", url: "/api/chats/c1",
+      body: Object.assign({}, CHAT_C1, { turnRunning: true }) },
+    { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+      status: 202, body: { ok: true } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  dom.getElementById("chat-input").value = "how are you";
+  dom.getElementById("btn-send-chat").click();
+  await flush();
+  await flush();
+  // The turn is genuinely still running: the reconcile must not touch
+  // the turn UI.
+  await chat.reconcile();
+  await flush();
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(dom.getElementById("chat-message").textContent)
+    .toContain("Thinking...");
+  expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+});
+
+it("the reconciliation net does nothing when no turn is running", async () => {
+  await setup();
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const getsBefore = fetchMock.calls.filter((c) => c.method === "GET"
+    && c.url === "/api/chats/c1").length;
+  await chat.reconcile();
+  await flush();
+  // No chat is running a turn: the net must not poll the server.
+  const getsAfter = fetchMock.calls.filter((c) => c.method === "GET"
+    && c.url === "/api/chats/c1").length;
+  expect(getsAfter).toBe(getsBefore);
+  expect(chat.state.turnRunning).toBeFalsy();
+});
+
+function messageDivs() {
+  return dom.getElementById("chat-messages").children;
+}
+
+
+});
+
+run();

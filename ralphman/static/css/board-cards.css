@@ -1,0 +1,190 @@
+/* board-cards.css — Kanban columns, feature cards, nested goal rows, attention block, system status */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
+.board-view { height: 100%; min-height: 0; }
+
+.board-view .panel { height: 100%; min-height: 0; }
+
+.board-panel { padding: 0.75rem; overflow: hidden; }
+
+/* The columns sit in a horizontal grid, one auto-sized track each;
+   each column scrolls independently. Auto flow/columns (rather than a
+   fixed repeat count) so the tracks always match the rendered column
+   count and fill the row. */
+.board-columns {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(140px, 1fr);
+  gap: 0.5rem;
+  overflow-x: auto;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem;
+}
+
+.board-column h3 { margin: 0 0 0.4rem; }
+
+.board-column-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Cards: backlog and to-do cards are draggable; wip/done/failed are
+   read-only (no drag handle styling needed — the module sets draggable). */
+.board-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+/* The card's header row: the title left, the card's action buttons
+   (the Stop control, visible only while the feature's loop runs)
+   right. The shared icon-only sizing keeps the action comfortably
+   clickable; the flex row keeps it from shrinking. */
+.board-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.board-card-header .board-card-title {
+  min-width: 0;
+}
+
+.board-card-header button {
+  flex: 0 0 auto;
+}
+
+.board-card[draggable="true"] { cursor: grab; }
+
+.board-card-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-card-desc {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+/* Feature cards: the nested goal list and the summary lines. */
+.board-feature {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.board-feature-attention {
+  font-size: 0.72rem;
+  color: var(--warn);
+}
+
+.board-feature-summary,
+.board-feature-rounds {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.board-feature-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 3px;
+}
+
+/* Nested goal rows: compact, clickable, distinct per goal column. */
+.board-goal-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  border-left: 2px solid var(--border);
+  padding: 2px 4px;
+  border-radius: 0 4px 4px 0;
+  cursor: pointer;
+}
+
+.board-goal-row:hover { background: var(--hover-bg); }
+
+.board-goal-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-goal-column {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.board-goal-failed { color: var(--danger); }
+
+.board-goal-wip { border-left-color: var(--accent); }
+.board-goal-done { border-left-color: var(--ok); }
+.board-goal-failed { border-left-color: var(--danger); }
+
+.board-goal-open,
+.board-goal-move {
+  font-size: 0.68rem;
+  padding: 1px 5px;
+}
+
+/* Attention block: why the feature needs attention + Resolve. */
+.board-attention {
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  background: var(--hover-bg);
+  padding: 6px 9px;
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.board-attention-why { color: var(--warn); }
+
+.board-attention-resolve {
+  align-self: flex-start;
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+
+/* System status line (the single Start work / Stop work switch). */
+.scheduler-status {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.scheduler-status.running { color: var(--ok); }
+

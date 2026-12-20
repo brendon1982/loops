@@ -1,0 +1,61 @@
+/* chat-queue.css — the queue strip: queued message rows and the attachment indicator */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+/* The strip: rows of queued messages between the transcript and the
+   attachment tray. Hidden while the queue is empty (the hidden
+   attribute rule keeps it out of the layout) — same pattern as the
+   watch-pending banner and the attachment tray. */
+.chat-queue-strip {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--bg);
+}
+
+.chat-queue-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* One row: the (truncated) message text and a remove (x-mark icon)
+   button. */
+.chat-queue-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* The attachment indicator on a row whose queued message carries
+   images: a small clip + count chip (the transcript renders actual
+   thumbnails; the compact strip only signals that bytes are riding
+   along). */
+.chat-queue-attachments {
+  flex: 0 0 auto;
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.chat-queue-delete {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 4px;
+  line-height: 1;
+}
+
+/* The Delete Chat header button's sizing comes from the shared
+   forms.css `button.icon-only` rule; its disabled state comes from
+   the shared button:disabled rule (opacity 0.5). */

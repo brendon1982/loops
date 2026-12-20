@@ -263,8 +263,8 @@ refetches.
   authority; the payload is a trigger only.
 - **Tested:** `ralphman/tests/test_health_sse_bridge.py` (server-side:
   report → bus publish, observer ordering, failure isolation) and
-  `ralphman/tests/health-view.test.js` (client-side: attach on show,
-  refetch on event, per-key close on leave).
+  `ralphman/tests/health-view-live.test.js` (client-side: attach on
+  show, refetch on event, per-key close on leave).
 
 ### Events — publish on durable write in the store
 
@@ -287,8 +287,8 @@ refetches.
   refetches the dead-letter panel.
 - **Tested:** `ralphman/tests/test_events_sse_notify.py` (notify shape,
   board-channel skip, best-effort failure) and
-  `ralphman/tests/events-view.test.js` (per-list refetch, attach on
-  show, per-key close).
+  `ralphman/tests/events-view-live.test.js` (per-list refetch, attach
+  on show, per-key close).
 
 ### Logs/runs — publish on file-append in the exporter
 

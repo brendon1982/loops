@@ -145,11 +145,13 @@ function loadClientModules(files) {
   // (e.g. control_foot.html for the control plane's page).
   const MODULES = files || ["api.js", "dom.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
                       "tool-bubble.js", "log-renderer.js", "nav.js", "events.js",
-                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
+                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat-actions.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
+                      "board-goal-events.js", "board-goal-detail.js", "board-goal-edit.js",
                       "board-feature-dialog.js", "instance-indicator.js",
+                      "board-cards.js", "board-system.js", "board-stream.js",
                       "board.js",
                       "runs.js", "events-view.js", "health-view.js",
-                      "settings.js"];
+                      "settings-validation.js", "settings.js"];
   for (const file of MODULES) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
@@ -169,7 +171,9 @@ function loadClientModules(files) {
     "toolCallHint", "toolCallSummary", "toolCallDetail", "parseUsage", "formatUsageText", "usageTooltip",
     "buildLogEventNode", "logNoteText", "logEventLabel", "logEventBody",
     "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatAttachmentsModule", "createChatQueueModule",
-    "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createWorkspacesModule", "createSettingsModule",
+    "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createWorkspacesModule", "createSettingsModule", "validateSettings",
+    "createWorkspacesFormModule",
+    "createChatActionsModule",
     "registerView", "getViewRegistry", "createInstanceIndicatorModule"];
   const declared = new Set();
   const declRe = /^\s*(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/gm;

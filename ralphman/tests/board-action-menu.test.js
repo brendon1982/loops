@@ -5,8 +5,7 @@
 // server's declarative option maps (GET /api/chats/ask-agent/options),
 // filters them by the open card's kind + state, sends the chosen option
 // through the ask-agent endpoint, and collects free text for the
-// "ask-question" option. Booted through the full board (board-fixtures)
-// so the wiring from the dialog buttons is covered too.
+// "ask-question" option. Booted through the full board (board-fixtures).
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { FEATURES, SYSTEM_STOPPED, bootBoard, createNavStub } =

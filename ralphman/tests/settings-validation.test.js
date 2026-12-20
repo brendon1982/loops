@@ -1,0 +1,165 @@
+"use strict";
+
+// Tests for the settings view's client-side validation rules and the
+// save payloads they guard: every field rule the client mirrors from
+// the server (see tests/test_settings_parity.py), the boundary
+// accepts, and the client-side error path that must not call the API.
+//
+// Split from the former monolithic settings.test.js by surface area;
+// shared boot/fixtures live in settings-test-helpers.js. Every test
+// moved verbatim.
+
+const { describe, it, expect, afterEach, run } = require("./harness.js");
+const helpers = require("./settings-test-helpers.js");
+const { setup, afterEachHook, expectRejected, SETTINGS, SKILL_ENTRIES } = helpers;
+
+describe("Settings view: validation", () => {
+  // Per-boot handles; the local setup() wrapper captures them so the
+  // test bodies keep the exact names from the monolith.
+  let ctx, dom, el, mod, fetchMock;
+  afterEach(afterEachHook);
+
+  function setup(routes) {
+    const handles = helpers.setup(routes);
+    ctx = handles.ctx;
+    dom = handles.dom;
+    el = handles.el;
+    mod = handles.mod;
+    fetchMock = handles.fetchMock;
+  }
+
+  it("shows a client-side validation error without calling the API", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxIterations.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Max iterations");
+    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("rejects an invalid base URL", async () => {
+    await expectRejected("settingBaseUrl", "not-a-url", "Base URL");
+  });
+
+  it("rejects an empty loop prompt", async () => {
+    setup();
+    await mod.refresh();
+    el.settingLoopPrompt.value = "   ";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Loop prompt");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("rejects progress steps below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingProgressSteps.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Progress steps");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("rejects a chat duplicate stop threshold below 1", async () => {
+    setup();
+    await mod.refresh();
+    el.settingChatDuplicateStopAt.value = "0";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent).toContain("Chat duplicate stop threshold");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
+  it("rejects a max output below 500", async () => {
+    await expectRejected("settingMaxOutput", "100", "Max output");
+  });
+
+  it("rejects a max tokens below 1", async () => {
+    await expectRejected("settingMaxTokens", "0", "Max tokens");
+  });
+
+  it("rejects a context window below 1", async () => {
+    await expectRejected("settingContextWindow", "0", "Context window");
+  });
+
+  it("rejects a non-positive poll interval", async () => {
+    await expectRejected("settingPollInterval", "0", "Poll interval");
+  });
+
+  it("rejects a non-positive kill grace timeout", async () => {
+    await expectRejected("settingKillGraceTimeout", "0", "Kill grace timeout");
+  });
+
+  it("rejects a non-positive taskkill timeout", async () => {
+    await expectRejected("settingTaskkillTimeout", "0", "Taskkill timeout");
+  });
+
+  it("rejects a max write size below 1", async () => {
+    await expectRejected("settingMaxWriteSize", "0", "Max write size");
+  });
+
+  it("rejects max edit hunks below 1", async () => {
+    await expectRejected("settingMaxEditHunks", "0", "Max edit hunks");
+  });
+
+  it("rejects a board query limit below 1", async () => {
+    await expectRejected("settingBoardQueryLimit", "0", "Board query limit");
+  });
+
+  it("rejects a board search limit below 1", async () => {
+    await expectRejected("settingBoardSearchLimit", "0", "Board search limit");
+  });
+
+  it("rejects a search context lines below 0", async () => {
+    await expectRejected("settingSearchContextLines", "-1", "Search context lines");
+  });
+
+  it("rejects a search max matches below 1", async () => {
+    await expectRejected("settingSearchMaxMatches", "0", "Search max matches");
+  });
+
+  it("rejects a search line max chars below 50", async () => {
+    await expectRejected("settingSearchLineMaxChars", "49", "Search line max chars");
+  });
+
+  it("rejects a read image max size below 1", async () => {
+    await expectRejected("settingReadImageMaxSizeMB", "0",
+      "Max read image size must be at least 1 MB.");
+  });
+
+  it("rejects a progress prompt limit below 1000", async () => {
+    await expectRejected("settingProgressPromptLimit", "999", "Progress prompt limit");
+  });
+
+  it("rejects a compact at percent outside 1-100", async () => {
+    await expectRejected("settingCompactAtPercent", "101",
+      "Compact at percent must be between 1 and 100.");
+  });
+
+  it("rejects a compact summary cap below 1000", async () => {
+    await expectRejected("settingCompactSummaryMaxChars", "999",
+      "Compact summary max chars must be at least 1000.");
+  });
+
+  it("accepts a progress prompt limit of exactly 1000", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingProgressPromptLimit.value = "1000";
+    const ok = await mod.save();
+    expect(ok).toBe(true);
+  });
+
+});
+
+run();

@@ -1,0 +1,312 @@
+/* board-events.css — the board dialogs' tab content: the Events tab
+   (iteration rail + events thread), history rows, the feature
+   description card, and the Goal-tab blocks (comment box included).
+   The dialog chrome and tab row itself stay in board-dialogs.css. */
+/* The Events tab: the iteration rail sits above the events
+   thread inside a shared wrapper; the wrapper takes the flex sizing the
+   events thread used to own. */
+.board-events-wrap {
+  flex: 1;
+  /* min-height: 0 lets the wrapper shrink below its content so the
+     events thread inside scrolls instead of overflowing the dialog;
+     overflow: hidden stops any descendant (e.g. the wrapping iteration
+     rail) from inflating the wrapper past that bound. */
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The iteration rail: a slim horizontal list of "All" + one entry per
+   iteration (number, status, duration, steps), styled after the runs
+   view's iteration list selection treatment. */
+.board-iter-rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.board-iter-entry {
+  background: none;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.board-iter-entry:hover { background: #262b34; }
+.board-iter-entry.selected {
+  background: #2b3342;
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* The events thread mirrors the chat thread: scrollable, oldest at the
+   top, newest at the bottom. */
+.board-events {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* Tight base gap: the log-event family's data-group rhythm
+     (runs.css) drives the visible spacing between step groups; a
+     large flex gap here would flatten that rhythm into uniformity. */
+  gap: 2px;
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.board-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.board-history-row {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+}
+
+/* The feature dialog's description: a card-style section between the
+   tabs and the goals/history section (the same visual pattern
+   as .board-dialog-section). Bounded share of the dialog: capped so a
+   long description can never consume the whole dialog — the section
+   below keeps flex: 1 and the dialog's chrome stays fixed. The long text
+   scrolls INSIDE the card instead of growing the dialog. */
+.board-feature-description {
+  flex: 0 1 auto;
+  max-height: 35vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 4px 0 8px;
+}
+
+/* An empty description collapses completely: renderDescription()
+   empties the block AND sets `hidden`, and the shared `[hidden]`
+   rule (display: none !important) kills the card box — no stray
+   bordered card, no margin gap. The explicit rule is a belt-and-
+   suspenders guard so the collapse can never depend on rule order. */
+.board-feature-description[hidden] {
+  display: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.board-feature-description-text {
+  margin: 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-history-text {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* The goal dialog's "Goal" tab: body, progress,
+   tags, links and comments. The container is a .board-dialog-section;
+   the blocks stack inside it. */
+
+.board-goal-heading {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 6px;
+}
+
+/* The Goal tab's Title/Description containers reuse the board-row
+   .board-goal-title class (nowrap + ellipsis); inside the dialog they
+   must wrap like the other blocks instead. */
+#goal-detail-title,
+#goal-detail-description {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.board-goal-body-text,
+.board-goal-progress-text,
+.board-goal-title-text,
+.board-goal-description-text {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-goal-progress-updated {
+  margin: 2px 0 0;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.board-goal-empty {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.board-goal-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.board-goal-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--hover-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 0.75rem;
+}
+
+.board-goal-tag-remove {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 0 2px;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.board-goal-tag-input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  width: 90px;
+}
+
+/* The Add control is the shared icon-only square (forms.css); it
+   trails the input in the flex row, so it needs no extra
+   positioning. */
+.board-goal-tag-add {
+  font-size: 0.75rem;
+}
+
+.board-goal-link-row {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  cursor: pointer;
+}
+
+.board-goal-link-row:hover {
+  border-left-color: var(--accent);
+}
+
+.board-goal-link-dead {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.board-goal-link-text {
+  margin: 0;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-goal-comment {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+  margin-top: 6px;
+}
+
+.board-goal-comment-meta {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.board-goal-comment-text {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-goal-comment-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.board-goal-comment-send input:disabled {
+  cursor: default;
+}
+
+.board-goal-comment-box {
+  /* Anchor for the absolutely positioned submit button (the chat
+     composer's attach-button pattern). */
+  position: relative;
+  margin-top: 8px;
+}
+
+.board-goal-comment-box textarea {
+  width: 100%;
+  /* Vertical resize only: the floating plus button is anchored to the
+     box's right edge, and a horizontal drag would collide with it. */
+  resize: vertical;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  /* Extra right padding keeps typed text clear of the submit button. */
+  padding: 0.35rem 2.2rem 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+}
+
+/* The submit button: the shared icon-only square (forms.css),
+   vertically centered over the textarea's right edge. */
+.board-goal-comment-submit {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* Event bubbles are styled by the shared `.log-event-*` family
+   (runs.css) — one styling language across every log surface. */
+
+.board-thinking {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-style: italic;
+}
