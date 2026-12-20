@@ -71,7 +71,11 @@ def _request(url, method="GET", body=None):
         with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read()
+        # Read AND close the error response: an unclosed HTTPError keeps
+        # its socket open (ResourceWarning) and, with a body pending,
+        # can make Windows reset the connection on close.
+        with exc:
+            return exc.code, exc.read()
 
 
 class _FakeProc:
@@ -319,6 +323,17 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
                                    {} if method != "DELETE" else None)
             self.assertEqual(status, 404, "%s %s" % (method, path))
 
+    def test_404_with_request_body_is_served_cleanly(self):
+        # A POST/PUT with a body on an unrouted path must not RST the
+        # connection (WinError 10053): the handler drains the body
+        # before answering 404, so the client always gets a full
+        # response instead of an aborted read.
+        for method in ("POST", "PUT"):
+            status, parsed = self._json("/api/not-a-route",
+                                        method, {"payload": "x" * 256})
+            self.assertEqual(status, 404, method)
+            self.assertEqual(parsed, {"error": "Not found"})
+
     def test_no_board_or_chat_database_is_ever_created(self):
         # Exercise the registry surface, then prove the control plane
         # never opened a board or chat database in its data dir.
@@ -402,8 +417,8 @@ class WorkspaceServerRetiresRegistryRoutesTest(PathsTemplateMixin,
         ]
         for method, path in probes:
             with self.subTest(method=method, path=path):
-                status, _raw = _request(self.base + path, method,
-                                        {} if method == "POST" else None)
+                body = {} if method in ("POST", "PUT") else None
+                status, _raw = _request(self.base + path, method, body)
                 self.assertEqual(status, 404,
                                  "%s %s" % (method, path))
 

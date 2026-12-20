@@ -173,6 +173,21 @@ class RalphManHandler(BaseHTTPRequestHandler):
             raise ValueError("Request body too large.")
         return self.rfile.read(length)
 
+    def _discard_request_body(self):
+        """Drain any pending request body on a path that ignores it.
+
+        Closing a connection with unread request data pending makes
+        Windows reset the socket (WinError 10053), which can destroy the
+        error response the client is waiting for. Every 404 path on a
+        verb that may carry a body must drain it first.
+        """
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length > 0:
+            self.rfile.read(length)
+
     # -- static files ------------------------------------------------------
 
     def do_GET(self):
@@ -299,6 +314,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/chats" \
                 or parsed.path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_post(self, parsed.path, parsed)
+        self._discard_request_body()
         return self._send_error_json("Not found", 404)
 
     def do_PUT(self):
@@ -307,6 +323,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return board_api.handle_feature_put(self, parsed.path, parsed)
         if parsed.path.startswith("/api/board/cards/"):
             return board_api.handle_board_put(self, parsed.path, parsed)
+        self._discard_request_body()
         return self._send_error_json("Not found", 404)
 
     def do_DELETE(self):
@@ -329,4 +346,5 @@ class RalphManHandler(BaseHTTPRequestHandler):
             return board_api.handle_board_delete(self, parsed.path, parsed)
         if parsed.path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_delete(self, parsed.path, parsed)
+        self._discard_request_body()
         return self._send_error_json("Not found", 404)
