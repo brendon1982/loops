@@ -60,6 +60,14 @@ function createWorkspacesModule(deps) {
     cancel: byId("btn-workspace-cancel"),
     message: byId("workspaces-message"),
     formMessage: byId("workspace-form-message"),
+    addModeSwitch: byId("workspace-add-mode-switch"),
+    modeQuick: byId("btn-add-mode-quick"),
+    modeFull: byId("btn-add-mode-full"),
+    fullControls: byId("workspace-full-controls"),
+    identityFull: byId("workspace-identity-full"),
+    directoryLabel: byId("workspace-directory-label"),
+    advanced: byId("workspace-advanced"),
+    advancedResolved: byId("workspace-advanced-resolved"),
   };
 
   // The navigation seam: window.location is not always available (the
@@ -84,6 +92,9 @@ function createWorkspacesModule(deps) {
     // null while the form is closed, the entry's values in edit mode,
     // blank fields in add mode.
     formSnapshot: null,
+    // The add form's mode ("quick" | "full"), reset to "quick" on
+    // every fresh add (workspaces-form.js owns the logic).
+    addMode: "quick",
   };
 
   // The visible message span: the form screen carries its own header
@@ -335,13 +346,14 @@ function createWorkspacesModule(deps) {
   // state object (state.form / state.formSnapshot stay in state) and
   // the shell functions the form drives.
   const form = createWorkspacesFormModule({
-    el, state, api, confirm: confirmFn,
+    el, state, api, confirm: confirmFn, buildField,
     callbacks: { setMessage, refresh },
   });
   const { suggestDataDir, suggestPort, applyAddSuggestions, formIsDirty,
           updateModifiedMarks, cancelForm, onFormKeydown, openAddForm,
           openEditForm, closeForm, validateForm, collectForm,
-          submitForm } = form;
+          submitForm, isQuickAdd, setAddMode,
+          updateAddModeVisibility } = form;
 
   // -- wiring --------------------------------------------------------------------
 
@@ -376,10 +388,18 @@ function createWorkspacesModule(deps) {
     }
     // Add-mode suggestions fire on both "change" (edit then leave the
     // field) and "blur" (tab out); the pass only fills empty fields.
+    // (Quick-add mode skips the pass entirely — workspaces-form.js.)
     el.workspaceDirectory.addEventListener("change",
       applyAddSuggestions);
     el.workspaceDirectory.addEventListener("blur",
       applyAddSuggestions);
+    // The add-mode switch (add mode only): Quick add vs Full control.
+    if (el.modeQuick) {
+      el.modeQuick.addEventListener("click", () => { setAddMode("quick"); });
+    }
+    if (el.modeFull) {
+      el.modeFull.addEventListener("click", () => { setAddMode("full"); });
+    }
   }
 
   // Navigation helpers (exposed for tests): the URL builder and the
@@ -391,7 +411,8 @@ function createWorkspacesModule(deps) {
   return { refresh, wire, openAddForm, openEditForm, closeForm,
            cancelForm, start, stop, remove, submitForm, state, el,
            workspaceServerUrl, openWorkspace,
-           suggestDataDir, suggestPort };
+           suggestDataDir, suggestPort, isQuickAdd, setAddMode,
+           updateAddModeVisibility };
 }
 
 // Registration (registry.js): the switcher loads the registry when

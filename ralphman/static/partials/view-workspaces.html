@@ -39,23 +39,32 @@
         <!-- Edit mode only: the supervision-impact reminder the module
              unhides and fills with the workspace's name (workspaces.js). -->
         <p id="workspace-form-context" class="workspace-form-context" hidden></p>
+        <!-- Add mode only: the mode switch between Quick add (name +
+             workspace folder; the server derives the data dir and
+             port) and Full control (every field). Hidden in edit
+             mode (workspaces-form.js). -->
+        <div id="workspace-add-mode-switch" class="btn-cluster workspace-add-mode" hidden>
+          <button id="btn-add-mode-quick" type="button"
+                  aria-pressed="true">Quick add</button>
+          <button id="btn-add-mode-full" type="button"
+                  aria-pressed="false">Full control</button>
+        </div>
         <section class="settings-section">
           <h3>Identity</h3>
           <label for="workspace-name">Name</label>
           <input id="workspace-name" type="text" autocomplete="off">
           <small class="hint">A friendly label for this workspace — shown on the Workspaces screen.</small>
           <small class="hint-example">e.g. Research Bot</small>
-          <label for="workspace-directory">Workspace directory</label>
+          <label id="workspace-directory-label" for="workspace-directory">Workspace directory</label>
           <input id="workspace-directory" type="text" autocomplete="off">
           <small class="hint">The source-code directory the workspace server runs against.</small>
           <small class="hint-example">e.g. C:\systems\research</small>
         </section>
-        <section class="settings-section">
-          <h3>Storage</h3>
-          <label for="workspace-data-dir">Data directory</label>
-          <input id="workspace-data-dir" type="text" autocomplete="off">
-          <small class="hint">Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory.</small>
-          <small class="hint-example">e.g. C:\systems\research-data</small>
+        <!-- Full-control container: the storage/server sections, plus
+             their labels under the shared identity section. Hidden in
+             quick-add mode (workspaces-form.js toggles the container
+             and the identity section's full-control-only labels). -->
+        <section class="settings-section" id="workspace-identity-full" hidden>
           <label for="workspace-worktree-root">Worktree root (optional)</label>
           <input id="workspace-worktree-root" type="text" autocomplete="off">
           <small class="hint">Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees.</small>
@@ -64,6 +73,14 @@
           <input id="workspace-dist-dir" type="text" autocomplete="off">
           <small class="hint">A re-distributed build to launch from instead of the source directory.</small>
           <small class="hint-example">e.g. C:\systems\research-dist</small>
+        </section>
+        <div id="workspace-full-controls" hidden>
+        <section class="settings-section">
+          <h3>Storage</h3>
+          <label for="workspace-data-dir">Data directory</label>
+          <input id="workspace-data-dir" type="text" autocomplete="off">
+          <small class="hint">Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory.</small>
+          <small class="hint-example">e.g. C:\systems\research-data</small>
         </section>
         <section class="settings-section">
           <h3>Server</h3>
@@ -76,6 +93,14 @@
           <small class="hint">Exact command used to start the workspace server. Empty uses the built-in default.</small>
           <small class="hint-example">e.g. python server.py --data-dir C:\systems\research-data</small>
         </section>
+        </div>
+        <!-- Quick add only: after a successful create, the server-resolved
+             data directory and port land here inside a collapsed
+             Advanced disclosure (workspaces-form.js renders it). -->
+        <details id="workspace-advanced" class="workspace-advanced" hidden>
+          <summary>Advanced</summary>
+          <div id="workspace-advanced-resolved" class="workspace-advanced-resolved"></div>
+        </details>
         <div class="btn-cluster workspace-form-actions">
           <button id="btn-workspace-save" type="submit">Add</button>
           <!-- Cancel discards the form's edits, so it carries the
