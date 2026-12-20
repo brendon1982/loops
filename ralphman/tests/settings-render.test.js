@@ -1,184 +1,51 @@
 "use strict";
 
-const { describe, it, expect, buildDom, installFetch, run, flush, afterEach } = require("./harness.js");
-const { loadClientModules, assembleIndexHtml } = require("./load.js");
-const fs = require("fs");
-const path = require("path");
+// Tests for the settings view rendering and behavior: the form's
+// structural pins (labelled sections in order, field-in-section
+// membership, per-field hints), form population from GET /api/settings,
+// save-payload assembly, the skills section, load/save/reset message
+// lines, modified markers, and the load/refresh contracts.
+//
+// Split from the former monolithic settings.test.js by surface area;
+// shared boot/fixtures live in settings-test-helpers.js. Every test
+// moved verbatim.
 
-const INDEX_HTML = assembleIndexHtml();
+const { describe, it, expect, afterEach, flush, run } = require("./harness.js");
+const helpers = require("./settings-test-helpers.js");
+const { setup, afterEachHook, SETTINGS, SKILL_ENTRIES } = helpers;
 
-const SETTINGS = {
-  model: "gpt-test",
-  provider: "openai-compatible",
-  baseUrl: "http://127.0.0.1:8080/v1",
-  maxIterations: 100,
-  maxSteps: 250,
-  progressSteps: 5,
-  progressPromptLimit: 20000,
-  promptFiles: ["AGENTS.md"],
-  promptFileLimit: 8000,
-  projectGuidanceHint: "The following files contain project conventions. Follow them when writing or editing code.",
-  commandTimeout: 120,
-  maxOutput: 102400,
-  maxTokens: 16384,
-  contextWindow: 128000,
-  compactAtPercent: 80,
-  compactSummaryMaxChars: 8000,
-  pollInterval: 0.25,
-  killGraceTimeout: 5,
-  taskkillTimeout: 10,
-  maxWriteSize: 1000000,
-  maxEditHunks: 50,
-  readImageMaxSizeMB: 10,
-  boardQueryLimit: 100,
-  boardSearchLimit: 20,
-  searchSkipDirs: [".git", "__pycache__", "node_modules", ".ralph"],
-  searchContextLines: 5,
-  searchMaxMatches: 20,
-  searchLineMaxChars: 500,
-  codeToolsEnabled: true,
-  codeToolsMaxFileSize: 1000000,
-  codeOutlineMaxEntries: 50,
-  codeSearchDefMaxResults: 20,
-  codeSearchDefMaxBytes: 102400,
-  codeSearchNodeMaxResults: 20,
-  codeToolsDryRunDefault: false,
-  codeEditNodeMaxReplacements: 50,
-  interval: 1,
-  verbose: true,
-  duplicateDetectionEnabled: true,
-  chatDuplicateDetectionEnabled: true,
-  chatSystemPrompt: "You are a helpful assistant.",
-  chatDuplicateStopAt: 8,
-  chatImageMaxSizeMB: 10,
-  loopPrompt: "You are Ralph, an autonomous coding agent.",
-};
-
-// The default /api/skills listing used by the test routes: one enabled
-// workspace skill and one disabled built-in.
-const SKILL_ENTRIES = [
-  { name: "deploy-checklist", description: "Steps before a deploy.",
-    origin: "workspace", enabled: true },
-  { name: "goal-drafting", description: "How to draft a goal.",
-    origin: "built-in", enabled: false },
-];
-
-describe("Settings view", () => {
+describe("Settings view: rendering", () => {
+  // Per-boot handles; the local setup() wrapper captures them so the
+  // test bodies keep the exact names from the monolith.
   let ctx, dom, el, mod, fetchMock;
+  afterEach(afterEachHook);
 
   function setup(routes) {
-    dom = buildDom(INDEX_HTML);
-    ctx = loadClientModules();
-    ctx.document = dom;
-    el = {
-      settingsForm: dom.getElementById("settings-form"),
-      settingModel: dom.getElementById("setting-model"),
-      settingBaseUrl: dom.getElementById("setting-base-url"),
-      settingMaxIterations: dom.getElementById("setting-max-iterations"),
-      settingMaxSteps: dom.getElementById("setting-max-steps"),
-      settingProgressSteps: dom.getElementById("setting-progress-steps"),
-      settingProgressPromptLimit: dom.getElementById("setting-progress-prompt-limit"),
-      settingPromptFiles: dom.getElementById("setting-prompt-files"),
-      settingPromptFileLimit: dom.getElementById("setting-prompt-file-limit"),
-      settingProjectGuidanceHint: dom.getElementById("setting-project-guidance-hint"),
-      settingCommandTimeout: dom.getElementById("setting-command-timeout"),
-      settingMaxOutput: dom.getElementById("setting-max-output"),
-      settingMaxTokens: dom.getElementById("setting-max-tokens"),
-      settingContextWindow: dom.getElementById("setting-context-window"),
-      settingCompactAtPercent: dom.getElementById("setting-compact-at-percent"),
-      settingCompactSummaryMaxChars: dom.getElementById("setting-compact-summary-max-chars"),
-      settingPollInterval: dom.getElementById("setting-poll-interval"),
-      settingKillGraceTimeout: dom.getElementById("setting-kill-grace-timeout"),
-      settingTaskkillTimeout: dom.getElementById("setting-taskkill-timeout"),
-      settingMaxWriteSize: dom.getElementById("setting-max-write-size"),
-      settingMaxEditHunks: dom.getElementById("setting-max-edit-hunks"),
-      settingReadImageMaxSizeMB: dom.getElementById("setting-read-image-max-size-mb"),
-      settingBoardQueryLimit: dom.getElementById("setting-board-query-limit"),
-      settingBoardSearchLimit: dom.getElementById("setting-board-search-limit"),
-      settingSearchSkipDirs: dom.getElementById("setting-search-skip-dirs"),
-      settingSearchContextLines: dom.getElementById("setting-search-context-lines"),
-      settingSearchMaxMatches: dom.getElementById("setting-search-max-matches"),
-      settingSearchLineMaxChars: dom.getElementById("setting-search-line-max-chars"),
-      settingCodeToolsEnabled: dom.getElementById("setting-code-tools-enabled"),
-      settingCodeToolsMaxFileSize: dom.getElementById("setting-code-tools-max-file-size"),
-      settingCodeOutlineMaxEntries: dom.getElementById("setting-code-outline-max-entries"),
-      settingCodeSearchDefMaxResults: dom.getElementById("setting-code-search-def-max-results"),
-      settingCodeSearchDefMaxBytes: dom.getElementById("setting-code-search-def-max-bytes"),
-      settingCodeSearchNodeMaxResults: dom.getElementById("setting-code-search-node-max-results"),
-      settingCodeToolsDryRunDefault: dom.getElementById("setting-code-tools-dry-run-default"),
-      settingCodeEditNodeMaxReplacements: dom.getElementById("setting-code-edit-node-max-replacements"),
-      settingInterval: dom.getElementById("setting-interval"),
-      settingVerbose: dom.getElementById("setting-verbose"),
-      settingDuplicateDetectionEnabled:
-        dom.getElementById("setting-duplicate-detection-enabled"),
-      settingChatDuplicateDetectionEnabled:
-        dom.getElementById("setting-chat-duplicate-detection-enabled"),
-      settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
-      settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
-      settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
-      settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
-      settingSkills: dom.getElementById("setting-skills"),
-      settingsMessage: dom.getElementById("settings-message"),
-      btnSaveSettings: dom.getElementById("btn-save-settings"),
-      btnResetSettings: dom.getElementById("btn-reset-settings"),
-    };
-    fetchMock = installFetch(routes || [
-      { method: "GET", url: "/api/settings",
-        body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "GET", url: "/api/skills", body: { skills: SKILL_ENTRIES } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({
-          ok: true,
-          settings: JSON.parse((options && options.body) || "{}"),
-        }) },
-    ]);
-    // The fake fetch only receives (url, options); capture the request
-    // body via a wrapper so tests can inspect what was sent.
-    const inner = globalThis.fetch;
-    globalThis.fetch = async (url, options) => {
-      if (options && options.body) {
-        fetchMock.lastBody = JSON.parse(options.body);
-      }
-      return inner(url, options);
-    };
-    mod = ctx.createSettingsModule({ api: ctx.api, el, document: dom });
-    mod.wire();
+    const handles = helpers.setup(routes);
+    ctx = handles.ctx;
+    dom = handles.dom;
+    el = handles.el;
+    mod = handles.mod;
+    fetchMock = handles.fetchMock;
   }
 
-  afterEach(() => { if (fetchMock) fetchMock.restore(); });
-
-  // Shared scaffolding for the "rejects <field>" validation tests: set a
-  // bad value on a settings field, save, and expect a client-side error.
-  async function expectRejected(settingEl, badValue, expectedMessage,
-                                { noPost = false } = {}) {
-    setup();
-    await mod.refresh();
-    el[settingEl].value = badValue;
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain(expectedMessage);
-    if (noPost) {
-      const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-      expect(saveCall).toBeFalsy();
-    }
-  }
+    const SECTION_HEADINGS = [
+      "Model & API",
+      "Loop budget",
+      "Loop progress record",
+      "Loop prompt",
+      "Prompt injection",
+      "Tool limits",
+      "Search",
+      "Code tools",
+      "Skills",
+      "Command tool execution",
+      "Chat",
+    ];
+  
+  
 
   // -- section grouping --------------------------------------------------
-
-  const SECTION_HEADINGS = [
-    "Model & API",
-    "Loop budget",
-    "Loop progress record",
-    "Loop prompt",
-    "Prompt injection",
-    "Tool limits",
-    "Search",
-    "Code tools",
-    "Skills",
-    "Command tool execution",
-    "Chat",
-  ];
-
   it("renders the form as labelled sections in order", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
@@ -291,6 +158,8 @@ describe("Settings view", () => {
     expect(button.textContent.trim()).toBe("Settings");
   });
 
+
+  // -- form population / save payload ---------------------------------
   it("populates the form fields from GET /api/settings", async () => {
     setup();
     await mod.refresh();
@@ -389,6 +258,8 @@ describe("Settings view", () => {
 
   // -- skills section -------------------------------------------------
 
+
+  // -- skills section -------------------------------------------------
   it("renders a row per skill from GET /api/skills", async () => {
     setup();
     await mod.refresh();
@@ -463,17 +334,8 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.skills["renamed-away"]).toBe(false);
   });
 
-  it("rejects an empty loop prompt", async () => {
-    setup();
-    await mod.refresh();
-    el.settingLoopPrompt.value = "   ";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Loop prompt");
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
-  });
 
+  // -- save button / reset ---------------------------------------------
   it("sends chatSystemPrompt in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -516,33 +378,6 @@ describe("Settings view", () => {
     expect(el.settingsMessage.textContent).toContain("Settings saved");
   });
 
-  it("shows a client-side validation error without calling the API", async () => {
-    setup();
-    await mod.refresh();
-    el.settingMaxIterations.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Max iterations");
-    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
-  });
-
-  it("rejects an invalid base URL", async () => {
-    await expectRejected("settingBaseUrl", "not-a-url", "Base URL");
-  });
-
-  it("rejects progress steps below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingProgressSteps.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Progress steps");
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
-  });
-
   it("sends progressSteps in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -554,17 +389,6 @@ describe("Settings view", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.progressSteps).toBe(8);
-  });
-
-  it("rejects a chat duplicate stop threshold below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingChatDuplicateStopAt.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Chat duplicate stop threshold");
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
   });
 
   it("sends chatDuplicateStopAt in the save payload", async () => {
@@ -606,58 +430,6 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.chatImageMaxSizeMB).toBe(20);
   });
 
-  it("rejects a max output below 500", async () => {
-    await expectRejected("settingMaxOutput", "100", "Max output");
-  });
-
-  it("rejects a max tokens below 1", async () => {
-    await expectRejected("settingMaxTokens", "0", "Max tokens");
-  });
-
-  it("rejects a context window below 1", async () => {
-    await expectRejected("settingContextWindow", "0", "Context window");
-  });
-
-  it("rejects a non-positive poll interval", async () => {
-    await expectRejected("settingPollInterval", "0", "Poll interval");
-  });
-
-  it("rejects a non-positive kill grace timeout", async () => {
-    await expectRejected("settingKillGraceTimeout", "0", "Kill grace timeout");
-  });
-
-  it("rejects a non-positive taskkill timeout", async () => {
-    await expectRejected("settingTaskkillTimeout", "0", "Taskkill timeout");
-  });
-
-  it("rejects a max write size below 1", async () => {
-    await expectRejected("settingMaxWriteSize", "0", "Max write size");
-  });
-
-  it("rejects max edit hunks below 1", async () => {
-    await expectRejected("settingMaxEditHunks", "0", "Max edit hunks");
-  });
-
-  it("rejects a board query limit below 1", async () => {
-    await expectRejected("settingBoardQueryLimit", "0", "Board query limit");
-  });
-
-  it("rejects a board search limit below 1", async () => {
-    await expectRejected("settingBoardSearchLimit", "0", "Board search limit");
-  });
-
-  it("rejects a search context lines below 0", async () => {
-    await expectRejected("settingSearchContextLines", "-1", "Search context lines");
-  });
-
-  it("rejects a search max matches below 1", async () => {
-    await expectRejected("settingSearchMaxMatches", "0", "Search max matches");
-  });
-
-  it("rejects a search line max chars below 50", async () => {
-    await expectRejected("settingSearchLineMaxChars", "49", "Search line max chars");
-  });
-
   it("accepts an empty search skip dirs list", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -690,25 +462,6 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.searchLineMaxChars).toBe(120);
   });
 
-  it("rejects a read image max size below 1", async () => {
-    await expectRejected("settingReadImageMaxSizeMB", "0",
-      "Max read image size must be at least 1 MB.");
-  });
-
-  it("rejects a progress prompt limit below 1000", async () => {
-    await expectRejected("settingProgressPromptLimit", "999", "Progress prompt limit");
-  });
-
-  it("rejects a compact at percent outside 1-100", async () => {
-    await expectRejected("settingCompactAtPercent", "101",
-      "Compact at percent must be between 1 and 100.");
-  });
-
-  it("rejects a compact summary cap below 1000", async () => {
-    await expectRejected("settingCompactSummaryMaxChars", "999",
-      "Compact summary max chars must be at least 1000.");
-  });
-
   it("sends compactSummaryMaxChars in the save payload", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -721,18 +474,6 @@ describe("Settings view", () => {
     const ok = await mod.save();
     expect(ok).toBe(true);
     expect(fetchMock.lastBody.compactSummaryMaxChars).toBe(12000);
-  });
-
-  it("accepts a progress prompt limit of exactly 1000", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
-    ]);
-    await mod.refresh();
-    el.settingProgressPromptLimit.value = "1000";
-    const ok = await mod.save();
-    expect(ok).toBe(true);
   });
 
   it("sends the new tool settings in the save payload", async () => {
@@ -770,6 +511,8 @@ describe("Settings view", () => {
     expect(fetchMock.lastBody.progressPromptLimit).toBe(30000);
   });
 
+
+  // -- load errors / refresh behavior ----------------------------------
   it("reports server-side errors in the message line", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
@@ -792,8 +535,8 @@ describe("Settings view", () => {
     expect(el.settingsMessage.textContent).toContain("Defaults loaded");
   });
 
-  // -- modified markers --------------------------------------------------
 
+  // -- modified markers --------------------------------------------------
   it("marks no field when every value equals the default", async () => {
     setup();
     await mod.refresh();
