@@ -314,7 +314,7 @@ function createWorkspacesModule(deps) {
 
   async function stop(entry) {
     const ok = await confirmFn("Stop " + entry.name +
-      "?\nIts server process will shut down.");
+      "?\nIts server process will shut down.", { confirmLabel: "Stop" });
     if (!ok) return;
     try {
       await api.stopWorkspace(entry.id);
@@ -327,7 +327,8 @@ function createWorkspacesModule(deps) {
 
   async function remove(entry) {
     const ok = await confirmFn("Forget this workspace?\n\"" + entry.name +
-      "\" will be removed from the registry. Its data is NOT deleted.");
+      "\" will be removed from the registry. Its data is NOT deleted.",
+      { confirmLabel: "Forget" });
     if (!ok) return;
     try {
       await api.deleteWorkspace(entry.id);

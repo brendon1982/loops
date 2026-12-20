@@ -274,6 +274,9 @@ it("stop confirms before acting and posts to the stop endpoint", async () => {
   await flush(); await flush(); await flush();
   expect(confirm.calls).toHaveLength(1);
   expect(confirm.calls[0]).toContain("alpha");
+  // The confirm button is labelled for the action, not the dialog's
+  // destructive default.
+  expect(confirm.options.confirmLabel).toBe("Stop");
   const stops = fetchMock.calls.filter((c) => c.url.endsWith("/w1/stop"));
   expect(stops).toHaveLength(1);
   const badge = rows().find((li) => li.dataset.id === "w1")
@@ -292,6 +295,7 @@ it("stop cancels without posting when the confirmation is declined", async () =>
   stopBtn.click();
   await flush(); await flush();
   expect(confirm.calls).toHaveLength(1);
+  expect(confirm.options.confirmLabel).toBe("Stop");
   expect(fetchMock.calls.filter((c) => c.url.endsWith("/w1/stop")))
     .toHaveLength(0);
 });

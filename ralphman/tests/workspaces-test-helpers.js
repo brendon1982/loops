@@ -181,11 +181,15 @@ function formView() {
 }
 
 function confirmStub(answer) {
-  const calls = [];
-  return {
-    calls,
-    fn: (text) => { calls.push(text); return Promise.resolve(answer); },
+  const stub = {
+    calls: [],
+    // The options object of the most recent ask() (null until one is
+    // asked), so a test can assert the confirm button label too.
+    options: null,
+    fn: (text, options) => { stub.calls.push(text); stub.options = options;
+      return Promise.resolve(answer); },
   };
+  return stub;
 }
 
 // Restore the real fetch after every test, matching the original
