@@ -94,6 +94,12 @@ condition fires, the dispatcher appends the result against that same
 call and starts a new turn; respond to the notification then. Never
 poll a watched condition — the watch is the mechanism.
 
+A `complete` watch on a feature only fires once ALL of its goals are
+done (the coordinator's rollup auto-completes the feature). A feature
+with goals still in backlog can never complete — the scheduler only
+runs todo cards — so a 'complete' watch against it is a watch that
+can never fire. Promote the goals first.
+
 ## Goal-brief quality
 
 When you create or refine goals for work the scheduler should pick

@@ -59,14 +59,17 @@ TOOL_SPEC_WATCH = {
     "function": {
         "name": "goal_watch",
         "description": (
-            "Register a watch on one goal and return immediately; you "
-            "will be notified when the goal's condition is met. "
-            "'until' selects the condition: 'done', 'failed', or 'any' "
-            "(default; the goal leaves 'wip', i.e. reaches done or "
-            "failed). The notification arrives later as an injected "
-            "result — the watch survives restarts and never blocks. "
-            "If the goal is deleted before the condition is met, the "
-            "watch expires silently."
+            "Register a watch on one goal; you will be notified when "
+            "the goal's condition is met. 'until' selects the "
+            "condition: 'done', 'failed', or 'any' (default; the goal "
+            "leaves 'wip', i.e. reaches done or failed). This call "
+            "pauses the turn: the watch registers and the conversation "
+            "waits — when the condition fires, the dispatcher appends "
+            "the result against this call and the conversation "
+            "continues, and you respond then. Never poll a watched "
+            "condition; the watch is the mechanism. The watch survives "
+            "restarts and never blocks. If the goal is deleted before "
+            "the condition is met, the watch expires silently."
         ),
         "parameters": {
             "type": "object",

@@ -105,45 +105,51 @@ class BuildChatMessagesBoardNoteTest(unittest.TestCase):
 
 
 class NoteContentTest(unittest.TestCase):
-    """The note carries mechanics only; playbooks live in the skill.
+    """The note carries purpose and the skill gate; everything else
+    lives at its natural point of contact.
 
-    The note was trimmed to the mechanics that prevent wrong actions
-    (column ownership, watch parking, lifecycle facts) with a closing
-    pointer at the skills. The authoring playbooks moved to the
-    working-with-the-board skill; these assertions pin both halves of
-    the split so neither side drifts back.
+    The note was rewritten as a clean statement of the board's purpose
+    (Ralph loops triggered through the board, features grouping them,
+    the scheduler executing todo cards, the model as author/supervisor)
+    plus a strict requirement to load both board skills before any
+    board action. Board mechanics live in the working-with-the-board
+    skill, goal-card writing in goal-drafting, watch pause semantics
+    and the feature-completion trap in the watch tools' descriptions.
+    These assertions pin the split so neither side drifts back.
     """
 
-    def test_note_states_the_feature_level_link_mechanics(self):
-        # Feature-level depends_on gates the whole dependent feature
-        # and the linked group shares one branch; both facts are
-        # mechanics the model cannot infer from the tool specs.
+    def test_note_states_the_purpose(self):
+        # The board exists to run big/long-running work through Ralph
+        # loops triggered by goal cards, grouped into features,
+        # executed by the scheduler; the model decomposes and
+        # supervises rather than executes.
         note = chat_engine.BOARD_GUIDANCE_NOTE
-        self.assertIn("predecessor FEATURE completes", note)
-        self.assertIn("shared branch", note)
-        # The old card-only framing must not return.
-        self.assertNotIn("links exist only between goals", note)
+        self.assertIn("Ralph loop", note)
+        self.assertIn("grouped into features", note)
+        self.assertIn("scheduler", note)
+        self.assertIn("todo cards", note)
+        self.assertIn("you never execute board work yourself", note)
 
-    def test_note_keeps_the_mechanics_keywords(self):
+    def test_note_requires_both_skills_before_any_board_action(self):
+        # The gate covers every board action, not just card creation,
+        # and names both skills so the model knows what to load.
         note = chat_engine.BOARD_GUIDANCE_NOTE
-        for keyword in ("columns", "goal_stop", "scheduler",
-                        "parks the turn", "depends_on"):
-            self.assertIn(keyword, note)
-
-    def test_note_points_at_the_skill_for_playbooks(self):
-        note = chat_engine.BOARD_GUIDANCE_NOTE
+        self.assertIn("Strict requirement", note)
+        self.assertIn("goal-drafting", note)
         self.assertIn("working-with-the-board", note)
         self.assertIn("read_skill", note)
 
-    def test_note_no_longer_carries_the_playbooks(self):
-        # Playbook fragments that moved to the skill; each must be
-        # absent from the note.
+    def test_note_no_longer_carries_the_mechanics(self):
+        # Mechanics moved to the skill (board mechanics, watch
+        # parking, link/branch facts) and the watch tools'
+        # descriptions (pause semantics, completion trap); each
+        # fragment must be absent from the note.
         note = chat_engine.BOARD_GUIDANCE_NOTE
-        for fragment in ("When composing a feature",
-                         "write the goal body as a complete brief",
-                         "reconcile", "feature/<feature-id>",
-                         "board_query"):
+        for fragment in ("goal_stop", "parks the turn",
+                         "predecessor FEATURE completes",
+                         "shared branch", "Never poll"):
             self.assertNotIn(fragment, note)
+
 
 
 class ChatTurnBoardNoteTest(ChatEngineTestCase):
