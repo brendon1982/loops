@@ -18,9 +18,9 @@
 //   confirmFn  — the in-app confirmation dialogue (workspaces.js's deps).
 //   buildField — the shell's labelled key/value field builder, used to
 //                render the quick-add create's resolved values into
-//                the Advanced disclosure.
+//                the resolved-values block.
 // After a quick-add create the form stays open in a "created" state:
-// the disclosure shows the server-resolved values and a Done button
+// the block shows the server-resolved values and a Done button
 // returns to the list.
 //   callbacks  — the shell functions the form drives: setMessage (the
 //                active message span) and refresh (the registry refetch
@@ -30,8 +30,8 @@ function createWorkspacesFormModule(deps) {
   const { el, state, api, confirm: confirmFn, buildField, callbacks } = deps;
 
   // True while the form shows a completed quick-add create (the
-  // "created" state): the disclosure holds the resolved values, the
-  // fields are inert, and the only exits (Done/Escape) skip the
+  // "created" state): the resolved-values block holds the values,
+  // the fields are inert, and the only exits (Done/Escape) skip the
   // unsaved-changes confirmation.
   let formCreated = false;
 
@@ -99,10 +99,11 @@ function createWorkspacesFormModule(deps) {
     updateAddModeVisibility();
   }
 
-  // Apply state.addMode to the DOM: the mode switch is add-mode only,
-  // the full-control containers toggle on mode, and the quick add's
-  // resolved-values disclosure resets (collapsed, empty, hidden until
-  // a create lands).
+  // Apply state.addMode to the DOM: the mode switch is add-mode only
+  // and the advanced containers toggle on mode. The resolved-values
+  // block resets on every mode change: its content only ever describes
+  // a completed create, which is always behind us once a mode switch
+  // happens (the create's Done/exit closes the form).
   function updateAddModeVisibility() {
     const isAdd = state.form === NEW_FORM;
     const quick = isQuickAdd();
@@ -119,22 +120,13 @@ function createWorkspacesFormModule(deps) {
     }
     if (el.fullControls) el.fullControls.hidden = quick;
     if (el.identityFull) el.identityFull.hidden = quick;
-    if (el.directoryLabel) {
-      el.directoryLabel.textContent = quick
-        ? "Workspace folder" : "Workspace directory";
-    }
-    // The disclosure resets on every mode change: its content only
-    // ever describes a completed create, which is always behind us
-    // once a mode switch happens (the create's Done/exit closes the
-    // form).
-    if (el.advanced) el.advanced.hidden = !quick;
-    clearAdvanced();
+    clearResolved();
   }
 
-  // Clear the disclosure's content and collapse it.
-  function clearAdvanced() {
-    if (el.advancedResolved) el.advancedResolved.textContent = "";
-    if (el.advanced) el.advanced.open = false;
+  // Clear the resolved-values block and hide it.
+  function clearResolved() {
+    if (el.resolved) el.resolved.textContent = "";
+    if (el.resolved) el.resolved.hidden = true;
   }
 
   // Leave the "created" state and return the form elements to a fresh
@@ -151,18 +143,18 @@ function createWorkspacesFormModule(deps) {
   }
 
   // Render the create response's server-resolved values (data dir,
-  // port) into the Advanced disclosure, EXPANDED: the form stays open
-  // in its "created" state so the user reads the values before
-  // leaving the screen (Done returns to the list).
+  // port) as labelled field rows. The block shows directly in the
+  // "created" state — no disclosure wrapper: the values are the
+  // result of the create, readable without any click.
   function renderResolved(entry) {
-    if (!el.advancedResolved) return;
-    el.advancedResolved.textContent = "";
-    el.advancedResolved.appendChild(
+    if (!el.resolved) return;
+    el.resolved.textContent = "";
+    el.resolved.appendChild(
       buildField("Data directory",
         (entry && entry.data_dir) || ""));
-    el.advancedResolved.appendChild(
+    el.resolved.appendChild(
       buildField("Port", String((entry && entry.port) || "")));
-    if (el.advanced) el.advanced.open = true;
+    el.resolved.hidden = false;
   }
 
   // The add form's suggestion pass: once the workspace directory has a
@@ -369,7 +361,7 @@ function createWorkspacesFormModule(deps) {
   function collectForm() {
     // Quick add posts ONLY name + workspace_directory: the server
     // derives the data dir and port (the create response carries the
-    // resolved values for the Advanced disclosure).
+    // resolved values for the resolved-values block).
     if (isQuickAdd()) {
       return {
         name: el.name.value.trim(),
@@ -416,7 +408,7 @@ function createWorkspacesFormModule(deps) {
     }
     const payload = collectForm();
     // Capture the quick-add mode BEFORE the request: the created-state
-    // and its resolved-values disclosure depend on it.
+    // and its resolved-values block depend on it.
     const quick = isQuickAdd();
     let created = null;
     try {
@@ -436,7 +428,7 @@ function createWorkspacesFormModule(deps) {
     if (quick) {
       // The quick-add create keeps the user on the form screen in a
       // "created" state: the resolved data dir and port render into
-      // the expanded disclosure so they are actually readable, and
+      // the resolved-values block so they are actually readable, and
       // Done returns to the list.
       enterCreatedState(created);
     } else {
@@ -451,8 +443,7 @@ function createWorkspacesFormModule(deps) {
     await callbacks.refresh();
     if (quick) {
       callbacks.setMessage("Workspace \"" + payload.name +
-        "\" added. The server resolved the data directory and port — "
-        + "see Advanced.");
+        "\" added. The server resolved the data directory and port.");
     } else if (isAdd) {
       domSetMessage(el.message, "Workspace \"" + payload.name +
         "\" added.");
@@ -460,9 +451,9 @@ function createWorkspacesFormModule(deps) {
   }
 
   // Put the form into the quick-add create's "created" state: the
-  // resolved data dir and port render into the EXPANDED Advanced
-  // disclosure (readable without any click), the fields go inert,
-  // and the save button becomes "Done" — the single action that
+  // resolved data dir and port render into the resolved-values block
+  // (readable without any click), the fields go inert, and the save
+  // button becomes "Done" — the single action that
   // returns to the list (the title/back affordance works too).
   // The add-mode switch retires with the input form: it has no role
   // on a result screen, and the next open restores it.

@@ -40,15 +40,15 @@
              unhides and fills with the workspace's name (workspaces.js). -->
         <p id="workspace-form-context" class="workspace-form-context" hidden></p>
         <!-- Add mode only: the mode switch between Quick add (name +
-             workspace folder; the server derives the data dir and
-             port) and Full control (every field), styled as a tab row
+             workspace directory; the server derives the data dir and
+             port) and Advanced (every field), styled as a tab row
              (workspace.css) with the .active class on the selected
              tab (workspaces-form.js). Hidden in edit mode. -->
         <div id="workspace-add-mode-switch" class="workspace-add-mode" hidden>
           <button id="btn-add-mode-quick" type="button"
                   class="workspace-add-tab active" aria-pressed="true">Quick add</button>
           <button id="btn-add-mode-full" type="button"
-                  class="workspace-add-tab" aria-pressed="false">Full control</button>
+                  class="workspace-add-tab" aria-pressed="false">Advanced</button>
         </div>
         <section class="settings-section">
           <h3>Identity</h3>
@@ -56,15 +56,16 @@
           <input id="workspace-name" type="text" autocomplete="off">
           <small class="hint">A friendly label for this workspace — shown on the Workspaces screen.</small>
           <small class="hint-example">e.g. Research Bot</small>
-          <label id="workspace-directory-label" for="workspace-directory">Workspace directory</label>
+          <!-- id is a test seam: the quick-add tests assert the label text in both modes. -->
+          <label for="workspace-directory" id="workspace-directory-label">Workspace directory</label>
           <input id="workspace-directory" type="text" autocomplete="off">
           <small class="hint">The source-code directory the workspace server runs against.</small>
           <small class="hint-example">e.g. C:\systems\research</small>
         </section>
-        <!-- Full-control container: the storage/server sections, plus
+        <!-- Advanced-mode container: the storage/server sections, plus
              their labels under the shared identity section. Hidden in
              quick-add mode (workspaces-form.js toggles the container
-             and the identity section's full-control-only labels). -->
+             and the identity section's advanced-only labels). -->
         <section class="settings-section" id="workspace-identity-full" hidden>
           <label for="workspace-worktree-root">Worktree root (optional)</label>
           <input id="workspace-worktree-root" type="text" autocomplete="off">
@@ -97,13 +98,10 @@
         </div>
         <!-- Quick add only: after a successful create, the form stays
              open in a "created" state and the server-resolved data
-             directory and port land here inside the EXPANDED Advanced
-             disclosure (workspaces-form.js renders it); Done returns
-             to the list. -->
-        <details id="workspace-advanced" class="workspace-advanced" hidden>
-          <summary>Advanced</summary>
-          <div id="workspace-advanced-resolved" class="workspace-advanced-resolved"></div>
-        </details>
+             directory and port render here directly (workspaces-form.js);
+             Done returns to the list. No disclosure wrapper — the
+             values are the result, not a secondary affordance. -->
+        <div id="workspace-resolved" class="workspace-resolved" hidden></div>
         <div class="btn-cluster workspace-form-actions">
           <button id="btn-workspace-save" type="submit">Add</button>
           <!-- Cancel discards the form's edits, so it carries the

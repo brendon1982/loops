@@ -1,11 +1,10 @@
 // Tests for the add form's Quick add mode: the mode switch (add mode
-// only), the quick-add containers and reworded directory label, the
-// name+folder-only validation and payload, and the quick-add create's
-// "created" state — the form stays open with the resolved data dir /
-// port readable in the expanded Advanced disclosure until Done
-// returns to the list. Full-control field behavior lives in
-// workspaces-form.test.js and workspaces-form-edit.test.js; shared
-// boot/fixtures live in workspaces-test-helpers.js.
+// only), the quick-add containers, the name+folder-only validation and
+// payload, and the quick-add create's "created" state — the form stays
+// open with the resolved data dir / port readable in the resolved-
+// values block until Done returns to the list. Advanced field behavior
+// lives in workspaces-form.test.js and workspaces-form-edit.test.js;
+// shared boot/fixtures live in workspaces-test-helpers.js.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const acc = require("./workspaces-test-helpers.js");
@@ -64,21 +63,19 @@ it("add opens in Quick add: switch visible, quick active, full controls hidden",
   expect(quick.hasClass("active")).toBeTruthy();
   expect(full.hasClass("active")).toBeFalsy();
   expect(mod.isQuickAdd()).toBe(true);
-  // The full-control containers are hidden; the quick-add directory
-  // label is reworded.
+  // The Advanced containers are hidden, and the directory label is
+  // the same in both modes (no per-mode reword).
   expect(dom.getElementById("workspace-full-controls").hidden).toBe(true);
   expect(dom.getElementById("workspace-identity-full").hidden).toBe(true);
   expect(dom.getElementById("workspace-directory-label").textContent)
-    .toBe("Workspace folder");
-  // The Advanced disclosure exists, is collapsed and empty.
-  const advanced = dom.getElementById("workspace-advanced");
-  expect(advanced.hidden).toBeFalsy();
-  expect(advanced.open).toBeFalsy();
-  expect(dom.getElementById("workspace-advanced-resolved").textContent)
-    .toBe("");
+    .toBe("Workspace directory");
+  // The resolved-values block exists, is hidden and empty.
+  const resolved = dom.getElementById("workspace-resolved");
+  expect(resolved.hidden).toBe(true);
+  expect(resolved.textContent).toBe("");
 });
 
-it("switching to Full control flips the containers, label and pressed marks", async () => {
+it("switching to Advanced flips the containers and pressed marks", async () => {
   setup();
   mod.openAddForm();
   dom.getElementById("btn-add-mode-full").click();
@@ -92,10 +89,12 @@ it("switching to Full control flips the containers, label and pressed marks", as
   expect(quick.hasClass("active")).toBeFalsy();
   expect(dom.getElementById("workspace-full-controls").hidden).toBeFalsy();
   expect(dom.getElementById("workspace-identity-full").hidden).toBeFalsy();
+  // The directory label never changes between modes.
   expect(dom.getElementById("workspace-directory-label").textContent)
     .toBe("Workspace directory");
-  // The quick-add-only disclosure is hidden in full mode.
-  expect(dom.getElementById("workspace-advanced").hidden).toBe(true);
+  // The quick-add-only resolved-values block is hidden in Advanced
+  // mode (its content only describes a completed quick-add create).
+  expect(dom.getElementById("workspace-resolved").hidden).toBe(true);
   // Switching back restores quick add, including its active tab.
   quick.click();
   expect(mod.isQuickAdd()).toBe(true);
@@ -113,9 +112,7 @@ it("edit mode has no mode switch and shows the full controls", async () => {
   expect(mod.isQuickAdd()).toBe(false);
   expect(dom.getElementById("workspace-full-controls").hidden).toBeFalsy();
   expect(dom.getElementById("workspace-identity-full").hidden).toBeFalsy();
-  expect(dom.getElementById("workspace-directory-label").textContent)
-    .toBe("Workspace directory");
-  expect(dom.getElementById("workspace-advanced").hidden).toBe(true);
+  expect(dom.getElementById("workspace-resolved").hidden).toBe(true);
 });
 
 it("quick-add submit posts ONLY name and workspace_directory, then the created state shows the resolved values", async () => {
@@ -152,13 +149,10 @@ it("quick-add submit posts ONLY name and workspace_directory, then the created s
   // The fields went inert so the values cannot be edited in place.
   expect(dom.getElementById("workspace-name").disabled).toBe(true);
   expect(dom.getElementById("workspace-directory").disabled).toBe(true);
-  // The Advanced disclosure is EXPANDED — the values are readable
-  // without any click.
-  const advanced = dom.getElementById("workspace-advanced");
-  expect(advanced.hidden).toBeFalsy();
-  expect(advanced.open).toBe(true);
-  // The resolved data dir and port render into the disclosure.
-  const resolved = dom.getElementById("workspace-advanced-resolved");
+  // The resolved-values block is VISIBLE — the values are readable
+  // without any click or expansion.
+  const resolved = dom.getElementById("workspace-resolved");
+  expect(resolved.hidden).toBeFalsy();
   expect(resolved.textContent).toContain("C:\\ws\\gamma\\data");
   expect(resolved.textContent).toContain("8003");
   expect(resolved.querySelectorAll("div")).toHaveLength(2);
@@ -166,10 +160,10 @@ it("quick-add submit posts ONLY name and workspace_directory, then the created s
     .toContain("Data directory");
   expect(resolved.querySelectorAll("div")[1].textContent)
     .toContain("Port");
-  // The success message points at the Advanced section, which now
-  // HAS content on screen.
+  // The success message names the workspace and the resolution — no
+  // pointer at a disclosure that no longer exists.
   expect(visibleMessage().textContent).toContain("gamma");
-  expect(visibleMessage().textContent).toContain("Advanced");
+  expect(visibleMessage().textContent).toContain("resolved");
   expect(visibleMessage().hasClass("error")).toBeFalsy();
 });
 
@@ -181,7 +175,7 @@ it("the created state's Done returns to the list; the next add resets it", async
   dom.getElementById("btn-workspace-save").click();
   await flush(); await flush(); await flush();
   // The created state is up: the resolved values are on screen.
-  expect(dom.getElementById("workspace-advanced").open).toBe(true);
+  expect(dom.getElementById("workspace-resolved").hidden).toBeFalsy();
   // Done (the save button) closes the form straight back to the list
   // — the created state is never dirty, so no discard confirmation.
   const deps = confirmStub(true);
@@ -193,14 +187,14 @@ it("the created state's Done returns to the list; the next add resets it", async
   expect(listScreen().hidden).toBeFalsy();
   expect(deps.calls).toHaveLength(0);
   // A fresh add resets the created state: enabled fields, Add label,
-  // Cancel visible, and the disclosure cleared and collapsed.
+  // Cancel visible, and the resolved-values block cleared and hidden.
   dom.getElementById("btn-add-workspace").click();
   expect(dom.getElementById("workspace-name").disabled).toBe(false);
   expect(dom.getElementById("btn-workspace-save").textContent)
     .toBe("Add");
   expect(dom.getElementById("btn-workspace-cancel").hidden).toBe(false);
-  expect(dom.getElementById("workspace-advanced").open).toBeFalsy();
-  expect(dom.getElementById("workspace-advanced-resolved").textContent)
+  expect(dom.getElementById("workspace-resolved").hidden).toBe(true);
+  expect(dom.getElementById("workspace-resolved").textContent)
     .toBe("");
   expect(dom.getElementById("workspace-form-title").textContent)
     .toBe("Add workspace");
@@ -220,8 +214,8 @@ it("mode switching preserves typed values; a fresh add resets to quick", async (
   dom.getElementById("btn-add-mode-quick").click();
   expect(dom.getElementById("workspace-name").value).toBe("gamma");
   expect(mod.isQuickAdd()).toBe(true);
-  // A fresh add always opens in quick mode, with the disclosure
-  // cleared and collapsed.
+  // A fresh add always opens in quick mode, with the resolved-values
+  // block cleared and hidden.
   dom.getElementById("btn-add-mode-full").click();
   mod.openAddForm();
   expect(mod.isQuickAdd()).toBe(true);

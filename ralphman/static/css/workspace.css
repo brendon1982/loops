@@ -86,40 +86,46 @@
 }
 
 /* The add/edit form: single column at a comfortable reading width
-   (the shared .settings-form class on the element supplies the
-   vertical rhythm and field grid — see forms.css). The form is its
-   own screen (#workspace-form-view) that replaces the list while
-   open; the card chrome (background, border, padding) matches the row
-   cards so it reads as a panel, not floating text. No display is set
-   here: the element also carries the hidden attribute, and setting a
-   display would fight base.css's [hidden] !important contract. */
+   (the shared .settings-form class on the element supplies the field
+   grid — see forms.css). The form is its own screen
+   (#workspace-form-view) that replaces the list while open; the card
+   chrome (background, border, padding) matches the row cards so it
+   reads as a panel, not floating text. The vertical rhythm is set
+   here (not inherited from .settings-form's 1.25rem gap) so the
+   sections, context line, and mode switch sit at a consistent, even
+   spacing. No display is set here: the element also carries the
+   hidden attribute, and setting a display would fight base.css's
+   [hidden] !important contract. */
 .workspace-form {
   max-width: 34rem;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.9rem 1rem;
+  gap: 1rem;
 }
 
 /* The edit-mode context line under the title: the supervision-impact
    reminder (start-time fields may need a restart). Muted like the
-   field hints, clear of the first section. */
+   field hints. No negative margin — the form's own gap provides the
+   rhythm. */
 .workspace-form-context {
-  margin: -0.75rem 0 0;
+  margin: 0;
   font-size: 0.75rem;
   color: var(--muted);
 }
 
-/* The add-mode switch (Quick add / Full control): a tab row under the
+/* The add-mode switch (Quick add / Advanced): a tab row under the
    edit-context line, add mode only, following the board dialogs'
    tab pattern (board-dialogs.css .board-tabs). That sheet does not
    load on the control plane, so the tab styling is replicated here
    with the shared design tokens. workspaces-form.js toggles the
-   .active class on the selected tab. */
+   .active class on the selected tab. No negative margin — the form's
+   own gap provides the rhythm. */
 .workspace-add-mode {
   display: flex;
   gap: 4px;
-  margin: -0.5rem 0 0.5rem;
+  margin: 0;
 }
 
 .workspace-add-tab {
@@ -137,36 +143,18 @@
   color: var(--text);
 }
 
-/* The quick-add Advanced disclosure: collapsed by default; after a
-   successful create the form's "created" state expands it and fills
-   it with the server-resolved data dir and port (workspaces-form.js),
-   so the values are readable without any click. The summary keeps the
-   muted label language so it reads as a secondary affordance, not a
-   section heading. */
-.workspace-advanced {
-  grid-column: 1 / -1;
-  margin-top: 0.25rem;
-}
-
-.workspace-advanced > summary {
-  cursor: pointer;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.workspace-advanced > summary:hover {
-  color: var(--text);
-}
-
-/* The resolved-values block inside the disclosure: the same labelled
-   key/value field rows the list rows use (buildField), muted label
-   treatment inherited from .workspace-field-label. */
-.workspace-advanced-resolved {
+/* The quick-add resolved-values block: shown directly in the form's
+   "created" state after a successful create (workspaces-form.js) —
+   no disclosure wrapper, the values are the result, not a secondary
+   affordance. The same labelled key/value field rows the list rows
+   use (buildField), muted label treatment inherited from
+   .workspace-field-label. */
+.workspace-resolved {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  font-size: 0.75rem;
-  padding: 0.4rem 0 0;
+  font-size: 0.8rem;
+  padding: 0.5rem 0 0;
 }
 
 /* The form screen's header: the title is the back affordance and sits

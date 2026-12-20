@@ -65,9 +65,7 @@ function createWorkspacesModule(deps) {
     modeFull: byId("btn-add-mode-full"),
     fullControls: byId("workspace-full-controls"),
     identityFull: byId("workspace-identity-full"),
-    directoryLabel: byId("workspace-directory-label"),
-    advanced: byId("workspace-advanced"),
-    advancedResolved: byId("workspace-advanced-resolved"),
+    resolved: byId("workspace-resolved"),
   };
 
   // The navigation seam: window.location is not always available (the
@@ -394,7 +392,7 @@ function createWorkspacesModule(deps) {
       applyAddSuggestions);
     el.workspaceDirectory.addEventListener("blur",
       applyAddSuggestions);
-    // The add-mode switch (add mode only): Quick add vs Full control.
+    // The add-mode switch (add mode only): Quick add vs Advanced.
     if (el.modeQuick) {
       el.modeQuick.addEventListener("click", () => { setAddMode("quick"); });
     }

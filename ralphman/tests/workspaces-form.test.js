@@ -371,7 +371,7 @@ it("a create with unset optionals omits dist_dir and launch_command", async () =
         { id: "w3", name: "gamma", port: 8003 }) },
   ] });
   dom.getElementById("btn-add-workspace").click();
-  // Full control field set (the add form defaults to quick add).
+  // Advanced field set (the add form defaults to quick add).
   dom.getElementById("btn-add-mode-full").click();
   dom.getElementById("workspace-name").value = "gamma";
   dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
