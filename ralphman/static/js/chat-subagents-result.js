@@ -6,7 +6,10 @@
 // (status running, or finished without a report and no error), a
 // centered placeholder. The report rides its own always-present view
 // so it never crowds the transcript (the Log view) the way it used to
-// when it rendered in the shared header area above every view.
+// when it rendered in the shared header area above every view. Each
+// report field renders as a labelled block — uppercase micro-heading
+// over pre-wrapped value text — the goal dialog's heading + body-text
+// pairing, so the report and the Prompt view's brief read alike.
 // Extracted per the file-size split discipline (same precedent as
 // chat-subagents-header.js): the block is self-contained rendering —
 // it owns its elements' hidden flags and produces the report's
@@ -60,39 +63,38 @@ function createSubagentResultModule() {
     }
   }
 
-  // The report payload as plain-text blocks (label + value lines),
-  // mirroring the digest's field set. Empty fields degrade to
-  // nothing; a malformed payload renders no blocks (never a crash).
+  // One labelled block: the uppercase micro-heading above the value,
+  // the goal dialog's heading + body-text pairing (chat-subagents.css
+  // mirrors .board-goal-heading / .board-goal-body-text). The value
+  // pre-wraps, so list lines keep their own line without a leading
+  // newline hack.
+  function reportBlock(label, value) {
+    return h("div", { class: "subagent-report-block" },
+      h("div", { class: "subagent-report-heading", text: label }),
+      h("div", { class: "subagent-report-value", text: value }));
+  }
+
+  // The report payload as labelled blocks, mirroring the digest's
+  // field set. Empty fields degrade to nothing; a malformed payload
+  // renders no blocks (never a crash).
   function reportBlocks(report) {
     if (!report || typeof report !== "object") return [];
     const blocks = [];
     const summary = String(report.summary || "").trim();
-    if (summary) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Summary:" }),
-        h("span", { class: "subagent-report-value", text: "\n" + summary })));
-    }
+    if (summary) blocks.push(reportBlock("Summary", summary));
     const files = (report.files_touched || [])
       .map((f) => String(f || "")).filter(Boolean);
     if (files.length) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Files touched:" }),
-        h("span", { class: "subagent-report-value",
-          text: "\n" + files.map((f) => "- " + f).join("\n") })));
+      blocks.push(reportBlock("Files touched",
+        files.map((f) => "- " + f).join("\n")));
     }
     const tests = String(report.test_results || "").trim();
-    if (tests) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Tests:" }),
-        h("span", { class: "subagent-report-value", text: "\n" + tests })));
-    }
+    if (tests) blocks.push(reportBlock("Tests", tests));
     const questions = (report.open_questions || [])
       .map((q) => String(q || "")).filter(Boolean);
     if (questions.length) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Open questions:" }),
-        h("span", { class: "subagent-report-value",
-          text: "\n" + questions.map((q) => "- " + q).join("\n") })));
+      blocks.push(reportBlock("Open questions",
+        questions.map((q) => "- " + q).join("\n")));
     }
     return blocks;
   }

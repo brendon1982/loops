@@ -28,13 +28,19 @@
    placeholder while the run has none. Shares the events thread's
    scroll container semantics (flex: 1, min-height: 0, overflow-y:
    auto) so the three views swap as direct children of the dialog
-   panel. */
+   panel — and paints the same card surface as the Log and Prompt
+   views (background, border, radius, padding) so all three read as
+   one sibling row of cards. */
 .subagent-result {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
   font-size: 0.8rem;
   color: var(--muted);
 }
@@ -50,16 +56,24 @@
   color: var(--muted);
 }
 
-/* The Prompt view: the run's full brief, preformatted. Shares the
-   events thread's scroll container semantics (flex: 1, min-height: 0)
-   so the views swap as direct children of the dialog panel. */
+/* The Prompt view: the run's full brief. Shares the events thread's
+   scroll container semantics (flex: 1, min-height: 0) so the views
+   swap as direct children of the dialog panel, with the same card
+   surface (padding/background/border/radius) as the other two. Its
+   type carries the same metrics as the Result view's prose — the
+   goal dialog's body-text treatment (board-events.css
+   .board-goal-body-text: 0.8rem, pre-wrap, break-word) — so the two
+   views read alike; line-height 1.45 is kept for readability over a
+   whole brief, the one deliberate difference from the goal card. */
 .subagent-prompt {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   margin: 0;
-  padding: 0.6rem 0.8rem;
-  font-family: ui-monospace, Consolas, monospace;
+  padding: 10px;
+  /* The element is a <pre>, whose UA default is monospace; inherit
+     the page font so the brief matches the Result view's prose. */
+  font-family: inherit;
   font-size: 0.8rem;
   line-height: 1.45;
   white-space: pre-wrap;
@@ -67,7 +81,7 @@
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .subagent-run-error {
@@ -76,11 +90,27 @@
   white-space: pre-wrap;
 }
 
-.subagent-result .subagent-report-block {
-  margin: 0 0 0.4rem;
-  white-space: pre-wrap;
+/* The report's labelled blocks, styled after the goal dialog's
+   heading + text pairing: the label is the uppercase muted micro-heading
+   (.board-goal-heading metrics), the value the pre-wrapped body text
+   (.board-goal-body-text metrics). Same rhythm the goal card's Goal
+   text block reads with. */
+.subagent-report-heading {
+  margin: 0;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
-.subagent-result .subagent-report-block strong {
+.subagent-report-value {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-word;
   color: var(--text);
+}
+
+.subagent-report-block {
+  margin: 0 0 0.6rem;
 }
