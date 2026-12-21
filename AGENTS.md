@@ -94,6 +94,13 @@ Entry points: `python run_tests.py` (parallel by default) or
   top-level `events_log`, the `ralphman.events_log` twin, and any other
   alias. They are distinct module objects with separate `_default_log`
   globals; pattern in `coordinator_helpers.py`.
+- **Every durable publish payload is built through the
+  `events_log/contract.py` `make_*` constructors** — no side hand-rolls
+  the shape (dict literal or ad-hoc assembly) at an `events_log.publish`
+  / `publish_transition` call or a publish wrapper. The in-memory SSE
+  bus (`events.py`) is out of scope: its payloads are not durable rows.
+  Mechanically enforced by the `durable-publish-typed-payload` semgrep
+  rule (dict-literal payloads only; wrapper payloads are policy's job).
 - **A goal serving a page for visual QA must isolate its data dir**: use
   `--data-dir <temp dir>`, `--instance <name>`, or a plain static file
   server; never boot the full `server.py` with default flags (it opens
@@ -164,7 +171,8 @@ Semgrep:
   rule's `message`. Mechanically enforced: raw `sqlite3.connect` in
   feature code (`no-raw-sqlite-connect`), goal/file numbers in comments
   (`no-goal-numbers-in-comments`), `icon()` as a direct `h()` child
-  (`icon-not-direct-h-child`).
+  (`icon-not-direct-h-child`), hand-rolled durable publish payloads
+  (`durable-publish-typed-payload`).
 - **Every rule needs fixture tests** (`.semgrep/tests/`, one bad + one
   good) running before the repo scan, so a rule that stops matching fails
   loudly. A new mechanically-checkable convention belongs in a rule with

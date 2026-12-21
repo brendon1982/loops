@@ -1,0 +1,52 @@
+rules:
+  - id: durable-publish-typed-payload
+    languages: [python]
+    severity: ERROR
+    message: >
+      Every durable publish payload must be built through the
+      events_log/contract.py make_* constructors — no side hand-rolls
+      the shape (see AGENTS.md). This rule catches durable publish
+      calls (events_log.publish / publish_transition, and EventLog
+      method calls on a ``log``-named receiver) whose payload argument
+      is a hand-rolled dict literal. What it does not catch: a bare
+      name whose value is a dict built elsewhere (the constructors
+      return dicts too, so the shape alone cannot tell them apart),
+      and any hand-rolled payload passed to a publish *wrapper*
+      (board_api._publish_board, board._common.publish_created) —
+      those call sites are covered by the policy, not the pattern.
+      The in-memory SSE bus (events.py EventBus.publish, reached as
+      ``events.bus.publish`` / ``events_module.bus.publish``) is out of
+      scope by design — its payloads are not durable rows — so the
+      receiver names below are the durable module surface, never the
+      bus. Deliberate internal fan-outs that ride the bus with their
+      own shape carry a "# nosemgrep: durable-publish-typed-payload"
+      suppression with a rationale.
+    paths:
+      include:
+        - "*.py"
+      exclude:
+        - "*/tests/*"
+        - "tests/*"
+        - "scratch/*"
+        - "investigations/*"
+    pattern-either:
+      # Module-level convenience helpers: events_log.publish(...).
+      # Spelled out explicitly (rather than a generic $X.publish) so
+      # the in-memory SSE bus's own publish — deliberately not a
+      # durable row — cannot match.
+      - pattern: events_log.publish($CHAN, $TYPE, {...})
+      - pattern: events_log.publish($CHAN, $TYPE, $PAYLOAD={...})
+      - pattern: events_log.publish_transition($TOPIC, {...})
+      - pattern: events_log.publish_transition($TOPIC, $PAYLOAD={...})
+      # EventLog method calls. The receivers spelled out here are the
+      # durable log's own names in the codebase (the injected ``log``
+      # parameter, the module's private instance); a bare ``bus``
+      # receiver is the SSE fan-out and is intentionally not listed.
+      - pattern: log.publish($CHAN, $TYPE, {...})
+      - pattern: log.publish($CHAN, $TYPE, $PAYLOAD={...})
+      - pattern: log.publish_transition($TOPIC, {...})
+      - pattern: log.publish_transition($TOPIC, $PAYLOAD={...})
+      - pattern: self._log.publish($CHAN, $TYPE, {...})
+      - pattern: self._log.publish($CHAN, $TYPE, $PAYLOAD={...})
+      - pattern: self._log.publish_transition($TOPIC, {...})
+      - pattern: self._log.publish_transition($TOPIC, $PAYLOAD={...})

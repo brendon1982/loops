@@ -14,6 +14,7 @@ import threading
 
 import events as event_bus_module
 import paths
+from events_log import contract
 
 from ._common import (
     CARD_CHANNEL_PREFIX,
@@ -146,7 +147,8 @@ def board_snapshot() -> dict:
 
 
 def create_board_card(title: str, description: str = "",
-                      goal_text: str = "", feature_id: str = None) -> dict:
+                      goal_text: str = "",
+                      feature_id: str | None = None) -> dict:
     """Create a backlog card, its goal DB, and its goal text row.
 
     ``goal_text`` is the goal body alone: it is stored
@@ -182,9 +184,9 @@ def get_board_card(card_id: str) -> dict:
     return card
 
 
-def update_board_card(card_id: str, title: str = None,
-                      description: str = None,
-                      goal_text: str = None) -> dict:
+def update_board_card(card_id: str, title: str | None = None,
+                      description: str | None = None,
+                      goal_text: str | None = None) -> dict:
     """Edit a card. Only backlog cards are editable (409 otherwise).
 
     ``goal_text`` is the goal body alone: it is stored
@@ -207,7 +209,8 @@ def update_board_card(card_id: str, title: str = None,
         _write_goal_text(goal_db, card["title"], goal_text,
                          card_id=card_id)
         card["goal"] = _read_goal_text(goal_db)
-    _publish_board("card_updated", {"card": card})
+    _publish_board("card_updated", contract.make_card_event(
+        "card_updated", card))
     return card
 
 
@@ -219,15 +222,16 @@ def delete_board_card(card_id: str) -> None:
     if card["column"] == "wip":
         raise ValueError("Cannot delete a card while it is in wip.")
     store.delete_card(card_id)
-    _publish_board("card_deleted", {"cardId": card_id})
+    _publish_board("card_deleted", contract.make_card_id_event(
+        "card_deleted", card_id))
     # Internal topic: the watch machinery's hook
     # path for goal transitions (the dispatcher re-reads the state;
     # a deleted card expires its pending subscriptions).
     _publish_goal_transition(card_id)
 
 
-def move_board_card(card_id: str, column: str = None,
-                    position: float = None) -> dict:
+def move_board_card(card_id: str, column: str | None = None,
+                    position: float | None = None) -> dict:
     """Move a card to another column and/or position.
 
     Every move through this endpoint is recorded with reason
@@ -258,7 +262,7 @@ def move_board_card(card_id: str, column: str = None,
         else:
             card = store.move_card(card_id, column, position=position,
                                    reason="agent")
-    _publish_board("card_moved", {"card": card})
+    _publish_board("card_moved", contract.make_card_moved(card))
     # Internal topic: the watch machinery's hook
     # path for goal transitions (the dispatcher re-reads the column
     # from the DB — the payload is only a hint).
@@ -280,7 +284,8 @@ def stop_board_card(card_id: str) -> tuple[bool, str]:
     ok, message = stop_goal_loop(store, card_id, paths.scheduler)
     if not ok:
         return False, message
-    _publish_board("card_stop_requested", {"cardId": card_id})
+    _publish_board("card_stop_requested", contract.make_card_id_event(
+        "card_stop_requested", card_id))
     return True, "Loop stop requested."
 
 
