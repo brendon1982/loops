@@ -53,7 +53,7 @@ the decoder are the runtime surface.
 from __future__ import annotations
 
 import logging
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 logger = logging.getLogger("ralphman.events-contract")
 
@@ -68,6 +68,37 @@ FEATURE_RECORD_EVENTS = ("feature_created", "feature_updated",
 CARD_ID_EVENTS = ("card_deleted", "card_stop_requested")
 FEATURE_ID_EVENTS = ("feature_deleted", "feature_stop_requested")
 
+# -- the static event-name types (Literal aliases) -----------------------------
+#
+# Each alias mirrors the runtime constant above it: same members, same
+# meaning. The mirrors are pinned together by a static-check test
+# (``typing.get_args(alias) == constant``), so drift in either direction
+# fails loudly.
+
+#: Static mirror of :data:`CARD_RECORD_EVENTS`.
+CardEventType = Literal["card_created", "card_updated", "card_moved"]
+
+#: Static mirror of :data:`FEATURE_RECORD_EVENTS`.
+FeatureEventType = Literal["feature_created", "feature_updated",
+                           "feature_moved"]
+
+#: The ``cardId``-carrying card events: :data:`CARD_ID_EVENTS` plus the
+#: record event ``card_moved``, the union the card-id consumer decodes.
+CardIdEventType = Literal["card_created", "card_updated", "card_moved",
+                          "card_deleted", "card_stop_requested"]
+
+#: The ``featureId``-carrying feature events: :data:`FEATURE_ID_EVENTS`
+#: plus the record event ``feature_moved``, the union the feature-id
+#: consumer decodes.
+FeatureIdEventType = Literal["feature_created", "feature_updated",
+                             "feature_moved", "feature_deleted",
+                             "feature_stop_requested"]
+
+GoalTransitionEventType = Literal["goal.transition"]
+FeatureTransitionEventType = Literal["feature.transition"]
+ChatClassifyEventType = Literal["chat.classify"]
+SubagentJobEventType = Literal["subagent.job"]
+
 class ContractError(ValueError):
     """A durable-log row violates the message contract."""
 
@@ -77,62 +108,66 @@ class ContractError(ValueError):
 
 class CardEventPayload(TypedDict, total=False):
     """Board-channel event carrying a full card record."""
-    type: str
+    type: CardEventType
     card: dict
 
 
 class FeatureEventPayload(TypedDict, total=False):
     """Board-channel event carrying a full feature record."""
-    type: str
+    type: FeatureEventType
     feature: dict
 
 
 class CardIdEventPayload(TypedDict, total=False):
     """Board-channel event carrying only a card id."""
-    type: str
+    type: CardIdEventType
     cardId: str
 
 
 class FeatureIdEventPayload(TypedDict, total=False):
     """Board-channel event carrying only a feature id."""
-    type: str
+    type: FeatureIdEventType
     featureId: str
 
 
 class GoalTransitionPayload(TypedDict, total=False):
     """The ``goal.transition`` topic payload."""
-    type: str
+    type: GoalTransitionEventType
     cardId: str
 
 
 class FeatureTransitionPayload(TypedDict, total=False):
     """The ``feature.transition`` topic payload."""
-    type: str
+    type: FeatureTransitionEventType
     featureId: str
 
 
 class ChatClassifyPayload(TypedDict, total=False):
     """The ``chat.classify`` handoff payload."""
-    type: str
+    type: ChatClassifyEventType
     chatId: str
 
 
 class BoardMirrorPayload(TypedDict, total=False):
     """The board-channel ``{type, data}`` mirror convention."""
+    # ``type`` stays ``str`` deliberately: the mirror convention is a
+    # passthrough — it forwards an arbitrary inner event type the
+    # contract's static taxonomy does not enumerate. This is the one
+    # exempt payload; every other TypedDict narrows to a Literal.
     type: str
     data: Any
 
 
 class SubagentJobPayload(TypedDict, total=False):
     """The ``subagent.job`` handoff payload."""
-    type: str
+    type: SubagentJobEventType
     runId: str
 
 
 # -- producer constructors ----------------------------------------------------
 
 
-def make_card_event(event_type: str, card: dict) -> CardEventPayload:
+def make_card_event(event_type: CardEventType, card: dict) -> CardEventPayload:
     """A board-channel event carrying a full card record."""
     return {"type": event_type, "card": card}
 
@@ -142,17 +177,19 @@ def make_card_moved(card: dict) -> CardEventPayload:
     return make_card_event("card_moved", card)
 
 
-def make_feature_event(event_type: str, feature: dict) -> FeatureEventPayload:
+def make_feature_event(event_type: FeatureEventType,
+                       feature: dict) -> FeatureEventPayload:
     """A board-channel event carrying a full feature record."""
     return {"type": event_type, "feature": feature}
 
 
-def make_card_id_event(event_type: str, card_id: str) -> CardIdEventPayload:
+def make_card_id_event(event_type: CardIdEventType,
+                       card_id: str) -> CardIdEventPayload:
     """A board-channel event carrying only a card id."""
     return {"type": event_type, "cardId": card_id}
 
 
-def make_feature_id_event(event_type: str,
+def make_feature_id_event(event_type: FeatureIdEventType,
                           feature_id: str) -> FeatureIdEventPayload:
     """A board-channel event carrying only a feature id."""
     return {"type": event_type, "featureId": feature_id}
