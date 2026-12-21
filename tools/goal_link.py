@@ -8,7 +8,8 @@ strings; no exception escapes a tool.
 ``goal_link`` manages the relations of one goal:
 
 * ``link_to`` + ``kind`` — add the directed link ``goal_id -> link_to``
-  (``kind`` is ``depends_on``, ``related_to``, or ``blocks``);
+  (``kind`` is ``depends_on`` — the sequencing edge — or
+  ``related_to``);
 * ``remove`` — remove the link (``link_to`` + ``kind`` given), or every
   link of ``kind`` touching the goal in either direction (``link_to``
   omitted);
@@ -32,7 +33,7 @@ from __future__ import annotations
 from tools.board_support import get_board_store  # noqa: F401  (convention)
 
 #: The allowed link kinds (mirrors ralphman.board.LINK_KINDS).
-LINK_KINDS = ("depends_on", "related_to", "blocks")
+LINK_KINDS = ("depends_on", "related_to")
 
 TOOL_SPEC_LINK = {
     "type": "function",
@@ -40,14 +41,16 @@ TOOL_SPEC_LINK = {
         "name": "goal_link",
         "description": (
             "Manage the links (relations) of one goal. Provide "
-            "'link_to' and 'kind' (depends_on, related_to, or blocks) "
+            "'link_to' and 'kind' (depends_on, related_to) "
             "to add a directed link from this goal to another goal; "
             "provide 'remove' (with 'link_to' to remove that link, or "
             "without to remove all links of 'kind' in either "
             "direction) to remove links; or neither to list the goal's "
-            "current links. depends_on/blocks links that would create "
-            "a cycle are refused. Returns the goal's link list after "
-            "the operation."
+            "current links. depends_on is the sequencing edge: the "
+            "scheduler skips the goal until its depends_on links are "
+            "done; a depends_on link that would create a cycle is "
+            "refused. Returns the goal's link list after the "
+            "operation."
         ),
         "parameters": {
             "type": "object",
@@ -68,9 +71,8 @@ TOOL_SPEC_LINK = {
                     "type": "string",
                     "enum": list(LINK_KINDS),
                     "description": (
-                        "The link kind: depends_on, related_to, or "
-                        "blocks (required to add; optional when "
-                        "removing)."
+                        "The link kind: depends_on or related_to "
+                        "(required to add; optional when removing)."
                     ),
                 },
                 "remove": {
@@ -131,7 +133,7 @@ def goal_link(store, goal_id: str, link_to: str = None,
         if remove:
             if kind is None:
                 return ("error: kind is required when removing "
-                        "(depends_on, related_to, or blocks)")
+                        "(depends_on, related_to)")
             if kind not in LINK_KINDS:
                 return ("error: invalid kind %r (allowed: %s)"
                         % (kind, ", ".join(LINK_KINDS)))
@@ -141,7 +143,7 @@ def goal_link(store, goal_id: str, link_to: str = None,
                 return "error: link_to is required when adding a link"
             if kind is None:
                 return ("error: kind is required when adding a link "
-                        "(depends_on, related_to, or blocks)")
+                        "(depends_on, related_to)")
             if kind not in LINK_KINDS:
                 return ("error: invalid kind %r (allowed: %s)"
                         % (kind, ", ".join(LINK_KINDS)))

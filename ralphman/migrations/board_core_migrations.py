@@ -17,7 +17,8 @@ the :mod:`migrations` registry:
   tables (``pipeline_runs``, ``pipeline_steps``, ``pipeline_events``,
   ``goal_proposals``), and the durable event queue tables
   (``events_log``, ``event_cursors``), and the
-  ``watch_subscriptions`` table;
+  ``watch_subscriptions`` table. Migration 25 (this module) retires
+  the ``blocks`` link kind from ``card_links``.
 * ``"goal"`` — the per-card goal database (``data/goals/goal-<id>.db``):
   the goal text, loop iterations, the event stream, and the exporter
   high-water mark.
@@ -223,6 +224,43 @@ def _create_card_links_table(conn):
     # from_id/to_id are deliberately NOT foreign keys: the log-style
     # tables in this schema outlive cards. The store removes a card's
     # link rows explicitly on card deletion (BoardStore.delete_card).
+    migrations.create_index(conn, "idx_card_links_from_id",
+                            "card_links", "from_id")
+    migrations.create_index(conn, "idx_card_links_to_id",
+                            "card_links", "to_id")
+
+
+@migrations.migration(25, "retire the blocks link kind from card_links")
+def _retire_blocks_card_links(conn):
+    # The board's link kinds collapsed from three to two:
+    # ``depends_on`` and ``related_to``. ``blocks`` no longer exists —
+    # nothing ever consumed it for behaviour (gating and sequencing
+    # read ``depends_on`` strictly) — so every ``blocks`` row is
+    # deleted here. The status CHECK cannot be altered in place, so
+    # the table is rebuilt with the tightened vocabulary; surviving
+    # rows copy untouched (same rebuild pattern as the watch
+    # status-vocabulary migration) and the indexes are recreated
+    # under the same names.
+    try:
+        from . import helpers as _helpers
+    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+        import helpers as _helpers
+    _helpers.rebuild_table(
+        conn,
+        "card_links",
+        """CREATE TABLE _rebuild_card_links (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               from_id TEXT NOT NULL,
+               to_id TEXT NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN
+                   ('depends_on', 'related_to')),
+               created REAL NOT NULL,
+               UNIQUE (from_id, to_id, kind)
+           )""",
+        """INSERT INTO _rebuild_card_links
+               (id, from_id, to_id, kind, created)
+           SELECT id, from_id, to_id, kind, created FROM card_links
+           WHERE kind != 'blocks'""")
     migrations.create_index(conn, "idx_card_links_from_id",
                             "card_links", "from_id")
     migrations.create_index(conn, "idx_card_links_to_id",

@@ -9,17 +9,19 @@ from ._common import LINK_KINDS
 
 
 class LinksMixin:
-    """Directed card links (depends_on / related_to / blocks)."""
+    """Directed card links (depends_on / related_to)."""
 
     def add_link(self, card_id: str, link_to: str, kind: str) -> list[dict]:
         """Add a directed link from ``card_id`` to ``link_to``.
 
-        ``kind`` is one of ``depends_on``, ``related_to``, ``blocks``.
-        Adding the same ``(from_id, to_id, kind)`` triple twice is a
-        no-op (the UNIQUE constraint makes it idempotent). Self-links
-        are refused for every kind; ``depends_on`` and ``blocks`` links
-        that would create a cycle are refused with a ValueError naming
-        the cycle. Returns the card's link list after the operation.
+        ``kind`` is one of ``depends_on``, ``related_to``; ``depends_on``
+        is the sequencing edge (the scheduler skips a card until its
+        ``depends_on`` links are done). Adding the same
+        ``(from_id, to_id, kind)`` triple twice is a no-op (the UNIQUE
+        constraint makes it idempotent). Self-links are refused for
+        every kind; ``depends_on`` links that would create a cycle are
+        refused with a ValueError naming the cycle. Returns the card's
+        link list after the operation.
         """
         self.get_card(card_id)  # existence check
         self.get_card(link_to)  # existence check
@@ -31,7 +33,7 @@ class LinksMixin:
         if card_id == link_to:
             raise ValueError(
                 "A card cannot link to itself: %s" % card_id)
-        if kind in ("depends_on", "blocks"):
+        if kind == "depends_on":
             self._check_link_cycle(card_id, link_to, kind)
         with self._board() as conn:
             conn.execute(
@@ -101,17 +103,19 @@ class LinksMixin:
         return links
 
     def _check_link_cycle(self, card_id: str, link_to: str, kind: str) -> None:
-        """Refuse a ``depends_on``/``blocks`` link that would close a cycle.
+        """Refuse a ``depends_on`` link that would close a cycle.
 
-        The new link ``card_id -> link_to`` closes a cycle exactly when
-        ``card_id`` is already reachable from ``link_to`` through
-        existing ``depends_on``/``blocks`` links. ``related_to`` links
-        are symmetric and exempt (never traversed here).
+        ``depends_on`` is the only gating edge and the only
+        cycle-relevant kind: the new link ``card_id -> link_to`` closes
+        a cycle exactly when ``card_id`` is already reachable from
+        ``link_to`` through existing ``depends_on`` links.
+        ``related_to`` links are symmetric and exempt (never traversed
+        here).
         """
         with self._board() as conn:
             rows = conn.execute(
-                "SELECT from_id, to_id FROM card_links WHERE kind IN "
-                "('depends_on', 'blocks')").fetchall()
+                "SELECT from_id, to_id FROM card_links "
+                "WHERE kind = 'depends_on'").fetchall()
         adjacency: dict = {}
         for row in rows:
             adjacency.setdefault(row[0], []).append(row[1])

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Card link tests (kinds, cycle detection, removal) for the Kanban
-board storage abstraction (ralphman/board package).
+board storage abstraction (ralphman/board package). depends_on is the
+sole sequencing edge (cycle-relevant); related_to is exempt.
 
 Split out of the former ``test_board.py`` (goal: split by feature).
 
@@ -58,15 +59,15 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
     def test_links_for_card_shows_both_directions(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
-        self.store.add_link(a["id"], b["id"], "blocks")
+        self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(b["id"], a["id"], "related_to")
         a_links = self.store.links_for_card(a["id"])
         self.assertEqual(len(a_links), 2)
         directions = {link["kind"]: link["direction"] for link in a_links}
-        self.assertEqual(directions, {"blocks": "out", "related_to": "in"})
+        self.assertEqual(directions, {"depends_on": "out", "related_to": "in"})
         b_links = self.store.links_for_card(b["id"])
         directions = {link["kind"]: link["direction"] for link in b_links}
-        self.assertEqual(directions, {"blocks": "in", "related_to": "out"})
+        self.assertEqual(directions, {"depends_on": "in", "related_to": "out"})
 
     def test_links_for_card_is_empty_for_unlinked_card(self):
         card = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -83,7 +84,7 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
-        links = self.store.add_link(a["id"], b["id"], "blocks")
+        links = self.store.add_link(a["id"], b["id"], "related_to")
         self.assertEqual(len(links), 2)
 
     def test_add_link_invalid_kind_raises(self):
@@ -91,6 +92,9 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
         with self.assertRaises(ValueError):
             self.store.add_link(a["id"], b["id"], "nope")
+        # "blocks" was retired: only depends_on and related_to exist.
+        with self.assertRaises(ValueError):
+            self.store.add_link(a["id"], b["id"], "blocks")
 
     def test_add_link_unknown_card_raises(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -101,7 +105,7 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
 
     def test_add_self_link_raises_for_every_kind(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
-        for kind in ("depends_on", "related_to", "blocks"):
+        for kind in ("depends_on", "related_to"):
             with self.assertRaises(ValueError):
                 self.store.add_link(a["id"], a["id"], kind)
 
@@ -113,13 +117,6 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
             self.store.add_link(b["id"], a["id"], "depends_on")
         self.assertIn("cycle", str(ctx.exception))
 
-    def test_add_blocks_link_creating_two_card_cycle_raises(self):
-        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
-        b = self.store.create_card("Beta", feature_id=_fid(self.store))
-        self.store.add_link(a["id"], b["id"], "blocks")
-        with self.assertRaises(ValueError):
-            self.store.add_link(b["id"], a["id"], "blocks")
-
     def test_add_link_creating_three_card_cycle_raises(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
@@ -128,15 +125,6 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_link(b["id"], c["id"], "depends_on")
         with self.assertRaises(ValueError):
             self.store.add_link(c["id"], a["id"], "depends_on")
-
-    def test_cycle_detection_spans_depends_on_and_blocks(self):
-        a = self.store.create_card("Alpha", feature_id=_fid(self.store))
-        b = self.store.create_card("Beta", feature_id=_fid(self.store))
-        c = self.store.create_card("Gamma", feature_id=_fid(self.store))
-        self.store.add_link(a["id"], b["id"], "depends_on")
-        self.store.add_link(b["id"], c["id"], "blocks")
-        with self.assertRaises(ValueError):
-            self.store.add_link(c["id"], a["id"], "blocks")
 
     def test_related_to_links_are_exempt_from_cycle_detection(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -163,9 +151,9 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
-        self.store.add_link(a["id"], b["id"], "blocks")
+        self.store.add_link(a["id"], b["id"], "related_to")
         links = self.store.remove_link(a["id"], b["id"], kind="depends_on")
-        self.assertEqual([lnk["kind"] for lnk in links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in links], ["related_to"])
 
     def test_remove_link_without_kind_removes_all_kinds_either_direction(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -181,16 +169,16 @@ class BoardLinksTest(BoardTemplateMixin, unittest.TestCase):
         c = self.store.create_card("Gamma", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(c["id"], a["id"], "depends_on")
-        self.store.add_link(a["id"], b["id"], "blocks")
+        self.store.add_link(a["id"], b["id"], "related_to")
         links = self.store.remove_link(a["id"], kind="depends_on")
         # Every depends_on link touching a is gone (both directions);
-        # the blocks link a -> b remains as an outgoing link.
-        self.assertEqual([lnk["kind"] for lnk in links], ["blocks"])
+        # the related_to link a -> b remains as an outgoing link.
+        self.assertEqual([lnk["kind"] for lnk in links], ["related_to"])
         self.assertEqual(links[0]["direction"], "out")
         # b's incoming depends_on link from c is gone; only the
-        # blocks link a -> b remains, now incoming for b.
+        # related_to link a -> b remains, now incoming for b.
         b_links = self.store.links_for_card(b["id"])
-        self.assertEqual([lnk["kind"] for lnk in b_links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in b_links], ["related_to"])
         self.assertEqual(b_links[0]["direction"], "in")
 
     def test_remove_link_without_kind_or_target_removes_everything(self):

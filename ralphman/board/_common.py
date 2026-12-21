@@ -39,8 +39,12 @@ COLUMNS = ("backlog", "todo", "wip", "done", "failed")
 #: moves made directly through the store.
 REASONS = ("create", "user", "agent", "scheduler", "recovery", "stop")
 
-#: The allowed card-link kinds recorded in card_links.
-LINK_KINDS = ("depends_on", "related_to", "blocks")
+#: The allowed link kinds recorded in card_links and feature_links.
+#: ``depends_on`` is the sole sequencing/gating edge; ``related_to``
+#: is an undirected association. (``blocks`` was retired: nothing ever
+#: consumed it for behaviour; the schema migrations purge existing
+#: rows.)
+LINK_KINDS = ("depends_on", "related_to")
 
 #: The allowed feature statuses recorded in features.status.
 FEATURE_STATUSES = ("draft", "running", "complete", "attention")

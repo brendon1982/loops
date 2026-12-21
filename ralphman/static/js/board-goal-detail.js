@@ -234,10 +234,10 @@ function createGoalDetailModule(deps) {
   // the reader concludes the dependent card depends on its own
   // dependencies. related_to is symmetric and needs no flip.
   const LINK_KIND_LABELS = {
-    depends_on: "depends on", blocks: "blocks", related_to: "linked to",
+    depends_on: "depends on", related_to: "linked to",
   };
   const LINK_INBOUND_LABELS = {
-    depends_on: "\u2190 depended on by", blocks: "\u2190 blocked by",
+    depends_on: "\u2190 depended on by",
     related_to: "\u2194 linked to",
   };
 

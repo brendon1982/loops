@@ -10,7 +10,8 @@ strings; no exception escapes a tool.
 ``goal_link`` tool's card links):
 
 * ``link_to`` + ``kind`` — add the directed link ``feature_id -> link_to``
-  (``kind`` is ``depends_on``, ``related_to``, or ``blocks``);
+  (``kind`` is ``depends_on`` — the sequencing edge — or
+  ``related_to``);
 * ``remove`` — remove the link (``link_to`` + ``kind`` given), or every
   link of ``kind`` touching the feature in either direction (``link_to``
   omitted);
@@ -42,7 +43,7 @@ from __future__ import annotations
 from tools.board_support import get_board_store  # noqa: F401  (convention)
 
 #: The allowed link kinds (mirrors ralphman.board.LINK_KINDS).
-LINK_KINDS = ("depends_on", "related_to", "blocks")
+LINK_KINDS = ("depends_on", "related_to")
 
 TOOL_SPEC_LINK = {
     "type": "function",
@@ -50,18 +51,18 @@ TOOL_SPEC_LINK = {
         "name": "feature_link",
         "description": (
             "Manage the links (relations) of one feature. Provide "
-            "'link_to' and 'kind' (depends_on, related_to, or blocks) "
+            "'link_to' and 'kind' (depends_on, related_to) "
             "to add a directed link from this feature to another "
             "feature; provide 'remove' (with 'link_to' to remove that "
             "link, or without to remove all links of 'kind' in either "
             "direction) to remove links; or neither to list the "
-            "feature's current links. depends_on/blocks links that "
-            "would create a cycle are refused. A depends_on link "
-            "holds back the feature's goals: the scheduler skips them "
-            "until the predecessor feature is complete, and the "
-            "linked features share one worktree/branch that merges "
-            "once. Returns the feature's link list after the "
-            "operation."
+            "feature's current links. depends_on is the sequencing "
+            "edge: a depends_on link that would create a cycle is "
+            "refused, and a depends_on link holds back the feature's "
+            "goals: the scheduler skips them until the predecessor "
+            "feature is complete, and the linked features share one "
+            "worktree/branch that merges once. Returns the feature's "
+            "link list after the operation."
         ),
         "parameters": {
             "type": "object",
@@ -83,8 +84,8 @@ TOOL_SPEC_LINK = {
                     "type": "string",
                     "enum": list(LINK_KINDS),
                     "description": (
-                        "The link kind: depends_on, related_to, or "
-                        "blocks (required to add; optional when "
+                        "The link kind: depends_on or related_to "
+                        "(required to add; optional when "
                         "removing)."
                     ),
                 },
@@ -146,7 +147,7 @@ def feature_link(store, feature_id: str, link_to: str = None,
         if remove:
             if kind is None:
                 return ("error: kind is required when removing "
-                        "(depends_on, related_to, or blocks)")
+                        "(depends_on, related_to)")
             if kind not in LINK_KINDS:
                 return ("error: invalid kind %r (allowed: %s)"
                         % (kind, ", ".join(LINK_KINDS)))
@@ -157,7 +158,7 @@ def feature_link(store, feature_id: str, link_to: str = None,
                 return "error: link_to is required when adding a link"
             if kind is None:
                 return ("error: kind is required when adding a link "
-                        "(depends_on, related_to, or blocks)")
+                        "(depends_on, related_to)")
             if kind not in LINK_KINDS:
                 return ("error: invalid kind %r (allowed: %s)"
                         % (kind, ", ".join(LINK_KINDS)))

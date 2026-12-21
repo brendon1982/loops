@@ -30,13 +30,13 @@ class BoardSchemaRegistrationTests(unittest.TestCase):
         # a schema with the right name and latest version.
         board = migrations.get_schema("board")
         self.assertEqual(board.name, "board")
-        self.assertEqual(board.latest_version, 24)
+        self.assertEqual(board.latest_version, 26)
         goal = migrations.get_schema("goal")
         self.assertEqual(goal.name, "goal")
         self.assertEqual(goal.latest_version, 10)
 
     def test_board_schema_versions(self):
-        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 24)
+        self.assertEqual(board_migrations.BOARD_SCHEMA.latest_version, 26)
 
     def test_goal_schema_versions(self):
         self.assertEqual(board_migrations.GOAL_SCHEMA.latest_version, 10)

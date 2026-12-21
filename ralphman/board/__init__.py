@@ -44,20 +44,21 @@ Design notes
 * Tag names are normalised (trimmed, lowercased) and created on demand
   in the ``tags`` table; ``card_tags`` links cards to tags.
 * ``card_links`` records relations between cards (``depends_on``,
-  ``related_to``, ``blocks``). ``from_id``/``to_id`` are deliberately
-  NOT foreign keys (the log-style tables in this schema outlive cards):
-  deleting a card removes its link rows explicitly, and a link whose
-  target card no longer exists simply resolves to ``(deleted)``.
-  ``depends_on``/``blocks`` links are cycle-checked on insert; self
-  links are refused for every kind.
+  ``related_to``). ``depends_on`` is the sole sequencing/gating edge;
+  ``related_to`` is an undirected association. ``from_id``/``to_id``
+  are deliberately NOT foreign keys (the log-style tables in this
+  schema outlive cards): deleting a card removes its link rows
+  explicitly, and a link whose target card no longer exists simply
+  resolves to ``(deleted)``. ``depends_on`` links are cycle-checked on
+  insert; self links are refused for every kind.
 * ``feature_links`` records the same relation shape between FEATURES
   (the feature-level counterpart of ``card_links``; the two id
   namespaces are disjoint, so the tables are separate). The same
-  rules hold: no self-links, cycle-checked ``depends_on``/``blocks``
-  inserts, and a link whose target feature is gone resolves to
-  ``(deleted)``. A feature's ``depends_on`` predecessors gate the
-  scheduler: the goals of a feature with an unmet predecessor (not
-  ``complete``) are not picked until the predecessor completes (see
+  rules hold: no self-links, cycle-checked ``depends_on`` inserts, and
+  a link whose target feature is gone resolves to ``(deleted)``. A
+  feature's ``depends_on`` predecessors gate the scheduler: the goals
+  of a feature with an unmet predecessor (not ``complete``) are not
+  picked until the predecessor completes (see
   :meth:`BoardStore.blocked_features`).
 * ``card_comments`` holds the card's annotations (decisions, caveats,
   context). Comments are append-only: there is no update or delete of

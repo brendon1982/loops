@@ -150,7 +150,7 @@ class BuiltInBoardPlaybookTests(unittest.TestCase):
                                             None)
         for fragment in ("Create it in **draft**",
                          "move them all to todo at",
-                         "links (`depends_on` / `blocks`), not",
+                         "Ordering lives in links (`depends_on`), not",
                          "parks the turn",
                          "poll a watched condition",
                          "verifiable objective",

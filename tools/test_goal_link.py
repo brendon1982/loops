@@ -69,10 +69,10 @@ class GoalLinkListTests(LinkToolTestCase):
     def test_listing_shows_incoming_links(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
-        self.store.add_link(b["id"], a["id"], "blocks")
+        self.store.add_link(b["id"], a["id"], "related_to")
         result = goal_link(self.store, goal_id=a["id"])
         self.assertIn("in", result)
-        self.assertIn("blocks", result)
+        self.assertIn("related_to", result)
         self.assertIn("Beta", result)
 
     def test_listing_resolves_deleted_target(self):
@@ -141,11 +141,11 @@ class GoalLinkRemoveTests(LinkToolTestCase):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
-        self.store.add_link(a["id"], b["id"], "blocks")
+        self.store.add_link(a["id"], b["id"], "related_to")
         result = goal_link(self.store, goal_id=a["id"],
                            link_to=b["id"], kind="depends_on",
                            remove=True)
-        self.assertIn("blocks", result)
+        self.assertIn("related_to", result)
         self.assertNotIn("depends_on", result)
 
     def test_remove_all_of_kind_either_direction(self):
@@ -154,10 +154,10 @@ class GoalLinkRemoveTests(LinkToolTestCase):
         c = self.store.create_card("Gamma", feature_id=_fid(self.store))
         self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.add_link(c["id"], a["id"], "depends_on")
-        self.store.add_link(a["id"], b["id"], "blocks")
+        self.store.add_link(a["id"], b["id"], "related_to")
         result = goal_link(self.store, goal_id=a["id"],
                            kind="depends_on", remove=True)
-        self.assertIn("blocks", result)
+        self.assertIn("related_to", result)
         self.assertNotIn("depends_on", result)
 
     def test_remove_unknown_link_is_a_noop(self):
@@ -228,10 +228,10 @@ class GoalLinkDispatchTests(LinkToolTestCase):
     def test_dispatch_remove(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
-        self.store.add_link(a["id"], b["id"], "blocks")
+        self.store.add_link(a["id"], b["id"], "related_to")
         outcome = self.dispatch("goal_link", {
             "goal_id": a["id"], "link_to": b["id"],
-            "kind": "blocks", "remove": True})
+            "kind": "related_to", "remove": True})
         self.assertIn("no links", outcome.result)
 
     def test_broken_store_degrades_to_error_string(self):
@@ -274,14 +274,14 @@ class GoalReadLinksTests(LinkToolTestCase):
         # must render as "(deleted)".
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
         b = self.store.create_card("Beta", feature_id=_fid(self.store))
-        self.store.add_link(a["id"], b["id"], "blocks")
+        self.store.add_link(a["id"], b["id"], "depends_on")
         self.store.delete_card(b["id"])
         result = goal_read(self.store, goal_id=a["id"])
         self.assertIn("(no links)", result)
         with self.store._board() as conn:
             conn.execute(
                 "INSERT INTO card_links (from_id, to_id, kind, created) "
-                "VALUES (?, ?, 'blocks', 0)", (a["id"], b["id"]))
+                "VALUES (?, ?, 'depends_on', 0)", (a["id"], b["id"]))
         result = goal_read(self.store, goal_id=a["id"])
         self.assertIn("(deleted)", result)
 
