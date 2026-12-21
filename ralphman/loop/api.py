@@ -18,7 +18,6 @@ from __future__ import annotations
 from shared import api_router
 from shared.api_client import (
     DEFAULT_MAX_TOKENS,
-    DEFAULT_TEMPERATURE,
     DEFAULT_TOOL_CHOICE,
     ModelResolutionError,
     api_request,
@@ -47,7 +46,6 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
 
 __all__ = [
     "DEFAULT_MAX_TOKENS",
-    "DEFAULT_TEMPERATURE",
     "DEFAULT_TOOL_CHOICE",
     "TOOLS",
     "ModelResolutionError",

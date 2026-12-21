@@ -366,7 +366,7 @@ def _normalize_response(response: dict) -> dict:
 def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          tools: list[dict] | None = None,
          max_tokens: int = DEFAULT_MAX_TOKENS,
-         temperature: float = 0,
+         temperature: float | None = None,
          tool_choice: str = "auto",
          clock: Clock | None = None) -> dict:
     """One non-streaming Messages API turn, OpenAI-shaped in and out.
@@ -399,7 +399,9 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         payload["tools"] = translated_tools
         if tool_choice:
             payload["tool_choice"] = {"type": tool_choice}
-    if temperature:
+    # Temperature is sent only when supplied; a supplied 0 reaches the
+    # wire verbatim (omission, not falsiness, is the rule).
+    if temperature is not None:
         payload["temperature"] = temperature
 
     response = _request(base_url, "/messages", api_key, payload,

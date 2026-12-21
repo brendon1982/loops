@@ -44,9 +44,12 @@ normalised dict, so call sites are protocol-blind:
 
 ```
 chat(base_url, api_key, model, messages, tools,
-     max_tokens=16384, temperature=0, tool_choice="auto")
+     max_tokens=16384, temperature=None, tool_choice="auto")
   -> {"content": str, "tool_calls": [...] or None, "usage": {...}}
 ```
+
+Temperature is omitted from the wire payload when unset (the model's
+own default sampling applies); no client hardcodes a zero.
 
 The anthropic client translates in both directions:
 

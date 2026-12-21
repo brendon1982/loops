@@ -126,8 +126,6 @@ class ChatBindingTests(unittest.TestCase):
                       shared.api_client.resolve_model)
         self.assertEqual(loop_api.DEFAULT_MAX_TOKENS,
                          shared.api_client.DEFAULT_MAX_TOKENS)
-        self.assertEqual(loop_api.DEFAULT_TEMPERATURE,
-                         shared.api_client.DEFAULT_TEMPERATURE)
         self.assertEqual(loop_api.DEFAULT_TOOL_CHOICE,
                          shared.api_client.DEFAULT_TOOL_CHOICE)
 

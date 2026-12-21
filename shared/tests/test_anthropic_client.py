@@ -150,6 +150,31 @@ class RequestShapeTests(_CapturingChatMixin, unittest.TestCase):
             )
         self.assertEqual(self.captured["body"]["max_tokens"], 512)
 
+    def test_temperature_omitted_by_default_and_sent_verbatim_when_given(
+            self):
+        with self.capture(lambda req: _text_response("hi")):
+            anthropic_client.chat(
+                "http://fake", "key", "claude-x",
+                [{"role": "user", "content": "hello"}],
+            )
+        # Unset: the field is absent from the payload (the model's own
+        # default sampling applies).
+        self.assertNotIn("temperature", self.captured["body"])
+        with self.capture(lambda req: _text_response("hi")):
+            anthropic_client.chat(
+                "http://fake", "key", "claude-x",
+                [{"role": "user", "content": "hello"}], temperature=0,
+            )
+        # A supplied 0 reaches the wire verbatim — the guard is an
+        # omission rule, not a falsiness check.
+        self.assertEqual(self.captured["body"]["temperature"], 0)
+        with self.capture(lambda req: _text_response("hi")):
+            anthropic_client.chat(
+                "http://fake", "key", "claude-x",
+                [{"role": "user", "content": "hello"}], temperature=0.7,
+            )
+        self.assertEqual(self.captured["body"]["temperature"], 0.7)
+
     def test_string_content_becomes_text_block(self):
         with self.capture(lambda req: _text_response("hi")):
             anthropic_client.chat(
