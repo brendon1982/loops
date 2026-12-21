@@ -29,7 +29,7 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
     "backlog": [
         {"id": "start-work", "label": "Start work",
          "template": "Start working on goal {title} ({id}) now: move it to "
-                     "the todo column and begin the implementation."},
+                     "the todo column."},
         {"id": "delete", "label": "Delete",
          "template": "Delete goal {title} ({id}) from the board."},
         {"id": "ask-question", "label": "Ask a custom question",
@@ -38,7 +38,7 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
     "todo": [
         {"id": "start-work", "label": "Start work now",
          "template": "Start working on goal {title} ({id}) now: move it to "
-                     "the wip column and begin the implementation."},
+                     "the wip column."},
         {"id": "delete", "label": "Delete",
          "template": "Delete goal {title} ({id}) from the board."},
         {"id": "ask-question", "label": "Ask a custom question",
@@ -86,15 +86,13 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
     "draft": [
         {"id": "start-feature", "label": "Start feature and merge when done",
          "template": "Start work on feature {title} ({id}): move the "
-                     "feature to running and begin working through its "
-                     "goals, merging the feature branch into main when "
-                     "done."},
+                     "feature to running, merging the feature branch into "
+                     "main when done."},
         {"id": "start-feature-no-merge",
          "label": "Start feature (do not merge)",
          "template": "Start work on feature {title} ({id}): move the "
-                     "feature to running and begin working through its "
-                     "goals, but do NOT merge the feature branch into "
-                     "main."},
+                     "feature to running, but do NOT merge the feature "
+                     "branch into main."},
         {"id": "delete", "label": "Delete",
          "template": "Delete feature {title} ({id}) from the board."},
         {"id": "ask-question", "label": "Ask a custom question",
