@@ -439,18 +439,37 @@
 .chat-context-meter.danger { color: var(--danger); }
 
 /* Subagents dialog (chat-subagents.js): the run rail (the goal
-   dialog's iteration-rail control), the Log / Prompt view switch
-   (.board-tab pair), and the Log view's header block — the failure
-   error and the delivered report fields. Muted, small text; each
-   block hides when absent, and the whole header hides when there is
-   nothing to show. The brief renders only on the Prompt view
+   dialog's iteration-rail control), the Log / Result / Prompt view
+   switch (.board-tab trio), the Log view's error line, and the Result
+   view's report — the delivered fields. Muted, small text; each block
+   hides when absent. The brief renders only on the Prompt view
    (.subagent-prompt, below). The dialog shell, the view tabs and the
    events thread reuse the board dialog styling (board-dialogs.css
    overlay + .board-tabs, board-events.css .board-iter-rail +
    .board-events row rhythm). */
-.subagent-run-header {
-  margin-bottom: 0.5rem;
+
+/* The Result view: the run's delivered report, or the centered
+   placeholder while the run has none. Shares the events thread's
+   scroll container semantics (flex: 1, min-height: 0, overflow-y:
+   auto) so the three views swap inside the same dialog section. */
+.subagent-result {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Centered placeholder for a run without a result yet (running, or
+   finished without a report or error). */
+.subagent-result-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   color: var(--muted);
 }
 
@@ -480,11 +499,11 @@
   white-space: pre-wrap;
 }
 
-.subagent-run-report .subagent-report-block {
+.subagent-result .subagent-report-block {
   margin: 0 0 0.4rem;
   white-space: pre-wrap;
 }
 
-.subagent-run-report .subagent-report-block strong {
+.subagent-result .subagent-report-block strong {
   color: var(--text);
 }
