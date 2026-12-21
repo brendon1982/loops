@@ -61,10 +61,13 @@ partial**.
 
 `components.css` is the shared pattern layer: the `.input-field`,
 `.inset-card`, `.rail`/`.rail-pill`, `.popover`, `.tab-row`/`.tab`,
-`.status-line`, and `.severity-left-*` classes plus whatever tokens
-the views consume. It loads right after `base.css` (it may consume the
-`:root` palette tokens; it must land before the view sheets that build
-on it).
+`.card-row`, `.focus-outline`, `.status-line`, and `.severity-left-*`
+classes plus whatever tokens the views consume. It loads right after
+`base.css` (it may consume the `:root` palette tokens; it must land
+before the view sheets that build on it). `docs/css-components.md` is
+the reference for what each token and class owns, the
+when-to-use-which guide, and the deliberate scoped exceptions — a new
+surface composes those classes instead of restating their patterns.
 
 Later links win ties at equal specificity. `tests/css.test.js` reads
 the assembled page's stylesheet list, so a change to link order is
