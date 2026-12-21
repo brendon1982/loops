@@ -467,7 +467,6 @@ function createChatSubagentsModule(deps) {
   }
 
   function wire() {
-
     // The close button is icon-only (the partial owns its aria-label
     // + title): paint the x-mark glyph via the shared trusted-markup
     // innerHTML pattern (the .icon guard keeps a re-wire from
