@@ -15,8 +15,12 @@ dir):
   placeholders for the dangling announced calls;
 * the max-iterations guard fails the run;
 * the run-scoped compact tool records through the store API (the
-  transcript stays intact, the API view strips) and a second compact
-  with nothing new is an ``error:`` result;
+  transcript stays intact, the API view strips) and — under the
+  chat-aligned eligibility rule — a second compact succeeds by
+  stripping the first confirmation row;
+* context-pressure nudges: the nudge is a PERSISTED user message,
+  it may fire again after a successful compact re-arms the guard,
+  and never fires below the threshold or on an unusable window;
 * chat-only tools are gated as unknown.
 
 Run with:  python -m unittest ralphman.tests.test_subagent_runner -v
@@ -41,6 +45,7 @@ import chat_migrations  # noqa: F401,E402  (registers the schemas)
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 
 from shared import network_guard  # noqa: E402
+from shared.context_pressure import nudge_text  # noqa: E402
 
 
 def setUpModule():
@@ -325,7 +330,12 @@ class SubagentRunnerTest(ChatTemplateMixin, unittest.TestCase):
                     if m.get("role") == "tool"]
         self.assertEqual(view_ids, ["c2"])
 
-    def test_second_compact_with_nothing_new_is_an_error(self):
+    def test_second_compact_strips_the_first_confirmation_row(self):
+        # Eligibility is identical to the chat's: the first compact's
+        # confirmation row is an ordinary tool result to the second
+        # compact, so the second compact SUCCEEDS and strips it. The
+        # first compact's summary survives in its call's ARGUMENTS,
+        # which the strip rules never touch.
         run = self.new_run()
         chat = FakeChat([
             {"content": "", "tool_calls": [
@@ -339,11 +349,27 @@ class SubagentRunnerTest(ChatTemplateMixin, unittest.TestCase):
         ])
         result = self.run_it(run["id"], chat)
         self.assertEqual(result.status, STATUS_COMPLETE)
+        # The second compact's confirmation reports success.
         rows = self.store.list_subagent_messages(run["id"])
         third = [r["content"] for r in rows
                  if r.get("tool_call_id") == "c3"][0]
-        self.assertTrue(third.startswith("error:"), third)
-        self.assertIn("nothing to compact", third)
+        self.assertEqual(third, "compacted 1 tool result(s)")
+        # The second record carries the first confirmation's id; the
+        # transcript rows all remain (the strip is API-view only).
+        compactions = self.store.list_subagent_compactions(run["id"])
+        self.assertEqual(len(compactions), 2)
+        self.assertEqual(compactions[0]["tool_call_ids"], ["c1"])
+        self.assertEqual(compactions[1]["tool_call_ids"], ["c2"])
+        self.assertEqual(
+            [r.get("tool_call_id") for r in rows if r["role"] == "tool"],
+            ["c1", "c2", "c3", "c4"])
+        # The rebuilt API view no longer shows the first confirmation
+        # row; the second confirmation (the current compact, protected
+        # by the record-before-exists construction) does.
+        fourth_call = chat.calls[3]
+        view_ids = [m.get("tool_call_id") for m in fourth_call
+                    if m.get("role") == "tool"]
+        self.assertEqual(view_ids, ["c3"])
 
     def test_build_run_api_view_strips_compacted_rows(self):
         # The view builder strips a compacted tool result and the
@@ -360,6 +386,127 @@ class SubagentRunnerTest(ChatTemplateMixin, unittest.TestCase):
         view = build_run_api_view(transcript, compactions, "sys")
         self.assertEqual(view[0]["role"], "system")
         self.assertEqual([m["role"] for m in view], ["system", "user"])
+
+    # -- context-pressure nudges ----------------------------------------------
+
+    def test_nudge_persists_and_rearms_after_compact(self):
+        # Window small enough that the scripted usage stays above the
+        # threshold. The first nudge fires before call 2 (the view
+        # carries call 1's tool result; the suppression rule never
+        # applies). Call 2 is the compact — the successful compaction
+        # re-arms the guard (nudged=False, last_percent=None). The view
+        # then carries the first confirmation's tool result, so the
+        # re-crossing nudges again before call 4.
+        run = self.new_run()
+        settings = SubagentSettings(context_window=100)
+        chat = FakeChat([
+            {"content": "", "usage": {"prompt_tokens": 95}, "tool_calls": [
+                tool_call("c1", "read_file", {"path": "marker.txt"})]},
+            {"content": "", "usage": {"prompt_tokens": 95}, "tool_calls": [
+                tool_call("c2", "compact",
+                          {"summary": "Read the marker."})]},
+            {"content": "", "usage": {"prompt_tokens": 97}, "tool_calls": [
+                tool_call("c3", "read_file", {"path": "marker.txt"})]},
+            {"content": "Done.", "usage": {"prompt_tokens": 99},
+             "tool_calls": [
+                 tool_call("c4", "subagent_report", REPORT_ARGS)]},
+        ])
+        result = self.run_it(run["id"], chat, settings=settings)
+        self.assertEqual(result.status, STATUS_COMPLETE)
+        # Two nudge user messages persisted in the transcript.
+        rows = self.store.list_subagent_messages(run["id"])
+        nudges = [r["content"] for r in rows
+                  if r["role"] == "user"
+                  and r["content"].startswith("Context is at")]
+        self.assertEqual(len(nudges), 2)
+        self.assertEqual(nudges[0], nudge_text(95))
+        self.assertEqual(nudges[1], nudge_text(97))
+        # The first nudge rode into call 2 (the call right after it
+        # fired, last message): the persisted transcript rebuilds it.
+        second_view = chat.calls[1]
+        self.assertEqual(second_view[-1]["role"], "user")
+        self.assertEqual(second_view[-1]["content"], nudge_text(95))
+        # The second nudge appears in the call AFTER it fired (call 4):
+        # the successful compact re-armed the guard, and the view is
+        # rebuilt from the persisted transcript every iteration.
+        fourth_view = chat.calls[3]
+        self.assertEqual(fourth_view[-1]["role"], "user")
+        self.assertEqual(fourth_view[-1]["content"], nudge_text(97))
+
+    def test_no_nudge_below_threshold(self):
+        run = self.new_run()
+        # 30% of the window every call: the nudge never fires.
+        settings = SubagentSettings(context_window=100)
+        chat = FakeChat([
+            {"content": "", "usage": {"prompt_tokens": 30}, "tool_calls": [
+                tool_call("c1", "read_file", {"path": "marker.txt"})]},
+            {"content": "Done.", "usage": {"prompt_tokens": 30},
+             "tool_calls": [
+                 tool_call("c2", "subagent_report", REPORT_ARGS)]},
+        ])
+        result = self.run_it(run["id"], chat, settings=settings)
+        self.assertEqual(result.status, STATUS_COMPLETE)
+        rows = self.store.list_subagent_messages(run["id"])
+        self.assertEqual(
+            [r for r in rows if r["role"] == "user"
+             and r["content"].startswith("Context is at")], [])
+
+    def test_nudge_not_rearmed_by_a_failed_compact(self):
+        # Usage crosses on the first call, but nothing is compactable
+        # yet (no tool results in the view), so the nudge stays
+        # suppressed-but-due. Call 1 creates a tool result, so the
+        # nudge fires before call 2; call 2's compact FAILS (an empty
+        # summary -> ``error:``); call 3's usage crosses again but the
+        # guard is NOT re-armed by the failure — no second nudge ever
+        # fires.
+        run = self.new_run()
+        settings = SubagentSettings(context_window=100)
+        chat = FakeChat([
+            {"content": "", "usage": {"prompt_tokens": 95},
+             "tool_calls": [
+                 tool_call("c1", "read_file", {"path": "marker.txt"})]},
+            {"content": "", "usage": {"prompt_tokens": 96}, "tool_calls": [
+                tool_call("c2", "compact", {"summary": " "})]},
+            {"content": "", "usage": {"prompt_tokens": 97}, "tool_calls": [
+                tool_call("c3", "read_file", {"path": "marker.txt"})]},
+            {"content": "Done.", "usage": {"prompt_tokens": 98},
+             "tool_calls": [
+                 tool_call("c4", "subagent_report", REPORT_ARGS)]},
+        ])
+        result = self.run_it(run["id"], chat, settings=settings)
+        self.assertEqual(result.status, STATUS_COMPLETE)
+        rows = self.store.list_subagent_messages(run["id"])
+        # The failed compact's result is an error, not a confirmation.
+        second = [r["content"] for r in rows
+                  if r.get("tool_call_id") == "c2"][0]
+        self.assertTrue(second.startswith("error:"), second)
+        # Exactly one nudge fired (the re-arm is for successful
+        # compacts only); it is not repeated after the failure. The
+        # nudge carries the last OBSERVED percent — 95 from call 1 —
+        # because the check runs before call 2's usage is seen.
+        nudges = [r for r in rows if r["role"] == "user"
+                  and r["content"].startswith("Context is at")]
+        self.assertEqual(len(nudges), 1)
+        self.assertEqual(nudges[0]["content"], nudge_text(95))
+
+    def test_no_nudge_without_usable_window(self):
+        # A zero/negative window makes the percent unusable (skip-don't-
+        # zero): even huge usage never nudges.
+        run = self.new_run()
+        settings = SubagentSettings(context_window=0)
+        chat = FakeChat([
+            {"content": "", "usage": {"prompt_tokens": 95}, "tool_calls": [
+                tool_call("c1", "read_file", {"path": "marker.txt"})]},
+            {"content": "Done.", "usage": {"prompt_tokens": 95},
+             "tool_calls": [
+                 tool_call("c2", "subagent_report", REPORT_ARGS)]},
+        ])
+        result = self.run_it(run["id"], chat, settings=settings)
+        self.assertEqual(result.status, STATUS_COMPLETE)
+        rows = self.store.list_subagent_messages(run["id"])
+        self.assertEqual(
+            [r for r in rows if r["role"] == "user"
+             and r["content"].startswith("Context is at")], [])
 
     # -- chat-only tool gating ------------------------------------------------
 
