@@ -61,6 +61,17 @@ class MessageOperations:
         :meth:`delete_chat` closes it before removing the file. The chat's
         database is migrated lazily here (on first connect), which is the
         right shape for per-chat databases and a no-op once current.
+
+        Raises :class:`ChatStoreClosedError` once the store has been
+        closed. The closed flag is re-checked under ``_chat_conn_lock``
+        immediately before a NEW connection is cached: a worker whose
+        earlier ``_ensure_open`` passed can still lose the race against a
+        concurrent ``close()`` (which pops and closes cached connections
+        under the same lock). Caching a connection ``close()`` already
+        passed over would strand an open handle on a closed store, and
+        the interleaved create-vs-pop/close sequence is a race on the
+        sqlite connection itself. The check runs AFTER the migration
+        under the lock, so a close landing mid-migration also wins.
         """
         self.get_chat(chat_id)  # existence check
         # The per-chat lock serialises creation with the timer's flush
@@ -79,11 +90,15 @@ class MessageOperations:
                 # the factory): a commit in the default journal mode
                 # costs ~8ms (fsync per commit); in WAL/NORMAL it costs
                 # ~0.03ms.
-                conn = sqlite_conn.connect(
-                    chat_db_path(chat_id, self.directory),
-                    journal_mode=self.journal_mode,
-                    check_same_thread=False)
                 with self._chat_conn_lock:
+                    if self._closed:
+                        raise ChatStoreClosedError(
+                            "Chat store is closed; refusing to write after "
+                            "shutdown.")
+                    conn = sqlite_conn.connect(
+                        chat_db_path(chat_id, self.directory),
+                        journal_mode=self.journal_mode,
+                        check_same_thread=False)
                     self._chat_connections[chat_id] = conn
             return conn
 

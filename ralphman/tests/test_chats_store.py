@@ -37,6 +37,7 @@ from chats_helpers import (  # noqa: E402
     ChatTemplateMixin,
     chat_db_path,
 )
+from chats import ChatStoreClosedError  # noqa: E402
 
 
 class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
@@ -281,6 +282,62 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         self.store.add_message(chat["id"], "user", "still works")
         self.assertEqual(self.store.list_messages(chat["id"])[0]["content"],
                          "still works")
+
+    def test_connect_after_store_close_is_refused(self):
+        """A connect racing close() must not cache a connection post-close.
+
+        A worker whose ``_ensure_open`` passed can still reach
+        ``_connect_chat`` after a concurrent ``close()``: close pops
+        and closes the cached connections under ``_chat_conn_lock``, so
+        a late connection created outside that lock would be stranded
+        open on a closed store — and the create-vs-pop interleave is a
+        connect-vs-close race on the sqlite connection itself (an
+        access violation on Windows). ``_connect_chat`` re-checks the
+        closed flag under the lock, so the loser of the race gets a
+        :class:`ChatStoreClosedError` instead of a live handle.
+        """
+        import threading
+        chat = self.store.create_chat("A")
+        # create_chat eagerly opens (and caches) the chat's connection;
+        # drop the cache so the racing connect takes the create path.
+        self.store.close_chat(chat["id"])
+        entered = threading.Event()
+        release = threading.Event()
+        real_migrate = type(self.store)._migrate_chat_db
+
+        def racing_migrate(store, chat_id):
+            real_migrate(store, chat_id)
+            # Hold the thread inside _connect_chat (lock held, cache
+            # miss decided) while close() finishes on the main thread.
+            entered.set()
+            release.wait(5)
+
+        type(self.store)._migrate_chat_db = racing_migrate
+        errors = []
+
+        def worker():
+            try:
+                self.store._connect_chat(chat["id"])
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            # close() must not block on the in-flight connect: the lock
+            # is only held for the short dict/cache work, and the
+            # racing thread is parked inside the migration step.
+            self.store.close()
+            release.set()
+            thread.join(5)
+        finally:
+            type(self.store)._migrate_chat_db = real_migrate
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1, "expected ChatStoreClosedError")
+        self.assertIsInstance(errors[0], ChatStoreClosedError)
+        # Nothing was cached for a store that is already closed.
+        self.assertNotIn(chat["id"], self.store._chat_connections)
 
 
 if __name__ == "__main__":

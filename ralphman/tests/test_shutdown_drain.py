@@ -48,14 +48,18 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+
 import chat_api  # noqa: E402
 import chat_engine  # noqa: E402
 import events_log  # noqa: E402
 import paths  # noqa: E402
 import processes  # noqa: E402
 import turns  # noqa: E402
-from chats import ChatNotFoundError, ChatStore, ChatStoreClosedError  # noqa: E402
+from chats import (ChatNotFoundError, ChatStore,  # noqa: E402
+                   ChatStoreClosedError, chat_db_path)
 from db_template import PathsTemplateMixin  # noqa: E402
+from tools.test_db import inspect_connect  # noqa: E402
 
 SETTINGS = {
     "model": "test-model",
@@ -284,11 +288,21 @@ class ShutdownDrainTest(PathsTemplateMixin, unittest.TestCase):
         # Already-persisted messages are intact after shutdown: the user
         # message is always there, plus at most the in-flight assistant
         # reply (the turn may have completed before the drain expired).
-        messages = store.list_messages(chat_id)
-        self.assertGreaterEqual(len(messages), 1)
-        self.assertEqual(messages[0]["role"], "user")
-        self.assertTrue(all(m["role"] in ("user", "assistant")
-                            for m in messages))
+        # Read straight from the database file, not via store.list_messages:
+        # the store is closed now, and post-close reads are refused by
+        # design (ChatStoreClosedError) — the durability claim is about the
+        # rows on disk, which is exactly what this raw read verifies.
+        conn = inspect_connect(chat_db_path(chat_id, store.directory))
+        try:
+            rows = conn.execute(
+                "SELECT role FROM messages "
+                "WHERE subagent_run_id IS NULL ORDER BY seq ASC").fetchall()
+        finally:
+            conn.close()
+        roles = [row["role"] for row in rows]
+        self.assertGreaterEqual(len(roles), 1)
+        self.assertEqual(roles[0], "user")
+        self.assertTrue(all(role in ("user", "assistant") for role in roles))
         # The store is closed: a late write fails with the clear error.
         with self.assertRaises(ChatStoreClosedError):
             store.add_message(chat_id, "assistant", "too late")

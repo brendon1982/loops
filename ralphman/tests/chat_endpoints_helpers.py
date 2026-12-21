@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import chat_api  # noqa: E402,F401
 import events_log  # noqa: E402,F401
+import queue_dispatch  # noqa: E402,F401
 import paths  # noqa: E402,F401
 import server  # noqa: E402,F401
 import chat_engine  # noqa: E402,F401
@@ -113,6 +114,43 @@ def wait_chat_settled(chat_id, timeout=5.0):
         time.sleep(0.02)
 
 
+#: Thread-name prefixes for the per-chat runtime threads that must be
+#: quiescent before the chat store can be closed safely (see
+#: ``join_runtime_threads``).
+_TURN_THREAD_PREFIXES = ("chat-turn-", "ralphman-queue-dispatch-")
+
+
+def join_runtime_threads(timeout=5.0):
+    """Block until every chat-turn worker / queue-dispatch thread exits.
+
+    Liveness-based: the convergence condition is "no thread with a
+    :data:`_TURN_THREAD_PREFIXES` name is alive", re-checked every
+    round, so a dispatch thread that exits just after a scan and
+    spawns a final turn worker cannot slip past the check. The
+    deadline only bounds a genuinely wedged worker; it is never the
+    mechanism that makes teardown safe (the same principle as
+    :func:`wait_chat_settled`).
+
+    Why teardown needs this: a turn worker that outlives the test
+    body observes the store close underneath it ("Chat store is
+    closed" from a late write) or fires its completion hooks against
+    a closed store / a later test's state. Waiting on thread
+    liveness - not a sleep - makes that window impossible.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        threads = [t for t in threading.enumerate()
+                   if any(t.name.startswith(p)
+                          for p in _TURN_THREAD_PREFIXES)]
+        if not threads:
+            return True
+        for t in threads:
+            t.join(timeout=0.05)
+        if time.monotonic() >= deadline:
+            # Bounded: report survivors instead of hanging teardown.
+            return not [t for t in threads if t.is_alive()]
+
+
 def stop_and_settle(base, chat_id, timeout=5.0):
     """POST ``/stop`` repeatedly until the chat is FULLY settled.
 
@@ -167,6 +205,15 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
     The board store is built from a class-level pre-migrated template
     (``db_template.PathsTemplateMixin``); each test still gets its own
     temp dir and store copy.
+
+    Per-test isolation of the module-global turn machinery: tearDown
+    joins the per-chat turn/dispatch threads (liveness-based, see
+    :func:`join_runtime_threads`) and clears the turn manager's
+    turn/completion records plus the queue dispatcher's armed set
+    before closing this test's store. A worker or armed hook that
+    survived the test body would otherwise fire against the next
+    test's freshly configured store - or, worst case, write through a
+    connection racing this teardown's ``close()``.
     """
 
     @classmethod
@@ -217,6 +264,13 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         # chat store (a previous test's tearDown may have left the seam
         # pointing at a store that has since been closed).
         chat_api.turn_manager_module.manager._stop_store = None
+        # Defensive reset of the queue dispatcher's per-test-global
+        # state (tearDown already clears it, but a previous module's
+        # crash must not leak an armed chat into this test).
+        with queue_dispatch._armed_lock:
+            queue_dispatch._armed.clear()
+        with chat_api.turn_manager_module.manager._lock:
+            chat_api.turn_manager_module.manager._completions.clear()
         # Point the durable event log at this test's board db so a turn
         # completion's classifier publish writes durable rows into the
         # throwaway database instead of the real data/board.db.
@@ -233,7 +287,26 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         # The turn manager is module-global; clear its turn records so
         # each test starts with no turns (per-test isolation, matching
         # the pre-shared-server behaviour where the manager was fresh).
-        chat_api.turn_manager_module.manager._turns.clear()
+        # The one-shot completion hooks (queue-dispatch registrations)
+        # and the dispatcher's armed set are per-chat module-global
+        # state too: a hook left registered fires at the NEXT test's
+        # turn completion for the same chat id space, and an armed set
+        # left populated suppresses the next test's arm registration
+        # (its queued message would never dispatch). Clear all three.
+        # Before clearing, join this test's per-chat worker/dispatch
+        # threads (liveness-based): a worker still running when the
+        # store below is closed writes through a connection racing
+        # close() - the shutdown-race fingerprint in the failure logs.
+        if not join_runtime_threads():
+            logging.getLogger("ralphman.tests.chat-endpoints").warning(
+                "chat turn/dispatch threads still alive at teardown; "
+                "closing the store under them")
+        manager = chat_api.turn_manager_module.manager
+        manager._turns.clear()
+        with manager._lock:
+            manager._completions.clear()
+        with queue_dispatch._armed_lock:
+            queue_dispatch._armed.clear()
         for name, value in self._orig.items():
             setattr(server, name, value)
         if paths.chat_store is not None:
