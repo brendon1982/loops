@@ -11,6 +11,24 @@ tool, never via file tools.
 
 from __future__ import annotations
 
+#: The bulk-kill rule (PID-scoped cleanup, never a name-pattern kill)
+#: is stated inline in :data:`DEFAULT_PROMPT` below and mirrored as an
+#: appended chat-prompt note
+#: (:data:`ralphman.chat_engine.prompt_constants.BULK_KILL_NOTE`, which
+#: aliases :data:`BULK_KILL_RULE_TEXT` here). One source, two prompt
+#: surfaces: a bulk kill by image/name pattern takes down the user's
+#: processes, the running server, and other agents' work, so cleanup
+#: is always PID-scoped. ``test_chat_engine_bulk_kill_note`` pins the
+#: two copies against drift.
+BULK_KILL_RULE_TEXT = (
+    "- Never kill a whole class of processes. Bulk kills by image name or\n"
+    "  name pattern (`taskkill /IM <name>`, `pkill <pattern>`, `killall <name>`,\n"
+    "  `Stop-Process -Name <name>`) take down processes belonging to the user,\n"
+    "  the running server, and other agents. When you spawn a process for\n"
+    "  verification, kill only that specific PID: by PID in any shell\n"
+    "  (`kill <pid>`, `taskkill /PID <n>`, `Stop-Process -Id <n>`)."
+)
+
 DEFAULT_PROMPT = """\
 You are Ralph, an autonomous coding agent. You are one iteration of a loop.
 Previous iterations persist only through files in the workspace directory, through git,

@@ -99,6 +99,11 @@ Entry points: `python run_tests.py` (parallel by default) or
   server; never boot the full `server.py` with default flags (it opens
   the live board/chat/goal databases). Kill any background server you
   spawn before completing the goal. See `docs/data-dir-ownership.md`.
+- **Never kill processes by name or class** (e.g. `taskkill /IM <name>`,
+  `pkill <pattern>`): a bulk kill takes down the user's processes, the
+  running server, and other agents' work. Cleanup is scoped to the exact
+  PIDs you spawned (`taskkill /PID <n>`, `kill <pid>`). The rule is
+  enforced in every agent prompt too (`shared/prompts.BULK_KILL_RULE_TEXT`).
 - **Sandbox paths with the `paths_snapshot` helpers**
   (`snapshot_paths`/`restore_paths`, `PathsSnapshotMixin`) and the
   `journal_mode="OFF"` seam; never call a bare `paths.configure()` without

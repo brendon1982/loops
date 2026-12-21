@@ -32,6 +32,14 @@ try:
 except ImportError:
     from settings.defaults import DEFAULTS as _DEFAULTS
 
+# Single source of the bulk-kill rule (shared/prompts.py owns it; the
+# loop prompt carries the same text inline - the drift tripwire is
+# test_chat_engine_bulk_kill_note).
+try:
+    from shared.prompts import BULK_KILL_RULE_TEXT as BULK_KILL_NOTE
+except ImportError:
+    from prompts import BULK_KILL_RULE_TEXT as BULK_KILL_NOTE
+
 CHAT_SYSTEM_PROMPT = _DEFAULTS["chatSystemPrompt"]
 
 #: The compact-tool note, appended to the system prompt after

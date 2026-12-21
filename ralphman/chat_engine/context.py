@@ -34,6 +34,7 @@ from tools.nudge import tool_precedence_nudge  # noqa: E402
 # ``from ...chat_engine.context import X`` call site keeps working.
 from ralphman.chat_engine.prompt_constants import (  # noqa: F401
     BOARD_GUIDANCE_NOTE,
+    BULK_KILL_NOTE,
     CHAT_SYSTEM_PROMPT,
     CHAT_DUPLICATE_BLOCK_AT,
     CHAT_DUPLICATE_STOP_AT_DEFAULT,
@@ -247,6 +248,12 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     # a user-configured prompt, so the model always knows the tool
     # exists (the user-initiated "compact this conversation" path).
     system = system + "\n\n" + COMPACT_TOOL_NOTE
+    # The bulk-kill rule rides on every system message too (same
+    # append pattern): process cleanup is PID-scoped regardless of
+    # what chatSystemPrompt says, because a name-pattern kill takes
+    # down the user's processes, the running server, and other
+    # agents' work (the loop prompt carries the same rule inline).
+    system = system + "\n\n" + BULK_KILL_NOTE
     # The workspace-directory note rides on every system message too
     # (same append pattern) so the model knows the absolute location.
     workspace_note_text = build_workspace_note(workspace)
