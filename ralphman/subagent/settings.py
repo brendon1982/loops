@@ -98,3 +98,70 @@ class SubagentSettings:
             self.search_skip_dirs = sorted(SKIP_DIRS)
         if self.prompt_files is None:
             self.prompt_files = ["AGENTS.md"]
+
+    @classmethod
+    def from_user_settings(cls, settings: dict) -> SubagentSettings:
+        """Build one settings object from the user's settings file.
+
+        The key mapping mirrors the chat engine's (``chat_api_turns``
+        binds these same keys into every turn; the classifier reads
+        ``provider``/``baseUrl``/``model`` from this same store): ALL
+        inference surfaces must respect the user's provider, endpoint,
+        and model setting — an un-wired caller silently falls back to
+        the openai-compatible default endpoint, which is exactly the
+        drift this factory prevents.
+        """
+        return cls(
+            base_url=str(settings.get("baseUrl") or ""),
+            model=str(settings.get("model") or ""),
+            provider=str(settings.get("provider") or "openai-compatible"),
+            max_tokens=int(settings.get("maxTokens", 16384)),
+            command_timeout=float(settings.get("commandTimeout", 120.0)),
+            max_output=int(settings.get("maxOutput", 8000)),
+            duplicate_detection_enabled=bool(
+                settings.get("duplicateDetectionEnabled", True)),
+            poll_interval=float(settings.get("pollInterval",
+                                             DEFAULT_POLL_INTERVAL)),
+            kill_grace_timeout=float(settings.get(
+                "killGraceTimeout", DEFAULT_KILL_GRACE_TIMEOUT)),
+            taskkill_timeout=float(settings.get(
+                "taskkillTimeout", DEFAULT_TASKKILL_TIMEOUT)),
+            max_write_size=int(settings.get("maxWriteSize",
+                                            DEFAULT_MAX_WRITE_SIZE)),
+            max_edit_hunks=int(settings.get("maxEditHunks",
+                                            DEFAULT_MAX_HUNKS)),
+            read_image_max_size=int(settings.get(
+                "readImageMaxSizeMB", 10)) * 1024 * 1024,
+            search_skip_dirs=list(settings.get(
+                "searchSkipDirs") or sorted(SKIP_DIRS)),
+            search_context_lines=int(settings.get(
+                "searchContextLines", DEFAULT_CONTEXT_LINES)),
+            search_max_matches=int(settings.get(
+                "searchMaxMatches", DEFAULT_MAX_MATCHES)),
+            search_line_max_chars=int(settings.get(
+                "searchLineMaxChars", MAX_LINE_CHARS)),
+            code_tools_enabled=bool(settings.get("codeToolsEnabled", True)),
+            code_tools_max_file_size=int(settings.get(
+                "codeToolsMaxFileSize", 1_000_000)),
+            code_outline_max_entries=int(settings.get(
+                "codeOutlineMaxEntries", 50)),
+            code_search_def_max_results=int(settings.get(
+                "codeSearchDefMaxResults", 20)),
+            code_search_def_max_bytes=int(settings.get(
+                "codeSearchDefMaxBytes", 102_400)),
+            code_search_node_max_results=int(settings.get(
+                "codeSearchNodeMaxResults", 20)),
+            code_tools_dry_run_default=bool(settings.get(
+                "codeToolsDryRunDefault", False)),
+            code_workspace_languages=settings.get(
+                "codeToolsWorkspaceLanguages"),
+            prompt_files=list(settings.get("promptFiles") or ["AGENTS.md"]),
+            prompt_file_limit=int(settings.get("promptFileLimit", 8000)),
+            project_guidance_hint=str(settings.get(
+                "projectGuidanceHint") or cls.project_guidance_hint),
+            compact_summary_max_chars=int(settings.get(
+                "compactSummaryMaxChars", 8000)),
+            context_window=int(settings.get("contextWindow", 128000)),
+            compact_at_percent=int(settings.get(
+                "compactAtPercent", COMPACT_AT_PERCENT_DEFAULT)),
+        )

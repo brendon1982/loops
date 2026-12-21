@@ -30,6 +30,7 @@ import unittest
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, ".."))
 sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
+sys.path.insert(0, os.path.join(_HERE, "..", "ralphman"))
 
 try:
     from ralphman import migrations  # noqa: F401
@@ -37,9 +38,10 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations  # noqa: F401
 
 import chat_migrations  # noqa: F401,E402  (registers the schemas)
-from chats_helpers import ChatTemplateMixin  # noqa: E402
-
 import paths  # noqa: E402
+from chats_helpers import ChatTemplateMixin  # noqa: E402
+from settings.store import SettingsStore  # noqa: E402
+
 from shared import network_guard  # noqa: E402
 
 
@@ -60,6 +62,7 @@ from ralphman.migrations import board_migrations  # noqa: E402,F401
 from ralphman.subagent.cancellation import SubagentCancellation  # noqa: E402
 from ralphman.subagent.queue import publish_subagent_job  # noqa: E402
 from ralphman.subagent.runner_state import _RunContext  # noqa: E402
+from ralphman.subagent.settings import SubagentSettings  # noqa: E402
 from ralphman.subagent.worker import (  # noqa: E402
     CONSUMER_NAME,
     SubagentWorker,
@@ -363,6 +366,73 @@ class SubagentWorkerTest(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual(worker._recovery_workspace(run), self.tmpdir)
         self.store.set_scoped_root(self.chat_id, None)
         self.assertEqual(worker._recovery_workspace(run), paths.ROOT_DIR)
+
+    # -- settings resolution -------------------------------------------------
+
+    def _settings_store_with(self, data: dict):
+        """A SettingsStore over a throwaway file, injected into
+        ``paths`` for the duration of the test (the production
+        resolution path: ``paths.get_settings_store().load()``)."""
+        path = os.path.join(self.tmpdir, "settings.json")
+        store = SettingsStore(path=path)
+        store.save(data)
+        original = paths.settings_store
+        paths.settings_store = store
+        self.addCleanup(setattr, paths, "settings_store", original)
+        return store
+
+    def test_unwired_worker_resolves_user_settings(self):
+        """A worker built WITHOUT injected settings (the production
+        wiring) resolves the user's provider/endpoint/model per job —
+        an unwired run would silently fall back to the
+        openai-compatible default endpoint instead of the user's
+        configured provider."""
+        self._settings_store_with({"provider": "anthropic",
+                                   "baseUrl": "http://user/v1",
+                                   "model": "user-model",
+                                   "maxTokens": 4096})
+        worker = SubagentWorker(self.store, event_log=self.log)
+        settings = worker._resolve_settings()
+        self.assertEqual(settings.provider, "anthropic")
+        self.assertEqual(settings.base_url, "http://user/v1")
+        self.assertEqual(settings.model, "user-model")
+        self.assertEqual(settings.max_tokens, 4096)
+
+    def test_execute_job_passes_resolved_settings(self):
+        """``_execute_job`` hands ``run_subagent`` the RESOLVED
+        settings (the user's file through the factory), not ``None``
+        — the runner's ``settings or SubagentSettings()`` would
+        otherwise discard them."""
+        self._settings_store_with({"provider": "anthropic"})
+        run = self.new_run()
+        worker = SubagentWorker(self.store, event_log=self.log)
+        seen = self._spy_run(worker, run)
+        self.assertEqual(seen["settings"].provider, "anthropic")
+
+    def test_injected_settings_win_over_user_settings(self):
+        """An explicitly injected settings object takes precedence —
+        the test seam keeps working (tests inject ``SubagentSettings()
+        directly; never resolved through the user's file)."""
+        self._settings_store_with({"provider": "anthropic"})
+        override = SubagentSettings(provider="openai-compatible",
+                                    model="injected")
+        worker = SubagentWorker(self.store, event_log=self.log,
+                                settings=override)
+        self.assertIs(worker._resolve_settings(), override)
+
+    def test_settings_resolution_failure_degrades_to_defaults(self):
+        """A failing settings read never kills the job: resolution
+        degrades to the dataclass defaults (logged), the same
+        behaviour the worker had before the wiring existed."""
+        broken = object()  # not a SettingsStore: ``.load()`` raises
+        original = paths.settings_store
+        paths.settings_store = broken
+        self.addCleanup(setattr, paths, "settings_store", original)
+        worker = SubagentWorker(self.store, event_log=self.log)
+        defaults = SubagentSettings()
+        resolved = worker._resolve_settings()
+        self.assertEqual(resolved.provider, defaults.provider)
+        self.assertEqual(resolved.max_tokens, defaults.max_tokens)
 
     def test_composite_or_semantics(self):
         """The composite reads through both wrapped events; the

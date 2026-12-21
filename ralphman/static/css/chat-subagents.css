@@ -1,0 +1,72 @@
+/* chat-subagents.css — subagents dialog (chat-subagents.js): the run
+   rail (the goal dialog's iteration-rail control), the Log / Result /
+   Prompt view switch (.board-tab trio), the Log view's error line, and
+   the Result view's report — the delivered fields. Extracted from
+   chat.css: the dialog is one cohesive component with its own module.
+   Muted, small text; each block hides when absent. The brief renders
+   only on the Prompt view (.subagent-prompt, below). The dialog shell,
+   the view tabs and the events thread reuse the board dialog styling
+   (board-dialogs.css overlay + .board-tabs, board-events.css
+   .board-iter-rail + .board-events row rhythm). */
+/* Rule of thumb: selectors no deeper than two levels, no !important,
+   no styling of elements owned by other components. */
+
+/* The Result view: the run's delivered report, or the centered
+   placeholder while the run has none. Shares the events thread's
+   scroll container semantics (flex: 1, min-height: 0, overflow-y:
+   auto) so the three views swap inside the same dialog section. */
+.subagent-result {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* Centered placeholder for a run without a result yet (running, or
+   finished without a report or error). */
+.subagent-result-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* The Prompt view: the run's full brief, preformatted. Shares the
+   events thread's scroll container semantics (flex: 1, min-height: 0)
+   so the two views swap inside the same dialog section. */
+.subagent-prompt {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.subagent-run-error {
+  margin: 0 0 0.3rem;
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+.subagent-result .subagent-report-block {
+  margin: 0 0 0.4rem;
+  white-space: pre-wrap;
+}
+
+.subagent-result .subagent-report-block strong {
+  color: var(--text);
+}

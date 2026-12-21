@@ -234,8 +234,37 @@ class SubagentWorker(ThreadedService):
         chat = self.store.get_chat(run["chat_id"])
         run_subagent(self.store, run["id"],
                      workspace=self._resolve_workspace(chat),
-                     settings=self._settings,
+                     settings=self._resolve_settings(),
                      cancel_event=self._run_cancel_event(run["id"]))
+
+    def _resolve_settings(self):
+        """The run's settings: the injected override, else user settings.
+
+        A ``None`` ``settings`` does NOT mean dataclass defaults: it
+        means the run uses the SERVER's configured settings (the same
+        store the chat engine and classifier read — provider, base
+        URL, key, model, token cap, context knobs). Constructing one
+        per job so a settings change applies to the next job, and a
+        failed settings read degrades to the dataclass defaults
+        (logged) rather than failing the job — the defaults are the
+        pre-wiring behaviour.
+        """
+        if self._settings is not None:
+            return self._settings
+        try:
+            import paths  # noqa: PLC0415 - lazy, configure() owns it
+            from .settings import SubagentSettings
+            return SubagentSettings.from_user_settings(
+                paths.get_settings_store().load())
+        except Exception:  # noqa: BLE001 - a bad settings read is a
+            # degraded run (dataclass defaults), never a dead job; the
+            # traceback reaches the log with the run-less context this
+            # method has.
+            logger.warning("subagent worker: settings resolution "
+                           "failed; running the job on defaults",
+                           exc_info=True)
+            from .settings import SubagentSettings
+            return SubagentSettings()
 
     def _resolve_workspace(self, chat: dict):
         """The run's workspace: the chat's scoped root, else ``paths.ROOT_DIR``.
@@ -317,7 +346,7 @@ class SubagentWorker(ThreadedService):
                 resume_subagent_run(
                     self.store, run["id"],
                     workspace=self._recovery_workspace(run),
-                    settings=self._settings,
+                    settings=self._resolve_settings(),
                     cancel_event=self._run_cancel_event(run["id"]))
             except Exception:  # noqa: BLE001 — one bad run, not the pass
                 logger.error("subagent worker: recovery of run %s failed",
