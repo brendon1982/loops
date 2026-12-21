@@ -16,7 +16,11 @@ The compact result message (carrying the summary) is persisted like
 every other tool result and is never itself stripped: the compaction
 records the ids it stripped BEFORE the result exists, so the result's
 id can never be in the compacted set (the same construction the chat
-engine relies on).
+engine relies on). Eligibility is IDENTICAL to the chat's: every
+stored tool result not already compacted is eligible, including the
+confirmation rows of previous compacts — the only protected row is
+the current compact's own confirmation, by the record-before-exists
+construction above.
 """
 
 from __future__ import annotations
@@ -91,13 +95,13 @@ def make_run_compact_fn(store, run_id: str, max_chars: int | None = None):
     ``error:`` results). The record carries ``stripped_chars`` for the
     confirmation message.
 
-    One eligibility difference from the chat engine: the
-    confirmation rows of PREVIOUS compacts are excluded. A compact's
-    own result carries its summary — the replacement text for
-    everything it stripped — so stripping that row in a later compact
-    would delete the summary from context and defeat the compaction.
-    A second compact with nothing new is therefore an ``error:``
-    result, not a strip of the previous confirmation.
+    Eligibility is identical to the chat's: a previous compact's
+    confirmation row is eligible like any other tool result (a later
+    compact may strip it — the summary it carried survives in the
+    earlier compact call's ARGUMENTS, which stripping never touches).
+    The current compact's own confirmation can never be recorded: the
+    compaction records its ids before the runner appends the result
+    row (the chat's record-before-exists construction).
     """
     def compact(summary: str) -> dict:
         invalid = _validate_summary({"summary": summary}, max_chars)
@@ -106,17 +110,6 @@ def make_run_compact_fn(store, run_id: str, max_chars: int | None = None):
         transcript = store.list_subagent_messages(run_id)
         ids = _compactable_tool_call_ids(
             transcript, store.list_subagent_compactions(run_id))
-        # Drop the ids of earlier compact calls: their confirmation
-        # rows carry summaries that must survive later compactions.
-        compact_call_ids = {
-            str(call.get("id"))
-            for message in transcript
-            if message.get("role") == "assistant"
-            for call in message.get("tool_calls") or []
-            if (call.get("function") or {}).get("name") == "compact"
-        }
-        ids = [call_id for call_id in ids
-               if str(call_id) not in compact_call_ids]
         if not ids:
             raise ValueError(
                 "nothing to compact: every older tool result is already "

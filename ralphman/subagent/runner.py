@@ -49,6 +49,7 @@ from shared.duplicates import (
     command_key,
     evaluate_call,
 )
+from shared.context_pressure import NudgeDecision, nudge_text
 from shared.normalization import normalize_tool_calls, normalize_tool_result
 from shared.token_usage import accumulate
 from tools.compact import TOOL_SPEC as COMPACT_SPEC
@@ -149,6 +150,7 @@ def run_subagent(store, run_id: str, *, workspace=None,
         chat=chat if chat is not None else _make_default_chat(settings))
     context.compact_fn = make_run_compact_fn(
         store, run_id, max_chars=settings.compact_summary_max_chars)
+    context.nudge = NudgeDecision()
 
     try:
         while not context.cancelled():
@@ -209,7 +211,25 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
     api_messages = build_run_api_view(transcript, compactions,
                                       system_prompt)
 
+    # The context-pressure nudge (the loop's pattern, the chat's
+    # persisted-nudge rule): the nudge is a PERSISTED user message —
+    # the API view is rebuilt from the transcript every iteration, so
+    # an in-memory-only injection would vanish before the next call.
+    # ``should_nudge`` suppresses (without consuming) when nothing is
+    # compactable, so the transcript check here only feeds the shape.
+    if context.nudge.should_nudge(
+            api_messages,
+            {"compactAtPercent":
+                context.settings.compact_at_percent}):
+        nudge_message = nudge_text(context.nudge.last_percent)
+        store.append_subagent_message(run_id, "user", nudge_message)
+        api_messages.append({"role": "user", "content": nudge_message})
+
     message = context.chat(api_messages)
+    # Track the pressure for the nudge state machine (skip-don't-zero:
+    # unusable usage leaves the last known percent unchanged).
+    context.nudge.observe(message.get("usage"),
+                          context.settings.context_window)
     content = (message.get("content") or "").strip()
     # Snapshot the tool_calls list before normalizing: a chat client
     # may keep appending to the very list it returned, which would make
@@ -350,11 +370,20 @@ def _run_compact(context: _RunContext, raw_arguments: str) -> str:
     except Exception as exc:  # noqa: BLE001 — never escape a tool
         return "error: %s: %s" % (type(exc).__name__, exc)
     ids = record.get("tool_call_ids") or []
-    # The confirmation names what was stripped: a compact that finds
-    # nothing new is an error (``make_run_compact_fn`` raises), so a
-    # zero-count confirmation here would be a bug, not a success.
+    # Defensive: ``make_run_compact_fn`` raises ``ValueError`` when
+    # nothing is compactable (the except branch turns it into an
+    # ``error:`` result), so a successful record always carries ids.
+    # The zero-count branch can only fire if the callable misbehaves.
     if not ids:
+        logger.error("subagent run %s: compact returned an empty "
+                     "record", context.run_id)
         return "error: nothing to compact"
+    # The compaction is the pressure relief: re-arm the nudge guard so
+    # a later threshold crossing may nudge again (the loop engine's
+    # re-arm; avoids the chat's first-nudge-disarms-forever bug).
+    if context.nudge is not None:
+        context.nudge.nudged = False
+        context.nudge.last_percent = None
     return "compacted %d tool result(s)" % len(ids)
 
 
