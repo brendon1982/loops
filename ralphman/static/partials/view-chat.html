@@ -84,7 +84,11 @@
              log-event renderer; the Result view shows the delivered
              report (or a placeholder while the run has none); the
              Prompt view shows the run's full brief preformatted, so
-             neither crowds the transcript. Read-only: run controls
+             neither crowds the transcript. Each view is a direct
+             child of the dialog panel (no section wrapper): it owns
+             its own background, border and scroll container, so the
+             dialog's flex gap supplies the row rhythm and no inner
+             card frame is painted around it. Read-only: run controls
              are not part of this dialog. -->
         <div id="subagents-dialog" class="board-dialog-overlay" hidden>
           <div class="board-dialog" role="dialog" aria-modal="true"
@@ -107,19 +111,17 @@
               <button id="subagent-tab-prompt" class="board-tab"
                       type="button">Prompt</button>
             </div>
-            <div class="board-dialog-section">
-              <p id="subagent-run-error" class="subagent-run-error"
-                 hidden></p>
-              <div id="subagent-result" class="subagent-result"
-                   hidden>
-                <p id="subagent-result-placeholder"
-                   class="subagent-result-empty" hidden></p>
-                <div id="subagent-result-report" hidden></div>
-              </div>
-              <div id="subagent-events" class="board-events"></div>
-              <pre id="subagent-prompt" class="subagent-prompt"
-                   hidden></pre>
+            <p id="subagent-run-error" class="subagent-run-error"
+               hidden></p>
+            <div id="subagent-result" class="subagent-result"
+                 hidden>
+              <p id="subagent-result-placeholder"
+                 class="subagent-result-empty" hidden></p>
+              <div id="subagent-result-report" hidden></div>
             </div>
+            <div id="subagent-events" class="board-events"></div>
+            <pre id="subagent-prompt" class="subagent-prompt"
+                 hidden></pre>
           </div>
         </div>
       </section>
