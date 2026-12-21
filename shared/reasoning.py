@@ -24,6 +24,9 @@ spelling.
 Wire shapes
 -----------
 OpenAI-compatible: the flat string field ``reasoning_effort``.
+Responses: ``reasoning: {"effort": <effort>}``. The Responses dialect
+keeps every enumeration level as-is, including ``"none"`` (the local
+engine's disable spelling); no effort-level filtering happens here.
 Anthropic: ``thinking: {"type": "enabled", "budget_tokens": N}`` with
 a per-effort budget map. The Anthropic budget values below are
 PLACEHOLDERS (see ``ANTHROPIC_BUDGETS``) — real values are to be
@@ -104,6 +107,18 @@ def openai_reasoning_fields(effort: str) -> dict:
     """
     effort = _check_effort(effort)
     return {"reasoning_effort": effort}
+
+
+def responses_reasoning_fields(effort: str) -> dict:
+    """Translate an effort level into the Responses ``reasoning`` field.
+
+    Returns ``{"reasoning": {"effort": <effort>}}`` — the effort
+    string reaches the wire verbatim (including ``"none"``, the local
+    Responses engine's disable spelling). Unknown levels fail via
+    :func:`_check_effort` before the wire.
+    """
+    effort = _check_effort(effort)
+    return {"reasoning": {"effort": effort}}
 
 
 def anthropic_reasoning_fields(effort: str, max_tokens: int) -> dict:
