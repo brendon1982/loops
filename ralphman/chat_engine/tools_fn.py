@@ -8,7 +8,10 @@ builder (:func:`_make_tool_kwargs`), and the
 compaction/context-usage helpers they and :mod:`ralphman.chat_engine.turn`
 rely on (:func:`_compactable_tool_call_ids`, :func:`_compact_nudge_text`,
 :func:`_resolve_compact_at_percent`, :func:`_resolve_compact_summary_cap`,
-:func:`_load_compactions`, :func:`_emit_context_usage`).
+:func:`_load_compactions`, :func:`_emit_context_usage`,
+:func:`_maybe_nudge_compact`), plus the per-turn nudge re-arm cell
+(:func:`make_nudge_rearm_cell`) that lets a successful compact re-open
+the turn's context-pressure nudge.
 """
 
 from __future__ import annotations
@@ -121,7 +124,7 @@ def _server_board_path():
 
 
 def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
-                      workspace=None,
+                      workspace=None, nudge_cell=None,
                       compact_summary_max_chars=None, poll_interval=None,
                       kill_grace_timeout=None, taskkill_timeout=None,
                       max_write_size=None, max_hunks=None,
@@ -140,6 +143,9 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
     the tools ignore the kwargs they do not use. ``workspace`` is this
     turn's effective workspace root (the chat's scope when set): the
     ``read_skill`` factory resolves workspace skills against it.
+    ``nudge_cell`` is the turn's nudge re-arm cell from
+    :func:`make_nudge_rearm_cell` (see :func:`_make_compact_fn`); None
+    builds a compact callable that never re-arms anything.
     """
     # ``chat_id`` + ``chat_rename_fn``: rename context — the rename
     # callable is built from this turn's store so it publishes
@@ -161,7 +167,7 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
         # data dir).
         "chat_store": store,
         "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
-        "compact_fn": _make_compact_fn(store, chat_id),
+        "compact_fn": _make_compact_fn(store, chat_id, nudge_cell),
         "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),
         "read_skill_fn": _make_read_skill_fn(workspace, settings),
         "board_path": _server_board_path(),
@@ -194,7 +200,26 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
     return kwargs
 
 
-def _make_compact_fn(store, chat_id: str):
+def make_nudge_rearm_cell() -> dict:
+    """Build the per-turn nudge re-arm cell (``{"nudge": None}``).
+
+    The cell is the seam between the turn loop's context-pressure nudge
+    state and the per-turn ``compact_fn`` built from it: the loop owns
+    the :class:`shared.context_pressure.NudgeDecision` instance, the
+    compact callable must not know about it. The loop creates the cell,
+    fills ``cell["nudge"]`` with its decision once constructed, and a
+    successful compaction resets that guard in place — mirroring the
+    loop engine's re-arm (``ralphman/loop/tool_seams.py``).
+
+    A FAILED compact never touches it: the loop's guard stays exactly
+    as it was, so a refused compact (nothing compactable) does not
+    re-open the nudge the turn already spent.
+    """
+    return {"nudge": None}
+
+
+
+def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None):
     """Build the ``compact_fn`` callable for one chat turn.
 
     The callable ``compact(summary) -> dict`` is all-or-nothing: it
@@ -212,6 +237,13 @@ def _make_compact_fn(store, chat_id: str):
     On success it also publishes ``compaction_recorded`` on the chat's
     bus channel so every connected tab can flag the stripped
     tool results in place instead of waiting for a full chat refetch.
+
+    ``nudge_cell`` is the optional turn-scoped cell from
+    :func:`make_nudge_rearm_cell` holding this turn's nudge decision:
+    a successful compaction resets that guard in place (the pressure
+    relief may nudge again later in the same turn), mirroring the loop
+    engine's re-arm. The call never touches the cell on the refusal
+    path — recording and publishing stay exactly as they are.
     """
     def compact(summary: str) -> dict:
         messages = store.list_messages(chat_id)
@@ -263,6 +295,14 @@ def _make_compact_fn(store, chat_id: str):
                        "Note: %d image attachment(s) from older user "
                        "messages were stripped from the model context "
                        "by this compaction." % stripped_images)
+        if nudge_cell is not None and nudge_cell.get("nudge") is not None:
+            # The compaction relieved the pressure, so the turn's nudge
+            # guard goes back to "not yet nudged" and the remembered
+            # percent is dropped (stale after the strip — the next model
+            # call re-observes fresh usage). A refused compact never
+            # reaches here, so a refusal never re-arms the guard.
+            nudge_cell["nudge"].nudged = False
+            nudge_cell["nudge"].last_percent = None
         record = store.record_compaction(chat_id, ids, summary)
         # Publish the moment the compaction is recorded so every
         # connected tab can flag the stripped tool results in place — the
@@ -308,6 +348,33 @@ def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
 def _compact_nudge_text(percent: int) -> str:
     """The nudge wording for one percent value."""
     return COMPACT_NUDGE_TEXT.format(percent=percent)
+
+
+def _maybe_nudge_compact(messages, history, compactions, nudge_decision,
+                         settings, add_message) -> bool:
+    """Inject the advisory compact nudge when one is due. True if so.
+
+    Advisory nudge toward the compact tool once the last known context
+    pressure reached ``compactAtPercent``: at most once per
+    threshold-crossing segment — a successful mid-turn compaction
+    re-arms the guard (see :func:`make_nudge_rearm_cell`), so a later
+    crossing over an un-compacted tool result nudges again — and
+    skipped when nothing is compactable.
+
+    The nudge is injected as a user-style message into the API list
+    (``messages``, mutated in place) and persisted through
+    ``add_message`` (so the user sees why). The chat supplies its own
+    wording (the shared helper's generic text is not the chat's
+    contract); the shared helper owns the guard, threshold, and
+    tracking.
+    """
+    if not (_compactable_tool_call_ids(history, compactions)
+            and nudge_decision.should_nudge(history, settings)):
+        return False
+    nudge_text = _compact_nudge_text(nudge_decision.last_percent)
+    messages.append({"role": "user", "content": nudge_text})
+    add_message("user", nudge_text)
+    return True
 
 
 def _resolve_compact_at_percent(settings: dict) -> int:

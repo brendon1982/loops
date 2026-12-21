@@ -51,9 +51,11 @@ from .tools_fn import (
     _emit_context_usage,
     _load_compactions,
     _make_chat_rename_fn,
+    _maybe_nudge_compact,
     _make_compact_fn,
     _make_workspace_scope_fn,
     _resolve_compact_at_percent,
+    make_nudge_rearm_cell,
 )
 from .turn import run_chat_turn
 
@@ -73,10 +75,12 @@ __all__ = [
     "_compactable_tool_call_ids",
     "_emit_context_usage",
     "_load_compactions",
+    "_maybe_nudge_compact",
     "_make_chat_rename_fn",
     "_make_compact_fn",
     "_make_workspace_scope_fn",
     "_resolve_compact_at_percent",
+    "make_nudge_rearm_cell",
     "api_key_from_env",
     "build_chat_messages",
     "build_guidance_section",
