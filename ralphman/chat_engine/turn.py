@@ -47,6 +47,8 @@ from .tools_fn import (  # noqa: F401 - re-exported via this module
     _emit_context_usage,
     _load_compactions,
     _make_tool_kwargs,
+    _maybe_nudge_compact,
+    make_nudge_rearm_cell,
 )
 
 from shared.context_pressure import NudgeDecision
@@ -177,7 +179,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         search_skip_dirs=search_skip_dirs,
         search_context_lines=search_context_lines,
         search_max_matches=search_max_matches,
-        search_line_max_chars=search_line_max_chars)
+        search_line_max_chars=search_line_max_chars, nudge_cell=None)
+    # The re-arm cell the compact callable reaches the turn's nudge
+    # guard through; the decision is filled in below at construction.
+    nudge_cell = make_nudge_rearm_cell()
+    _tool_kwargs = partial(_tool_kwargs, nudge_cell=nudge_cell)
 
     if chat_fn is None:
         # Provider-aware dispatch: the ``provider`` setting selects the
@@ -329,12 +335,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         compactions=compactions, strip_compacted=True,
         workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
 
-    # The context-pressure nudge state is driven by the shared
-    # nudge-decision helper: it tracks the last known percent (from the
-    # most recent model call that carried usable usage), enforces the
-    # ``compactAtPercent`` threshold, and keeps the nudge to at most
-    # once per turn.
+    # The shared nudge-decision helper tracks the last known percent
+    # (from the most recent model call carrying usable usage) and the
+    # ``compactAtPercent`` threshold: at most one nudge per
+    # threshold-crossing segment, and a successful mid-turn compaction
+    # re-arms the guard through ``nudge_cell`` (the loop engine's
+    # re-arm).
     nudge_decision = NudgeDecision()
+    nudge_cell["nudge"] = nudge_decision
 
     # The compaction cell is SHARED with the batch executor: a compact
     # call mid-batch refreshes it in place, and every API-view rebuild
@@ -393,20 +401,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         if drain_queued is not None and not dangling_parkable_calls(history):
             if _inject_queued():
                 _rebind_api_view()
-        # Advisory nudge toward the compact tool when the last known
-        # context pressure reached ``compactAtPercent``: at most once
-        # per turn, skipped when nothing is compactable. Injected as a
-        # user-style message into the API list and the transcript (so
-        # the user sees why); the model decides whether to compact —
-        # the engine never force-compacts.
-        if (_compactable_tool_call_ids(history, compactions)
-                and nudge_decision.should_nudge(history, settings)):
-            # The chat supplies its own wording (the shared helper's
-            # generic text is not the chat's contract); the shared
-            # helper owns the guard, threshold, and tracking.
-            nudge_text = _compact_nudge_text(nudge_decision.last_percent)
-            messages.append({"role": "user", "content": nudge_text})
-            _add("user", nudge_text)
+        # The advisory compact nudge (see
+        # :func:`tools_fn._maybe_nudge_compact`): the model decides
+        # whether to compact — the engine never force-compacts.
+        _maybe_nudge_compact(messages, history, compactions,
+                             nudge_decision, settings, _add)
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
