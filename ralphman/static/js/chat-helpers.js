@@ -19,6 +19,10 @@
 
 const SUMMARY_MAX = 120;
 
+// The message-line text shown while a turn is running (send path and
+// the chat-open / SSE-reconnect state restore share it).
+const TURN_RUNNING_MESSAGE = "Thinking...";
+
 // One-line summary for a tool result: first line of the output, with a
 // line count when the result spans multiple lines.
 function toolResultSummary(content) {

@@ -67,11 +67,12 @@ function createChatActionsModule(deps) {
         // The queue strip renders the fetched record's queued list
         // (the server populates `queued` in getChat).
         callbacks.setQueued(chat.queued || []);
-        callbacks.setMessage("");
-        // Attach the chat:<id> stream for the newly opened chat and reset
-        // the turn UI: the server is the source of truth for whether a
-        // turn is running (a turn_started event will re-show the Stop
-        // button). The previous chat's stream is closed first: the
+        // Attach the chat:<id> stream for the newly opened chat and
+        // restore the turn UI from the fetched record: the server is the
+        // source of truth for whether a turn is running (`turnRunning` on
+        // the record), and a turn already running when the chat is opened
+        // never re-fires turn_started — the record is the only delivery.
+        // The previous chat's stream is closed first: the
         // registry keys every attachment independently and never closes
         // one on another's attach, so every visited chat would keep its
         // own EventSource until the browser's per-origin connection cap
@@ -80,7 +81,13 @@ function createChatActionsModule(deps) {
           callbacks.closePreviousChatStream(prev, id);
           stream.attach(id);
         }
-        callbacks.setTurnRunning(false);
+        const running = Boolean(chat.turnRunning);
+        callbacks.setTurnRunning(running);
+        if (running) {
+          callbacks.setMessage(TURN_RUNNING_MESSAGE);
+        } else {
+          callbacks.setMessage("");
+        }
         callbacks.syncPanels();
         callbacks.renderList();
       },
@@ -154,7 +161,7 @@ function createChatActionsModule(deps) {
       // this POST, so they are no longer pending.
       callbacks.clearAttachments();
       callbacks.setTurnRunning(true);
-      callbacks.setMessage("Thinking...");
+      callbacks.setMessage(TURN_RUNNING_MESSAGE);
     } catch (err) {
       // The server's error message (e.g. an oversized image) is shown
       // verbatim; the composer keeps its text and attachments so the
