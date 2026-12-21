@@ -7,14 +7,28 @@
    only on the Prompt view (.subagent-prompt, below). The dialog shell,
    the view tabs and the events thread reuse the board dialog styling
    (board-dialogs.css overlay + .board-tabs, board-events.css
-   .board-iter-rail + .board-events row rhythm). */
+   .board-iter-rail + .board-events). Each view is a direct child of
+   the dialog panel and owns its own background, border and scroll
+   container, so there is no section wrapper card; the dialog's flex
+   gap supplies the row rhythm and a scoped rule gives the run rail the
+   same breathing room the board dialogs' event wrapper provides. */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
+
+/* The run rail sits directly under the dialog header (no .board-events-wrap
+   wrapper like the board dialogs), so it needs its own bottom margin to
+   clear the view tabs below — matching the 8px row rhythm the shared
+   wrapper's flex gap provides elsewhere. Scoped to this dialog so the
+   shared .board-iter-rail rule is untouched. */
+#subagents-dialog .board-iter-rail {
+  margin-bottom: 8px;
+}
 
 /* The Result view: the run's delivered report, or the centered
    placeholder while the run has none. Shares the events thread's
    scroll container semantics (flex: 1, min-height: 0, overflow-y:
-   auto) so the three views swap inside the same dialog section. */
+   auto) so the three views swap as direct children of the dialog
+   panel. */
 .subagent-result {
   flex: 1;
   min-height: 0;
@@ -38,7 +52,7 @@
 
 /* The Prompt view: the run's full brief, preformatted. Shares the
    events thread's scroll container semantics (flex: 1, min-height: 0)
-   so the two views swap inside the same dialog section. */
+   so the views swap as direct children of the dialog panel. */
 .subagent-prompt {
   flex: 1;
   min-height: 0;

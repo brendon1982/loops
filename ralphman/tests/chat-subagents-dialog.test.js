@@ -113,6 +113,28 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
     expect(viewTabs.children[0].hasClass("active")).toBeTruthy();
   });
 
+  it("the views are direct children of the dialog panel with no section wrapper", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    acc.dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    // The dialog panel is the inner .board-dialog (not the overlay).
+    const dialog = acc.dom.getElementById("subagents-dialog");
+    const panel = dialog.querySelectorAll(".board-dialog")[0];
+    expect(panel).toBeTruthy();
+    // No redundant card wrapper remains anywhere in this dialog.
+    expect(dialog.querySelectorAll(".board-dialog-section"))
+      .toHaveLength(0);
+    // Each view is a direct child of the panel: it owns its own
+    // surface and scroll container, so nothing paints an inner card
+    // frame around it.
+    for (const id of ["subagent-run-error", "subagent-result",
+      "subagent-events", "subagent-prompt"]) {
+      const view = acc.dom.getElementById(id);
+      expect(view.parentNode).toBe(panel);
+    }
+  });
+
   it("switching run tabs renders that run's rows and the views follow the selection", async () => {
     await setup(subagentRoutes({ runs: [runFixture({}),
       runFixture({ id: "r2", brief: "Second run" })] }));
