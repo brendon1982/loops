@@ -4,7 +4,8 @@ store abstraction (ralphman/board package).
 
 The feature-level counterpart of ``test_board_links.py``: the same
 relation rules (LINK_KINDS, no self-links, cycle refusal for
-depends_on/blocks, related_to exemption), keyed on feature ids.
+depends_on — the sole sequencing edge — related_to exemption), keyed
+on feature ids.
 
 Run with:  python -m unittest ralphman.tests.test_board_feature_links -v
 """
@@ -58,14 +59,14 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
     def test_links_for_feature_shows_both_directions(self):
         a = _fid(self.store, "Alpha")
         b = _fid(self.store, "Beta")
-        self.store.add_feature_link(a, b, "blocks")
+        self.store.add_feature_link(a, b, "depends_on")
         self.store.add_feature_link(b, a, "related_to")
         a_links = self.store.links_for_feature(a)
         directions = {link["kind"]: link["direction"] for link in a_links}
-        self.assertEqual(directions, {"blocks": "out", "related_to": "in"})
+        self.assertEqual(directions, {"depends_on": "out", "related_to": "in"})
         b_links = self.store.links_for_feature(b)
         directions = {link["kind"]: link["direction"] for link in b_links}
-        self.assertEqual(directions, {"blocks": "in", "related_to": "out"})
+        self.assertEqual(directions, {"depends_on": "in", "related_to": "out"})
 
     def test_links_for_feature_is_empty_for_unlinked_feature(self):
         a = _fid(self.store)
@@ -82,7 +83,7 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
         a = _fid(self.store)
         b = _fid(self.store)
         self.store.add_feature_link(a, b, "depends_on")
-        links = self.store.add_feature_link(a, b, "blocks")
+        links = self.store.add_feature_link(a, b, "related_to")
         self.assertEqual(len(links), 2)
 
     def test_add_feature_link_invalid_kind_raises(self):
@@ -90,6 +91,9 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
         b = _fid(self.store)
         with self.assertRaises(ValueError):
             self.store.add_feature_link(a, b, "nope")
+        # "blocks" was retired: only depends_on and related_to exist.
+        with self.assertRaises(ValueError):
+            self.store.add_feature_link(a, b, "blocks")
 
     def test_add_feature_link_unknown_feature_raises(self):
         a = _fid(self.store)
@@ -100,7 +104,7 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
 
     def test_add_self_feature_link_raises_for_every_kind(self):
         a = _fid(self.store)
-        for kind in ("depends_on", "related_to", "blocks"):
+        for kind in ("depends_on", "related_to"):
             with self.assertRaises(ValueError):
                 self.store.add_feature_link(a, a, kind)
 
@@ -112,13 +116,6 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
             self.store.add_feature_link(b, a, "depends_on")
         self.assertIn("cycle", str(ctx.exception))
 
-    def test_add_blocks_link_creating_two_feature_cycle_raises(self):
-        a = _fid(self.store, "Alpha")
-        b = _fid(self.store, "Beta")
-        self.store.add_feature_link(a, b, "blocks")
-        with self.assertRaises(ValueError):
-            self.store.add_feature_link(b, a, "blocks")
-
     def test_add_feature_link_creating_three_feature_cycle_raises(self):
         a = _fid(self.store, "Alpha")
         b = _fid(self.store, "Beta")
@@ -127,15 +124,6 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_feature_link(b, c, "depends_on")
         with self.assertRaises(ValueError):
             self.store.add_feature_link(c, a, "depends_on")
-
-    def test_feature_cycle_detection_spans_depends_on_and_blocks(self):
-        a = _fid(self.store, "Alpha")
-        b = _fid(self.store, "Beta")
-        c = _fid(self.store, "Gamma")
-        self.store.add_feature_link(a, b, "depends_on")
-        self.store.add_feature_link(b, c, "blocks")
-        with self.assertRaises(ValueError):
-            self.store.add_feature_link(c, a, "blocks")
 
     def test_related_to_feature_links_are_exempt_from_cycle_detection(self):
         a = _fid(self.store, "Alpha")
@@ -149,9 +137,9 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
         a = _fid(self.store)
         b = _fid(self.store)
         self.store.add_feature_link(a, b, "depends_on")
-        self.store.add_feature_link(a, b, "blocks")
+        self.store.add_feature_link(a, b, "related_to")
         links = self.store.remove_feature_link(a, b, kind="depends_on")
-        self.assertEqual([lnk["kind"] for lnk in links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in links], ["related_to"])
 
     def test_remove_feature_link_without_kind_removes_all_kinds_either_direction(self):
         a = _fid(self.store)
@@ -167,12 +155,12 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
         c = _fid(self.store, "Gamma")
         self.store.add_feature_link(a, b, "depends_on")
         self.store.add_feature_link(c, a, "depends_on")
-        self.store.add_feature_link(a, b, "blocks")
+        self.store.add_feature_link(a, b, "related_to")
         links = self.store.remove_feature_link(a, kind="depends_on")
-        self.assertEqual([lnk["kind"] for lnk in links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in links], ["related_to"])
         self.assertEqual(links[0]["direction"], "out")
         b_links = self.store.links_for_feature(b)
-        self.assertEqual([lnk["kind"] for lnk in b_links], ["blocks"])
+        self.assertEqual([lnk["kind"] for lnk in b_links], ["related_to"])
         self.assertEqual(b_links[0]["direction"], "in")
 
     def test_remove_feature_link_without_kind_or_target_removes_everything(self):

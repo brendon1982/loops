@@ -51,7 +51,9 @@ attention.
 
 ## Ordering: links, not prose
 
-Ordering lives in links (`depends_on` / `blocks`), not in prose. At
+Ordering lives in links (`depends_on`), not in prose — `depends_on`
+is the sole sequencing edge (read from the dependent toward its
+prerequisite; there is no `blocks` kind). At
 the goal level, the scheduler skips a goal until its `depends_on`
 links are done — this is what lets you queue a whole linked chain
 into todo at once instead of promoting each goal as its predecessor

@@ -33,7 +33,9 @@ Design notes
   FEATURE ids. It is deliberately a separate table, not a kind of
   ``card_links``: the two tables' id namespaces are disjoint (feature
   ids vs. card ids), and mixing them in one table would make every
-  join a namespace guess.
+  join a namespace guess. Migration 26 (this module) retires the
+  ``blocks`` link kind from ``feature_links``: the link kinds
+  collapsed to ``depends_on`` / ``related_to``.
 """
 
 from __future__ import annotations
@@ -97,5 +99,44 @@ def _create_feature_links_table(conn):
     )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_feature_links_to_id "
+        "ON feature_links (to_id)"
+    )
+
+
+@migrations.migration(26, "retire the blocks link kind from feature_links")
+def _retire_blocks_feature_links(conn):
+    # The feature-level counterpart of the ``card_links`` rebuild:
+    # the link kinds collapsed from three to two (``depends_on`` and
+    # ``related_to``), nothing ever consumed ``blocks`` for behaviour,
+    # so every ``blocks`` row is deleted. The CHECK cannot be altered
+    # in place, so the table is rebuilt with the tightened vocabulary
+    # (same rebuild pattern as the card_links rebuild) and the
+    # indexes are recreated under the same names.
+    try:
+        from . import helpers as _helpers
+    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+        import helpers as _helpers
+    _helpers.rebuild_table(
+        conn,
+        "feature_links",
+        """CREATE TABLE _rebuild_feature_links (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               from_id TEXT NOT NULL,
+               to_id TEXT NOT NULL,
+               kind TEXT NOT NULL CHECK (kind IN
+                   ('depends_on', 'related_to')),
+               created REAL NOT NULL,
+               UNIQUE (from_id, to_id, kind)
+           )""",
+        """INSERT INTO _rebuild_feature_links
+               (id, from_id, to_id, kind, created)
+           SELECT id, from_id, to_id, kind, created FROM feature_links
+           WHERE kind != 'blocks'""")
+    conn.execute(
+        "CREATE INDEX idx_feature_links_from_id "
+        "ON feature_links (from_id)"
+    )
+    conn.execute(
+        "CREATE INDEX idx_feature_links_to_id "
         "ON feature_links (to_id)"
     )

@@ -187,7 +187,7 @@ class EligibilityTest(CoordinatorTestBase):
             by_id[goal["id"]], snapshot=snapshot))
 
     def test_related_to_link_does_not_gate(self):
-        # Only ``depends_on`` gates; ``related_to``/``blocks`` links
+        # Only ``depends_on`` gates; ``related_to`` links
         # leave the feature's goals schedulable.
         dep = self.make_feature(title="related")
         feature = self.make_feature(title="dependent")

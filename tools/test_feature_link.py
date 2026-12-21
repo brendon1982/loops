@@ -67,10 +67,10 @@ class FeatureLinkListTests(FeatureLinkToolTestCase):
     def test_listing_shows_incoming_links(self):
         a = _fid(self.store, "Alpha")
         b = _fid(self.store, "Beta")
-        self.store.add_feature_link(b, a, "blocks")
+        self.store.add_feature_link(b, a, "related_to")
         result = feature_link(self.store, feature_id=a)
         self.assertIn("in", result)
-        self.assertIn("blocks", result)
+        self.assertIn("related_to", result)
         self.assertIn("Beta", result)
 
     def test_listing_resolves_deleted_target(self):
@@ -134,10 +134,10 @@ class FeatureLinkRemoveTests(FeatureLinkToolTestCase):
         a = _fid(self.store, "Alpha")
         b = _fid(self.store, "Beta")
         self.store.add_feature_link(a, b, "depends_on")
-        self.store.add_feature_link(a, b, "blocks")
+        self.store.add_feature_link(a, b, "related_to")
         result = feature_link(self.store, feature_id=a, link_to=b,
                               kind="depends_on", remove=True)
-        self.assertIn("blocks", result)
+        self.assertIn("related_to", result)
         self.assertNotIn("depends_on", result)
 
     def test_remove_all_of_kind_either_direction(self):
@@ -146,10 +146,10 @@ class FeatureLinkRemoveTests(FeatureLinkToolTestCase):
         c = _fid(self.store, "Gamma")
         self.store.add_feature_link(a, b, "depends_on")
         self.store.add_feature_link(c, a, "depends_on")
-        self.store.add_feature_link(a, b, "blocks")
+        self.store.add_feature_link(a, b, "related_to")
         result = feature_link(self.store, feature_id=a,
                               kind="depends_on", remove=True)
-        self.assertIn("blocks", result)
+        self.assertIn("related_to", result)
         self.assertNotIn("depends_on", result)
 
     def test_remove_unknown_link_is_a_noop(self):
@@ -218,10 +218,10 @@ class FeatureLinkDispatchTests(FeatureLinkToolTestCase):
     def test_dispatch_remove(self):
         a = _fid(self.store, "Alpha")
         b = _fid(self.store, "Beta")
-        self.store.add_feature_link(a, b, "blocks")
+        self.store.add_feature_link(a, b, "related_to")
         outcome = self.dispatch("feature_link", {
             "feature_id": a, "link_to": b,
-            "kind": "blocks", "remove": True})
+            "kind": "related_to", "remove": True})
         self.assertIn("no links", outcome.result)
 
     def test_broken_store_degrades_to_error_string(self):

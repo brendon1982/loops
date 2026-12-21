@@ -9,7 +9,7 @@ from ._common import LINK_KINDS
 
 
 class FeatureLinksMixin:
-    """Directed feature links (depends_on / related_to / blocks).
+    """Directed feature links (depends_on / related_to).
 
     The feature-level counterpart of :class:`~ralphman.board.links
     .LinksMixin`: the same relation shape and rules, keyed on feature
@@ -21,12 +21,14 @@ class FeatureLinksMixin:
                          kind: str) -> list[dict]:
         """Add a directed link from ``feature_id`` to ``link_to``.
 
-        ``kind`` is one of ``depends_on``, ``related_to``, ``blocks``.
+        ``kind`` is one of ``depends_on``, ``related_to``; ``depends_on``
+        is the sequencing edge (the scheduler skips the dependent
+        feature's goals until the predecessor feature completes).
         Adding the same ``(from_id, to_id, kind)`` triple twice is a
         no-op (the UNIQUE constraint makes it idempotent). Self-links
-        are refused for every kind; ``depends_on`` and ``blocks`` links
-        that would create a cycle are refused with a ValueError naming
-        the cycle. Returns the feature's link list after the operation.
+        are refused for every kind; ``depends_on`` links that would
+        create a cycle are refused with a ValueError naming the cycle.
+        Returns the feature's link list after the operation.
         """
         self.get_feature(feature_id)  # existence check
         self.get_feature(link_to)  # existence check
@@ -38,7 +40,7 @@ class FeatureLinksMixin:
         if feature_id == link_to:
             raise ValueError(
                 "A feature cannot link to itself: %s" % feature_id)
-        if kind in ("depends_on", "blocks"):
+        if kind == "depends_on":
             self._check_feature_link_cycle(feature_id, link_to, kind)
         with self._board() as conn:
             conn.execute(
@@ -111,19 +113,20 @@ class FeatureLinksMixin:
 
     def _check_feature_link_cycle(self, feature_id: str, link_to: str,
                                   kind: str) -> None:
-        """Refuse a ``depends_on``/``blocks`` link that would close a cycle.
+        """Refuse a ``depends_on`` link that would close a cycle.
 
-        The new link ``feature_id -> link_to`` closes a cycle exactly
-        when ``feature_id`` is already reachable from ``link_to``
-        through existing ``depends_on``/``blocks`` links.
+        ``depends_on`` is the only gating edge and the only
+        cycle-relevant kind: the new link ``feature_id -> link_to``
+        closes a cycle exactly when ``feature_id`` is already reachable
+        from ``link_to`` through existing ``depends_on`` links.
         ``related_to`` links are symmetric and exempt (never traversed
         here). Mirrors :meth:`LinksMixin._check_link_cycle` on the
         feature-link graph.
         """
         with self._board() as conn:
             rows = conn.execute(
-                "SELECT from_id, to_id FROM feature_links WHERE kind IN "
-                "('depends_on', 'blocks')").fetchall()
+                "SELECT from_id, to_id FROM feature_links "
+                "WHERE kind = 'depends_on'").fetchall()
         adjacency: dict = {}
         for row in rows:
             adjacency.setdefault(row[0], []).append(row[1])

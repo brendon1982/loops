@@ -249,8 +249,9 @@ prompt/skill/tool-spec updates). Originally recorded as an idea only
 - **Feature links**: a `feature_links` table (catalogue `board.db`)
   keyed on feature ids — the feature-level counterpart of `card_links`,
   kept separate because the two id namespaces are disjoint. Same
-  relation kinds (`depends_on` / `related_to` / `blocks`), same rules
-  (no self-links, cycle detection for the directed kinds).
+  relation kinds (`depends_on` / `related_to`), same rules
+  (no self-links, cycle detection for `depends_on` — the sole
+  sequencing edge).
 - **Scheduler gating**: the scheduler flags each todo card whose
   predecessor feature is not `complete`, and the coordinator's
   eligibility hook refuses it — a dependent feature's goals are held

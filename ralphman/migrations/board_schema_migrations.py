@@ -29,7 +29,8 @@ The DDL is split across sibling modules (no file over 500 lines):
 
 * :mod:`ralphman.migrations.board_core_migrations` — board migrations
   1-8 (the cards catalogue, history, search, tags, links, comments,
-  and loop_config tables);
+  and loop_config tables) plus board migration 25 (retiring the
+  ``blocks`` link kind from ``card_links``);
 * :mod:`ralphman.migrations.board_late_migrations` — board migrations
   9-20 (features, the pipeline tables, the durable event queue, watch
   subscriptions, the feature-parent invariant backstop/backfill, and
@@ -37,7 +38,8 @@ The DDL is split across sibling modules (no file over 500 lines):
 * :mod:`ralphman.migrations.board_feature_migrations` — the later
   feature-level changes (board migration 21: the feature worktree
   columns ``branch`` / ``base_sha``; board migration 24: the
-  ``feature_links`` relations table);
+  ``feature_links`` relations table; board migration 26: retiring the
+  ``blocks`` link kind from ``feature_links``);
 * :mod:`ralphman.migrations.board_drop_migrations` — the table drops
   (board migration 22: dropping the ``loop_config`` table after the
   loop prompt collapsed to the ``loopPrompt`` setting; board migration
@@ -118,8 +120,10 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
 # it here keeps the ``BOARD_SCHEMA`` list below complete in this module.
 try:
     from . import board_core_migrations as _board_core
+    from .board_core_migrations import _retire_blocks_card_links
 except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import board_core_migrations as _board_core
+    import board_core_migrations as _board_core  # noqa: F401
+    from board_core_migrations import _retire_blocks_card_links  # noqa: F401
 
 # The later board migrations (9-20) live in the sibling module (extracted
 # when this module grew past the repo's 500-line limit); importing it
@@ -130,12 +134,14 @@ try:
     from .board_feature_migrations import (
         _add_feature_worktree_columns,
         _create_feature_links_table,
+        _retire_blocks_feature_links,
     )
 except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
     import board_feature_migrations as _board_feature  # noqa: F401
     from board_feature_migrations import (  # noqa: F401  (re-export)
         _add_feature_worktree_columns,
         _create_feature_links_table,
+        _retire_blocks_feature_links,
     )
 
 # The table-drop migrations live in their own sibling module; importing
@@ -207,6 +213,8 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _board_drop._drop_loop_config_table,
     _board_drop._drop_pipeline_tables,
     _board_feature._create_feature_links_table,
+    _retire_blocks_card_links,
+    _retire_blocks_feature_links,
 ])
 
 migrations.register(BOARD_SCHEMA)

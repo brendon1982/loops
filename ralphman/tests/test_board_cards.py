@@ -340,13 +340,12 @@ class BlockedCardsTest(BoardTemplateMixin, unittest.TestCase):
         self.store.add_link(dependent["id"], dep["id"], "depends_on")
         self.assertEqual(self.store.blocked_cards(), [])
 
-    def test_related_to_and_blocks_links_do_not_block(self):
+    def test_related_to_links_do_not_block(self):
         other = self.store.create_card("Other", column="todo",
                                        feature_id=_fid(self.store))
         card = self.store.create_card("Card", column="todo",
                                       feature_id=_fid(self.store))
         self.store.add_link(card["id"], other["id"], "related_to")
-        self.store.add_link(card["id"], other["id"], "blocks")
         self.assertEqual(self.store.blocked_cards(), [])
 
     def test_blocked_cards_are_ordered_by_position(self):

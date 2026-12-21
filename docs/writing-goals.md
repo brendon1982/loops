@@ -74,8 +74,8 @@ How completion is proven:
 ## Optional sections
 
 - **Tags** — for filtering and triage on the board.
-- **Links** — `depends_on` / `blocks` when the goal cannot start or
-  finish in isolation. Ordering lives in the links, not in prose.
+- **Links** — `depends_on` when the goal cannot start or finish in
+  isolation. Ordering lives in the `depends_on` links, not in prose.
 - **Description** — a one-line summary shown in board list views.
 
 ## Anti-patterns
