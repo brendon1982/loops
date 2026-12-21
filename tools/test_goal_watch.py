@@ -9,6 +9,11 @@ contract's reusability for the feature kind, dispatch
 through the chat registry, and proof that the tool is chat-only (never
 dispatchable in the loop registry).
 
+Duplicate registrations are absorbed at registration time (one pending
+row per chat + target + condition; the second call still gets a
+well-formed "already watching" result), while a different condition on
+the same target remains a legitimately distinct watch.
+
 The old blocking-mode tests (polling loop, timeout, cancellation) are
 replaced, not extended: the blocking mode is gone.
 """
@@ -27,6 +32,7 @@ from tools.db_template import (  # noqa: E402
 from tools.test_db import inspect_connect  # noqa: E402
 from tools.goal_watch import goal_watch  # noqa: E402
 from tools.watch_support import (  # noqa: E402
+    DUPLICATE,
     expire_pending_for,
     register_subscription,
 )
@@ -130,15 +136,65 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         params = module.TOOL_SPEC_WATCH["function"]["parameters"]
         self.assertNotIn("timeout_s", params["properties"])
 
-    def test_multiple_registrations_allowed(self):
-        # Dedup happens at fire time, not registration:
-        # duplicate registrations are allowed.
+    def test_duplicate_registration_is_absorbed(self):
+        # Dedup happens at registration: registering the same watch
+        # twice yields exactly one pending row (one intent can never
+        # deliver twice).
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         rows = self.subscriptions()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([r["id"] for r in rows], [1])
+
+    def test_second_registration_result_says_already_watching(self):
+        # The duplicate call still gets a well-formed result against
+        # its own call (not an error): the watch is already armed and
+        # the chat stays parked on the existing subscription.
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        first = goal_watch(self.store, goal_id=goal["id"],
+                           until="done", chat_id="chat-1",
+                           tool_call_id="call-1")
+        second = goal_watch(self.store, goal_id=goal["id"],
+                            until="done", chat_id="chat-1",
+                            tool_call_id="call-2")
+        self.assertFalse(first.startswith("error:"))
+        self.assertIn("subscription #1 created", first)
+        self.assertFalse(second.startswith("error:"))
+        self.assertIn("already watching", second)
+        self.assertIn("subscription #1", second)
+        self.assertIn("goal", second)
+        self.assertIn(goal["id"], second)
+        self.assertIn("done", second)
+        # Exactly one pending row, still answering the FIRST call.
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], 1)
+        self.assertEqual(rows[0]["status"], "pending")
+
+    def test_duplicate_alias_matches_the_normalised_condition(self):
+        # The dedup lookup runs on the stored (normalised) condition:
+        # ``any`` is the goal default, so an explicit ``any`` and a
+        # bare registration are the same watch.
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
+        result = goal_watch(self.store, goal_id=goal["id"], until="any",
+                            chat_id="chat-1")
+        self.assertIn("already watching", result)
+        self.assertEqual(len(self.subscriptions()), 1)
+
+    def test_different_condition_is_a_distinct_watch(self):
+        # Same target, different condition: legitimately a distinct
+        # watch — dedup must not over-absorb.
+        feature = self.store.create_feature("Feature A")
+        card = self.store.create_card("Alpha", feature_id=feature["id"])
+        goal_watch(self.store, goal_id=card["id"], until="done",
+                   chat_id="chat-1")
+        goal_watch(self.store, goal_id=card["id"], until="failed",
+                   chat_id="chat-1")
+        rows = self.subscriptions()
         self.assertEqual(len(rows), 2)
-        self.assertEqual([r["id"] for r in rows], [1, 2])
+        self.assertEqual([r["condition"] for r in rows], ["done", "failed"])
 
     def test_registration_survives_a_new_store_instance(self):
         # Durability replaces the old blocking wait: the subscription
@@ -264,6 +320,66 @@ class SharedContractTests(WatchToolTestCase):
         self.assertEqual(expire_pending_for(self.store, "feature",
                                             feature["id"]), 1)
         self.assertEqual(self.subscriptions()[0]["status"], "expired")
+
+    def test_duplicate_registration_returns_existing_id_with_signal(self):
+        # The contract's return shape for a duplicate: the existing
+        # subscription id alongside the DUPLICATE marker (the tools
+        # turn it into an "already watching" result).
+        feature = self.store.create_feature("Feature A")
+        sub_id, error = register_subscription(
+            self.store, "chat-2", "feature", feature["id"], "complete",
+            call_id="call-1")
+        self.assertIsNone(error)
+        self.assertEqual(sub_id, 1)
+        dup_id, dup_error = register_subscription(
+            self.store, "chat-2", "feature", feature["id"], "complete",
+            call_id="call-2")
+        self.assertEqual(dup_error, DUPLICATE)
+        self.assertEqual(dup_id, sub_id)
+        self.assertEqual(len(self.subscriptions()), 1)
+
+    def test_duplicate_lookup_ignores_call_id(self):
+        # The dedup key is chat + target + condition, not the call:
+        # two different calls with the same watch intent are one
+        # subscription.
+        feature = self.store.create_feature("Feature A")
+        register_subscription(self.store, "chat-2", "feature",
+                              feature["id"], "complete", call_id="call-1")
+        dup_id, dup_error = register_subscription(
+            self.store, "chat-2", "feature", feature["id"], "complete",
+            call_id=None)
+        self.assertEqual(dup_error, DUPLICATE)
+        self.assertEqual(dup_id, 1)
+        self.assertEqual(len(self.subscriptions()), 1)
+
+    def test_duplicate_is_per_chat(self):
+        # A different chat watching the same target is a different
+        # subscription: the dedup key includes the chat.
+        feature = self.store.create_feature("Feature A")
+        register_subscription(self.store, "chat-2", "feature",
+                              feature["id"], "complete")
+        sub_id, error = register_subscription(
+            self.store, "chat-3", "feature", feature["id"], "complete")
+        self.assertIsNone(error)
+        self.assertEqual(sub_id, 2)
+        self.assertEqual(len(self.subscriptions()), 2)
+
+    def test_only_pending_rows_absorb_duplicates(self):
+        # A fired (or otherwise non-pending) subscription does not
+        # absorb a re-registration: the chat may legitimately re-arm.
+        from tools.test_db import connection
+        feature = self.store.create_feature("Feature A")
+        register_subscription(self.store, "chat-2", "feature",
+                              feature["id"], "complete", call_id="call-1")
+        with connection(self.board_path) as conn:
+            conn.execute(
+                "UPDATE watch_subscriptions SET status = 'fired' "
+                "WHERE id = 1")
+        sub_id, error = register_subscription(
+            self.store, "chat-2", "feature", feature["id"], "complete")
+        self.assertIsNone(error)
+        self.assertEqual(sub_id, 2)
+        self.assertEqual(len(self.subscriptions()), 2)
 
 
 class GoalWatchDispatchTests(WatchToolTestCase):

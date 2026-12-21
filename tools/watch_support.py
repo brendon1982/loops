@@ -10,10 +10,16 @@ the contract defined here:
   is met"``. There is no polling loop, no blocking, and no timeout
   parameter: the wait is unbounded by design and durability replaces
   it (the subscription survives restarts).
+* **Duplicates are absorbed at registration.** Re-registering the
+  same watch (same chat + target + condition, still pending) does
+  NOT insert a second row: the contract returns the existing
+  subscription id with a ``"duplicate"`` marker and the tool tells
+  the model the watch is already armed. One intent therefore never
+  yields two subscriptions — a duplicate fire can no longer deliver
+  twice for one intent.
 * **The result arrives later.** The dispatcher evaluates pending
-  subscriptions when a target transitions and coalesces duplicates
-  (one transition produces one notification per subscription) and
-  delivers the notification to the chat as an injected tool result.
+  subscriptions when a target transitions and delivers the
+  notification to the chat as an injected tool result.
 * **Lazy expiry.** When the watched goal or feature is deleted, its
   pending subscriptions never fire: the dispatcher evaluates
   expiry lazily at fire time via :func:`expire_pending_for` — a
@@ -133,17 +139,30 @@ def validate_condition(target_kind: str, condition) -> str:
     return condition
 
 
+# The non-error signal ``register_subscription`` returns as the
+# ``error`` slot when the registration was absorbed as a duplicate
+# (an identical pending subscription already exists).
+DUPLICATE = "duplicate"
+
+
 def register_subscription(store, chat_id: str, target_kind: str,
                           target_id: str, condition=None, call_id=None):
-    """Register a watch subscription; return ``(sub_id, None)`` or
-    ``(None, error_string)``.
+    """Register a watch subscription.
+
+    Returns ``(sub_id, None)`` on a fresh registration, ``(sub_id,
+    DUPLICATE)`` when an identical pending subscription already
+    exists (no second row is inserted), or ``(None, error_string)``
+    on a validation/existence/insert failure.
 
     Validates the arguments, checks the target exists (a watch on a
     deleted/unknown target is an error, not a subscription that can
-    never fire), and inserts one ``pending`` row. Duplicate
-    registrations (same chat + target + condition) are allowed at
-    registration time; the dispatcher coalesces them at fire
-    time so one transition produces one notification per subscription.
+    never fire), and inserts one ``pending`` row — unless a PENDING
+    subscription for the same chat + target + condition already
+    exists, in which case that row's id is returned with the
+    :data:`DUPLICATE` marker. The condition is normalised before the
+    lookup, so the ``any`` alias does not defeat dedup; a DIFFERENT
+    condition on the same target is a legitimately distinct watch
+    and still gets its own row.
 
     ``call_id`` (optional) is the id of the watch tool call that
     created the subscription — dispatch context, not a
@@ -176,8 +195,20 @@ def register_subscription(store, chat_id: str, target_kind: str,
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return None, "error: %s: %s" % (type(exc).__name__, exc)
 
+    # Dedup: an identical pending subscription already covers this
+    # intent — absorb the duplicate instead of inserting a second row
+    # (one intent must never produce two notifications).
     try:
         with store._board() as conn:  # noqa: SLF001 — store-agnostic seam
+            row = conn.execute(
+                "SELECT id FROM watch_subscriptions "
+                "WHERE chat_id = ? AND target_kind = ? AND target_id = ? "
+                "AND condition = ? AND status = ? "
+                "ORDER BY id LIMIT 1",
+                (chat_id, target_kind, target_id, condition,
+                 STATUS_PENDING)).fetchone()
+            if row is not None:
+                return row[0], DUPLICATE
             cur = conn.execute(
                 "INSERT INTO watch_subscriptions "
                 "(chat_id, target_kind, target_id, condition, status, "
@@ -233,3 +264,18 @@ def format_registration(target_kind: str, target_id: str, condition: str,
     return ("subscription #%s created; you will be notified when the "
             "%s condition is met (watching %s %s, condition '%s')"
             % (sub_id, target_kind, target_kind, target_id, condition))
+
+
+def format_already_watching(target_kind: str, target_id: str,
+                            condition: str, sub_id: int) -> str:
+    """The result string when an identical watch is already armed.
+
+    Shared by both tools: the duplicate call gets a well-formed
+    result naming the existing subscription, so the model knows the
+    watch is armed and does not need to wait twice.
+    """
+    return ("already watching: subscription #%s covers this watch "
+            "(watching %s %s, condition '%s') — the notification "
+            "will arrive when the condition is met; you do not need "
+            "to wait twice" % (sub_id, target_kind, target_id,
+                               condition))
