@@ -1,9 +1,11 @@
-"""Dispatch tests for the subagent pair via the subagent registry.
+"""Dispatch tests for the subagent tools.
 
 Covers ``subagent_report`` (schema contract, validation errors, the
-confirmation string) and ``subagent_transcript`` (the store-seam
-filters — tail/after/limit plus role and tool-name — the truncation
-marker, and the no-store-wired error) through ``execute_tool``.
+confirmation string) via the subagent registry, and
+``subagent_transcript`` (the store-seam filters — tail/after/limit
+plus role and tool-name — the truncation marker, and the
+no-store-wired error) via the chat registry (the transcript reader is
+chat-only: the parent that spawned a run reads it).
 """
 
 import sys
@@ -16,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 import tools.subagent.transcript as transcript_module
+from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.subagent_registry import TOOLS, execute_tool
 from tools.tools_helpers import detect_test_shell
 
@@ -113,7 +116,8 @@ class SubagentReportTests(unittest.TestCase):
 
 
 class SubagentTranscriptTests(unittest.TestCase):
-    """``subagent_transcript`` filters through the store seam."""
+    """``subagent_transcript`` filters through the store seam
+    (dispatched via the chat registry — the tool is chat-only)."""
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -128,7 +132,7 @@ class SubagentTranscriptTests(unittest.TestCase):
         self.temp.cleanup()
 
     def execute(self, arguments):
-        return execute_tool(
+        return chat_execute_tool(
             "subagent_transcript", arguments,
             workspace=self.workspace, shell=self.shell,
             shell_kind=self.kind, timeout=30, max_output=8000)

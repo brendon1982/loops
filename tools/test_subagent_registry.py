@@ -2,11 +2,12 @@
 
 The subagent registry composes the core/code/browser tools, the
 read-only board subset, the board insight/query/search read tools, and
-the subagent pair (``subagent_report`` / ``subagent_transcript``) — and
-nothing else. These tests pin the membership in both directions: the
-exact intended list, and the ABSENCE of every board write tool, watch
-tool, the ``subagent`` spawn tool itself, ``progress_update``,
-``compact``, and the chat-only tools.
+the subagent's own ``subagent_report`` — and nothing else. These tests
+pin the membership in both directions: the exact intended list, and
+the ABSENCE of every board write tool, watch tool, the ``subagent``
+spawn tool itself, ``progress_update``, ``compact``, and the chat-only
+tools (including ``subagent_transcript`` — the parent that spawned a
+run reads its transcript, not sibling runs).
 """
 
 import sys
@@ -37,7 +38,7 @@ EXPECTED_NAMES = (
     + ["goal_list", "goal_read",
        "board_history", "goal_events", "board_stats",
        "board_query", "board_search",
-       "subagent_report", "subagent_transcript"]
+       "subagent_report"]
 )
 
 #: Every board write tool, watch tool, spawn tool, and chat-only tool
@@ -57,8 +58,10 @@ FORBIDDEN_NAMES = [
     "progress_update",
     # compaction is the runner's strategy choice
     "compact",
-    # chat-only tools
+    # chat-only tools (the transcript reader belongs to the parent
+    # that spawned a run, not to sibling runs)
     "chat_rename", "set_workspace_scope", "read_skill",
+    "subagent_transcript",
 ]
 
 #: Board write/watch tool names that are routable through the shared
@@ -138,16 +141,31 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
             workspace=Path("."), shell=["echo"], shell_kind="sh",
             timeout=30, max_output=8000, **kwargs)
 
-    def test_subagent_pair_unknown_in_other_registries(self):
+    def test_subagent_report_unknown_in_other_registries(self):
         from tools.chat_registry import execute_tool as chat_execute
         from tools.loop_registry_v2 import (
             execute_tool as loop_execute_tool)
 
-        for name in ("subagent_report", "subagent_transcript"):
-            for execute in (chat_execute, loop_execute_tool):
-                with self.subTest(tool=name):
-                    outcome = self._dispatch(execute, name, {})
-                    self.assertIn("error: unknown tool", outcome.result)
+        for execute in (chat_execute, loop_execute_tool):
+            with self.subTest(tool="subagent_report"):
+                outcome = self._dispatch(execute, "subagent_report", {})
+                self.assertIn("error: unknown tool", outcome.result)
+
+    def test_transcript_is_chat_only(self):
+        """The transcript reader belongs to the chat registry (the
+        parent that spawned a run — or a human — reads it); the loop
+        registry must not offer it."""
+        from tools.chat_registry import execute_tool as chat_execute
+        from tools.loop_registry_v2 import (
+            execute_tool as loop_execute_tool)
+
+        for name in ("subagent", "subagent_transcript"):
+            with self.subTest(tool=name):
+                outcome = self._dispatch(chat_execute, name, {})
+                self.assertNotIn("error: unknown tool", outcome.result)
+        outcome = self._dispatch(loop_execute_tool,
+                                 "subagent_transcript", {})
+        self.assertIn("error: unknown tool", outcome.result)
 
     def test_unoffered_board_writes_not_in_visible_list(self):
         """The routable gate lets board names reach the shared
@@ -185,8 +203,9 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
                           {"summary": "did it",
                            "status": "complete"})["label"],
             "subagent_report (status=complete)")
+        from tools.chat_registry import tool_metadata as chat_metadata
         self.assertEqual(
-            tool_metadata("subagent_transcript",
+            chat_metadata("subagent_transcript",
                           {"run_id": "run-7"})["label"],
             "subagent_transcript run-7")
 

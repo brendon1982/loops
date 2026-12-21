@@ -1,11 +1,15 @@
-"""The subagent tools: spawn (chat registry) and the pair the subagent
-runs with.
+"""The subagent tools: spawn and transcript read (chat registry) and
+the report tool the subagent runs with.
 
-The ``subagent`` spawn tool is chat-only (dispatched from
-``tools/subagent/spawn.py`` through the chat registry); the subagent
-registry (``tools/subagent_registry.py``) offers the core and code
-tools, the browser tools, a read-only board subset, the board
-insight/query/search tools, and exactly two tools of its own:
+The ``subagent`` spawn tool and the ``subagent_transcript`` reader are
+chat-only (dispatched from ``tools/subagent/spawn.py`` and
+``tools/subagent/transcript.py`` through the chat registry): the
+coherent reader of a run's transcript is the parent that spawned the
+run (it knows the run id) or a human; sibling runs are ignorant of
+each other and must not cross-talk. The subagent registry
+(``tools/subagent_registry.py``) offers the core and code tools, the
+browser tools, a read-only board subset, the board insight/query/
+search tools, and one tool of its own:
 
 * ``subagent_report`` (``tools/subagent/report.py``) — the REQUIRED
   final act of a subagent run: the run files its outcome here, and a
@@ -13,17 +17,21 @@ insight/query/search tools, and exactly two tools of its own:
   implementation is a thin recorder — the runner consumes the filed
   report; the spec contract (parameters, required fields) is the
   stable part.
+
+The chat-only transcript reader:
+
 * ``subagent_transcript`` (``tools/subagent/transcript.py``) — reads a
-  subagent run's persisted transcript through an injectable store
-  seam (``run_transcripts``); the persistence layer wires the real
-  binding. Output is modelled on ``goal_events``: seq order, filters
+  subagent run's persisted transcript through an injectable store seam
+  (``run_transcripts``); the persistence layer wires the real binding.
+  Output is modelled on ``goal_events``: seq order, filters
   (``after``/``limit``/``tail`` plus role/tool-name filters), explicit
   truncation markers, ``error: ...`` strings.
 
 The specs live in ``tools/subagent/specs.py``; dispatch and labelling
 branches live in ``tools/core/dispatch.py`` and
-``tools/core/metadata.py`` (the subagent registry is the only registry
-that registers the two names, so they are unknown elsewhere).
+``tools/core/metadata.py`` (the chat registry is the only registry
+that registers the spawn and transcript names, so they are unknown
+elsewhere).
 """
 
 from __future__ import annotations

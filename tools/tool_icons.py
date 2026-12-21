@@ -94,6 +94,7 @@ TOOL_ICONS = {
     "chat_rename": "\U0001f3f7\ufe0f",   # label
     "set_workspace_scope": "\U0001f5c3\ufe0f",  # card file box
     "subagent": "\U0001f916",            # robot
+    "subagent_transcript": "\U0001f4dc",  # scroll
     "progress_update": "\U0001f4c8",     # chart increasing
     "compact": "\U0001f40e",             # horse (compact the record)
     "read_skill": "\U0001f4da",          # books

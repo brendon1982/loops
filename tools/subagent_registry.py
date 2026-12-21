@@ -4,16 +4,18 @@ A subagent is a scoped, board-aware worker spawned by a parent; this
 registry decides what it sees. The set is the core tools, the code
 tools, the browser tools, the read-only board subset (``goal_list``,
 ``goal_read`` — no board write tools, no watch tools), the board
-insight/query/search read tools, and the subagent's own two tools:
-``subagent_report`` (the REQUIRED final act of a run) and
-``subagent_transcript`` (read a run's persisted transcript).
+insight/query/search read tools, and the subagent's own tool:
+``subagent_report`` (the REQUIRED final act of a run).
 
 Deliberate exclusions (the parent-facing tools belong to other
 registries): no ``subagent`` spawn tool (it comes with the wiring), no
-board write tools (``goal_create``/``goal_update``/... /``feature_*``),
-no watch tools, no ``progress_update``, no ``compact`` (the runner
-picks the compaction strategy), and no chat-only tools
-(``chat_rename``/``set_workspace_scope``).
+``subagent_transcript`` (chat-only: the parent that spawned a run — or
+a human — reads its transcript; sibling runs are ignorant of each
+other), no board write tools
+(``goal_create``/``goal_update``/... /``feature_*``), no watch tools, no
+``progress_update``, no ``compact`` (the runner picks the compaction
+strategy), and no chat-only tools (``chat_rename``/
+``set_workspace_scope``).
 
 One tool is gated on provider capabilities: ``read_image`` appears in
 ``tools_for(capabilities)`` only when the provider accepts images in
