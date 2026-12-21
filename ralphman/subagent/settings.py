@@ -17,6 +17,7 @@ from shared.constants import (
     DUPLICATE_STOP_AT,
     DUPLICATE_WARN_AT,
 )
+from shared.context_pressure import COMPACT_AT_PERCENT_DEFAULT
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.run_command import (
@@ -82,6 +83,15 @@ class SubagentSettings:
     )
     #: Character cap for the compact tool's summary.
     compact_summary_max_chars: int = 8000
+    #: Size of the model's context window in tokens (the loop's
+    #: ``Settings.context_window`` default): the runner computes
+    #: context pressure from it for the nudge check.
+    context_window: int = 128000
+    #: Context-pressure threshold: when the run's last known usage
+    #: reaches this percent of ``context_window``, the runner nudges
+    #: the model to call ``compact`` (default from
+    #: ``shared.context_pressure``).
+    compact_at_percent: int = COMPACT_AT_PERCENT_DEFAULT
 
     def __post_init__(self):
         if self.search_skip_dirs is None:

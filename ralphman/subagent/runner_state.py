@@ -70,6 +70,12 @@ class _RunContext:
     #: (the loop's per-iteration map cannot work here: a subagent's
     #: repeated reads arrive one-per-iteration).
     duplicate_states: dict = field(default_factory=dict)
+    #: Run-lifetime context-pressure nudge state. One
+    #: ``shared.context_pressure.NudgeDecision`` per RUN (not per
+    #: iteration): a subagent run is one continuous task, so the
+    #: "at most once" guard spans the run and is re-armed by a
+    #: successful compact (the loop engine's re-arm pattern).
+    nudge: object = None
 
     def cancelled(self) -> bool:
         return self.cancel_event.is_set()
