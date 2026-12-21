@@ -10,6 +10,7 @@ chat-only: the parent that spawned a run reads it).
 
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -205,6 +206,63 @@ class SubagentTranscriptTests(unittest.TestCase):
         outcome = self.execute({"run_id": "run-1"})
         self.assertIn("error: no transcript store is wired",
                       outcome.result)
+
+
+class TranscriptStoreResolutionTests(unittest.TestCase):
+    """The default binding resolves the CONFIGURED ``paths`` module.
+
+    Regression pin for the twin hazard: ``from ralphman import paths``
+    grabs a distinct, unconfigured module object whose ``chat_store``
+    slot is always ``None`` — against a configured server that reports
+    "no store wired" while the rows are right there. The binding must
+    read the plain name (the module the server configured, the same way
+    ``chat_api`` does).
+    """
+
+    def setUp(self):
+        self._saved = sys.modules.get("paths")
+        self._twin_saved = sys.modules.get("ralphman.paths")
+
+    def tearDown(self):
+        for name, module in (("paths", self._saved),
+                             ("ralphman.paths", self._twin_saved)):
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+    def test_configured_plain_paths_module_is_consulted(self):
+        class ConfiguredStore:
+            """A ``list_subagent_messages``-shaped stand-in."""
+
+            def list_subagent_messages(self, run_id):
+                return [{"seq": row["seq"], "role": row["role"],
+                         "content": row["content"],
+                         "created": row["created"]}
+                        for row in _rows(2)]
+
+        fake = types.ModuleType("paths")
+        fake.chat_store = ConfiguredStore()
+        sys.modules["paths"] = fake
+        sys.modules.pop("ralphman.paths", None)
+        rows = transcript_module._default_run_transcripts("run-1")
+        self.assertEqual([row["seq"] for row in rows], [1, 2])
+
+    def test_unconfigured_twin_reports_no_store(self):
+        # The twin flavour IS reachable but unconfigured: the binding
+        # must report no store (None) rather than fail or raise.
+        twin = types.ModuleType("ralphman.paths")
+        twin.chat_store = None
+        sys.modules.pop("paths", None)
+        sys.modules["ralphman.paths"] = twin
+        rows = transcript_module._default_run_transcripts("run-1")
+        self.assertIsNone(rows)
+
+    def test_no_paths_module_at_all_reports_no_store(self):
+        sys.modules.pop("paths", None)
+        sys.modules.pop("ralphman.paths", None)
+        rows = transcript_module._default_run_transcripts("run-1")
+        self.assertIsNone(rows)
 
 
 if __name__ == "__main__":
