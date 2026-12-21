@@ -21,6 +21,11 @@ delivers it to the chat. There is no polling loop, no
 blocking, and no timeout parameter — the wait is unbounded by design
 and durability replaces it (the subscription survives restarts).
 
+Duplicate registrations are absorbed at registration time: re-watching
+the same feature with the same condition while a pending subscription
+exists does not insert a second row — the tool returns an
+"already watching" result against the existing subscription.
+
 Expiry is lazy: when the watched feature is deleted, its pending
 subscriptions never fire — the dispatcher marks them ``expired`` at
 fire time via :func:`tools.watch_support.expire_pending_for`.
@@ -49,6 +54,8 @@ from __future__ import annotations
 
 from tools.board_support import get_board_store  # noqa: F401  (convention)
 from tools.watch_support import (
+    DUPLICATE,
+    format_already_watching,
     format_registration,
     register_subscription,
     validate_condition,
@@ -132,12 +139,16 @@ def feature_watch(store, feature_id: str, until: str = None,
 
     sub_id, error = register_subscription(
         store, chat_id, "feature", feature_id, until, call_id=tool_call_id)
-    if error is not None:
-        return error
     # The stored condition is the normalised one (``any`` is stored as
-    # its alias target ``left_running``); the registration string names
-    # the stored condition.
+    # its alias target ``left_running``); the result strings name the
+    # stored condition. A duplicate registration is absorbed by the
+    # contract: report the existing subscription instead.
     condition = validate_condition("feature", until)
     if not isinstance(condition, str) or condition.startswith("error:"):
         condition = str(until or "").strip().lower() or "left_running"
+    if error == DUPLICATE:
+        return format_already_watching("feature", feature_id,
+                                       condition, sub_id)
+    if error is not None:
+        return error
     return format_registration("feature", feature_id, condition, sub_id)

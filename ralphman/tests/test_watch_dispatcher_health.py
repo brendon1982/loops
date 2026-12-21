@@ -157,11 +157,16 @@ class WatchDispatcherHeartbeatTests(BoardTemplateMixin, unittest.TestCase):
         self.assertEqual(report.data["queued_notifications"], 0)
 
     def test_pending_subscriptions_are_counted(self):
+        # Two DISTINCT pending subscriptions (same chat and target, but
+        # different conditions — a different condition is a legitimately
+        # distinct watch; identical registrations are absorbed as
+        # duplicates at registration time).
         card = self.store.create_card("Card", column="todo", feature_id=_fid(self.store))
-        for _ in range(2):
+        for condition in watch_support.GOAL_CONDITIONS[:2]:
             sub_id, error = watch_support.register_subscription(
-                self.store, "chat-1", "goal", card["id"])
+                self.store, "chat-1", "goal", card["id"], condition)
             self.assertIsNone(error)
+            self.assertIsNotNone(sub_id)
         dispatcher = self._dispatcher()
         try:
             # No event published: the pass is empty, the subscriptions

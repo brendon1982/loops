@@ -210,7 +210,8 @@ class EvaluationMixin:
             with self.store._board() as conn:  # noqa: SLF001 - store seam
                 rows = conn.execute(
                     "SELECT id, chat_id, target_kind, target_id, condition, "
-                    "status, created, fired_at FROM watch_subscriptions "
+                    "status, created, fired_at, call_id "
+                    "FROM watch_subscriptions "
                     "WHERE status = ? ORDER BY id",
                     (watch_support.STATUS_PENDING,)).fetchall()
             return [dict(row) for row in rows]
@@ -223,7 +224,8 @@ class EvaluationMixin:
             with self.store._board() as conn:  # noqa: SLF001 - store seam
                 rows = conn.execute(
                     "SELECT id, chat_id, target_kind, target_id, condition, "
-                    "status, created, fired_at FROM watch_subscriptions "
+                    "status, created, fired_at, call_id "
+                    "FROM watch_subscriptions "
                     "WHERE target_kind = ? AND target_id = ? "
                     "AND status = ? ORDER BY id",
                     (target_kind, target_id,

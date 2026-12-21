@@ -15,11 +15,15 @@ writes one ``watch_subscriptions`` row through the shared contract in
   ``failed``).
 
 The result arrives later as an injected tool result: the dispatcher
-evaluates pending subscriptions when the goal transitions
-(coalescing duplicates so one transition produces one notification per
-subscription) and delivers it to the chat. There is no polling
+evaluates pending subscriptions when the goal transitions and
+delivers it to the chat. There is no polling
 loop, no blocking, and no timeout parameter — the wait is unbounded by
 design and durability replaces it (the subscription survives restarts).
+
+Duplicate registrations are absorbed at registration time: re-watching
+the same goal with the same condition while a pending subscription
+exists does not insert a second row — the tool returns an
+"already watching" result against the existing subscription.
 
 Expiry is lazy: when the watched goal is deleted, its pending
 subscriptions never fire — the dispatcher marks them ``expired`` at
@@ -44,6 +48,8 @@ from __future__ import annotations
 
 from tools.board_support import get_board_store  # noqa: F401  (convention)
 from tools.watch_support import (
+    DUPLICATE,
+    format_already_watching,
     format_registration,
     register_subscription,
 )
@@ -121,6 +127,9 @@ def goal_watch(store, goal_id: str, until: str = None,
 
     sub_id, error = register_subscription(
         store, chat_id, "goal", goal_id, until, call_id=tool_call_id)
+    if error == DUPLICATE:
+        condition = str(until or "").strip().lower() or "any"
+        return format_already_watching("goal", goal_id, condition, sub_id)
     if error is not None:
         return error
     return format_registration("goal", goal_id,

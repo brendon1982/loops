@@ -5,7 +5,9 @@ contract): registration returns immediately with the
 subscription id, a ``pending`` row exists with target_kind ``feature``
 and the right condition, the tool performs no polling (no sleep/wait),
 the condition vocabulary (complete / attention / left_running, with
-``any`` as the alias for ``left_running``), argument validation,
+``any`` as the alias for ``left_running``), duplicate registration
+absorption (one pending row per chat + target + condition; the second
+call gets an "already watching" result), argument validation,
 unknown-feature errors, lazy expiry of pending subscriptions when the
 watched feature is deleted, dispatch through the chat registry, and proof that the tool is
 chat-only (never dispatchable in the loop registry).
@@ -138,6 +140,72 @@ class FeatureWatchRegistrationTests(FeatureWatchTestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["target_id"], feature["id"])
         self.assertIsNotNone(fresh)
+
+    def test_duplicate_registration_is_absorbed(self):
+        # Dedup happens at registration: registering the same watch
+        # twice yields exactly one pending row (one intent can never
+        # deliver twice).
+        feature = self.store.create_feature("Alpha")
+        feature_watch(self.store, feature_id=feature["id"],
+                      chat_id="chat-1")
+        feature_watch(self.store, feature_id=feature["id"],
+                      chat_id="chat-1")
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([r["id"] for r in rows], [1])
+
+    def test_second_registration_result_says_already_watching(self):
+        # The duplicate call still gets a well-formed result against
+        # its own call (not an error): the watch is already armed and
+        # the chat stays parked on the existing subscription.
+        feature = self.store.create_feature("Alpha")
+        first = feature_watch(self.store, feature_id=feature["id"],
+                              until="complete", chat_id="chat-1",
+                              tool_call_id="call-1")
+        second = feature_watch(self.store, feature_id=feature["id"],
+                               until="complete", chat_id="chat-1",
+                               tool_call_id="call-2")
+        self.assertFalse(first.startswith("error:"))
+        self.assertIn("subscription #1 created", first)
+        self.assertFalse(second.startswith("error:"))
+        self.assertIn("already watching", second)
+        self.assertIn("subscription #1", second)
+        self.assertIn("feature", second)
+        self.assertIn(feature["id"], second)
+        self.assertIn("complete", second)
+        # Exactly one pending row, still answering the FIRST call.
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], 1)
+        self.assertEqual(rows[0]["status"], "pending")
+
+    def test_any_alias_does_not_defeat_dedup(self):
+        # The dedup lookup runs on the stored (normalised) condition:
+        # ``any`` and ``left_running`` (the default) are the same
+        # watch and must not create a second row.
+        feature = self.store.create_feature("Alpha")
+        feature_watch(self.store, feature_id=feature["id"],
+                      chat_id="chat-1")
+        result = feature_watch(self.store, feature_id=feature["id"],
+                               until="any", chat_id="chat-1")
+        self.assertIn("already watching", result)
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["condition"], "left_running")
+
+    def test_different_condition_is_a_distinct_watch(self):
+        # Same target, different condition: legitimately a distinct
+        # watch — dedup must not over-absorb.
+        feature = self.store.create_feature("Alpha")
+        feature_watch(self.store, feature_id=feature["id"],
+                      until="complete", chat_id="chat-1")
+        result = feature_watch(self.store, feature_id=feature["id"],
+                               until="attention", chat_id="chat-1")
+        self.assertIn("subscription #2 created", result)
+        rows = self.subscriptions()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([r["condition"] for r in rows],
+                         ["complete", "attention"])
 
 
 class FeatureWatchConditionTests(FeatureWatchTestCase):
