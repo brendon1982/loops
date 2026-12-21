@@ -323,15 +323,19 @@ class DeliveryMixin:
 
         Watch parking: the parked turn left the watch call dangling in the
         chat's history (the assistant message carrying the call, no
-        result). Delivery finds that dangling call and appends the
-        ``tool``-role result against its **original call_id** — no
-        synthetic assistant copy, no fresh call_id. When no dangling
-        call matches (the history shape is unexpected — e.g. the call
-        was already answered), the result is appended as a standalone
-        tool message so the notification is never silently lost.
+        result). Delivery appends the ``tool``-role result against the
+        subscription's stored ``call_id`` — the watch call that created
+        it — so a batch that parked several watch calls answers each
+        fired subscription against its own call
+        (:meth:`_find_dangling_call_id`; legacy NULL-call_id rows fall
+        back to the dangling scan). No synthetic assistant copy, no
+        fresh call_id. When no call_id can be resolved (legacy row,
+        unexpected history shape — e.g. the call was already answered),
+        the result is appended as a standalone tool message so the
+        notification is never silently lost.
         """
         result = self._format_result(sub, target)
-        call_id = self._find_dangling_call_id(sub["chat_id"])
+        call_id = self._find_dangling_call_id(sub["chat_id"], sub)
         message = self.chat_store.add_message(
             sub["chat_id"], "tool", result, tool_call_id=call_id)
         # The append is client-visible: publish the same ``message``
@@ -357,21 +361,24 @@ class DeliveryMixin:
             logger.debug("message publish failed for chat %s", chat_id,
                          exc_info=True)
 
-    def _find_dangling_call_id(self, chat_id: str) -> str | None:
-        """The original call_id of the chat's dangling parkable call.
+    def _find_dangling_call_id(self, chat_id: str, sub: dict) -> str | None:
+        """The call_id the notification result must be appended against.
 
-        The parked turn's call is the delivery target: the result must
-        be appended against the same call_id the model issued.
-        SINGLE-TARGET CONTRACT: a subscription delivers one result
-        against the first dangling parkable call in the history (the
-        oldest parked call; the chat parks one turn per call, so the
-        oldest dangle is this subscription's turn). Per-call targeting
-        for N dangling calls is a later goal's concern — the seam
-        (:func:`chat_engine.park.dangling_parkable_calls`) already
-        returns every dangle. Returns ``None`` when no dangling
-        parkable call is found (the caller appends a standalone
-        result).
+        The subscription row's stored ``call_id`` (the watch call that
+        created it) is authoritative: a batch may park N watch calls
+        in one turn, and each fired subscription delivers its result
+        against its OWN call — never an arbitrary dangling call.
+
+        Legacy rows carry ``NULL`` in ``call_id`` (registered before
+        the column was recorded): they fall back to the dangling scan
+        — the first dangling parkable call in the history — keeping
+        their old behavior. Returns ``None`` when the row has no
+        call_id and no dangling parkable call is found (the caller
+        appends a standalone result).
         """
+        stored = sub.get("call_id")
+        if stored:
+            return str(stored)
         try:
             messages = self.chat_store.list_messages(chat_id)
         except Exception:  # noqa: BLE001 - degrade to a standalone result
