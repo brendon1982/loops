@@ -228,6 +228,11 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 return self._send_json(skills_payload())
             except ValueError as exc:
                 return self._send_error_json(str(exc), 500)
+        if path == "/api/tool-icons":
+            # The per-tool icon catalog for the client's tool bubbles,
+            # sourced from the tool registries (tools/tool_icons.py).
+            from tools.tool_icons import tool_icon_catalog
+            return self._send_json({"icons": tool_icon_catalog()})
         if path == "/api/events":
             return self._serve_sse()
         if path == "/api/events/queue" or path == "/api/events/dead-letter":

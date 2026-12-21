@@ -85,6 +85,37 @@ it("renders tool-call messages as collapsed one-line bubbles", async () => {
   expect(messages[3].textContent).toContain("There is one file.");
 });
 
+it("renders the server-mapped tool icon in the chat path", async () => {
+  // The boot catalog maps run_command; the chat bubble's one-line
+  // summary must show the mapped icon, not the wrench fallback.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: {
+      id: "c1", title: "First", created: 100, updated: 200,
+      messages: [
+        { seq: 1, role: "user", content: "list files" },
+        { seq: 2, role: "assistant", content: "",
+          tool_calls: [
+            { id: "call_1", function: {
+              name: "run_command",
+              arguments: JSON.stringify({ command: "ls -la" }),
+            } },
+          ] },
+      ],
+    } },
+  ]);
+  ctx.setToolIconCatalog({ run_command: "\ud83d\udcbb" });
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const messages = messageDivs();
+  const callBubble = messages[1].find(
+    (c) => c.tagName === "TOOL-BUBBLE");
+  expect(callBubble).toBeTruthy();
+  expect(callBubble.summary).toContain("\ud83d\udcbb run_command");
+  expect(callBubble.summary).toContain("ls -la");
+});
+
 it("renders a compacted marker on a compacted tool result bubble", async () => {
   // A tool result stripped from the API view (carrying the
   // ``compacted`` flag from get_chat) stays in the transcript with a

@@ -96,6 +96,8 @@ describe("main.js wiring", () => {
       { method: "GET", url: "/api/runs", body: { runs: [] } },
       { method: "GET", url: "/api/settings",
         body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "GET", url: "/api/tool-icons",
+        body: { icons: { run_command: "\ud83d\udcbb" } } },
     ]);
     const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
     vm.runInContext(mainCode, ctx, { filename: "main.js" });
@@ -291,6 +293,8 @@ describe("main.js wiring", () => {
       { method: "GET", url: "/api/runs", body: { runs: [] } },
       { method: "GET", url: "/api/settings",
         body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "GET", url: "/api/tool-icons",
+        body: { icons: { run_command: "\ud83d\udcbb" } } },
     ]);
     // Register the dummy view before main.js boots, exactly as a new
     // module file would.

@@ -169,6 +169,7 @@ function loadClientModules(files) {
     "formatTokens", "formatDurationSeconds", "formatDate", "truncate", "metaLine",
     "renderMarkdown", "marked", "DOMPurify",
     "toolCallHint", "toolCallSummary", "toolCallDetail", "parseUsage", "formatUsageText", "usageTooltip",
+    "setToolIconCatalog", "toolIconFor",
     "buildLogEventNode", "logNoteText", "logEventLabel", "logEventBody",
     "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatAttachmentsModule", "createChatQueueModule",
     "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createWorkspacesModule", "createSettingsModule", "validateSettings",

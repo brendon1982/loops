@@ -119,6 +119,29 @@ describe("Shared log-event renderer", () => {
     })).toBeNull();
   });
 
+  it("tool summary icons follow the server catalog with wrench fallback", async () => {
+    setup();
+    const call = { name: "read_file", arguments: '{"path": "a.py"}' };
+    // Before the boot catalog lands, every summary renders the wrench.
+    expect(ctx.toolCallSummary(call)).toContain("\ud83d\udd27 read_file");
+    ctx.setToolIconCatalog({ read_file: "\ud83d\udcc4" });
+    expect(ctx.toolCallSummary(call)).toContain("\ud83d\udcc4 read_file");
+    // A name the catalog has never seen keeps the wrench fallback.
+    expect(ctx.toolCallSummary({ name: "never_seen", arguments: "{}" }))
+      .toContain("\ud83d\udd27 never_seen");
+    // The shared log renderer routes the same lookup through the
+    // collapsed bubble's summary line.
+    const node = ctx.buildLogEventNode({
+      seq: 1, iteration: 1, kind: "model_message", step: 1,
+      payload: { content: "", tool_calls: [call] },
+      created: 100,
+    });
+    const bubbles = node.querySelectorAll(".log-event-collapsible");
+    expect(bubbles).toHaveLength(1);
+    expect(bubbles[0].children[1].textContent)
+      .toContain("\ud83d\udcc4 read_file");
+  });
+
   it("skips system_prompt and unknown kinds", async () => {
     setup();
     expect(ctx.buildLogEventNode({

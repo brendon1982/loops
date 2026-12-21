@@ -25,6 +25,13 @@
 // host element itself is display:block; the surrounding bubble chrome
 // (background, border, padding) stays with the wrapper markup each view
 // provides, so the two views keep their own visual language.
+//
+// Tool-call summary icons: toolCallSummary prefixes the summary with the
+// server's per-tool icon from the catalog fetched at boot
+// (setToolIconCatalog, loaded by main.js from /api/tool-icons). The map
+// is held in a module global and read synchronously; before the fetch
+// lands (or when it fails) every summary renders with the wrench
+// fallback, and so does any tool name the catalog has never seen.
 
 const TOOL_BUBBLE_TEMPLATE = `
 <style>
@@ -166,6 +173,33 @@ const TOOL_SUMMARY_MAX = 120;
 
 // truncate lives in format.js (loaded before this file).
 
+// The wrench: the fallback icon for any tool name the catalog has not
+// mapped (an unknown name, or a render before the catalog has landed).
+const TOOL_ICON_FALLBACK = "\ud83d\udd27";
+
+// name -> icon, from the server's /api/tool-icons catalog. Empty until
+// setToolIconCatalog runs (boot fetch); every lookup falls back to the
+// wrench meanwhile, so pre-load renders are well-defined.
+let toolIconCatalogMap = {};
+
+// Install the server's icon catalog (name -> emoji string). Malformed
+// entries are skipped; the catalog replaces the previous one wholesale.
+// main.js calls this with the boot fetch's payload.
+function setToolIconCatalog(catalog) {
+  if (!catalog || typeof catalog !== "object") return;
+  const next = {};
+  for (const name of Object.keys(catalog)) {
+    const icon = catalog[name];
+    if (typeof icon === "string" && icon) next[name] = icon;
+  }
+  toolIconCatalogMap = next;
+}
+
+// The icon for a tool name: the catalog's entry, else the wrench.
+function toolIconFor(name) {
+  return toolIconCatalogMap[name] || TOOL_ICON_FALLBACK;
+}
+
 // Normalize the two tool-call shapes into one:
 //   OpenAI-style (chat.js, runs.js): { function: { name, arguments } }
 //   board event shape (board-helpers.js): { name, arguments, command }
@@ -204,11 +238,14 @@ function toolCallHint(name, args, command) {
   }
 }
 
-// One collapsed line per tool call: "\ud83d\udd27 name \u2014 hint".
+// One collapsed line per tool call: "<icon> name \u2014 hint", where
+// <icon> is the server-mapped icon for the tool (toolIconFor; the
+// wrench fallback for an unknown name or a pre-catalog render).
 function toolCallSummary(call) {
   const { name, args, command } = normalizeToolCall(call);
   const hint = toolCallHint(name, args, command);
-  return "\ud83d\udd27 " + name + (hint ? " \u2014 " + truncate(hint, TOOL_SUMMARY_MAX) : "");
+  return toolIconFor(name) + " " + name
+    + (hint ? " \u2014 " + truncate(hint, TOOL_SUMMARY_MAX) : "");
 }
 
 // Parse an OpenAI-style usage dict into {prompt, completion, cached}

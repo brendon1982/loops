@@ -75,6 +75,9 @@ it("shows assistant tool call details", async () => {
     { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
       body: iteration },
   ]);
+  // The boot catalog maps run_command; the shared summary must render
+  // the mapped icon, not the wrench fallback.
+  ctx.setToolIconCatalog({ run_command: "\ud83d\udcbb" });
   await runs.refresh();
   dom.getElementById("run-list").children[0].children[0].click();
   await flush();
@@ -93,7 +96,7 @@ it("shows assistant tool call details", async () => {
   expect(row.hasClass("log-event-model")).toBeTruthy();
   const summary = row.querySelector(".log-event-summary");
   expect(summary).toBeTruthy();
-  expect(summary.text()).toContain("\ud83d\udd27 run_command \u2014 ls -la");
+  expect(summary.text()).toContain("\ud83d\udcbb run_command \u2014 ls -la");
   // The detail body starts hidden; fullText covers it.
   expect(row.fullText).toContain("tool_call: run_command");
   expect(row.fullText).toContain('"command": "ls -la"');

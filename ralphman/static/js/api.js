@@ -54,6 +54,10 @@ const api = {
   // the ``skills`` settings maps) from one request; ``maps`` mirrors
   // the effective per-consumer enable maps.
   skills() { return api.request("GET", "/api/skills"); },
+  // The per-tool icon catalog (name -> emoji) for the tool bubbles,
+  // sourced from the server's tool registries. Fetched once at boot
+  // (main.js) and installed via setToolIconCatalog.
+  toolIcons() { return api.request("GET", "/api/tool-icons"); },
   listChats() { return api.request("GET", "/api/chats"); },
   createChat(title) { return api.request("POST", "/api/chats", { title }); },
   getChat(id) { return api.request("GET", "/api/chats/" + encodeURIComponent(id)); },

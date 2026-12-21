@@ -92,6 +92,17 @@
   // the only DOM lookup here beyond the confirm dialog and nav.
   createInstanceIndicatorModule({ api }).refresh();
 
+  // Per-tool icon catalog: fetched once and installed into the shared
+  // tool-call summary (setToolIconCatalog, tool-bubble.js). Best-effort
+  // by contract: until it lands (or if it fails) every tool-call summary
+  // renders with the wrench fallback, so a late or missing catalog only
+  // changes icons, never rendering.
+  api.toolIcons().then((data) => {
+    setToolIconCatalog(data && data.icons);
+  }).catch((err) => {
+    console.error("tool icon catalog fetch failed", err);
+  });
+
   // Close the event stream when the page is hidden so the server's SSE
   // handler thread notices the dead connection and exits.
   window.addEventListener("pagehide", () => stream.close());

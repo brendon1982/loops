@@ -49,6 +49,9 @@ it("styles model messages, tool bubbles and severities distinctly", async () => 
     { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
       body: iteration },
   ]);
+  // The boot catalog maps run_command; the shared summary must render
+  // the mapped icon, not the wrench fallback.
+  ctx.setToolIconCatalog({ run_command: "\ud83d\udcbb" });
   await runs.refresh();
   dom.getElementById("run-list").children[0].children[0].click();
   await flush();
@@ -74,7 +77,7 @@ it("styles model messages, tool bubbles and severities distinctly", async () => 
   const bubble = rows[1].querySelector(".log-event-collapsible");
   expect(bubble).toBeTruthy();
   expect(bubble.hasClass("log-event-tool")).toBeTruthy();
-  expect(rows[1].fullText).toContain("\ud83d\udd27 run_command \u2014 ls -la");
+  expect(rows[1].fullText).toContain("\ud83d\udcbb run_command \u2014 ls -la");
   expect(rows[2].hasClass("log-event-collapsible")).toBeTruthy();
   expect(rows[2].fullText).toContain("\u2713 $ ls -la");
   expect(rows[2].fullText).toContain("\u2192 exit 0");
