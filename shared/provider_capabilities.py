@@ -30,6 +30,11 @@ from dataclasses import dataclass
 #: leaf with no imports inside ``shared``.
 _ANTHROPIC = "anthropic"
 
+#: The provider value that selects the OpenAI Responses API. Mirrors
+#: ``shared.api_router.OPENAI_RESPONSES`` (kept local for the same
+#: reason).
+_OPENAI_RESPONSES = "openai-responses"
+
 
 @dataclass(frozen=True)
 class ProviderCapabilities:
@@ -52,11 +57,14 @@ CONSERVATIVE_CAPABILITIES = ProviderCapabilities(
     tool_result_images=False,
 )
 
-#: The hard-coded capability table. One entry per known dialect; the
-#: Anthropic Messages API is the first (and so far only) provider that
-#: accepts images in tool results.
+#: The hard-coded capability table. One entry per known dialect. Two
+#: dialects accept images in tool results: the Anthropic Messages API,
+#: and the OpenAI Responses API (spike-verified: a
+#: ``function_call_output`` item's content array carries ``input_image``
+#: parts — see :mod:`shared.responses_client`).
 _PROVIDER_CAPABILITIES = {
     _ANTHROPIC: ProviderCapabilities(tool_result_images=True),
+    _OPENAI_RESPONSES: ProviderCapabilities(tool_result_images=True),
 }
 
 

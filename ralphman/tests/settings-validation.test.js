@@ -148,6 +148,35 @@ describe("Settings view: validation", () => {
       "Compact summary max chars must be at least 1000.");
   });
 
+  it("offers the three provider dialects in the dropdown", async () => {
+    setup();
+    await mod.refresh();
+    const options = [...el.settingProvider.children].filter(
+      (c) => c.tagName === "OPTION");
+    expect(options.length).toBe(3);
+    // The value is the dialect key; the label distinguishes the two
+    // OpenAI-family options from each other.
+    expect(options[0].attributes.value).toBe("openai-compatible");
+    expect(options[0].textContent).toBe("OpenAI-compatible (Chat Completions)");
+    expect(options[1].attributes.value).toBe("anthropic");
+    expect(options[2].attributes.value).toBe("openai-responses");
+    expect(options[2].textContent).toBe("OpenAI (Responses API)");
+  });
+
+  it("saves the openai-responses provider choice", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingProvider.value = "openai-responses";
+    const ok = await mod.save();
+    expect(ok).toBe(true);
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(JSON.parse(saveCall.options.body).provider).toBe("openai-responses");
+  });
+
   it("accepts a progress prompt limit of exactly 1000", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },

@@ -121,6 +121,19 @@ class ToolImagesAnthropicTest(_ToolImagesBase):
             self.assertNotIn(PNG_B64.encode("ascii"), blob)
 
 
+class ToolImagesOpenAiResponsesTest(_ToolImagesBase):
+    """``provider="openai-responses"``: the capability gate is on, so
+    the attachments ride on the in-memory tool message."""
+
+    PROVIDER = "openai-responses"
+
+    def test_tool_message_carries_attachments_for_the_turn(self):
+        _result, _sink, chat = self._run()
+        tool = self._second_call_tool_message(chat)
+        self.assertEqual(tool["attachments"], ATTACHMENTS)
+        self.assertEqual(tool["content"], RESULT_TEXT)
+
+
 class ToolImagesDroppedTest(_ToolImagesBase):
     """Capability off: images dropped from the message, drop logged."""
 

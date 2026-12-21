@@ -143,6 +143,21 @@ class ToolGatingTests(unittest.TestCase):
         self.assertEqual(len(names), len({s["function"]["name"]
                                           for s in TOOLS}) + 1)
 
+    def test_openai_responses_offers_read_image_in_both_registries(self):
+        """The openai-responses provider accepts tool-result images, so
+        both the chat and v2-loop registries offer the ``read_image``
+        slot for it."""
+        from shared.provider_capabilities import capabilities_for
+        from tools.chat_registry import tools_for as chat_tools_for
+        from tools.loop_registry_v2 import tools_for as loop_tools_for
+
+        caps = capabilities_for("openai-responses")
+        chat_names = {spec["function"]["name"] for spec in chat_tools_for(caps)}
+        loop_names = {spec["function"]["name"]
+                      for spec in loop_tools_for(caps)}
+        self.assertIn("read_image", chat_names)
+        self.assertIn("read_image", loop_names)
+
     def test_chat_tools_for_openai_compatible_excludes_read_image(self):
         from shared.provider_capabilities import capabilities_for
         from tools.chat_registry import tools_for

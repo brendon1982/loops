@@ -13,8 +13,8 @@
 
 // Client-side validation mirroring the server rules.
 function validateSettings(data) {
-  if (data.provider !== "openai-compatible" && data.provider !== "anthropic") {
-    return "API provider must be openai-compatible or anthropic.";
+  if (["openai-compatible", "anthropic", "openai-responses"].indexOf(data.provider) === -1) {
+    return "API provider must be one of: openai-compatible, anthropic, openai-responses.";
   }
   if (!data.baseUrl) return "Base URL must not be empty.";
   if (!/^https?:\/\/.+/.test(data.baseUrl)) {

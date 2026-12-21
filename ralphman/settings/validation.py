@@ -26,8 +26,10 @@ from shared.skills import is_safe_skill_name  # noqa: E402
 from .defaults import LOOP_PROMPT_MAX, default_settings
 
 #: Allowed values for the ``provider`` setting (the API dialect every
-#: surface talks to).
-PROVIDER_CHOICES = ("openai-compatible", "anthropic")
+#: surface talks to). ``openai-compatible`` stays first: it is the
+#: documented fallback for unknown or missing values (see
+#: ``shared/api_router.py``), not just the first option.
+PROVIDER_CHOICES = ("openai-compatible", "anthropic", "openai-responses")
 
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",

@@ -169,6 +169,33 @@ class ToolResultImagesOffTest(_ToolImagesBase):
         self.assertIn("(image attached)", tool["content"])
 
 
+class ToolResultImagesOpenAiResponsesTest(_ToolImagesBase):
+    """``provider="openai-responses"``: the capability gate is on for
+    this dialect, so tool images ride to store and API view like the
+    Anthropic path."""
+
+    PROVIDER = "openai-responses"
+
+    def test_images_are_persisted_and_sent_to_the_model(self):
+        result, calls = self._run()
+        self.assertEqual(result["reply"], "done")
+        stored = self._stored_tool_message()
+        self.assertEqual(stored["attachments"],
+                         [{"name": "pic.png", "mime": "image/png",
+                           "data": PNG_B64}])
+        self.assertIn("(image attached)", stored["content"])
+        # The in-memory API view carries the plain tool content plus
+        # the attachments key; shared/responses_client.py translates
+        # that into the content-array (input_image) output form at
+        # send time.
+        in_memory = self._api_view_tool_message(calls)
+        self.assertIsInstance(in_memory["content"], str)
+        self.assertIn("(image attached)", in_memory["content"])
+        self.assertEqual(in_memory["attachments"],
+                         [{"name": "pic.png", "mime": "image/png",
+                           "data": PNG_B64}])
+
+
 class ToolResultImagesOpenAiProviderTest(_ToolImagesBase):
     """An explicit non-Anthropic provider behaves like the default:
     images dropped from store and API view, with a debug log."""

@@ -143,8 +143,8 @@ class ValidateSettingsTest(unittest.TestCase):
                 loop_settings.validate_settings({"provider": bad})
             self.assertIn("Provider", str(ctx.exception))
 
-    def test_provider_accepts_both_choices(self):
-        for good in ("openai-compatible", "anthropic"):
+    def test_provider_accepts_every_choice(self):
+        for good in ("openai-compatible", "anthropic", "openai-responses"):
             result = loop_settings.validate_settings({"provider": good})
             self.assertEqual(result["provider"], good)
 
