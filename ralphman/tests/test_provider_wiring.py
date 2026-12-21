@@ -56,7 +56,7 @@ from ralphman.loop.sinks import MemorySink  # noqa: E402
 from chat_engine_helpers import SETTINGS, TEST_POLL_INTERVAL  # noqa: E402
 
 import chat_classifier  # noqa: E402
-from shared import anthropic_client, api_client  # noqa: E402
+from shared import anthropic_client, api_client, responses_client  # noqa: E402
 
 _REPLY = {"content": "ok", "tool_calls": []}
 
@@ -185,6 +185,21 @@ class LoopBindingProviderWiringTests(unittest.TestCase):
         # The v2 tool registry stays bound for both providers.
         self.assertTrue(anthropic.calls[0][1].get("tools"))
         self.assertTrue(openai.calls[0][1].get("tools"))
+
+    def test_loop_binding_routes_openai_responses(self):
+        import ralphman.loop.api as loop_api
+
+        responses = _ClientRecorder()
+        openai = _ClientRecorder()
+        messages = [{"role": "user", "content": "hi"}]
+        with mock.patch.object(responses_client, "chat", responses), \
+                mock.patch.object(api_client, "chat", openai):
+            loop_api.chat("http://base/v1", "key", "model", messages,
+                          provider="openai-responses")
+        self.assertEqual(len(responses.calls), 1)
+        self.assertEqual(len(openai.calls), 0)
+        # The caller's key is sent unchanged: no env fill on this path.
+        self.assertEqual(responses.calls[0][0][1], "key")
 
     def test_engine_default_chat_passes_provider_setting(self):
         anthropic = _ClientRecorder()

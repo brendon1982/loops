@@ -47,7 +47,8 @@ class Settings:
     model: str = ""
     #: API dialect selector (``provider`` setting): ``"openai-compatible"``
     #: routes to ``shared.api_client``, ``"anthropic"`` to
-    #: ``shared.anthropic_client`` via ``shared.api_router``.
+    #: ``shared.anthropic_client``, ``"openai-responses"`` to
+    #: ``shared.responses_client`` — all via ``shared.api_router``.
     provider: str = "openai-compatible"
     max_iterations: int = 10
     max_steps: int = 25

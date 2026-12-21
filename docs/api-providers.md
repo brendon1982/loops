@@ -4,23 +4,23 @@ How the system talks to a chat model, and how the provider is selected.
 
 Every surface that needs a model — the chat engine, the v2 loop,
 and the chat classifier — goes through one resolver,
-`shared/api_router.py`. The resolver picks between two clients that
+`shared/api_router.py`. The resolver picks between three clients that
 implement the same contract, so call sites never learn which API
 dialect answered.
 
 ## The pieces
 
 ```
-                 provider setting ("openai-compatible" | "anthropic")
+        provider setting ("openai-compatible" | "anthropic" | "openai-responses")
                               |
                               v
    call sites  -------->  shared/api_router.py  (the resolver)
-   (chat turn,               |            |
-    v2 loop,                 |            |
-    agent run,               v            v
-    classifier)     shared/api_client.py   shared/anthropic_client.py
-                    (OpenAI-compatible)    (Anthropic Messages API)
-                    POST /chat/completions POST /v1/messages
+   (chat turn,               |            |            |
+    v2 loop,                 |            |            |
+    agent run,               v            v            v
+    classifier)     shared/api_client.py  shared/anthropic_client.py  shared/responses_client.py
+                    (OpenAI-compatible)   (Anthropic Messages API)   (OpenAI Responses API)
+                    POST /chat/completions POST /v1/messages         POST /v1/responses
 ```
 
 - **`shared/api_client.py`** — the OpenAI-compatible client. Posts to
@@ -33,20 +33,29 @@ dialect answered.
   loop, its own model cache) but deliberately mirrors the OpenAI
   client's posture: same retryable codes (429/5xx), same backoff,
   same default token cap.
+- **`shared/responses_client.py`** — the OpenAI Responses API
+  client. Posts to `{baseUrl}/v1/responses` with a `Bearer` key. It
+  is self-contained on the HTTP side (own retry loop, own model
+  cache) and mirrors the OpenAI client's posture: same retryable
+  codes (429/5xx), same backoff. Its pure request-side translation
+  lives in `shared/responses_translation.py`.
 - **`shared/api_router.py`** — the resolver. Deliberately thin: no
   HTTP, no translation, no retry logic of its own. It only picks the
   client and fills in the API key for the anthropic path.
 
 ## The shared contract
 
-Both clients accept OpenAI-shaped input and return the same
+All three clients accept OpenAI-shaped input and return the same
 normalised dict, so call sites are protocol-blind:
 
 ```
 chat(base_url, api_key, model, messages, tools,
-     max_tokens=16384, temperature=0, tool_choice="auto")
+     max_tokens=16384, temperature=None, tool_choice="auto")
   -> {"content": str, "tool_calls": [...] or None, "usage": {...}}
 ```
+
+Temperature is omitted from the wire payload when unset (the model's
+own default sampling applies); no client hardcodes a zero.
 
 The anthropic client translates in both directions:
 
@@ -67,10 +76,11 @@ The anthropic client translates in both directions:
 
 `provider` is a global setting (`ralphman/settings/defaults.py`,
 default `"openai-compatible"`), validated against
-`PROVIDER_CHOICES = ("openai-compatible", "anthropic")` in
-`ralphman/settings/validation.py`, and exposed as a dropdown in the
-settings UI (`ralphman/static/partials/view-settings.html`). It flows
-to every surface:
+`PROVIDER_CHOICES = ("openai-compatible", "anthropic",
+"openai-responses")` in `ralphman/settings/validation.py` (the first
+value stays the fallback), and exposed as a dropdown in the settings
+UI (`ralphman/static/partials/view-settings.html`). It flows to every
+surface:
 
 - chat engine turn (`ralphman/chat_engine/turn.py`) reads
   `settings.get("provider")` and binds it into the default `chat_fn`;
@@ -87,6 +97,9 @@ Every surface keeps its injected-fake seam (`chat_fn=`, `chat=`,
 
 - **OpenAI-compatible path**: the caller's key, unchanged. Callers
   typically resolve it from `RALPH_API_KEY` then `OPENAI_API_KEY`.
+- **OpenAI Responses path**: the caller's key, unchanged. Responses
+  engines in the wild may or may not need a key; whatever Bearer the
+  caller configured is sent as-is.
 - **Anthropic path**: when the caller's key is empty, the resolver
   fills it via `anthropic_client.api_key_from_env()`, which prefers
   `ANTHROPIC_API_KEY`, then falls back to `RALPH_API_KEY`, then
@@ -95,17 +108,19 @@ Every surface keeps its injected-fake seam (`chat_fn=`, `chat=`,
 
 ## Model resolution
 
-Both clients resolve an empty configured model the same way: query
-the endpoint's models list and take the first model id.
+All three clients resolve an empty configured model the same way:
+query the endpoint's models list and take the first model id.
 
 - OpenAI-compatible: `GET {baseUrl}/models`.
 - Anthropic: `GET {baseUrl}/v1/models` (flat `data` list of model
   objects).
+- OpenAI Responses: `GET {baseUrl}/v1/models` (OpenAI-shaped `data`
+  list).
 
-The resolved default is cached per `base_url` (thread-safe, one
-round-trip per endpoint); `clear_model_cache()` drops the cache after
-a settings change. An endpoint with no models raises
-`ModelResolutionError`.
+Each client caches its resolved default per `base_url` (thread-safe,
+one round-trip per endpoint); each module's `clear_model_cache()`
+drops its own cache after a settings change. An endpoint with no
+models raises `ModelResolutionError`.
 
 ## Provider capabilities
 
@@ -116,7 +131,8 @@ provider support X?" before offering a feature. There is deliberately
 no runtime probing — the table is the single source of truth. The one
 capability so far is ``tool_result_images`` (whether the provider
 accepts images in tool-result content), which gates the ``read_image`
-tool.
+tool. It is on for ``anthropic`` and ``openai-responses``, and off
+for ``openai-compatible`` (and every unknown provider).
 
 Unknown, empty, or missing providers get ``CONSERVATIVE_CAPABILITIES``
 (every capability off): a dialect the table has never characterized is
@@ -184,10 +200,20 @@ engines attach the images to the ``tool``-role message under the
   strip never touches inline user-message images — the attachment
   feature's user images ride the normal ``image_url`` user-content
   path and are unaffected.
+- **OpenAI Responses** (``shared/responses_client.py``): images are
+  supported, and the client translates them onto the wire. A
+  ``function_call_output`` item whose result carries images uses the
+  content-array output form: a ``text`` part plus ``input_image``
+  parts (a plain string containing a data URL is NOT parsed as an
+  image by the wire). Images arrive in the same two shapes as the
+  anthropic path and both are translated: the ``attachments`` list
+  (the in-turn tool message) and an OpenAI-style content array with
+  ``image_url`` parts (the chat resume view rebuilds messages from
+  their stored form). Text-only results stay plain strings.
 
 ## Adding a future provider
 
-1. Add a client module next to the two existing ones, implementing
+1. Add a client module alongside the existing ones, implementing
    the shared `chat` contract above (OpenAI-shaped in, normalised
    dict out). Keep it self-contained; mirror the retry posture.
    Decide what the dialect supports in tool-result content and record

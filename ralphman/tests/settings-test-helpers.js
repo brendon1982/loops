@@ -82,6 +82,7 @@ let ctx, dom, el, mod, fetchMock;
     el = {
       settingsForm: dom.getElementById("settings-form"),
       settingModel: dom.getElementById("setting-model"),
+      settingProvider: dom.getElementById("setting-provider"),
       settingBaseUrl: dom.getElementById("setting-base-url"),
       settingMaxIterations: dom.getElementById("setting-max-iterations"),
       settingMaxSteps: dom.getElementById("setting-max-steps"),

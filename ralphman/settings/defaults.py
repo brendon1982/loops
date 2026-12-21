@@ -87,7 +87,9 @@ DEFAULTS = {
     # Which API dialect the loop/chat/classifier surfaces talk.
     # ``"openai-compatible"`` uses the ``baseUrl`` endpoint as-is;
     # ``"anthropic"`` switches every surface to the Anthropic Messages
-    # API. Global setting: it selects the endpoint for all surfaces.
+    # API; ``"openai-responses"`` switches every surface to the
+    # Responses API (``POST /v1/responses`` on the same ``baseUrl``).
+    # Global setting: it selects the endpoint for all surfaces.
     "provider": "openai-compatible",
     "maxIterations": 100,
     "maxSteps": 250,
