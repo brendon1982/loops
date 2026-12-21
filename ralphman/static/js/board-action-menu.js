@@ -56,7 +56,7 @@ function createBoardActionMenuModule(deps) {
   // -- menu rendering -------------------------------------------------------
 
   function buildMenu(options) {
-    const panel = h("div", { class: "board-action-menu" });
+    const panel = h("div", { class: "board-action-menu popover" });
     panel.appendChild(h("div", {
       class: "board-action-menu-section",
       text: "Ask agent to:",
@@ -82,7 +82,7 @@ function createBoardActionMenuModule(deps) {
       return row;
     }
     const text = h("textarea", {
-      class: "board-action-menu-question",
+      class: "board-action-menu-question input-field",
       rows: "3",
       placeholder: "Your question…",
     });

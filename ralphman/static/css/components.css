@@ -119,6 +119,36 @@
   color: var(--text);
 }
 
+/* -- card rows ---------------------------------------------------------------------- */
+
+/* .card-row — a selectable list row that reads as a card (vertical
+   stack, default or pointer cursor) instead of the shared
+   `.item-list li` horizontal flex row. This selector exists ONCE to
+   out-specify `.item-list li` (0,1,1) for the display flip: a bare
+   `.card-row` (0,1,0) loses the cascade and the row collapses back
+   into a flex line. Each row type adds its own card chrome
+   (background, border, padding) beside its type class. */
+.item-list li.card-row {
+  display: block;
+  cursor: pointer;
+}
+
+/* A card row that is not a click target (its buttons are): the
+   builder or type class opts the row back to the default cursor. */
+.item-list li.card-row.cursor-default { cursor: default; }
+
+/* -- keyboard focus outline ---------------------------------------------------------- */
+
+/* .focus-outline — the focus affordance for borderless controls (a
+   dismiss button, a summary toggle): with no border to accent, the
+   standard focus idiom (.input-field:focus) has nothing to recolour,
+   so these carry a small accent outline instead. Kept in one place
+   so the variant is deliberate, not scattered. */
+.focus-outline:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* -- status message line ------------------------------------------------------------ */
 
 /* .status-line — the muted single-line message under a control: the

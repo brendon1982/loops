@@ -40,7 +40,7 @@
                   Stop waiting
                 </button>
               </p>
-              <div id="chat-messages" class="chat-messages"></div>
+              <div id="chat-messages" class="chat-messages inset-card"></div>
             </div>
             <div id="chat-queue-strip" class="chat-queue-strip" hidden>
               <div id="chat-queue-rows" class="chat-queue-rows"></div>
@@ -52,7 +52,7 @@
                         title="Attach an image" aria-label="Attach an image"></button>
                 <input id="chat-file-input" type="file" accept="image/*"
                        multiple hidden>
-                <textarea id="chat-input" rows="3"
+                <textarea id="chat-input" class="input-field" rows="3"
                           placeholder="Type a message..."></textarea>
               </div>
               <div class="chat-composer-actions">
@@ -69,9 +69,9 @@
             <div id="chat-lightbox" class="chat-lightbox" hidden>
               <img id="chat-lightbox-img" class="chat-lightbox-img" alt="attachment">
             </div>
-            <div id="chat-message" class="chat-message-line" hidden>
+            <div id="chat-message" class="chat-message-line status-line" hidden>
               <span id="chat-message-text"></span>
-              <button id="btn-dismiss-message" class="chat-message-dismiss"
+              <button id="btn-dismiss-message" class="chat-message-dismiss focus-outline"
                       title="Dismiss" aria-label="Dismiss"></button>
             </div>
           </div>
@@ -86,10 +86,10 @@
              Prompt view shows the run's full brief preformatted, so
              neither crowds the transcript. Each view is a direct
              child of the dialog panel (no section wrapper): it owns
-             its own background, border and scroll container, so the
-             dialog's flex gap supplies the row rhythm and no inner
-             card frame is painted around it. Read-only: run controls
-             are not part of this dialog. -->
+             its own scroll container and card chrome (the shared
+             .inset-card class on each element), so the dialog's flex
+             gap supplies the row rhythm. Read-only: run controls are
+             not part of this dialog. -->
         <div id="subagents-dialog" class="board-dialog-overlay" hidden>
           <div class="board-dialog" role="dialog" aria-modal="true"
                aria-labelledby="subagents-dialog-title">
@@ -102,25 +102,25 @@
                         aria-label="Close the subagents dialog"></button>
               </div>
             </div>
-            <div id="subagents-tabs" class="board-iter-rail"></div>
-            <div class="board-tabs" id="subagent-view-tabs">
-              <button id="subagent-tab-log" class="board-tab active"
+            <div id="subagents-tabs" class="rail"></div>
+            <div class="board-tabs tab-row" id="subagent-view-tabs">
+              <button id="subagent-tab-log" class="tab active"
                       type="button">Log</button>
-              <button id="subagent-tab-result" class="board-tab"
+              <button id="subagent-tab-result" class="tab"
                       type="button">Result</button>
-              <button id="subagent-tab-prompt" class="board-tab"
+              <button id="subagent-tab-prompt" class="tab"
                       type="button">Prompt</button>
             </div>
             <p id="subagent-run-error" class="subagent-run-error"
                hidden></p>
-            <div id="subagent-result" class="subagent-result"
+            <div id="subagent-result" class="subagent-result inset-card"
                  hidden>
               <p id="subagent-result-placeholder"
                  class="subagent-result-empty" hidden></p>
               <div id="subagent-result-report" hidden></div>
             </div>
-            <div id="subagent-events" class="board-events"></div>
-            <pre id="subagent-prompt" class="subagent-prompt"
+            <div id="subagent-events" class="board-events inset-card"></div>
+            <pre id="subagent-prompt" class="subagent-prompt inset-card"
                  hidden></pre>
           </div>
         </div>

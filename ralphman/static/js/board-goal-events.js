@@ -161,7 +161,7 @@ function createGoalEventsModule(deps) {
     const selection = state.goalIterationSelection;
     const all = h("button", {
       type: "button",
-      class: "board-iter-entry",
+      class: "rail-pill",
       text: "All",
       on: { click: () => selectGoalIteration(null, null) },
     });
@@ -170,7 +170,7 @@ function createGoalEventsModule(deps) {
     for (const { label, group, runKey, iteration } of railEntries(groups)) {
       const button = h("button", {
         type: "button",
-        class: "board-iter-entry",
+        class: "rail-pill",
         text: label,
         on: { click: () => selectGoalIteration(runKey, iteration) },
       });

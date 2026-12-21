@@ -144,7 +144,7 @@ it("renders the rail as one number-only pill per iteration", async () => {
   const pills = dom.getElementById("iteration-rail").children;
   expect(pills).toHaveLength(2);
   expect(pills[0].tagName).toBe("BUTTON");
-  expect(pills[0].hasClass("iter-pill")).toBeTruthy();
+  expect(pills[0].hasClass("rail-pill")).toBeTruthy();
   expect(pills[0].text()).toBe("1");
   expect(pills[1].text()).toBe("2");
   expect(dom.getElementById("iteration-rail").text()).not.toContain("tokens");

@@ -62,6 +62,9 @@ describe("base.css design tokens", () => {
     expect(root).toContain("--overlay-bg: rgba(0, 0, 0, 0.55)");
     expect(root).toContain("--shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45)");
     expect(root).toContain("--shadow-dialog: 0 8px 30px rgba(0, 0, 0, 0.4)");
+    // The brighter hover shade: surfaces whose resting background is
+    // --hover-bg (the events-row cards) step up to this on hover.
+    expect(root).toContain("--hover-bg-bright: #2f3641");
   });
 
   it("keeps the existing palette tokens unchanged", () => {
@@ -173,25 +176,38 @@ describe("components.css shared pattern classes", () => {
       expect(body).toContain("border-left: 3px solid var(" + token + ")");
     }
   });
+
+  it("defines .card-row as the single out-specifying display flip", () => {
+    // The selector exists once to beat .item-list li (0,1,1): a bare
+    // .card-row loses the cascade. Every card-row builder adds the
+    // class; the non-clickable opt-out flips the cursor back.
+    const body = ruleBody(css, ".item-list li.card-row");
+    expect(body).toBeTruthy();
+    expect(body).toContain("display: block");
+    expect(ruleBody(css, ".item-list li.card-row.cursor-default"))
+      .toContain("cursor: default");
+  });
+
+  it("defines .focus-outline as the borderless-control focus idiom", () => {
+    // Controls without a border have nothing for the .input-field
+    // focus treatment to recolour, so they carry a small accent
+    // outline instead — centralized here, not scattered per sheet.
+    const body = ruleBody(css, ".focus-outline:focus");
+    expect(body).toBeTruthy();
+    expect(body).toContain("outline");
+    expect(body).toContain("var(--accent)");
+  });
 });
 
 describe("no hardcoded hex literals outside base.css", () => {
   // The palette lives in base.css's :root tokens; every other sheet
-  // must reference the tokens. The view sheets still hold legacy hex
-  // literals pending the migration goal — this guard FAILS on them so
-  // the migration cannot silently re-hardcode new ones: as each view
-  // sheet is migrated, add it to LEGACY_HEX_SHEETS.
+  // references them. The remaining legacy literals are the #fff
+  // text-on-accent in the form controls and the chat queued badge —
+  // the guard FAILS on them so nothing new is ever re-hardcoded, and
+  // the exemption list can only shrink.
   const LEGACY_HEX_SHEETS = new Set([
-    // board-events.css: .board-iter-entry hover/selected literals.
-    "board-events.css",
-    // forms.css + chat.css: #fff button/queued-badge text.
     "forms.css",
     "chat.css",
-    // lists.css: .item-list hover/selected literals, the events-row
-    // brighter hover (#2f3641).
-    "lists.css",
-    // runs.css: .iter-pill hover/selected literals.
-    "runs.css",
   ]);
 
   it("every stylesheet consumes tokens instead of raw hex colours", () => {

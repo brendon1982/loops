@@ -1,4 +1,7 @@
-/* status.css — status badges, running/stopped colors, message lines */
+/* status.css — status badges, running/stopped colors.
+   The quiet message line under a control is the shared .status-line
+   class (components.css); the element carries it, so no line styling
+   is restated here. */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
 
@@ -13,18 +16,6 @@
 .status[data-status="running"] { color: var(--ok); border-color: var(--ok); }
 .status.stopped,
 .status[data-status="stopped"] { color: var(--muted); }
-
-.message {
-  margin: 0.4rem 0 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-  min-height: 1em;
-}
-
-.message.error { color: var(--danger); }
-
-.editor-message { margin: 0.4rem 0 0; font-size: 0.8rem; color: var(--muted); min-height: 1em; }
-.editor-message.error { color: var(--danger); }
 
 /* Health screen: the aggregate verdict badge and the per-subsystem
    status badges. Colors come from the shared palette variables: green

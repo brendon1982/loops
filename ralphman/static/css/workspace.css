@@ -20,14 +20,12 @@
   flex-direction: column;
 }
 
-/* The card must out-specify the shared `.item-list li` flex rule
-   (class + type beats a bare class) or the regions collapse into one
-   horizontal column. The cursor stays default: a running row's card is
-   the navigation target (`.workspace-row-clickable`, set by the row
-   builder), and the explicit buttons carry their own pointer. */
+/* Card chrome on top of the shared .card-row flip
+   (components.css — display lives there, once). The cursor stays
+   default: a running row's card is the navigation target
+   (`.workspace-row-clickable`, set by the row builder), and the
+   explicit buttons carry their own pointer. */
 .item-list li.workspace-row {
-  display: block;
-  cursor: default;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -35,7 +33,7 @@
   margin-bottom: 0.5rem;
 }
 
-/* The hover affordance: the shared .item-list li:hover (#262b34)
+/* The hover affordance: the shared .item-list li:hover background
    matches the card background, so the scoped rule carries an accent
    ring instead — matching the shared .selected treatment's inset
    box-shadow. */
@@ -132,31 +130,13 @@
 }
 
 /* The add-mode switch (Quick add / Advanced): a tab row under the
-   edit-context line, add mode only, following the board dialogs'
-   tab pattern (board-dialogs.css .board-tabs). That sheet does not
-   load on the control plane, so the tab styling is replicated here
-   with the shared design tokens. workspaces-form.js toggles the
-   .active class on the selected tab. No negative margin — the form's
-   own gap provides the rhythm. */
+   edit-context line, add mode only, on the shared .tab-row/.tab
+   classes (components.css — both page assemblies load them). The
+   element class only zeroes the row margin here; workspaces-form.js
+   toggles the .active class on the selected tab. No negative margin —
+   the form's own gap provides the rhythm. */
 .workspace-add-mode {
-  display: flex;
-  gap: 4px;
   margin: 0;
-}
-
-.workspace-add-tab {
-  background: transparent;
-  color: var(--muted);
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: 6px 6px 0 0;
-  padding: 0.3rem 0.8rem;
-  font-size: 0.8rem;
-}
-
-.workspace-add-tab.active {
-  background: var(--bg);
-  color: var(--text);
 }
 
 /* The quick-add resolved-values block: shown directly in the form's

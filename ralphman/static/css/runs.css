@@ -1,31 +1,31 @@
-/* runs.css — run/iteration detail panels, event list and log output */
+/* runs.css — run/iteration detail panels, event list and log output.
+   The iteration rail and the event-filter input are the shared
+   .rail/.rail-pill and .input-field classes (components.css); only
+   surface deltas stay here. */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
 
+/* The log output block carries the shared .inset-card class
+   (components.css); only the monospace type metrics and scroll
+   sizing stay. */
 .log-output {
   flex: 1;
   min-height: 0;
   margin: 0;
   overflow-y: auto;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.6rem;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 0.78rem;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-/* The two big text blocks share one box treatment; each fills its
-   share of the column height and scrolls internally (the flex sizing
-   comes from the column wrapper in lists.css). */
+/* The two big text blocks carry the shared .inset-card class
+   (components.css); only the monospace type metrics and the
+   scroll/flex sizing stay. Each fills its share of the column height
+   and scrolls internally (the flex sizing comes from the column
+   wrapper in lists.css). */
 .run-config, .system-prompt {
   margin: 0;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.6rem;
   font-family: ui-monospace, Consolas, monospace;
   font-size: 0.78rem;
   white-space: pre-wrap;
@@ -33,32 +33,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-}
-
-/* The iteration rail: a slim horizontal row of number-only pills,
-   styled after the board goal dialog's iteration rail. */
-.iter-rail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.iter-pill {
-  background: none;
-  color: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.25rem 0.6rem;
-  font-size: 0.75rem;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.iter-pill:hover { background: #262b34; }
-.iter-pill.selected {
-  background: #2b3342;
-  color: var(--text);
-  border-color: var(--accent);
 }
 
 /* The events block: the rail sits above the events thread inside this
@@ -87,19 +61,11 @@
 
 .events-header h4 { margin: 0; }
 
+/* The filter input carries the shared .input-field class
+   (components.css); only the flex sizing stays. */
 .events-header .event-filter {
   flex: 1 1 8rem;
   min-width: 6rem;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
-}
-
-.events-header .event-filter:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .event-filter-count {

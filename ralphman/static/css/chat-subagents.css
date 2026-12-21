@@ -1,18 +1,17 @@
 /* chat-subagents.css — subagents dialog (chat-subagents.js): the run
-   rail (two-line entries sharing the goal dialog's iteration-rail
-   chrome), the Log / Result / Prompt view switch (.board-tab trio),
-   the Log view's error line, and the Result view's report — the
-   delivered fields. Extracted from chat.css: the dialog is one
+   rail's two-line entry layout, the Log / Result / Prompt view
+   switch, the Log view's error line, and the Result view's report —
+   the delivered fields. Extracted from chat.css: the dialog is one
    cohesive component with its own module. Muted, small text; each
    block hides when absent. The brief renders only on the Prompt view
    (.subagent-prompt, below). The dialog shell, the view tabs and the
-   rail chrome reuse the board dialog styling (board-dialogs.css
-   overlay + .board-tabs, board-events.css .board-iter-rail +
-   .board-iter-entry). Each view is a direct child of the dialog panel
-   and owns its own background, border and scroll container, so there
-   is no section wrapper card; scoped rules below give the rail and
-   the Log view the same breathing room and card surface the board
-   dialogs' event wrapper provides. */
+   rail chrome come from the shared layer (board-dialogs.css overlay
+   + components.css .tab-row/.tab, .rail/.rail-pill), and the three
+   views paint their card chrome via the shared .inset-card class on
+   each element. Each view is a direct child of the dialog panel and
+   owns its own scroll container, so there is no section wrapper
+   card; scoped rules below give the rail the same bottom clearance
+   the board dialogs' wrapper gap provides. */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
 
@@ -20,18 +19,18 @@
    wrapper like the board dialogs), so it needs its own bottom margin to
    clear the view tabs below — matching the 8px row rhythm the shared
    wrapper's flex gap provides elsewhere. Scoped to this dialog so the
-   shared .board-iter-rail rule is untouched. */
-#subagents-dialog .board-iter-rail {
+   shared .rail rule is untouched. */
+#subagents-dialog .rail {
   margin-bottom: 8px;
 }
 
-/* The run rail's two-line entries: the shared .board-iter-entry
-   paints the chrome (border, radius, hover/selected), while the
-   column layout mirrors the chat list's two-line items
-   (chat.css .chat-item-stack): line 1 is the run's label, line 2 the
-   dimmer status right-aligned (the chat list's .meta treatment).
-   A long label wraps inside the entry instead of forcing a one-line
-   nowrap width — the rail itself wraps (.board-iter-rail). */
+/* The run rail's two-line entries: the shared .rail-pill paints the
+   chrome (border, radius, hover/selected), while the column layout
+   mirrors the chat list's two-line items (chat.css .chat-item-stack):
+   line 1 is the run's label, line 2 the dimmer status right-aligned
+   (the chat list's .meta treatment). A long label wraps inside the
+   entry instead of forcing a one-line nowrap width — the rail itself
+   wraps (.rail). */
 #subagents-dialog .subagent-rail-entry {
   display: flex;
   flex-direction: column;
@@ -63,26 +62,16 @@
   margin-bottom: 8px;
 }
 
-/* The Log view's events thread: the same card surface the Result and
-   Prompt views paint scoped above (background, border, radius,
-   padding) so all three views read alike. The shared .board-events
-   rule (board-events.css) already carries these declarations for the
-   goal dialog; restating them scoped to this dialog's element keeps
-   the sibling views' visual contract in this component's own sheet
-   without touching the shared rule the goal dialog consumes. */
-#subagent-events {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
+/* The Log view's events thread: card chrome is the shared .inset-card
+   class on the element; the .board-events rule (board-events.css)
+   carries the flex sizing and scroll all three views share.
 
-/* The Result view: the run's delivered report, or the centered
+   The Result view: the run's delivered report, or the centered
    placeholder while the run has none. Shares the events thread's
    scroll container semantics (flex: 1, min-height: 0, overflow-y:
    auto) so the three views swap as direct children of the dialog
-   panel — and paints the same card surface as the Log and Prompt
-   views (background, border, radius, padding) so all three read as
-   one sibling row of cards. */
+   panel; the card surface is the shared .inset-card class so all
+   three read as one sibling row of cards. */
 .subagent-result {
   flex: 1;
   min-height: 0;
@@ -90,9 +79,6 @@
   display: flex;
   flex-direction: column;
   padding: 10px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
   font-size: 0.8rem;
   color: var(--muted);
 }
@@ -110,13 +96,13 @@
 
 /* The Prompt view: the run's full brief. Shares the events thread's
    scroll container semantics (flex: 1, min-height: 0) so the views
-   swap as direct children of the dialog panel, with the same card
-   surface (padding/background/border/radius) as the other two. Its
-   type carries the same metrics as the Result view's prose — the
-   goal dialog's body-text treatment (board-events.css
-   .board-goal-body-text: 0.8rem, pre-wrap, break-word) — so the two
-   views read alike; line-height 1.45 is kept for readability over a
-   whole brief, the one deliberate difference from the goal card. */
+   swap as direct children of the dialog panel; the card surface is
+   the shared .inset-card class as the other two. Its type carries
+   the same metrics as the Result view's prose — the goal dialog's
+   body-text treatment (board-events.css .board-goal-body-text:
+   0.8rem, pre-wrap, break-word) — so the two views read alike;
+   line-height 1.45 is kept for readability over a whole brief, the
+   one deliberate difference from the goal card. */
 .subagent-prompt {
   flex: 1;
   min-height: 0;
@@ -131,9 +117,6 @@
   white-space: pre-wrap;
   word-break: break-word;
   color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 
 .subagent-run-error {

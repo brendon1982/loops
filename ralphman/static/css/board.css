@@ -1,10 +1,3 @@
-.board-message-line {
-  margin: 0.4rem 0 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-  min-height: 1em;
-}
-
-.board-message-line.error { color: var(--danger); }
-.board-message-line.warning { color: var(--warn); }
-
+/* board.css — board-view status line. The quiet-line idiom itself is
+   the shared .status-line class (components.css); the element carries
+   it, so nothing is restated here. */

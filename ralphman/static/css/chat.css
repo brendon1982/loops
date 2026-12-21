@@ -93,6 +93,9 @@
   gap: 8px;
 }
 
+/* The transcript pane: the shared .inset-card class (components.css)
+   supplies the chrome; only the sizing, gap and the inset padding
+   delta stay. */
 .chat-messages {
   flex: 1;
   min-height: 0;
@@ -101,9 +104,6 @@
   gap: 10px;
   overflow-y: auto;
   padding: 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 
 .chat-message {
@@ -171,10 +171,6 @@
 
 .chat-message-summary:hover { color: var(--text); }
 
-.chat-message-summary:focus {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
-}
 
 .chat-message-detail {
   max-height: 300px;
@@ -344,14 +340,12 @@
   display: flex;
 }
 
+/* The composer textarea carries the shared .input-field class
+   (components.css); only the deltas stay. */
 .chat-input-wrap textarea {
   width: 100%;
   resize: none;
   align-self: stretch;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
   /* Stable gutter so the composer width (and the attach button's
      offset) never shifts when the scrollbar appears/disappears. */
   scrollbar-gutter: stable;
@@ -364,24 +358,15 @@
   line-height: 1.4;
 }
 
-.chat-input-wrap textarea:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
+/* The message line is the shared .status-line idiom
+   (components.css); only the two-part layout (text + dismiss button)
+   stays. */
 .chat-message-line {
-  margin: 0.4rem 0 0;
-  font-size: 0.8rem;
-  color: var(--muted);
-  min-height: 1em;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
 }
-
-.chat-message-line.error { color: var(--danger); }
-.chat-message-line.warning { color: var(--warn); }
 
 /* Dismiss control on the message line: a small, quiet button that only
    matters when a message (usually an error) is showing. */
@@ -399,11 +384,6 @@
 }
 
 .chat-message-dismiss:hover { opacity: 1; }
-
-.chat-message-dismiss:focus {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
-}
 
 /* Parked chat: the watch-pending waiting indicator. Shown while the open
    chat has a dangling parkable call (watch or subagent; the server-provided
