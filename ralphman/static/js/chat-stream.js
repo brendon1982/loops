@@ -259,7 +259,8 @@ function createChatStreamModule(deps) {
       // while the connection was down has no other delivery, so the
       // run list (and with it the header button's visibility) refetches.
       if (subagents) subagents.refreshRuns();
-      setTurnRunning(Boolean(payload.turnRunning));
+      const running = Boolean(payload.turnRunning);
+      setTurnRunning(running);
       // Watch parking: the reconnect payload carries the refetched chat
       // record, so the watch-pending flag is reconciled here too (the
       // server may have parked the chat on a watch while the connection
@@ -278,7 +279,11 @@ function createChatStreamModule(deps) {
       // empties the whole queue at once) have no other delivery, and
       // the refresh is the backstop for the push-driven events.
       if (refreshQueue) refreshQueue();
-      if (!payload.turnRunning) setMessage("");
+      // A turn still running server-side restores the indicator (a
+      // turn_started event never re-fires for a turn that started
+      // before the connection dropped); a finished turn clears the
+      // line.
+      setMessage(running ? TURN_RUNNING_MESSAGE : "");
       // Reconcile the context meter from the refetched record:
       // without this the meter keeps its stale value until the user
       // switches chats and back. Same discipline as the chat-open path;
@@ -321,8 +326,10 @@ function createChatStreamModule(deps) {
     // The user may have switched chats (or deleted this one) while the
     // request was in flight.
     if (state.selected !== id) return;
-    if (chat.turnRunning) return;
+    // The refetch doubles as message reconciliation either way
+    // (renderMessages dedupes by seq).
     renderMessages(chat.messages || []);
+    if (chat.turnRunning) return;
     // The missed terminal state may have dispatched the queued batch
     // (its `queue_drained` event was missed too — that is why the
     // reconcile ran). KEEP: recovery path, the refetch is the

@@ -187,11 +187,22 @@ it("the reconciliation net clears turnRunning when the server has no running tur
 });
 
 it("the reconciliation net keeps the turn UI when the server says a turn is running", async () => {
+  // Per-fetch fixture: the chat-open refetch reports no running turn
+  // (the chat opens idle), while the reconcile refetch reports the turn
+  // still running server-side. A single turnRunning:true-for-all route
+  // would make the open itself restore the indicator, and the busy-send
+  // path (which queues instead of starting a turn) would then clear the
+  // line before reconcile ever runs.
+  let chatFetches = 0;
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
-    // The reconcile refetch reports the turn still running server-side.
     { method: "GET", url: "/api/chats/c1",
-      body: Object.assign({}, CHAT_C1, { turnRunning: true }) },
+      body: () => {
+        chatFetches += 1;
+        return chatFetches === 1
+          ? CHAT_C1
+          : Object.assign({}, CHAT_C1, { turnRunning: true });
+      } },
     { method: "POST", url: /\/api\/chats\/c1\/messages$/,
       status: 202, body: { ok: true } },
   ]);
