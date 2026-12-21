@@ -3,14 +3,15 @@
 // The chat view's subagents dialog: the header button (visible only
 // when the open chat has at least one subagent run) and a
 // run-per-entry selection rail mirroring the goal dialog's iteration
-// rail (board-iter-entry buttons). Under the rail, a Log / Prompt
-// view switch (.board-tab pair) keeps the run's full brief — the
-// prompt — off the transcript: the Log view shows the run's header
-// block (error, the delivered report) plus its full persisted
-// transcript, projected server-side into the canonical event-view row
-// shape (chats/subagent_projection.py) and rendered through the
-// shared log event renderer (log-renderer.js buildLogEventNode); the
-// Prompt view shows the brief as plain preformatted text.
+// rail (board-iter-entry buttons). Under the rail, a Log / Result /
+// Prompt view switch (.board-tab trio): the Log view shows the run's
+// error line plus its full persisted transcript (projected
+// server-side into the canonical event-view row shape,
+// chats/subagent_projection.py, and rendered through the shared log
+// event renderer, log-renderer.js buildLogEventNode); the Result view
+// shows the delivered report (chat-subagents-result.js) or a
+// placeholder while the run has none; the Prompt view shows the brief
+// preformatted — neither crowds the transcript.
 //
 // Live discipline matches the goal dialog: the server publishes
 // `subagent_message` (payload {chatId, runId, event}) on the chat's
@@ -42,10 +43,12 @@
 function createChatSubagentsModule(deps) {
   const { api, callbacks } = deps;
 
-  // The Log view's header block lives in the sibling module
-  // (chat-subagents-header.js, loaded after this one); the factory
-  // resolves its own elements.
+  // The Log view's error line and the Result view's report live in
+  // the sibling modules (chat-subagents-header.js /
+  // chat-subagents-result.js, loaded after this one); the factories
+  // resolve their own elements.
   const runHeaderModule = createSubagentRunHeaderModule();
+  const resultModule = createSubagentResultModule();
 
   // The dialog's own elements (resolved once; the partial is static).
   const el = {
@@ -55,9 +58,11 @@ function createChatSubagentsModule(deps) {
     tabs: byId("subagents-tabs"),
     viewTabs: byId("subagent-view-tabs"),
     tabLog: byId("subagent-tab-log"),
+    tabResult: byId("subagent-tab-result"),
     tabPrompt: byId("subagent-tab-prompt"),
     events: byId("subagent-events"),
     prompt: byId("subagent-prompt"),
+    result: byId("subagent-result"),
   };
 
   // Module state: the runs of the open chat (oldest start first, the
@@ -76,8 +81,8 @@ function createChatSubagentsModule(deps) {
     runs: [],
     eventsByRun: {},   // runId -> projected event rows (cached)
     selectedRunId: null,
-    // The selected view of the open run: "log" (the transcript) or
-    // "prompt" (the run's full brief).
+    // The selected view: "log" (transcript + error line), "result"
+    // (delivered report or placeholder), or "prompt" (the brief).
     selectedView: "log",
     // Seq dedupe for the live appends of the selected tab, and the
     // per-render grouping tracker (consecutive rows share one
@@ -166,6 +171,7 @@ function createChatSubagentsModule(deps) {
     setHidden(el.dialog, false);
     clear(el.tabs);
     runHeaderModule.resetRunHeader();
+    resultModule.resetResult();
     clear(el.events);
     applyView();
     try {
@@ -252,27 +258,35 @@ function createChatSubagentsModule(deps) {
       buttons[i].classList.toggle("selected", mod.runs[i].id === runId);
     }
     runHeaderModule.renderRunHeader(runById(runId));
+    resultModule.renderResult(runById(runId));
     renderPrompt(runById(runId));
     renderTab(runId, gen);
   }
 
-  // -- the Log / Prompt view switch ------------------------------------------
+  // -- the Log / Result / Prompt view switch --------------------------------
 
-  // The two views are mutually exclusive containers over the same
-  // dialog section: the Log view (the run's header block + transcript
-  // thread) or the Prompt view (the run's full brief, preformatted).
-  // The transcript keeps rendering into its container regardless of
-  // the visible view (the cache and live-append discipline is view-
-  // independent); only visibility toggles.
+  // The three views are mutually exclusive containers over the same
+  // dialog section: the Log view (error line + transcript thread),
+  // the Result view (the sibling module's report/placeholder
+  // container), or the Prompt view (the brief, preformatted). The
+  // transcript keeps rendering into its container regardless of the
+  // visible view (the cache and live-append discipline is
+  // view-independent); only visibility toggles.
   function applyView() {
     const log = mod.selectedView === "log";
     setHidden(el.events, !log);
-    setHidden(el.prompt, log);
+    setHidden(el.prompt, mod.selectedView !== "prompt");
+    setHidden(el.result, mod.selectedView !== "result");
     if (el.tabLog) {
       el.tabLog.classList.toggle("active", log);
     }
+    if (el.tabResult) {
+      el.tabResult.classList.toggle("active",
+        mod.selectedView === "result");
+    }
     if (el.tabPrompt) {
-      el.tabPrompt.classList.toggle("active", !log);
+      el.tabPrompt.classList.toggle("active",
+        mod.selectedView === "prompt");
     }
   }
 
@@ -282,11 +296,10 @@ function createChatSubagentsModule(deps) {
   }
 
 
-  // -- the run header block --------------------------------------------------
-
-  // The header block (the run's error + the delivered report) is the
-  // sibling module's surface (chat-subagents-header.js): this module
-  // only calls renderRunHeader / resetRunHeader on selection / refresh.
+  // The sibling modules own the error line (chat-subagents-header.js)
+  // and the Result view's contents (chat-subagents-result.js); this
+  // module only calls renderRunHeader / resetRunHeader and
+  // renderResult / resetResult on selection / refresh.
 
   // The Prompt view: the run's full brief as preformatted text (the
   // prompt the run was spawned with). An empty brief renders a muted
@@ -438,12 +451,14 @@ function createChatSubagentsModule(deps) {
       mod.selectedRunId = latest.id;
       renderTabs();
       runHeaderModule.renderRunHeader(latest);
+      resultModule.renderResult(latest);
       renderTab(latest.id, gen);
       updateButton();
       return;
     }
     renderTabs();
     runHeaderModule.renderRunHeader(selected);
+    resultModule.renderResult(selected);
     // A run that joined the list after the dialog opened: render its
     // tab's transcript so the thread matches the (new) selection.
     if (!knownIds.has(selected.id)
@@ -466,6 +481,9 @@ function createChatSubagentsModule(deps) {
     }
     if (el.tabLog) {
       el.tabLog.addEventListener("click", () => selectView("log"));
+    }
+    if (el.tabResult) {
+      el.tabResult.addEventListener("click", () => selectView("result"));
     }
     if (el.tabPrompt) {
       el.tabPrompt.addEventListener("click", () => selectView("prompt"));
