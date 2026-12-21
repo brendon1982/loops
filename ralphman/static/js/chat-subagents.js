@@ -454,6 +454,13 @@ function createChatSubagentsModule(deps) {
   }
 
   function wire() {
+    // The close button is icon-only (the partial owns its aria-label
+    // + title): paint the x-mark glyph via the shared trusted-markup
+    // innerHTML pattern (the .icon guard keeps a re-wire from
+    // duplicating it), same as the board dialog close buttons.
+    if (el.close && !el.close.querySelector(".icon")) {
+      el.close.innerHTML = icon("x-mark");
+    }
     if (el.close) {
       el.close.addEventListener("click", close);
     }

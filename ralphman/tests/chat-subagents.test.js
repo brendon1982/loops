@@ -76,13 +76,14 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
   let dom = acc.dom, chat = acc.chat;
   let fetchMock = acc.fetchMock, streamStub = acc.streamStub;
 
-  async function openChat1() {
+    async function openChat1() {
     dom = acc.dom; chat = acc.chat;
     fetchMock = acc.fetchMock; streamStub = acc.streamStub;
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
   }
+
 
   // The run-list fetches recorded so far (the button-visibility check
   // and the dialog open both refetch it; the tests assert deltas).
@@ -108,6 +109,34 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
       (c) => c.attributes && c.attributes.id);
     expect(order).toEqual(["chat-context-meter", "btn-subagents-chat",
       "btn-delete-chat"]);
+  });
+
+  it("the dialog's close button carries the x-mark icon and its labels", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    const close = dom.getElementById("btn-subagents-close");
+    // Icon-only buttons in the app paint a trusted-markup svg into
+    // the button (the innerHTML pattern; the partial owns the labels
+    // and leaves the content empty). The close button must show the
+    // x-mark glyph like the board dialog close buttons.
+    const svgs = close.querySelectorAll("svg");
+    expect(svgs).toHaveLength(1);
+    expect(svgs[0].hasClass("icon")).toBe(true);
+    expect(svgs[0].getAttribute("aria-hidden")).toBe("true");
+    // Assert through primitives, never expect() on a FakeElement:
+    // the failure path formats the value and the node's document
+    // back-reference makes the inspection explode (harness-core.js).
+    const use = svgs[0].querySelector("use");
+    expect(use !== null).toBe(true);
+    expect(use.getAttribute("href")).toContain("x-mark");
+    // The partial owns the accessibility labels (icon-only buttons
+    // need both aria-label and title; the svg itself is aria-hidden).
+    expect(close.getAttribute("aria-label")).toBeTruthy();
+    expect(close.getAttribute("title")).toBeTruthy();
+    // A re-wire must not duplicate the icon (.icon guard).
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    expect(close.querySelectorAll("svg")).toHaveLength(1);
   });
 
   it("the subagents button is hidden when the chat has no runs", async () => {
