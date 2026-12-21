@@ -13,6 +13,13 @@
   --selected-border: #3a4356;
   --tool-bg: #23282f;
   --assistant-accent: #d8a53f;
+  /* Dialog overlay backdrop. The image lightbox's darker 0.7 scrim
+     stays a deliberate scoped exception (chat-attachments.css). */
+  --overlay-bg: rgba(0, 0, 0, 0.55);
+  /* Shadow languages for floating surfaces: popovers/cards get the
+     softer --shadow-pop, centred dialogs the heavier --shadow-dialog. */
+  --shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-dialog: 0 8px 30px rgba(0, 0, 0, 0.4);
 }
 
 * { box-sizing: border-box; }
