@@ -15,7 +15,14 @@
                   aria-label="Add a workspace"></button>
       </div>
     </div>
-    <ul id="workspaces-list" class="item-list"></ul>
+    <!-- The list sits inside a card container (workspace.css
+         .workspace-list-container, mirroring the health view's
+         .health-container): the header stays outside the card, the
+         card fills the panel's remaining height, and the rows scroll
+         inside it. -->
+    <div class="workspace-list-container">
+      <ul id="workspaces-list" class="item-list"></ul>
+    </div>
   </div>
   <!-- The form screen: replaces the list screen while the add/edit
        form is open (workspaces.js toggles the two). Its header

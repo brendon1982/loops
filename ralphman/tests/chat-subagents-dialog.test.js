@@ -56,9 +56,20 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
     expect(dialog.hidden).toBeFalsy();
     const tabs = acc.dom.getElementById("subagents-tabs");
     expect(tabs.children).toHaveLength(2);
-    // Tab labels: the run's label (or ordinal) + the status.
-    expect(tabs.children[0].textContent).toBe("flaky-hunter · complete");
-    expect(tabs.children[1].textContent).toBe("Run 2 · running");
+    // Two-line entries: line 1 is the run's label (or its 1-based
+    // ordinal), line 2 the status.
+    const label0 = tabs.children[0]
+      .querySelectorAll(".subagent-rail-label")[0];
+    const status0 = tabs.children[0]
+      .querySelectorAll(".subagent-rail-status")[0];
+    expect(label0.textContent).toBe("flaky-hunter");
+    expect(status0.textContent).toBe("complete");
+    const label1 = tabs.children[1]
+      .querySelectorAll(".subagent-rail-label")[0];
+    const status1 = tabs.children[1]
+      .querySelectorAll(".subagent-rail-status")[0];
+    expect(label1.textContent).toBe("Run 2");
+    expect(status1.textContent).toBe("running");
     // The latest run (r2) is the default selection and its rows are
     // rendered through the shared log-event renderer: the renderer
     // node carries the log-event family class on itself.

@@ -1,17 +1,18 @@
 /* chat-subagents.css — subagents dialog (chat-subagents.js): the run
-   rail (the goal dialog's iteration-rail control), the Log / Result /
-   Prompt view switch (.board-tab trio), the Log view's error line, and
-   the Result view's report — the delivered fields. Extracted from
-   chat.css: the dialog is one cohesive component with its own module.
-   Muted, small text; each block hides when absent. The brief renders
-   only on the Prompt view (.subagent-prompt, below). The dialog shell,
-   the view tabs and the events thread reuse the board dialog styling
-   (board-dialogs.css overlay + .board-tabs, board-events.css
-   .board-iter-rail + .board-events). Each view is a direct child of
-   the dialog panel and owns its own background, border and scroll
-   container, so there is no section wrapper card; the dialog's flex
-   gap supplies the row rhythm and a scoped rule gives the run rail the
-   same breathing room the board dialogs' event wrapper provides. */
+   rail (two-line entries sharing the goal dialog's iteration-rail
+   chrome), the Log / Result / Prompt view switch (.board-tab trio),
+   the Log view's error line, and the Result view's report — the
+   delivered fields. Extracted from chat.css: the dialog is one
+   cohesive component with its own module. Muted, small text; each
+   block hides when absent. The brief renders only on the Prompt view
+   (.subagent-prompt, below). The dialog shell, the view tabs and the
+   rail chrome reuse the board dialog styling (board-dialogs.css
+   overlay + .board-tabs, board-events.css .board-iter-rail +
+   .board-iter-entry). Each view is a direct child of the dialog panel
+   and owns its own background, border and scroll container, so there
+   is no section wrapper card; scoped rules below give the rail and
+   the Log view the same breathing room and card surface the board
+   dialogs' event wrapper provides. */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
 
@@ -22,6 +23,57 @@
    shared .board-iter-rail rule is untouched. */
 #subagents-dialog .board-iter-rail {
   margin-bottom: 8px;
+}
+
+/* The run rail's two-line entries: the shared .board-iter-entry
+   paints the chrome (border, radius, hover/selected), while the
+   column layout mirrors the chat list's two-line items
+   (chat.css .chat-item-stack): line 1 is the run's label, line 2 the
+   dimmer status right-aligned (the chat list's .meta treatment).
+   A long label wraps inside the entry instead of forcing a one-line
+   nowrap width — the rail itself wraps (.board-iter-rail). */
+#subagents-dialog .subagent-rail-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
+}
+
+.subagent-rail-label {
+  font-size: 0.8rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.subagent-rail-status {
+  align-self: flex-end;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+/* The Log view's error line sits above the events card; the bottom
+   margin supplies the 8px row rhythm the board dialogs' event
+   wrapper gap provides (this dialog has no wrapper). */
+#subagent-run-error:not([hidden]) {
+  margin-bottom: 8px;
+}
+
+/* The Log view's events thread: the same card surface the Result and
+   Prompt views paint scoped above (background, border, radius,
+   padding) so all three views read alike. The shared .board-events
+   rule (board-events.css) already carries these declarations for the
+   goal dialog; restating them scoped to this dialog's element keeps
+   the sibling views' visual contract in this component's own sheet
+   without touching the shared rule the goal dialog consumes. */
+#subagent-events {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
 }
 
 /* The Result view: the run's delivered report, or the centered

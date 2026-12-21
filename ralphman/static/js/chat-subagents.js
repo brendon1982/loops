@@ -2,8 +2,9 @@
 
 // The chat view's subagents dialog: the header button (visible only
 // when the open chat has at least one subagent run) and a
-// run-per-entry selection rail mirroring the goal dialog's iteration
-// rail (board-iter-entry buttons). Under the rail, a Log / Result /
+// run-per-entry selection rail sharing the goal dialog's iteration
+// rail chrome (board-iter-entry) with a two-line entry layout
+// (chat-subagents.css). Under the rail, a Log / Result /
 // Prompt view switch (.board-tab trio): the Log view shows the run's
 // error line plus its full persisted transcript (projected
 // server-side into the canonical event-view row shape,
@@ -29,16 +30,13 @@
 //
 // Closure dependencies are explicit (createChatSubagentsModule(deps)):
 //   api    — the shared API client (same object chat.js uses).
-//   state  — the chat module's state object (kept for future shared
-//            state; the guards today read only the module's own
-//            open/generation fields).
 //   callbacks.setMessage — the chat module's status-line writer.
 //
 // The module resolves its own elements by id (registry.js
 // convention): chat.js never extends its own element map for the
-// dialog. h / setHidden / clear / byId / isAtBottom / scrollBottom
-// (dom.js), isNode / logClientError (dom.js), createSeqTracker
-// (dom.js) and buildLogEventNode (log-renderer.js) are shared globals.
+// dialog. h / setHidden / clear / byId / isAtBottom / scrollBottom /
+// isNode / logClientError / createSeqTracker (dom.js) and
+// buildLogEventNode (log-renderer.js) are shared globals.
 
 function createChatSubagentsModule(deps) {
   const { api, callbacks } = deps;
@@ -226,26 +224,26 @@ function createChatSubagentsModule(deps) {
   // -- the run rail ----------------------------------------------------------
 
   // One entry per run (the partial's #subagents-tabs), styled after
-  // the goal dialog's iteration rail (.board-iter-entry): the label is
-  // the run's label (or its 1-based ordinal) plus the status. Dynamic
-  // — the entry set changes per open.
+  // the goal dialog's iteration rail (.board-iter-entry) but laid out
+  // like the chat list's two-line items (chat.css .chat-item-stack):
+  // line 1 is the run's label (or its 1-based ordinal), line 2 the
+  // dimmer status right-aligned (chat-subagents.css). Dynamic — the
+  // entry set changes per open.
   function renderTabs() {
     clear(el.tabs);
     mod.runs.forEach((run, index) => {
       const button = h("button", {
         type: "button",
-        class: "board-iter-entry"
+        class: "board-iter-entry subagent-rail-entry"
           + (run.id === mod.selectedRunId ? " selected" : ""),
-        text: tabLabel(run, index),
         on: { click: () => selectRun(run.id, mod.openGen) },
-      });
+      },
+        h("span", { class: "subagent-rail-label",
+                     text: run.label || ("Run " + (index + 1)) }),
+        h("span", { class: "subagent-rail-status",
+                     text: run.status || "running" }));
       el.tabs.appendChild(button);
     });
-  }
-
-  function tabLabel(run, index) {
-    const name = run.label || ("Run " + (index + 1));
-    return name + " · " + (run.status || "running");
   }
 
   // Select a run's rail entry: toggle the active button, then render
@@ -469,6 +467,7 @@ function createChatSubagentsModule(deps) {
   }
 
   function wire() {
+
     // The close button is icon-only (the partial owns its aria-label
     // + title): paint the x-mark glyph via the shared trusted-markup
     // innerHTML pattern (the .icon guard keeps a re-wire from

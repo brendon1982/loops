@@ -1,8 +1,24 @@
 /* workspace.css — the control plane's switcher rows as cards: a header
    row (name + status badge), a labelled identity block of key/value
-   field rows, and a right-aligned action cluster. Plus the container
-   well, the empty state, and the message area. Colors come from
-   base.css's palette variables only. */
+   field rows, and a right-aligned action cluster. Plus the list
+   screen's container well, the empty state, and the message area.
+   Colors come from base.css's palette variables only. */
+
+/* The list screen's card container: the same well the health view's
+   .health-container paints (lists.css) — a darker surface filling the
+   panel's remaining height so the row cards sit inside a distinct
+   layer instead of scrolling bare on the panel. The header stays
+   outside the card. */
+.workspace-list-container {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 
 /* The card must out-specify the shared `.item-list li` flex rule
    (class + type beats a bare class) or the regions collapse into one
