@@ -1,0 +1,150 @@
+"""Reasoning-effort parameter: shared enumeration and per-dialect
+translation.
+
+This module owns the translation from one internal reasoning-effort
+value onto each API dialect's native reasoning parameter. It is
+deliberately the single place that knows the wire shapes — the clients
+never pass-through an effort string to an endpoint, because effort
+spelling is not universally portable: engines advertise different
+effort lists (one observed local Responses engine advertised
+max/high/low/none and accepted an out-of-list ``medium`` without
+error), and an unknown value is a hard error here rather than a guess
+on the wire.
+
+Enumeration
+-----------
+``REASONING_EFFORTS`` is ``"none" | "low" | "medium" | "high"``. This
+is parameter-level only: there is no user-facing setting, UI, or
+settings validation for reasoning today, and the surface decision is
+deferred. ``None`` means "unset": clients omit every reasoning field
+from the wire payload entirely (today's behaviour), distinct from
+``"none"``, which explicitly asks the dialect for its disable
+spelling.
+
+Wire shapes
+-----------
+OpenAI-compatible: the flat string field ``reasoning_effort``.
+Anthropic: ``thinking: {"type": "enabled", "budget_tokens": N}`` with
+a per-effort budget map. The Anthropic budget values below are
+PLACEHOLDERS (see ``ANTHROPIC_BUDGETS``) — real values are to be
+decided when the reasoning setting is surfaced to users.
+
+Constraints resolved here (documented decisions, not client policy)
+-------------------------------------------------------------------
+- Anthropic requires ``budget_tokens`` strictly less than the request's
+  ``max_tokens``; :func:`anthropic_reasoning_fields` raises
+  ``ValueError`` when violated.
+- Anthropic's extended thinking requires ``temperature: 1``: the
+  temperature field is omitted entirely whenever reasoning is
+  enabled, whatever the caller supplied (the client follows this
+  module's resolution rather than owning the rule).
+
+Response side (current behaviour): the shared clients return response
+content as-is; ``thinking``/reasoning output blocks in a response are
+not surfaced to callers. Response-side visibility is a separate
+concern and is not handled here.
+"""
+
+from __future__ import annotations
+
+#: The internal reasoning-effort enumeration. ``None`` (not a member)
+#: is the unset sentinel: every reasoning field is omitted from the
+#: wire payload.
+REASONING_EFFORTS = ("none", "low", "medium", "high")
+
+#: PLACEHOLDER Anthropic thinking budgets (``budget_tokens`` per
+#: effort level). These exact numbers are placeholders, not tuned
+#: values — the real budgets are to be decided when the reasoning
+#: setting is surfaced to users.
+ANTHROPIC_BUDGETS = {"low": 2048, "medium": 8192, "high": 16384}
+
+#: Anthropic's disable spelling for extended thinking: an explicit
+#: ``{"type": "disabled"}`` block. (Omitting the ``thinking`` field
+#: entirely is the unset path, not this one.)
+ANTHROPIC_DISABLE = {"type": "disabled"}
+
+#: OpenAI-compatible disable spelling for ``reasoning_effort``: the
+#: public API accepts ``"none"`` to disable reasoning; the string is
+#: passed as-is for the other levels.
+OPENAI_DISABLE = "none"
+
+
+class UnknownReasoningEffortError(ValueError):
+    """Raised when an effort value is outside :data:`REASONING_EFFORTS`.
+
+    Effort strings are not universally portable across engines, so
+    this module translates and never passes through: an unknown value
+    fails here with the valid set named, instead of reaching the wire.
+    """
+
+    def __init__(self, effort: object) -> None:
+        valid = ", ".join(repr(level) for level in REASONING_EFFORTS)
+        super().__init__(
+            f"unknown reasoning effort {effort!r}; "
+            f"valid levels are: {valid}")
+
+
+def _check_effort(effort: str) -> str:
+    """Validate ``effort`` against the enumeration, returning it.
+
+    Raises :class:`UnknownReasoningEffortError` for anything outside
+    :data:`REASONING_EFFORTS`.
+    """
+    if effort not in REASONING_EFFORTS:
+        raise UnknownReasoningEffortError(effort)
+    return effort
+
+
+def openai_reasoning_fields(effort: str) -> dict:
+    """Translate an effort level into the OpenAI-compatible fields.
+
+    Returns ``{"reasoning_effort": <effort>}`` — the effort string
+    reaches the wire verbatim (including ``"none"``, the public API's
+    disable spelling).
+    """
+    effort = _check_effort(effort)
+    return {"reasoning_effort": effort}
+
+
+def anthropic_reasoning_fields(effort: str, max_tokens: int) -> dict:
+    """Translate an effort level into the Anthropic ``thinking`` block.
+
+    Returns ``{"thinking": {"type": "enabled", "budget_tokens": N}}``
+    with the per-effort budget from :data:`ANTHROPIC_BUDGETS`
+    (placeholders), or ``{"thinking": ANTHROPIC_DISABLE}`` for
+    ``"none"``.
+
+    Raises ``ValueError`` when the effort's ``budget_tokens`` is not
+    strictly less than ``max_tokens`` — Anthropic rejects such
+    requests, so the constraint fires here with an actionable message
+    instead of as an API error.
+    """
+    effort = _check_effort(effort)
+    if effort == "none":
+        return {"thinking": dict(ANTHROPIC_DISABLE)}
+    budget = ANTHROPIC_BUDGETS[effort]
+    if budget >= max_tokens:
+        raise ValueError(
+            f"reasoning effort {effort!r} needs budget_tokens={budget} "
+            f"below max_tokens (got {max_tokens}); raise max_tokens or "
+            "lower the effort level")
+    return {"thinking": {"type": "enabled", "budget_tokens": budget}}
+
+
+def resolve_temperature(temperature: float | None,
+                        reasoning_effort: str | None) -> float | None:
+    """Resolve the temperature to send given the reasoning setting.
+
+    Decision: when reasoning is enabled (any effort level, including
+    ``"none"`` — the request explicitly carries a reasoning field),
+    the temperature field is omitted entirely. Anthropic's extended
+    thinking requires ``temperature: 1`` and rejects other values,
+    so omitting the field (the model's default sampling applies) is
+    safe across dialects; forwarding a caller's 0 would break the
+    Anthropic path. When reasoning is unset (``None``), the caller's
+    temperature passes through unchanged (including a 0 — omission,
+    not falsiness, stays the rule).
+    """
+    if reasoning_effort is not None:
+        return None
+    return temperature

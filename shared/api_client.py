@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 
+from shared import reasoning
 from shared.clock import RealClock
 
 # The workspace root (parent of ``shared/``) holds the ``tools`` package;
@@ -202,6 +203,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          max_tokens: int = DEFAULT_MAX_TOKENS,
          temperature: float | None = None,
          tool_choice: str = DEFAULT_TOOL_CHOICE,
+         reasoning_effort: str | None = None,
          clock=None) -> dict:
     if not model:
         # No model configured: resolve the endpoint's first model (once
@@ -217,10 +219,19 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         "tool_choice": tool_choice,
         "max_tokens": max_tokens,
     }
+    # Reasoning is sent only when an effort level is set; ``None``
+    # (unset) leaves no reasoning field on the wire. The effort string
+    # is translated by the shared mapping module, never passed through
+    # raw. Temperature resolution (omitted when reasoning is enabled)
+    # lives in that module.
+    if reasoning_effort is not None:
+        payload.update(reasoning.openai_reasoning_fields(reasoning_effort))
+    resolved_temperature = reasoning.resolve_temperature(
+        temperature, reasoning_effort)
     # Temperature is sent only when supplied; a supplied 0 reaches the
     # wire verbatim (omission, not falsiness, is the rule).
-    if temperature is not None:
-        payload["temperature"] = temperature
+    if resolved_temperature is not None:
+        payload["temperature"] = resolved_temperature
     response = api_request(
         base_url,
         "/chat/completions",
