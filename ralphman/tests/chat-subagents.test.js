@@ -3,8 +3,10 @@
 // Tests for the chat view's subagents dialog (static/js/
 // chat-subagents.js + the chat.js/chat-stream.js wiring): the header
 // button's visibility rule (and the delete button's fixed position in
-// the cluster), the tab-per-run transcript rendering, the run header
-// block (brief + report), and the live `subagent_message` patch path.
+// the cluster), the run-rail selection (the goal dialog's iteration-
+// rail control), the Log / Prompt view switch (the brief rides the
+// Prompt view, the transcript + error/report the Log view), and the
+// live `subagent_message` patch path.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { CHAT_C1, chatsFixture } = require("./chat-test-helpers.js");
@@ -152,10 +154,14 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
     // The latest run (r2) is the default selection and its rows are
     // rendered through the shared log-event renderer: the renderer
     // node carries the log-event family class on itself.
-    expect(tabs.children[1].hasClass("active")).toBeTruthy();
+    expect(tabs.children[1].hasClass("selected")).toBeTruthy();
     const events = dom.getElementById("subagent-events");
     expect(events.children).toHaveLength(1);
     expect(events.children[0].hasClass("log-event")).toBeTruthy();
+    // The Log view is the default: the transcript shows, the prompt
+    // does not.
+    expect(dom.getElementById("subagent-events").hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-prompt").hidden).toBeTruthy();
   });
 
   it("switching tabs renders that run's rows and header block", async () => {
@@ -174,8 +180,20 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
     expect(events.textContent).toContain("Looking into it.");
     const header = dom.getElementById("subagent-run-header");
     expect(header.hidden).toBeFalsy();
-    expect(dom.getElementById("subagent-run-brief").textContent)
-      .toBe("Investigate the flaky test");
+    // The brief is not on the Log view's header anymore — it rides
+    // the Prompt view (the switch's preformatted container).
+    const prompt = dom.getElementById("subagent-prompt");
+    expect(prompt.hidden).toBeTruthy();  // Log view default
+    dom.getElementById("subagent-tab-prompt").click();
+    await flush();
+    expect(prompt.hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-events").hidden).toBeTruthy();
+    expect(prompt.textContent).toBe("Investigate the flaky test");
+    // Switching back to the Log view restores the transcript.
+    dom.getElementById("subagent-tab-log").click();
+    await flush();
+    expect(dom.getElementById("subagent-events").hidden).toBeFalsy();
+    expect(prompt.hidden).toBeTruthy();
     const report = dom.getElementById("subagent-run-report");
     expect(report.hidden).toBeFalsy();
     expect(report.textContent).toContain("The flake was a missing await.");
@@ -238,6 +256,24 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
     });
     await flush();
     expect(events.children.length).toBe(2);
+  });
+
+  it("the Prompt view shows the selected run's brief and follows rail selection", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({}),
+      runFixture({ id: "r2", brief: "Second run" })] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const prompt = dom.getElementById("subagent-prompt");
+    dom.getElementById("subagent-tab-prompt").click();
+    await flush();
+    // The default selection is the latest run (r2): its brief shows.
+    expect(prompt.textContent).toBe("Second run");
+    // Rail selection to r1: the Prompt view re-renders for r1's brief.
+    const tabs = dom.getElementById("subagents-tabs");
+    tabs.children[0].click();
+    await flush();
+    expect(prompt.textContent).toBe("Investigate the flaky test");
   });
 
   it("a subagent_message event for another chat never touches the dialog", async () => {

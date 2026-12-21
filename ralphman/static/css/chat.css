@@ -438,12 +438,15 @@
 .chat-context-meter.warn { color: var(--warn); }
 .chat-context-meter.danger { color: var(--danger); }
 
-/* Subagents dialog (chat-subagents.js): the run header block above
-   the transcript — the brief, the failure error, and the delivered
-   report fields. Muted, small text; each block hides when absent, and
-   the whole header hides when there is nothing to show. The dialog
-   shell, the tab row and the events thread reuse the board dialog
-   styling (board-dialogs.css overlay + .board-tabs, runs.css
+/* Subagents dialog (chat-subagents.js): the run rail (the goal
+   dialog's iteration-rail control), the Log / Prompt view switch
+   (.board-tab pair), and the Log view's header block — the failure
+   error and the delivered report fields. Muted, small text; each
+   block hides when absent, and the whole header hides when there is
+   nothing to show. The brief renders only on the Prompt view
+   (.subagent-prompt, below). The dialog shell, the view tabs and the
+   events thread reuse the board dialog styling (board-dialogs.css
+   overlay + .board-tabs, board-events.css .board-iter-rail +
    .board-events row rhythm). */
 .subagent-run-header {
   margin-bottom: 0.5rem;
@@ -451,10 +454,24 @@
   color: var(--muted);
 }
 
-.subagent-run-brief {
-  margin: 0 0 0.3rem;
+/* The Prompt view: the run's full brief, preformatted. Shares the
+   events thread's scroll container semantics (flex: 1, min-height: 0)
+   so the two views swap inside the same dialog section. */
+.subagent-prompt {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
   white-space: pre-wrap;
+  word-break: break-word;
   color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .subagent-run-error {

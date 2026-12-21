@@ -2,12 +2,15 @@
 
 // The chat view's subagents dialog: the header button (visible only
 // when the open chat has at least one subagent run) and a
-// tab-per-run transcript viewer mirroring the goal dialog's iteration
-// tabs. Each tab shows the run's header block (brief, error, the
-// delivered report) plus the run's full persisted transcript,
-// projected server-side into the canonical event-view row shape
-// (chats/subagent_projection.py) and rendered through the shared log
-// event renderer (log-renderer.js buildLogEventNode).
+// run-per-entry selection rail mirroring the goal dialog's iteration
+// rail (board-iter-entry buttons). Under the rail, a Log / Prompt
+// view switch (.board-tab pair) keeps the run's full brief — the
+// prompt — off the transcript: the Log view shows the run's header
+// block (error, the delivered report) plus its full persisted
+// transcript, projected server-side into the canonical event-view row
+// shape (chats/subagent_projection.py) and rendered through the
+// shared log event renderer (log-renderer.js buildLogEventNode); the
+// Prompt view shows the brief as plain preformatted text.
 //
 // Live discipline matches the goal dialog: the server publishes
 // `subagent_message` (payload {chatId, runId, event}) on the chat's
@@ -39,17 +42,22 @@
 function createChatSubagentsModule(deps) {
   const { api, callbacks } = deps;
 
+  // The Log view's header block lives in the sibling module
+  // (chat-subagents-header.js, loaded after this one); the factory
+  // resolves its own elements.
+  const runHeaderModule = createSubagentRunHeaderModule();
+
   // The dialog's own elements (resolved once; the partial is static).
   const el = {
     button: byId("btn-subagents-chat"),
     dialog: byId("subagents-dialog"),
     close: byId("btn-subagents-close"),
     tabs: byId("subagents-tabs"),
-    runHeader: byId("subagent-run-header"),
-    brief: byId("subagent-run-brief"),
-    error: byId("subagent-run-error"),
-    report: byId("subagent-run-report"),
+    viewTabs: byId("subagent-view-tabs"),
+    tabLog: byId("subagent-tab-log"),
+    tabPrompt: byId("subagent-tab-prompt"),
     events: byId("subagent-events"),
+    prompt: byId("subagent-prompt"),
   };
 
   // Module state: the runs of the open chat (oldest start first, the
@@ -68,6 +76,9 @@ function createChatSubagentsModule(deps) {
     runs: [],
     eventsByRun: {},   // runId -> projected event rows (cached)
     selectedRunId: null,
+    // The selected view of the open run: "log" (the transcript) or
+    // "prompt" (the run's full brief).
+    selectedView: "log",
     // Seq dedupe for the live appends of the selected tab, and the
     // per-render grouping tracker (consecutive rows share one
     // log-event-group wrapper — spacing rhythm, runs.css).
@@ -151,10 +162,12 @@ function createChatSubagentsModule(deps) {
     mod.runs = [];
     mod.eventsByRun = {};
     mod.selectedRunId = null;
+    mod.selectedView = "log";
     setHidden(el.dialog, false);
     clear(el.tabs);
-    resetRunHeader();
+    runHeaderModule.resetRunHeader();
     clear(el.events);
+    applyView();
     try {
       const data = await api.subagentRuns(chatId);
       if (!isCurrent(gen)) return;
@@ -188,6 +201,7 @@ function createChatSubagentsModule(deps) {
     mod.runs = [];
     mod.eventsByRun = {};
     mod.selectedRunId = null;
+    mod.selectedView = "log";
     mod.buttonChatId = null;
     mod.seqTracker.reset();
     mod.expandedSeqs.clear();
@@ -195,19 +209,19 @@ function createChatSubagentsModule(deps) {
     updateButton();
   }
 
-  // -- the tab strip ---------------------------------------------------------
+  // -- the run rail ----------------------------------------------------------
 
-  // One tab per run (the partial's #subagents-tabs): the label is the
-  // run's label (or its 1-based ordinal) plus the status. Dynamic —
-  // wireTabs does not apply (the tab set changes per open); the
-  // buttons reuse the board dialog tab styling (.board-tab).
+  // One entry per run (the partial's #subagents-tabs), styled after
+  // the goal dialog's iteration rail (.board-iter-entry): the label is
+  // the run's label (or its 1-based ordinal) plus the status. Dynamic
+  // — the entry set changes per open.
   function renderTabs() {
     clear(el.tabs);
     mod.runs.forEach((run, index) => {
       const button = h("button", {
         type: "button",
-        class: "board-tab"
-          + (run.id === mod.selectedRunId ? " active" : ""),
+        class: "board-iter-entry"
+          + (run.id === mod.selectedRunId ? " selected" : ""),
         text: tabLabel(run, index),
         on: { click: () => selectRun(run.id, mod.openGen) },
       });
@@ -220,91 +234,58 @@ function createChatSubagentsModule(deps) {
     return name + " · " + (run.status || "running");
   }
 
-  // Select a run's tab: toggle the active button, then render that
-  // run's header block and transcript (cached events render without a
-  // refetch; a cache miss pages the whole history).
+  // Select a run's rail entry: toggle the active button, then render
+  // that run's header block, prompt, and transcript (cached events
+  // render without a refetch; a cache miss pages the whole history).
   function selectRun(runId, gen) {
     mod.selectedRunId = runId;
     const buttons = el.tabs.children;
     for (let i = 0; i < mod.runs.length && i < buttons.length; i++) {
-      buttons[i].classList.toggle("active", mod.runs[i].id === runId);
+      buttons[i].classList.toggle("selected", mod.runs[i].id === runId);
     }
-    renderRunHeader(runById(runId));
+    runHeaderModule.renderRunHeader(runById(runId));
+    renderPrompt(runById(runId));
     renderTab(runId, gen);
   }
 
+  // -- the Log / Prompt view switch ------------------------------------------
+
+  // The two views are mutually exclusive containers over the same
+  // dialog section: the Log view (the run's header block + transcript
+  // thread) or the Prompt view (the run's full brief, preformatted).
+  // The transcript keeps rendering into its container regardless of
+  // the visible view (the cache and live-append discipline is view-
+  // independent); only visibility toggles.
+  function applyView() {
+    const log = mod.selectedView === "log";
+    setHidden(el.events, !log);
+    setHidden(el.prompt, log);
+    if (el.tabLog) {
+      el.tabLog.classList.toggle("active", log);
+    }
+    if (el.tabPrompt) {
+      el.tabPrompt.classList.toggle("active", !log);
+    }
+  }
+
+  function selectView(view) {
+    mod.selectedView = view;
+    applyView();
+  }
+
+
   // -- the run header block --------------------------------------------------
 
-  function resetRunHeader() {
-    setHidden(el.runHeader, true);
-    el.brief.textContent = "";
-    el.error.textContent = "";
-    clear(el.report);
-  }
+  // The header block (the run's error + the delivered report) is the
+  // sibling module's surface (chat-subagents-header.js): this module
+  // only calls renderRunHeader / resetRunHeader on selection / refresh.
 
-  // The header shows the run's brief, its error (terminal failures),
-  // and the delivered report payload — the same fields the parent
-  // transcript's digest renders (subagent/digest.py). Every block is
-  // hidden when absent; the whole header hides when there is nothing
-  // to show.
-  function renderRunHeader(run) {
-    resetRunHeader();
-    if (!run) return;
-    let shown = false;
-    if (run.brief) {
-      el.brief.textContent = run.brief;
-      setHidden(el.brief, false);
-      shown = true;
-    }
-    if (run.error) {
-      el.error.textContent = run.error;
-      setHidden(el.error, false);
-      shown = true;
-    }
-    const blocks = reportBlocks(run.report);
-    if (blocks.length) {
-      for (const block of blocks) el.report.appendChild(block);
-      setHidden(el.report, false);
-      shown = true;
-    }
-    setHidden(el.runHeader, !shown);
-  }
-
-  // The report payload as plain-text blocks (label + value lines),
-  // mirroring the digest's field set. Empty fields degrade to
-  // nothing; a malformed payload renders no blocks (never a crash).
-  function reportBlocks(report) {
-    if (!report || typeof report !== "object") return [];
-    const blocks = [];
-    const summary = String(report.summary || "").trim();
-    if (summary) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Summary:" }),
-        h("span", { class: "subagent-report-value", text: "\n" + summary })));
-    }
-    const files = (report.files_touched || [])
-      .map((f) => String(f || "")).filter(Boolean);
-    if (files.length) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Files touched:" }),
-        h("span", { class: "subagent-report-value",
-          text: "\n" + files.map((f) => "- " + f).join("\n") })));
-    }
-    const tests = String(report.test_results || "").trim();
-    if (tests) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Tests:" }),
-        h("span", { class: "subagent-report-value", text: "\n" + tests })));
-    }
-    const questions = (report.open_questions || [])
-      .map((q) => String(q || "")).filter(Boolean);
-    if (questions.length) {
-      blocks.push(h("p", { class: "subagent-report-block" },
-        h("strong", { text: "Open questions:" }),
-        h("span", { class: "subagent-report-value",
-          text: "\n" + questions.map((q) => "- " + q).join("\n") })));
-    }
-    return blocks;
+  // The Prompt view: the run's full brief as preformatted text (the
+  // prompt the run was spawned with). An empty brief renders a muted
+  // placeholder rather than an empty box.
+  function renderPrompt(run) {
+    el.prompt.textContent = (run && run.brief)
+      ? run.brief : "(no brief recorded)";
   }
 
   // -- the transcript thread -------------------------------------------------
@@ -448,13 +429,13 @@ function createChatSubagentsModule(deps) {
       const latest = mod.runs[mod.runs.length - 1];
       mod.selectedRunId = latest.id;
       renderTabs();
-      renderRunHeader(latest);
+      runHeaderModule.renderRunHeader(latest);
       renderTab(latest.id, gen);
       updateButton();
       return;
     }
     renderTabs();
-    renderRunHeader(selected);
+    runHeaderModule.renderRunHeader(selected);
     // A run that joined the list after the dialog opened: render its
     // tab's transcript so the thread matches the (new) selection.
     if (!knownIds.has(selected.id)
@@ -467,6 +448,12 @@ function createChatSubagentsModule(deps) {
   function wire() {
     if (el.close) {
       el.close.addEventListener("click", close);
+    }
+    if (el.tabLog) {
+      el.tabLog.addEventListener("click", () => selectView("log"));
+    }
+    if (el.tabPrompt) {
+      el.tabPrompt.addEventListener("click", () => selectView("prompt"));
     }
   }
 
