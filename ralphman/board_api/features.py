@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 
 import paths
+from events_log import contract
 
 from ._common import (
     _publish_board,
@@ -42,7 +43,7 @@ def list_features() -> list[dict]:
 
 
 def create_feature(title: str, description: str = "",
-                   status: str = None) -> dict:
+                   status: str | None = None) -> dict:
     """Create a feature (default status ``draft``)."""
     title = (title or "").strip()
     if not title:
@@ -68,8 +69,9 @@ def get_feature(feature_id: str) -> dict:
     return feature
 
 
-def update_feature(feature_id: str, title: str = None,
-                   description: str = None, status: str = None) -> dict:
+def update_feature(feature_id: str, title: str | None = None,
+                   description: str | None = None,
+                   status: str | None = None) -> dict:
     """Edit a feature's title/description/status and publish the event.
 
     A status change is a movement: it publishes ``feature_moved`` (the
@@ -81,12 +83,14 @@ def update_feature(feature_id: str, title: str = None,
     feature = store.update_feature(feature_id, title=title,
                                    description=description, status=status)
     if status is not None:
-        _publish_board("feature_moved", {"feature": feature})
+        _publish_board("feature_moved", contract.make_feature_event(
+            "feature_moved", feature))
         # Internal topic: the watch machinery's hook
         # path for feature status transitions.
         _publish_feature_transition(feature_id)
     else:
-        _publish_board("feature_updated", {"feature": feature})
+        _publish_board("feature_updated", contract.make_feature_event(
+            "feature_updated", feature))
     return feature
 
 
@@ -94,7 +98,8 @@ def delete_feature(feature_id: str) -> None:
     """Delete a feature (cascade policy lives in the store) + publish."""
     validate_feature_id(feature_id)
     paths.get_board_store().delete_feature(feature_id)
-    _publish_board("feature_deleted", {"featureId": feature_id})
+    _publish_board("feature_deleted", contract.make_feature_id_event(
+        "feature_deleted", feature_id))
 
 
 def _feature_in_flight(store, feature_id: str) -> bool:
@@ -109,8 +114,8 @@ def _feature_in_flight(store, feature_id: str) -> bool:
     return feature_in_flight(store, feature_id, paths.scheduler)
 
 
-def move_feature(feature_id: str, status: str = None,
-                 position: float = None) -> dict:
+def move_feature(feature_id: str, status: str | None = None,
+                 position: float | None = None) -> dict:
     """Move a feature to another status and/or position (user-driven).
 
     Settled policy: a feature may be moved between any statuses except
@@ -132,7 +137,8 @@ def move_feature(feature_id: str, status: str = None,
     if position is not None:
         _set_feature_position(store, feature_id, float(position))
         feature = store.get_feature(feature_id)
-    _publish_board("feature_moved", {"feature": feature})
+    _publish_board("feature_moved", contract.make_feature_event(
+        "feature_moved", feature))
     # Internal topic: the watch machinery's hook
     # path for feature status transitions (user-driven moves).
     _publish_feature_transition(feature_id)
@@ -167,7 +173,9 @@ def stop_feature(feature_id: str) -> tuple[bool, str]:
     ok, message = stop_feature_loop(store, feature_id, paths.scheduler)
     if not ok:
         return False, message
-    _publish_board("feature_stop_requested", {"featureId": feature_id})
+    _publish_board("feature_stop_requested",
+                   contract.make_feature_id_event(
+                       "feature_stop_requested", feature_id))
     return True, "Loop stop requested."
 
 
@@ -189,7 +197,8 @@ def remove_feature_worktree(feature_id: str) -> tuple[bool, str]:
     updated = paths.coordinator.remove_feature_worktree(feature_id)
     removed = before.get("worktree_path") and not updated.get(
         "worktree_path")
-    _publish_board("feature_updated", {"feature": updated})
+    _publish_board("feature_updated", contract.make_feature_event(
+        "feature_updated", updated))
     if removed:
         return True, "Worktree removed."
     return True, "Feature has no worktree."
