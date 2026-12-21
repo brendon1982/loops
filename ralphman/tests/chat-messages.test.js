@@ -161,6 +161,63 @@ it("keeps turn_error messages visible until the next user action", async () => {
     .toContain("Thinking...");
 });
 
+it("restores the thinking indicator when opening a chat with a running turn", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1",
+      body: { ...CHAT_C1, turnRunning: true } },
+  ]);
+  await chat.refresh();
+  // The fetched record carries the live turn manager's turnRunning
+  // flag (decorated server-side): opening the chat must restore the
+  // running-turn UI — the thinking line and the Stop button — without
+  // any new HTTP call (turn_started never re-fires for an already
+  // running turn, so the record is the only delivery).
+  await chat.open("c1");
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(dom.getElementById("chat-message").textContent)
+    .toContain("Thinking...");
+  expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+  expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+});
+
+it("opening a chat without a running turn clears the message line", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1",
+      body: { ...CHAT_C1, turnRunning: false } },
+  ]);
+  await chat.refresh();
+  // Regression guard for the pre-fix behavior: a chat with no running
+  // turn opens with an empty message line and a non-running turn UI.
+  await chat.open("c1");
+  expect(chat.state.turnRunning).toBeFalsy();
+  expect(dom.getElementById("chat-message-text").textContent).toBe("");
+  expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
+});
+
+it("shows the thinking indicator on reconnect with a running turn", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  await chat.open("c1");
+  // The connection dropped before the turn's events landed and
+  // reconnected: the indicator was cleared locally, but the reconnect
+  // payload says the turn is still running server-side, so the
+  // thinking line must come back (not just the Stop button).
+  streamStub.emit("reconnect", {
+    chatId: "c1",
+    turnRunning: true,
+    messages: CHAT_C1.messages,
+  });
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(dom.getElementById("chat-message").textContent)
+    .toContain("Thinking...");
+  expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+});
+
 it("reconciles messages and turn UI on the reconnect event", async () => {
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
