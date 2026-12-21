@@ -218,12 +218,66 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
     expect(countRunFetches()).toBe(base + 1);
     expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
     dom.getElementById("btn-subagents-close").click();
+    await flush();
     expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+    // The close path re-checked the run list so the button's
+    // visibility follows the fresh state.
+    expect(countRunFetches()).toBe(base + 2);
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
     dom.getElementById("btn-subagents-chat").click();
     await flush();
     expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
     // And the fresh open refetched it again.
-    expect(countRunFetches()).toBe(base + 2);
+    expect(countRunFetches()).toBe(base + 3);
+  });
+
+  it("closing the dialog leaves the button visible for a chat with runs", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
+    dom.getElementById("btn-subagents-close").click();
+    await flush();
+    // The close path re-evaluates the button's visibility: the chat
+    // still has a run, so the button stays visible immediately — no
+    // chat defocus/refocus needed.
+    expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+  });
+
+  it("closing the dialog leaves the button hidden for a chat with no runs", async () => {
+    // The zero-run case of the close path's re-evaluation: the chat
+    // has runs, but the dialog was opened while the list endpoint
+    // served none (the open guard's auto-close path). Closing must
+    // re-check the run list — with the (now empty) response the
+    // button stays hidden — proving close re-evaluates rather than
+    // blindly hiding from cleared per-open state.
+    let serveRuns = false;
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: "/api/chats/c1/subagent-runs",
+        body: () => ({ runs: serveRuns ? [runFixture({})] : [] }) },
+    ]);
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
+    // A run appears before the dialog opens: the button's next check
+    // (chat re-selection) would see it.
+    serveRuns = true;
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+    // Open -> the endpoint serves no runs -> the open guard
+    // auto-closes through the same close path under test.
+    serveRuns = false;
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+    // The close path re-checked the (empty) list: the button stays
+    // hidden until the next check sees the run again.
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
   });
 
   it("a subagent_message event patches the open tab in place without a refetch", async () => {

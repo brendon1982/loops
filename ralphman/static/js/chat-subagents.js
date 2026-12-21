@@ -194,7 +194,12 @@ function createChatSubagentsModule(deps) {
 
   // Close the dialog and reset all per-open state (the next open
   // starts fresh: no cached events, no expansion state carried over).
+  // The header button's visibility is re-evaluated from a fresh run
+  // list of the chat the button check mirrors (the dialog's chat
+  // while open) — the button must not disappear on close just
+  // because the per-open state was cleared.
   function close() {
+    const buttonChatId = mod.buttonChatId;
     mod.open = false;
     mod.openGen += 1;
     mod.chatId = null;
@@ -206,7 +211,10 @@ function createChatSubagentsModule(deps) {
     mod.seqTracker.reset();
     mod.expandedSeqs.clear();
     setHidden(el.dialog, true);
-    updateButton();
+    // checkRuns refetches and updates the button from the fresh list
+    // (a null selection hides it without a fetch; a failed fetch
+    // hides it — the best-effort contract).
+    checkRuns(buttonChatId);
   }
 
   // -- the run rail ----------------------------------------------------------
