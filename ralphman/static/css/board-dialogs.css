@@ -1,4 +1,4 @@
-/* board-dialogs.css — the feature/goal dialog overlays, edit popovers, ask-agent menu, and tab row; the tab content lives in board-events.css */
+/* board-dialogs.css — the feature/goal dialog overlays, edit popovers, and ask-agent menu; the tab content lives in board-events.css. The tab row, popover chrome and input fields are the shared classes from components.css (.tab-row/.tab, .popover, .input-field): only the surface-specific deltas stay here. */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
 /* -- dialogs ------------------------------------------------------------------ */
@@ -10,7 +10,7 @@
 .board-dialog-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--overlay-bg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -30,10 +30,12 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-dialog);
 }
 
-/* A dialog section (goal list, history): scrollable. */
+/* A dialog section (goal list, history): scrollable. The card
+   chrome (background, border, radius, padding) is the shared
+   .inset-card class on the element; only the scroll sizing stays. */
 .board-dialog-section {
   flex: 1;
   min-height: 0;
@@ -41,10 +43,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 
 /* The dialog header row: flex with no wrap. The action cluster
@@ -100,22 +98,15 @@
   flex-direction: column;
   gap: 6px;
   padding: 10px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
 /* The native hidden attribute must win over the explicit flex. */
 .board-edit-form[hidden] { display: none; }
 
+/* The form's fields carry the shared .input-field class (components
+   .css); only the type metrics stay here. */
 .board-edit-form input,
 .board-edit-form textarea {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
   font-family: inherit;
   font-size: 0.8rem;
 }
@@ -143,10 +134,6 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 
 .board-action-menu-section {
@@ -190,38 +177,17 @@
   font-size: 0.75rem;
 }
 
+/* The question field carries the shared .input-field class
+   (components.css); only the deltas stay here. */
 .board-action-menu-question {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
   font-family: inherit;
   font-size: 0.8rem;
   resize: vertical;
 }
 
+/* The dialog tab row: the shared .tab-row/.tab classes
+   (components.css) supply the layout and chrome; the margin under
+   the row stays a dialog delta. */
 .board-tabs {
-  display: flex;
-  gap: 4px;
   margin-bottom: 0.5rem;
-  /* A chrome row like the header: it must never be compressed.
-     Flex children default to shrink: 1, so a tight dialog could squeeze
-     the tab row below its natural height. */
-  flex: none;
-}
-
-.board-tab {
-  background: transparent;
-  color: var(--muted);
-  border: 1px solid var(--border);
-  border-bottom: none;
-  border-radius: 6px 6px 0 0;
-  padding: 0.3rem 0.8rem;
-  font-size: 0.8rem;
-}
-
-.board-tab.active {
-  background: var(--bg);
-  color: var(--text);
 }

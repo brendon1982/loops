@@ -36,7 +36,7 @@
               <div id="board-col-attention" class="board-column-list"></div>
             </div>
           </div>
-          <p id="board-message" class="board-message-line"></p>
+          <p id="board-message" class="board-message-line status-line"></p>
         </div>
 
         <!-- Feature dialog: edit title/description, the feature's goal
@@ -69,18 +69,18 @@
                         aria-label="Close the feature dialog"></button>
               </div>
             </div>
-            <div id="feature-edit-form" class="board-edit-form" hidden>
-              <input id="feature-edit-title" type="text" placeholder="Title">
-              <textarea id="feature-edit-description" rows="4" placeholder="Description"></textarea>
+            <div id="feature-edit-form" class="board-edit-form popover" hidden>
+              <input id="feature-edit-title" class="input-field" type="text" placeholder="Title">
+              <textarea id="feature-edit-description" class="input-field" rows="4" placeholder="Description"></textarea>
               <button id="btn-feature-save">Save</button>
             </div>
-            <div class="board-tabs">
-              <button id="feature-tab-goals" class="board-tab active">Goals</button>
-              <button id="feature-tab-history" class="board-tab">History</button>
+            <div class="board-tabs tab-row">
+              <button id="feature-tab-goals" class="tab active">Goals</button>
+              <button id="feature-tab-history" class="tab">History</button>
             </div>
-            <div id="feature-description" class="board-feature-description" hidden></div>
-            <div id="feature-goals" class="board-dialog-section"></div>
-            <div id="feature-history" class="board-dialog-section" hidden></div>
+            <div id="feature-description" class="board-feature-description inset-card" hidden></div>
+            <div id="feature-goals" class="board-dialog-section inset-card"></div>
+            <div id="feature-history" class="board-dialog-section inset-card" hidden></div>
           </div>
         </div>
 
@@ -116,18 +116,18 @@
                         aria-label="Close the goal dialog"></button>
               </div>
             </div>
-            <div id="goal-edit-form" class="board-edit-form" hidden>
-              <input id="goal-edit-title" type="text" placeholder="Title">
-              <input id="goal-edit-description" type="text" placeholder="Description">
-              <textarea id="goal-edit-goal" rows="4" placeholder="Goal text"></textarea>
+            <div id="goal-edit-form" class="board-edit-form popover" hidden>
+              <input id="goal-edit-title" class="input-field" type="text" placeholder="Title">
+              <input id="goal-edit-description" class="input-field" type="text" placeholder="Description">
+              <textarea id="goal-edit-goal" class="input-field" rows="4" placeholder="Goal text"></textarea>
               <button id="btn-goal-save">Save</button>
             </div>
-            <div class="board-tabs">
-              <button id="goal-tab-goal" class="board-tab active">Goal</button>
-              <button id="goal-tab-events" class="board-tab">Events</button>
-              <button id="goal-tab-history" class="board-tab">History</button>
+            <div class="board-tabs tab-row">
+              <button id="goal-tab-goal" class="tab active">Goal</button>
+              <button id="goal-tab-events" class="tab">Events</button>
+              <button id="goal-tab-history" class="tab">History</button>
             </div>
-            <div id="goal-detail" class="board-dialog-section">
+            <div id="goal-detail" class="board-dialog-section inset-card">
               <div id="goal-detail-title" class="board-goal-title"></div>
               <div id="goal-detail-description" class="board-goal-description"></div>
               <div id="goal-detail-body" class="board-goal-body"></div>
@@ -137,11 +137,11 @@
               <div id="goal-detail-comments" class="board-goal-comments"></div>
             </div>
             <div id="goal-events-wrap" class="board-events-wrap" hidden>
-              <div id="goal-events-rail" class="board-iter-rail" hidden></div>
-              <div id="goal-events" class="board-events"></div>
+              <div id="goal-events-rail" class="rail" hidden></div>
+              <div id="goal-events" class="board-events inset-card"></div>
             </div>
-            <div id="goal-history" class="board-history" hidden></div>
-            <p id="goal-thinking" class="board-thinking" hidden>Thinking...</p>
+            <div id="goal-history" class="board-history inset-card" hidden></div>
+            <p id="goal-thinking" class="board-thinking status-line" hidden>Thinking...</p>
           </div>
         </div>
       </section>

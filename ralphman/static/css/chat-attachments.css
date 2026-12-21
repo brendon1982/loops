@@ -98,7 +98,10 @@
 }
 
 /* The lightbox: a full-pane overlay showing one attachment at its
-   original size; clicking anywhere closes it. */
+   original size; clicking anywhere closes it. The 0.7 scrim is a
+   deliberate scoped exception to the shared --overlay-bg token (0.55):
+   showing one image at original size needs a darker backdrop so the
+   image is the bright point. */
 .chat-lightbox {
   position: absolute;
   inset: 0;

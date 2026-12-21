@@ -8,7 +8,7 @@
     <div class="panel-header">
       <h2>Workspaces</h2>
       <div class="btn-cluster">
-        <span id="workspaces-message" class="message" hidden></span>
+        <span id="workspaces-message" class="message status-line" hidden></span>
         <!-- The plus icon is painted by workspaces.js. -->
         <button id="btn-add-workspace" class="icon-only"
                   title="Add a workspace"
@@ -31,7 +31,7 @@
   <section id="workspace-form-view" class="view view-single" hidden>
     <div class="panel">
       <div class="panel-header workspace-form-header">
-        <span id="workspace-form-message" class="message" hidden></span>
+        <span id="workspace-form-message" class="message status-line" hidden></span>
         <!-- The screen title IS the back affordance (click to return
              to the list, routed through the unsaved-changes confirm):
              a plain h2 would read as a label, so it is a button
@@ -49,13 +49,14 @@
         <!-- Add mode only: the mode switch between Quick add (name +
              workspace directory; the server derives the data dir and
              port) and Advanced (every field), styled as a tab row
-             (workspace.css) with the .active class on the selected
-             tab (workspaces-form.js). Hidden in edit mode. -->
-        <div id="workspace-add-mode-switch" class="workspace-add-mode" hidden>
+             (components.css .tab-row/.tab) with the .active class on
+             the selected tab (workspaces-form.js). Hidden in edit
+             mode. -->
+        <div id="workspace-add-mode-switch" class="workspace-add-mode tab-row" hidden>
           <button id="btn-add-mode-quick" type="button"
-                  class="workspace-add-tab active" aria-pressed="true">Quick add</button>
+                  class="tab active" aria-pressed="true">Quick add</button>
           <button id="btn-add-mode-full" type="button"
-                  class="workspace-add-tab" aria-pressed="false">Advanced</button>
+                  class="tab" aria-pressed="false">Advanced</button>
         </div>
         <section class="settings-section">
           <h3>Identity</h3>

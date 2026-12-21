@@ -285,7 +285,7 @@ function createRunsModule(deps) {
   function buildIterationPill(it) {
     const pill = h("button", {
       type: "button",
-      class: "iter-pill",
+      class: "rail-pill",
       text: String(it),
       on: { click: () => openIteration(Number(pill.dataset.iteration)) },
     });

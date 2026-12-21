@@ -68,10 +68,15 @@ describe("Board view: dialog overflow bounds (CSS audit)", () => {
     const css = readBoardCss();
     const body = ruleBody(css, ".board-feature-description");
     expect(body).toBeTruthy();
-    // Card look, same pattern as .board-dialog-section.
-    expect(body).toContain("background: var(--bg)");
-    expect(body).toContain("border: 1px solid var(--border)");
-    expect(body).toContain("border-radius: 8px");
+    // Card look comes from the shared .inset-card class (partial
+    // class list; the chrome lives in components.css) — the surface
+    // rule only owns its sizing deltas.
+    const comps = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "components.css"), "utf-8");
+    const chrome = ruleBody(comps, ".inset-card");
+    expect(chrome).toContain("background: var(--bg)");
+    expect(chrome).toContain("border: 1px solid var(--border)");
+    expect(chrome).toContain("border-radius: 8px");
     // Bounded: capped height + internal scrolling, never the whole dialog.
     expect(body).toMatch(/max-height: /);
     expect(body).toContain("overflow-y: auto");
@@ -113,14 +118,18 @@ describe("Board view: dialog overflow bounds (CSS audit)", () => {
   
   it("the dialog chrome rows cannot be squeezed by a tall dialog", () => {
     const css = readBoardCss();
-    // Tabs and the dialog header are flex rows: default shrink would
-    // compress them when the content overflows, so both are pinned with
-    // flex: none.
-    for (const selector of [".board-tabs", ".board-dialog-header"]) {
-      const body = ruleBody(css, selector);
-      expect(body).toBeTruthy();
-      expect(body).toContain("flex: none");
-    }
+    // The dialog header is a flex row: default shrink would compress
+    // it when the content overflows, so it is pinned with flex: none.
+    // The tab row carries the shared .tab-row class (components.css),
+    // which pins itself the same way.
+    const header = ruleBody(css, ".board-dialog-header");
+    expect(header).toBeTruthy();
+    expect(header).toContain("flex: none");
+    const comps = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "components.css"), "utf-8");
+    const tabRow = ruleBody(comps, ".tab-row");
+    expect(tabRow).toBeTruthy();
+    expect(tabRow).toContain("flex: none");
   });
   
   it("the header action cluster is pinned top-right and never wraps", () => {

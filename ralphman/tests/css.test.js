@@ -252,7 +252,7 @@ describe("shared icon-button treatment", () => {
       const classes = cls.split(/\s+/);
       // Board text buttons (tabs, Save) opt out; every OTHER button in
       // the partial is an icon button and must carry icon-only.
-      if (classes.includes("board-tab") || idMatch[1].includes("save")) {
+      if (classes.includes("tab") || idMatch[1].includes("save")) {
         expect(classes.includes("icon-only")).toBeFalsy();
         continue;
       }

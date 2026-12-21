@@ -52,15 +52,28 @@ partial**.
 
 ### CSS: ordered `<link>` tags, cascade order matters
 
-- **Workspace server** — `static/partials/head.html`: `base, layout,
-  lists, chat, chat-attachments, chat-queue, board-cards, board,
-  board-dialogs, board-events, forms, status, runs`.
+- **Workspace server** — `static/partials/head.html`: `base,
+  components, layout, lists, chat, chat-attachments, chat-queue,
+  chat-subagents, board-cards, board, board-dialogs, board-events,
+  forms, status, runs`.
 - **Control plane** — `static/partials/control_head.html`: `base,
-  layout, lists, forms, status, workspace`.
+  components, layout, lists, forms, status, workspace`.
 
-Later links win ties at equal specificity. `tests/css.test.js` reads the
-assembled page's stylesheet list, so a change to link order is caught
-there.
+`components.css` is the shared pattern layer: the `.input-field`,
+`.inset-card`, `.rail`/`.rail-pill`, `.popover`, `.tab-row`/`.tab`,
+`.card-row`, `.focus-outline`, `.status-line`, and `.severity-left-*`
+classes plus whatever tokens the views consume. It loads right after
+`base.css` (it may consume the `:root` palette tokens; it must land
+before the view sheets that build on it). `docs/css-components.md` is
+the reference for what each token and class owns, the
+when-to-use-which guide, and the deliberate scoped exceptions — a new
+surface composes those classes instead of restating their patterns.
+
+Later links win ties at equal specificity. `tests/css.test.js` reads
+the assembled page's stylesheet list, so a change to link order is
+caught there; it also guards that `static/css/*.css` files other than
+`base.css` hold no hardcoded hex literals (the palette belongs to
+`base.css`'s `:root` tokens).
 
 ### JS tests: per-file child processes over a vm-loaded module set
 

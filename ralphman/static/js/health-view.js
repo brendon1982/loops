@@ -180,8 +180,9 @@ function createHealthViewModule(deps) {
     // A stale row, or one whose effective status is wedged, carries an
     // extra accent class so the CSS can mark it with a warning-colored
     // edge — even when its last reported status was healthy.
-    const accent = (stale || status === "wedged") ? " health-row-stale" : "";
-    const row = h("li", { class: "health-row" + accent }, heading);
+    const accent = (stale || status === "wedged")
+      ? " health-row-stale severity-left-warning" : "";
+    const row = h("li", { class: "health-row card-row cursor-default" + accent }, heading);
     if (subheading) row.appendChild(subheading);
     row.appendChild(buildDataList(info.data));
     return row;

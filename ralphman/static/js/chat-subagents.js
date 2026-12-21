@@ -3,9 +3,9 @@
 // The chat view's subagents dialog: the header button (visible only
 // when the open chat has at least one subagent run) and a
 // run-per-entry selection rail sharing the goal dialog's iteration
-// rail chrome (board-iter-entry) with a two-line entry layout
-// (chat-subagents.css). Under the rail, a Log / Result /
-// Prompt view switch (.board-tab trio): the Log view shows the run's
+// rail chrome (components.css .rail-pill) with a two-line entry
+// layout (chat-subagents.css). Under the rail, a Log / Result /
+// Prompt view switch (the shared .tab trio): the Log view shows the run's
 // error line plus its full persisted transcript (projected
 // server-side into the canonical event-view row shape,
 // chats/subagent_projection.py, and rendered through the shared log
@@ -224,7 +224,7 @@ function createChatSubagentsModule(deps) {
   // -- the run rail ----------------------------------------------------------
 
   // One entry per run (the partial's #subagents-tabs), styled after
-  // the goal dialog's iteration rail (.board-iter-entry) but laid out
+  // the goal dialog's iteration rail (components.css .rail-pill) but laid out
   // like the chat list's two-line items (chat.css .chat-item-stack):
   // line 1 is the run's label (or its 1-based ordinal), line 2 the
   // dimmer status right-aligned (chat-subagents.css). Dynamic — the
@@ -234,7 +234,7 @@ function createChatSubagentsModule(deps) {
     mod.runs.forEach((run, index) => {
       const button = h("button", {
         type: "button",
-        class: "board-iter-entry subagent-rail-entry"
+        class: "rail-pill subagent-rail-entry"
           + (run.id === mod.selectedRunId ? " selected" : ""),
         on: { click: () => selectRun(run.id, mod.openGen) },
       },

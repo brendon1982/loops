@@ -58,8 +58,8 @@ it("add opens in Quick add: switch visible, quick active, full controls hidden",
   // The switch is a tab row (board-dialog convention): the active
   // tab carries the .active class, the other does not.
   expect(switchEl.hasClass("workspace-add-mode")).toBeTruthy();
-  expect(quick.hasClass("workspace-add-tab")).toBeTruthy();
-  expect(full.hasClass("workspace-add-tab")).toBeTruthy();
+  expect(quick.hasClass("tab")).toBeTruthy();
+  expect(full.hasClass("tab")).toBeTruthy();
   expect(quick.hasClass("active")).toBeTruthy();
   expect(full.hasClass("active")).toBeFalsy();
   expect(mod.isQuickAdd()).toBe(true);

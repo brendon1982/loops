@@ -1,0 +1,178 @@
+/* components.css — shared pattern classes consumed by the view
+   stylesheets (and by both page assemblies). Loaded right after
+   base.css so it can consume the :root palette tokens; views are
+   migrated onto these classes surface by surface.
+   Each class centralizes one invariant, stated in its comment.
+   Rule of thumb (house style): selectors no deeper than two levels,
+   no !important, no styling of elements owned by other components. */
+
+/* -- form controls ------------------------------------------------------------ */
+
+/* .input-field — the shared form-control block: every text/number/
+   textarea field in the app reads alike. This class owns the resting
+   box (background, border, radius, padding) and the focus treatment
+   (accent border, no default outline). The caller owns sizing
+   (width/max-width), type metrics (font), and any layout extras
+   (resize, min-width). */
+.input-field {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+.input-field:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* -- inset surfaces ------------------------------------------------------------- */
+
+/* .inset-card — the scrollable inset surface: a bordered card on the
+   darker page background (--bg), used for events threads, transcript
+   panes, log output, dialog sections. This class owns the box chrome
+   (background, border, radius, padding) only; the caller owns the
+   flex/overflow sizing and gap rhythm, which vary by surface. */
+.inset-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+/* -- iteration rail -------------------------------------------------------------- */
+
+/* .rail — the slim horizontal, wrapping row of pills that selects one
+   iteration (runs view, board goal dialog, subagents dialog). This
+   class owns the row layout; the pill owns its own chrome. */
+.rail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* .rail-pill — one selectable iteration entry. This class owns the
+   resting chrome, the hover affordance, and the selected treatment
+   (lighter background + accent border) — the invariant shared by
+   every rail in the app. */
+.rail-pill {
+  background: none;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rail-pill:hover { background: var(--hover-bg); }
+
+.rail-pill.selected {
+  background: var(--selected-bg);
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* -- anchored popover ----------------------------------------------------------- */
+
+/* .popover — the floating panel chrome anchored to a trigger button
+   (the ask-agent menu, the inline edit form): panel background,
+   border, radius, and the soft pop shadow. The invariant this class
+   centralizes: popovers read as one layer above the panel they float
+   over. The caller owns positioning offsets, width, z-index, and the
+   scroll-cap strategy (max-height + overflow) for its content. */
+.popover {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow-pop);
+}
+
+/* -- tab row --------------------------------------------------------------------- */
+
+/* .tab-row / .tab — the underlined content tabs (board dialogs).
+   The invariant: the active tab connects to the content below it by
+   carrying the content surface's background (--bg) while keeping its
+   border; inactive tabs stay transparent and muted. This class owns
+   the row's non-shrinking flex layout; the caller owns margins. */
+.tab-row {
+  display: flex;
+  gap: 4px;
+  /* A chrome row must never be compressed below its natural height. */
+  flex: none;
+}
+
+.tab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  padding: 0.3rem 0.8rem;
+  font-size: 0.8rem;
+}
+
+.tab.active {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* -- card rows ---------------------------------------------------------------------- */
+
+/* .card-row — a selectable list row that reads as a card (vertical
+   stack, default or pointer cursor) instead of the shared
+   `.item-list li` horizontal flex row. This selector exists ONCE to
+   out-specify `.item-list li` (0,1,1) for the display flip: a bare
+   `.card-row` (0,1,0) loses the cascade and the row collapses back
+   into a flex line. Each row type adds its own card chrome
+   (background, border, padding) beside its type class. */
+.item-list li.card-row {
+  display: block;
+  cursor: pointer;
+}
+
+/* A card row that is not a click target (its buttons are): the
+   builder or type class opts the row back to the default cursor. */
+.item-list li.card-row.cursor-default { cursor: default; }
+
+/* -- keyboard focus outline ---------------------------------------------------------- */
+
+/* .focus-outline — the focus affordance for borderless controls (a
+   dismiss button, a summary toggle): with no border to accent, the
+   standard focus idiom (.input-field:focus) has nothing to recolour,
+   so these carry a small accent outline instead. Kept in one place
+   so the variant is deliberate, not scattered. */
+.focus-outline:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* -- status message line ------------------------------------------------------------ */
+
+/* .status-line — the muted single-line message under a control: the
+   invariant is one quiet line (muted, small, always reserving its
+   height so controls never jump) that colour-modifiers promote.
+   The caller owns margins specific to its surface. */
+.status-line {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  min-height: 1em;
+}
+
+.status-line.error { color: var(--danger); }
+.status-line.warning { color: var(--warn); }
+
+/* -- severity left edge ------------------------------------------------------------ */
+
+/* The 3px coloured left-border idiom marking a row as needing
+   attention (warning/error/ok log events, dead-letter rows, stale
+   health rows). The invariant: attention severity is signalled by
+   one shared left-edge width, with per-surface colour modifiers —
+   a row carries the modifier for its own severity (.severity-left
+   alone paints no colour). */
+.severity-left-warning { border-left: 3px solid var(--warn); }
+.severity-left-error { border-left: 3px solid var(--danger); }
+.severity-left-ok { border-left: 3px solid var(--ok); }

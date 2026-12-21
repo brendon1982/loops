@@ -20,9 +20,9 @@
   gap: 0.5rem;
 }
 
-.item-list li:hover { background: #262b34; }
+.item-list li:hover { background: var(--hover-bg); }
 .item-list li.selected {
-  background: #2b3342;
+  background: var(--selected-bg);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
@@ -90,12 +90,14 @@
 /* Events screen rows: card-styled items matching the logs view's
    .event-list cards (border, radius, hover background), with a
    click-toggled <pre> payload detail capped at a scrollable height.
-   The consumer cursors line sits under the queue panel header. */
+   The consumer cursors line sits under the queue panel header.
+   Dead-letter rows carry the shared .severity-left-error modifier
+   (components.css) — painted by events-view.js.
 
-/* Client-side filter bar (one per panel, logs-view pattern): the
+   Client-side filter bar (one per panel, logs-view pattern): the
    search input and the "N of M" count share a wrapping row. The
-   runs.css .event-filter styles are scoped to .events-header, which
-   this view does not have, so the input is re-styled here. */
+   input is the shared .input-field class (components.css); only the
+   bar layout stays here. */
 .events-filter-bar {
   display: flex;
   align-items: center;
@@ -107,16 +109,6 @@
 .events-filter-bar .event-filter {
   flex: 1 1 8rem;
   min-width: 6rem;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
-}
-
-.events-filter-bar .event-filter:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .events-cursors {
@@ -126,23 +118,19 @@
   overflow-wrap: anywhere;
 }
 
-/* The layout must out-specify the shared `.item-list li` flex rule
-   (class + type beats a bare class); otherwise the rows lay out as
-   flex rows and the payload detail renders BESIDE the summary line
-   instead of stacked below it. */
+/* The card chrome on top of the shared .card-row flip
+   (components.css — the row's display/cursor override lives there,
+   once). The card's resting background is the standard hover shade,
+   so the hover steps up to the brighter token (--hover-bg-bright)
+   to stay visible. */
 .item-list li.events-row {
-  display: block;
-  cursor: pointer;
   background: var(--hover-bg);
   border: 1px solid var(--border);
   border-radius: 8px;
   margin-bottom: 0.5rem;
 }
 
-/* The shared .item-list li:hover (#262b34) matches the card background,
-   so a higher-specificity hover would leave the cards with no hover
-   response; a slightly brighter scoped rule keeps one. */
-.item-list li.events-row:hover { background: #2f3641; }
+.item-list li.events-row:hover { background: var(--hover-bg-bright); }
 
 .events-row-summary {
   display: flex;
@@ -161,15 +149,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Dead-letter rows are failures: a coloured left border makes them
-   scannable, mirroring the shared log-event family's error treatment
-   (runs.css's .log-event-error). */
-#events-dead-letter-list .events-row {
-  border-left: 3px solid var(--danger);
-}
-
 /* The payload sits in its own inset pane (background + radius, like
-   .log-output) so it reads as part of the card rather than bare text
+   .inset-card) so it reads as part of the card rather than bare text
    floating inside it. */
 .events-row-detail {
   margin: 0.5rem 0 0;
@@ -188,9 +169,9 @@
    (subsystem name on the left, status badge and last-publish time on
    the right), a muted subheading (absolute clock time, staleness
    threshold, stale flag), and the subsystem's arbitrary data payload
-   as a stacked column of key/value pairs. The row overrides the
-   shared .item-list li flex row with a vertical stack so each region
-   uses the full card width instead of collapsing into one narrow
+   as a stacked column of key/value pairs. The row carries the
+   shared .card-row class (components.css) for the display flip out of
+   the .item-list flex row so each region uses the full card width instead of collapsing into one narrow
    column. The relative publish time is prominent (it is the primary
    freshness signal) and sits with the badge on the heading row. */
 /* The cards sit inside a darker container well (the board-column /
@@ -228,25 +209,15 @@
   max-width: 24rem;
 }
 
-/* The selector must out-specify .item-list li (0,1,1) or that rule's
-   display: flex wins the cascade and the row collapses back into a
-   horizontal flex layout. */
+/* Card chrome on top of the shared .card-row flip
+   (components.css — display + default cursor live there, once). */
 .item-list li.health-row {
-  display: block;
-  cursor: default;
   /* Card chrome: the row reads as a rounded panel, matching the
      board cards, instead of a bare list line. */
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.6rem 0.75rem;
-}
-
-/* Stale/wedged accent: a warning-colored left edge marks the row as
-   needing attention, the same border-left idiom the events and runs
-   screens use for warning/error rows. */
-.item-list li.health-row.health-row-stale {
-  border-left: 3px solid var(--warn);
 }
 
 /* The heading row: name pinned left, badge + relative time right.

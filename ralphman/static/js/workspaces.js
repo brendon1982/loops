@@ -131,7 +131,7 @@ function createWorkspacesModule(deps) {
   // the buttons); built once per entry id, later renders call update()
   // to mutate the node in place.
   function buildRow(entry) {
-    const node = h("li", { class: "workspace-row", dataset: { id: entry.id } });
+    const node = h("li", { class: "workspace-row card-row", dataset: { id: entry.id } });
     updateRow(node, entry);
     return node;
   }
@@ -152,7 +152,7 @@ function createWorkspacesModule(deps) {
     // The pointer-cursor affordance for the whole-card navigation
     // target (set here, not at build time: status is not known yet when
     // the row is first built, and updateRow reruns on every refresh).
-    node.className = "workspace-row" + (running ? " workspace-row-clickable" : "");
+    node.className = "workspace-row card-row" + (running ? " workspace-row-clickable" : "");
     // The status badge: running shows the pid; stopped/unknown do not.
     const statusText = running && status.pid
       ? "running (pid " + status.pid + ")"

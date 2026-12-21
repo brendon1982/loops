@@ -38,26 +38,28 @@ describe("Health screen: layout contract and no-polling", () => {
 
   // -- layout contract (css/lists.css) ---------------------------------------
 
-  it("the health row overrides the shared flex row with a vertical stack", () => {
+  it("the health row overrides the shared flex row with a vertical stack", async () => {
     // The shared .item-list li rule lays rows out as a horizontal flex
-    // row; without the override the summary and the data payload sit
-    // side by side and the payload collapses into a narrow column.
-    // The card chrome (background, border, radius) lives in the same
-    // out-specifying rule.
-    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    // The override must out-specify .item-list li (0,1,1): a bare
-    // .health-row (0,1,0) loses the cascade and the flex layout wins.
-    // Anchor on the start of the line: the container-scoped sizing
-    // rule (.health-container .item-list li.health-row) shares the
-    // selector tail and must not be matched instead.
-    const body = /^\.item-list li\.health-row\s*\{([^}]*)\}/m.exec(css);
+    // row; the display flip to a vertical stack lives ONCE in the
+    // shared .card-row helper (components.css) — the row builder adds
+    // the class to every card row instead of each type repeating the
+    // out-specifying override.
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "components.css"), "utf-8");
+    const body = /^\.item-list li\.card-row\s*\{([^}]*)\}/m.exec(css);
     expect(body).toBeTruthy();
     expect(body[1]).toContain("display: block");
+    // The builder puts the shared class on the rendered row.
+    setup();
+    await mod.refresh();
+    expect(rows()[0].hasClass("card-row")).toBeTruthy();
+    // A health card is not a click target: its buttons are, so the
+    // row opts back to the default cursor.
+    expect(rows()[0].hasClass("cursor-default")).toBeTruthy();
   });
   it("the card chrome rule out-specifies the shared flex row", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    // The chrome (background, border, radius) lives in the same
-    // out-specifying rule as the display override.
+    // The chrome (background, border, radius) lives in the row type's
+    // own rule; the display flip comes from the shared .card-row.
     const body = /^\.item-list li\.health-row\s*\{([^}]*)\}/m.exec(css);
     expect(body).toBeTruthy();
     expect(body[1]).toContain("border-radius");
@@ -94,8 +96,11 @@ describe("Health screen: layout contract and no-polling", () => {
     expect(rows()[0].hasClass("health-row-stale")).toBeTruthy();
   });
   it("the stale accent is a warning-colored left edge", () => {
-    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    const body = /\.item-list li\.health-row\.health-row-stale\s*\{([^}]*)\}/.exec(css);
+    // The left-edge accent is the shared .severity-left-warning
+    // helper (components.css), painted by the row builder via its
+    // class list — the per-type override is gone.
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "components.css"), "utf-8");
+    const body = /^\.severity-left-warning\s*\{([^}]*)\}/m.exec(css);
     expect(body).toBeTruthy();
     expect(body[1]).toContain("border-left: 3px solid var(--warn)");
   });
