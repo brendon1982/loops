@@ -1,19 +1,26 @@
 """Provider-aware dispatch onto the shared chat clients.
 
 The ``provider`` setting selects the API dialect every surface talks
-to: ``"openai-compatible"`` routes to :mod:`shared.api_client` (the
-endpoint's ``/chat/completions``), ``"anthropic"`` routes to
-:mod:`shared.anthropic_client` (the Messages API). Both clients
-implement the same :func:`chat` contract and return the same
-normalised message shape, so call sites are provider-blind: they pass
-the provider value through and never learn which dialect answered.
+to:
+
+- ``"openai-compatible"`` routes to :mod:`shared.api_client`
+  (the endpoint's ``/chat/completions``);
+- ``"anthropic"`` routes to :mod:`shared.anthropic_client`
+  (the Messages API);
+- ``"openai-responses"`` routes to :mod:`shared.responses_client`
+  (the Responses API, ``POST /v1/responses``).
+
+All three clients implement the same :func:`chat` contract and return
+the same normalised message shape, so call sites are provider-blind:
+they pass the provider value through and never learn which dialect
+answered.
 
 The resolver is deliberately thin — no HTTP, no translation, no
 retry logic of its own; it only picks the client and fills in the API
 key for the anthropic path (``ANTHROPIC_API_KEY`` first, via
 :func:`shared.anthropic_client.api_key_from_env`). The clients are
-referenced through their module objects so tests that patch
-``shared.api_client.chat`` (or the anthropic twin) keep working.
+referenced through their module objects so tests that patch the
+clients' ``chat`` keep working.
 
 Unknown or missing provider values fall back to the openai-compatible
 client: the historical default must keep working even if a settings
@@ -37,6 +44,7 @@ from shared import (
     api_client,
     inference_trace,
     message_wellformedness,
+    responses_client,
 )
 
 #: Logger for well-formedness warnings: the chokepoint tripwire.
@@ -50,6 +58,9 @@ ANTHROPIC = "anthropic"
 #: The provider value (and fallback) for OpenAI-compatible endpoints.
 OPENAI_COMPATIBLE = "openai-compatible"
 
+#: The provider value for the OpenAI Responses API dialect.
+OPENAI_RESPONSES = "openai-responses"
+
 
 def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          tools: list[dict] | None = None, provider: str | None = None,
@@ -59,12 +70,19 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     ``provider == "anthropic"`` routes to
     :func:`shared.anthropic_client.chat` (the API key is resolved
     ``ANTHROPIC_API_KEY``-first when the caller's key is empty);
-    anything else routes to :func:`shared.api_client.chat` with the
-    caller's key unchanged. ``tools`` defaults to ``None``: the
-    openai-compatible client receives ``[]`` (its ``tools`` parameter
-    is required), the anthropic client treats ``None`` as "no tools".
-    All remaining keyword arguments (``max_tokens``, ``temperature``,
-    ``tool_choice``) pass through to the selected client unchanged.
+    ``provider == "openai-responses"`` routes to
+    :func:`shared.responses_client.chat` (the caller's key is sent
+    unchanged — the Responses engines in the wild may or may not
+    require one); anything else routes to :func:`shared.api_client.chat`
+    with the caller's key unchanged. ``tools`` defaults to ``None``:
+    the openai-compatible client receives ``[]`` (its ``tools``
+    parameter is required), the other two clients treat ``None`` as
+    "no tools". All remaining keyword arguments (``max_tokens``, ``temperature``,
+    ``tool_choice``, ``reasoning_effort``) pass through to the selected
+    client unchanged. ``reasoning_effort`` is an effort level from
+    :data:`shared.reasoning.REASONING_EFFORTS` (or ``None`` — unset,
+    no reasoning field on the wire); each client translates it via
+    the shared mapping module.
 
     The result always carries ``finish_reason`` (see the module
     docstring for the naming decision), and — when
@@ -91,6 +109,11 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         result = anthropic_client.chat(
             base_url, api_key or anthropic_client.api_key_from_env(),
             model, messages, tools=tools, **kwargs)
+    elif (provider or "").strip() == OPENAI_RESPONSES:
+        if trace:
+            _log_skeleton(messages, tools, model, provider, OPENAI_RESPONSES)
+        result = responses_client.chat(
+            base_url, api_key, model, messages, tools=tools, **kwargs)
     else:
         if trace:
             _log_skeleton(messages, tools, model, provider,

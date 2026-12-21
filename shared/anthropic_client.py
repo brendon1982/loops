@@ -52,6 +52,7 @@ import time
 import urllib.error
 import urllib.request
 
+from shared import reasoning
 from shared.clock import Clock, RealClock
 
 #: Current stable Anthropic API version header value.
@@ -366,8 +367,9 @@ def _normalize_response(response: dict) -> dict:
 def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          tools: list[dict] | None = None,
          max_tokens: int = DEFAULT_MAX_TOKENS,
-         temperature: float = 0,
+         temperature: float | None = None,
          tool_choice: str = "auto",
+         reasoning_effort: str | None = None,
          clock: Clock | None = None) -> dict:
     """One non-streaming Messages API turn, OpenAI-shaped in and out.
 
@@ -379,6 +381,11 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     "usage": {...}, "finish_reason": ... or None}`` — the same shape as
     ``shared.api_client.chat`` (``finish_reason`` carries the same
     value as the dialect-native ``stop_reason``).
+    ``reasoning_effort`` is an effort level from
+    :data:`shared.reasoning.REASONING_EFFORTS`; when set, the request
+    carries the ``thinking`` block (budget must stay below
+    ``max_tokens``) and the temperature field is omitted; ``None``
+    (unset) leaves both off today's wire shape.
     ``clock`` drives the retry backoff sleep (``None`` — the production
     default — keeps ``RealClock``).
     """
@@ -399,8 +406,21 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         payload["tools"] = translated_tools
         if tool_choice:
             payload["tool_choice"] = {"type": tool_choice}
-    if temperature:
-        payload["temperature"] = temperature
+    # Reasoning is sent only when an effort level is set; ``None``
+    # (unset) leaves no thinking field on the wire. The mapping module
+    # owns the budget placeholder, the budget<max_tokens constraint
+    # (a violation raises ValueError), and the temperature resolution
+    # (the temperature field is omitted when reasoning is enabled —
+    # Anthropic's extended thinking requires temperature 1).
+    resolved_temperature = reasoning.resolve_temperature(
+        temperature, reasoning_effort)
+    # Temperature is sent only when supplied; a supplied 0 reaches the
+    # wire verbatim (omission, not falsiness, is the rule).
+    if resolved_temperature is not None:
+        payload["temperature"] = resolved_temperature
+    if reasoning_effort is not None:
+        payload.update(reasoning.anthropic_reasoning_fields(
+            reasoning_effort, max_tokens))
 
     response = _request(base_url, "/messages", api_key, payload,
                         clock=clock)

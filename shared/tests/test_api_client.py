@@ -228,8 +228,36 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(captured["body"]["messages"], messages)
         self.assertEqual(captured["body"]["model"], "model-x")
         self.assertEqual(captured["body"]["tool_choice"], "auto")
-        self.assertEqual(captured["body"]["temperature"], 0)
+        # Temperature is unset by default: no key on the wire (the
+        # model's own default sampling applies).
+        self.assertNotIn("temperature", captured["body"])
         self.assertEqual(captured["body"]["max_tokens"], 16384)
+
+    def test_temperature_omitted_by_default_and_sent_verbatim_when_given(
+            self):
+        messages = [{"role": "user", "content": "hello"}]
+        captured = {}
+
+        def fake_urlopen(request, timeout=None):
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            return _ok_response({"choices": [
+                {"message": {"role": "assistant", "content": "hi"}}]})
+
+        with mock.patch.object(api_client.urllib.request, "urlopen",
+                               side_effect=fake_urlopen):
+            # Unset: the field is absent from the payload.
+            api_client.chat("http://fake/v1", "key", "model-x",
+                            messages, [])
+            self.assertNotIn("temperature", captured["body"])
+            # A supplied 0 reaches the wire verbatim — the guard is an
+            # omission rule, not a falsiness check.
+            api_client.chat("http://fake/v1", "key", "model-x",
+                            messages, [], temperature=0)
+            self.assertEqual(captured["body"]["temperature"], 0)
+            # A nonzero value passes through unchanged.
+            api_client.chat("http://fake/v1", "key", "model-x",
+                            messages, [], temperature=0.7)
+            self.assertEqual(captured["body"]["temperature"], 0.7)
 
     def test_tool_message_attachments_are_stripped(self):
         # A tool-role message carrying ``attachments`` (the engines'

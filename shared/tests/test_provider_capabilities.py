@@ -32,6 +32,12 @@ class CapabilitiesForTests(unittest.TestCase):
         caps = capabilities_for("openai-compatible")
         self.assertFalse(caps.tool_result_images)
 
+    def test_openai_responses_supports_tool_result_images(self):
+        # Spike-verified: the Responses API carries images in
+        # ``function_call_output`` content arrays.
+        caps = capabilities_for("openai-responses")
+        self.assertTrue(caps.tool_result_images)
+
     def test_unknown_provider_is_conservative(self):
         caps = capabilities_for("some-future-dialect")
         self.assertIs(caps, CONSERVATIVE_CAPABILITIES)

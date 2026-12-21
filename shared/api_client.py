@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 
+from shared import reasoning
 from shared.clock import RealClock
 
 # The workspace root (parent of ``shared/``) holds the ``tools`` package;
@@ -190,39 +191,52 @@ def _resolve_cached_model(base_url: str, api_key: str,
 #: room for whole-file writes in one response.
 DEFAULT_MAX_TOKENS = 16384
 
-#: ``temperature`` and ``tool_choice`` are deliberately NOT settings:
-#: the loop needs deterministic tool use (temperature 0) and lets the
-#: model decide when to call a tool ("auto"). Exposing them would let a
-#: misconfiguration break tool calling entirely, so they stay fixed.
-DEFAULT_TEMPERATURE = 0
+#: Temperature is deliberately not a user setting yet; the clients
+#: support it as a correct parameter. When unset the field is omitted
+#: from the wire payload and the model's own default sampling applies
+#: (no hardcoded zero).
 DEFAULT_TOOL_CHOICE = "auto"
 
 
 def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          tools: list[dict],
          max_tokens: int = DEFAULT_MAX_TOKENS,
-         temperature: float = DEFAULT_TEMPERATURE,
+         temperature: float | None = None,
          tool_choice: str = DEFAULT_TOOL_CHOICE,
+         reasoning_effort: str | None = None,
          clock=None) -> dict:
     if not model:
         # No model configured: resolve the endpoint's first model (once
         # per base_url, cached) so every caller gets the fallback.
         model = _resolve_cached_model(base_url, api_key, clock=clock)
+    payload = {
+        "model": model,
+        # Defensive: tool-result images are never supported on this
+        # path (the engines gate them by capability); strip any
+        # that leaked through rather than send an unsupported shape.
+        "messages": _strip_tool_message_images(messages),
+        "tools": [api_spec(tool) for tool in tools],
+        "tool_choice": tool_choice,
+        "max_tokens": max_tokens,
+    }
+    # Reasoning is sent only when an effort level is set; ``None``
+    # (unset) leaves no reasoning field on the wire. The effort string
+    # is translated by the shared mapping module, never passed through
+    # raw. Temperature resolution (omitted when reasoning is enabled)
+    # lives in that module.
+    if reasoning_effort is not None:
+        payload.update(reasoning.openai_reasoning_fields(reasoning_effort))
+    resolved_temperature = reasoning.resolve_temperature(
+        temperature, reasoning_effort)
+    # Temperature is sent only when supplied; a supplied 0 reaches the
+    # wire verbatim (omission, not falsiness, is the rule).
+    if resolved_temperature is not None:
+        payload["temperature"] = resolved_temperature
     response = api_request(
         base_url,
         "/chat/completions",
         api_key,
-        {
-            "model": model,
-            # Defensive: tool-result images are never supported on this
-            # path (the engines gate them by capability); strip any
-            # that leaked through rather than send an unsupported shape.
-            "messages": _strip_tool_message_images(messages),
-            "tools": [api_spec(tool) for tool in tools],
-            "tool_choice": tool_choice,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-        },
+        payload,
         clock=clock,
     )
     choices = response.get("choices") or []
