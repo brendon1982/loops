@@ -41,7 +41,14 @@ def get_subagent_worker() -> subagent_worker_module.SubagentWorker:
     """
     if paths.subagent_worker is None:
         # The worker publishes its per-pass health heartbeat onto the
-        # health bus (built lazily alongside the aggregator).
+        # health bus (built lazily alongside the aggregator). The
+        # store is constructed here, from ``paths`` as configured
+        # when this getter first runs — every caller (the server's
+        # boot path, ``system_start``) runs well after
+        # ``paths.configure``, and the store is the SAME one the chat
+        # engine's spawn branch writes through (``paths.get_chat_store``
+        # is the configured module's accessor, never an unconfigured
+        # twin import).
         _services.get_health_aggregator()
         paths.subagent_worker = subagent_worker_module.SubagentWorker(
             paths.get_chat_store(), health_bus=paths.health_bus,
@@ -80,8 +87,10 @@ def _subagent_delivery_hook(run_id: str) -> None:
 def _start_subagent_worker() -> None:
     """Start the subagent worker's consumer thread (idempotent).
 
-    Called from ``system_start`` alongside the chat consumer: a
-    queued brief is durable work, so the worker thread runs whenever
-    the system runs.
+    Called from ``system_start`` alongside the chat consumer and from
+    the server's boot path (``server._start_subsystems``): a queued
+    brief is durable work, so the worker thread runs from server boot
+    — independent of "Start work" — so a parked chat's delivery can
+    always fire and the health heartbeat always publishes.
     """
     get_subagent_worker().start()

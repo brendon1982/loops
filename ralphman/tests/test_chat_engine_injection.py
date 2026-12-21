@@ -46,15 +46,18 @@ from chat_engine_helpers import (  # noqa: E402
 )
 
 
-def _feature_watch_call(tmpdir, call_id="watch_evt"):
+def _feature_watch_call(testcase, call_id="watch_evt"):
     """A parked-shape ``feature_watch`` call against a real board store.
 
-    The watch tool resolves the board store under the test workspace,
-    so the feature is created there — never in the live data dir.
+    The engine passes the server board path explicitly to every turn
+    (``tools_fn._server_board_path`` reads ``paths.BOARD_DB_FILE``,
+    sandboxed into the test's tmpdir by the harness), so the watch
+    tool reads THAT database — the feature must be created there,
+    never in the live data dir.
     """
+    import paths
     from tools.board_support import get_board_store
-    board = get_board_store(
-        os.path.join(tmpdir, "ralphman", "data", "board.db"), tmpdir)
+    board = get_board_store(paths.BOARD_DB_FILE, testcase.tmpdir)
     assert not (isinstance(board, str) and board.startswith("error:")), \
         "board store helper failed: %s" % (board,)
     card = board.create_feature("Ship the widget")
@@ -63,7 +66,9 @@ def _feature_watch_call(tmpdir, call_id="watch_evt"):
         "type": "function",
         "function": {
             "name": "feature_watch",
-            "arguments": '{"feature_id": "%s", "until": "done"}'
+            # ``complete`` — a valid feature condition (``done`` is
+            # the goal-watch vocabulary; the tool validates it).
+            "arguments": '{"feature_id": "%s", "until": "complete"}'
             % card["id"],
         },
     }
@@ -344,15 +349,15 @@ class InjectionBoundaryTest(ChatEngineTestCase):
                          "arguments": "{}"},
         }
         # A real feature for the watch call (the tool validates the
-        # target exists before registering). The tool resolves the
-        # board store under the test workspace (DEFAULT_BOARD_PATH),
-        # so the feature must be created there — never in the live
-        # data dir. The store is built through the same helper the
-        # tools use, so the seeding path matches production resolution.
+        # target exists before registering). The engine passes the
+        # server board path (``paths.BOARD_DB_FILE``, sandboxed into
+        # the test's tmpdir) explicitly to every turn, so the feature
+        # must be created in THAT database — never in the live data
+        # dir. The store is built through the same helper the tools
+        # use, so the seeding path matches production resolution.
+        import paths
         from tools.board_support import get_board_store
-        board = get_board_store(
-            os.path.join(self.tmpdir, "ralphman", "data", "board.db"),
-            self.tmpdir)
+        board = get_board_store(paths.BOARD_DB_FILE, self.tmpdir)
         self.assertFalse(
             isinstance(board, str) and board.startswith("error:"),
             "board store helper failed: %s" % (board,))
@@ -391,7 +396,7 @@ class InjectionBoundaryTest(ChatEngineTestCase):
         # alongside turn_completed, carrying the structured fields the
         # client's waiting banner renders: chatId, the watch tool name,
         # the target id, and the condition.
-        watch_call = _feature_watch_call(self.tmpdir)
+        watch_call = _feature_watch_call(self)
         chat_fn, _calls = fake_chat_fn([
             {"content": "watching", "tool_calls": [watch_call]}])
         events = []
@@ -410,13 +415,13 @@ class InjectionBoundaryTest(ChatEngineTestCase):
         self.assertEqual(payload["target"],
                          watch_call["function"]["arguments"]
                          .split('"')[3])
-        self.assertEqual(payload["until"], "done")
+        self.assertEqual(payload["until"], "complete")
 
     def test_watch_parked_failed_emit_does_not_break_the_turn(self):
         # The bus publish can fail (chat_api_turns wires the emit seam
         # straight to the bus with no guard); the park notification is
         # a hint — a raising emit must never break the parked turn.
-        watch_call = _feature_watch_call(self.tmpdir)
+        watch_call = _feature_watch_call(self)
         chat_fn, _calls = fake_chat_fn([
             {"content": "watching", "tool_calls": [watch_call]}])
 

@@ -11,12 +11,21 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+# The chat store is NEVER imported here: the server runs with
+# ``ralphman/`` itself on ``sys.path``, so the package-qualified
+# ``paths`` module and the plain-name one are distinct module objects
+# and the twin's unconfigured defaults point at the wrong data dir
+# (the ``events_log`` twin hazard). The store is injected per call
+# through the ``chat_store`` kwarg instead — the chat engine passes
+# the turn's own store; every other registry passes nothing, and a
+# ``subagent`` call in a context without a store degrades to an error
+# string. The event log import keeps its dual-style fallback: the log
+# store's default DB path resolves through the plain-name module, so
+# both import styles land on the configured data dir.)
 try:
     from ralphman.events_log import get_default_log
-    from ralphman.paths import get_chat_store
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     from events_log import get_default_log
-    from paths import get_chat_store
 
 from tools.board_support import get_board_store, resolve_board_path
 from tools.core.host_dispatch import _host_dispatch
@@ -51,6 +60,20 @@ from tools.write_file import write_file
 logger = logging.getLogger("ralphman.tools.dispatch")
 
 
+def _is_chat_registry(tools) -> bool:
+    """Whether the spec list carries a chat-registry-only name.
+
+    The spawn tool (``SUBAGENT_TOOLS``) requires a chat context (the
+    turn's store, chat id, call id) that no other registry offers, so
+    it must be routable in the chat registry alone. The chat registry's
+    spec set is the only one carrying the ``subagent`` name; the
+    subagent registry (read-only board subset, no spawn) is the
+    deliberate counterexample this check exists for.
+    """
+    names = {spec["function"]["name"] for spec in tools}
+    return bool(names & SUBAGENT_TOOLS)
+
+
 def make_execute_tool(tools: list, *, board_tools: bool = False):
     """Build an ``execute_tool`` dispatch function for one tool set.
 
@@ -63,11 +86,18 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
     routable even before their specs are appended to ``TOOLS`` (the specs
     land with the tools themselves); the loop registry passes ``False``
     so board names are always unknown there. Feature tools
-    follow the same chat-only contract.
+    follow the same chat-only contract. The parent-facing spawn tool
+    (``SUBAGENT_TOOLS``) joins the routable set only when the spec
+    list carries a chat-registry-only name (see
+    :func:`_is_chat_registry`): it needs a chat context no other
+    registry offers, so a ``subagent`` call from any other registry
+    must stay unknown rather than degrade to an error at dispatch
+    time.
     """
     registered = {spec["function"]["name"] for spec in tools}
     routable = registered | (
-        (BOARD_TOOLS | FEATURE_TOOLS | SUBAGENT_TOOLS)
+        (BOARD_TOOLS | FEATURE_TOOLS
+         | (SUBAGENT_TOOLS if _is_chat_registry(tools) else frozenset()))
         if board_tools else frozenset())
 
     def execute_tool(
@@ -115,6 +145,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         loop_compact_fn=None,
         compact_summary_max_chars: int | None = None,
         tool_call_id: str | None = None,
+        chat_store=None,
     ) -> ToolOutcome:
         """Execute one tool call and return a ToolOutcome.
 
@@ -403,16 +434,25 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         # does (the batch executor's park decision keys on the parkable
         # registry) — the returned string is a placeholder; the real
         # tool result is the delivery digest appended against
-        # ``tool_call_id`` when the run settles.
+        # ``tool_call_id`` when the run settles. The chat store comes
+        # in through the ``chat_store`` kwarg (the chat engine injects
+        # the turn's own store); a context without one (the loop or
+        # subagent registries, where the name is not even routable) or
+        # a failed spawn degrades to an ``error: ...`` string, which the
+        # batch executor persists instead of parking on.
         if name == "subagent":
-            try:
-                result = spawn_subagent(
-                    get_chat_store(), get_default_log(), arguments,
-                    chat_id=chat_id, tool_call_id=tool_call_id)
-            except Exception as exc:  # noqa: BLE001 — never escape a tool
-                logger.warning("subagent spawn failed (chat %s)",
-                               chat_id, exc_info=True)
-                result = "error: %s: %s" % (type(exc).__name__, exc)
+            if chat_store is None:
+                result = ("error: subagent spawn unavailable "
+                          "(no chat store in this context)")
+            else:
+                try:
+                    result = spawn_subagent(
+                        chat_store, get_default_log(), arguments,
+                        chat_id=chat_id, tool_call_id=tool_call_id)
+                except Exception as exc:  # noqa: BLE001 — never escape a tool
+                    logger.warning("subagent spawn failed (chat %s)",
+                                   chat_id, exc_info=True)
+                    result = "error: %s: %s" % (type(exc).__name__, exc)
             return ToolOutcome(
                 result=result,
                 exit_code=None,

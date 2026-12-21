@@ -158,6 +158,27 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
             with self.subTest(tool=name):
                 self.assertNotIn(name, visible)
 
+    def test_spawn_tool_is_not_routable_here(self):
+        """The spawn tool requires a chat context no other registry
+        offers: a ``subagent`` call through the subagent registry's
+        dispatch must stay unknown, never reach the spawn branch.
+
+        The registry passes ``board_tools=True`` for the read-only
+        board names, but the spawn name joins the routable set only
+        for a registry carrying a chat-marker name (the chat
+        registry); this pins the exclusion at the dispatch gate,
+        where a visible-list check cannot see it."""
+        outcome = self._dispatch(execute_tool, "subagent",
+                                 {"brief": "spawn me"})
+        self.assertIn("error: unknown tool", outcome.result)
+        # The chat registry is the deliberate counterexample: there
+        # the name IS routable (the batch executor's park decision
+        # keys on it).
+        from tools.chat_registry import execute_tool as chat_execute
+        outcome = self._dispatch(chat_execute, "subagent",
+                                 {"brief": "spawn me"})
+        self.assertNotIn("error: unknown tool", outcome.result)
+
     def test_metadata_labels_name_the_target(self):
         self.assertEqual(
             tool_metadata("subagent_report",

@@ -72,6 +72,19 @@ class _Noop:
         return lambda *args, **kwargs: None
 
 
+class _RecordingService(_Noop):
+    """A no-op component that records its ``start()`` call."""
+
+    def __init__(self, started):
+        self._started = started
+
+    def start(self):
+        self._started.append(self)
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
 class ConfigureTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
@@ -330,7 +343,11 @@ class MainArgsTest(unittest.TestCase):
         sandbox_app = os.path.join(self.tmpdir, "app")
         os.makedirs(sandbox_app, exist_ok=True)
         noop = _Noop()
+        worker_started = []
         with unittest.mock.patch.object(paths, "APP_DIR", sandbox_app), \
+                unittest.mock.patch.object(
+                    scheduler_service, "get_subagent_worker",
+                    lambda: _RecordingService(worker_started)), \
                 unittest.mock.patch.object(
                     scheduler_service, "get_scheduler", lambda: noop), \
                 unittest.mock.patch.object(
@@ -360,6 +377,11 @@ class MainArgsTest(unittest.TestCase):
         self.assertEqual(paths.ROOT_DIR, os.path.dirname(sandbox_app))
         self.assertIsNone(paths.INSTANCE)
         self.assertEqual(paths.DATA_DIR, os.path.join(sandbox_app, "data"))
+        # The subagent worker starts at BOOT, independent of "Start
+        # work": a queued brief is durable work whose parked-batch
+        # delivery must fire (and whose health heartbeat must publish)
+        # even when the system was never started.
+        self.assertEqual(len(worker_started), 1)
         # The real data directory must never be touched.
         self.assertTrue(paths.DATA_DIR.startswith(self.tmpdir))
 

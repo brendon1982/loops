@@ -41,7 +41,7 @@ from unittest import mock  # noqa: E402
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 from tools.test_db import inspect_connect  # noqa: F401,E402
-from tools.subagent_registry import execute_tool  # noqa: E402
+from tools.chat_registry import execute_tool  # noqa: E402
 from tools.subagent.spawn import spawn_subagent  # noqa: E402
 from tools.tools_helpers import detect_test_shell  # noqa: E402
 
@@ -143,15 +143,17 @@ class SpawnDispatchTests(ChatTemplateMixin, unittest.TestCase):
         super().tearDown()
 
     def execute(self, arguments, **kwargs):
-        with mock.patch("tools.core.dispatch.get_chat_store",
-                        return_value=self.store), \
-                mock.patch("tools.core.dispatch.get_default_log",
-                           return_value=self.log):
+        # The store arrives through the ``chat_store`` kwarg (the chat
+        # engine injects the turn's own store); the log is patched
+        # because the dispatch module's queue publication resolves it.
+        with mock.patch("tools.core.dispatch.get_default_log",
+                        return_value=self.log):
             return execute_tool(
                 "subagent", arguments,
                 workspace=self.workspace, shell=self.shell,
                 shell_kind=self.kind, timeout=30, max_output=8000,
-                chat_id=self.chat_id, tool_call_id="call-7", **kwargs)
+                chat_id=self.chat_id, tool_call_id="call-7",
+                chat_store=self.store, **kwargs)
 
     def test_dispatch_wires_chat_and_call_ids(self):
         outcome = self.execute({"brief": "Do the thing."})
@@ -163,6 +165,40 @@ class SpawnDispatchTests(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual(payloads,
                          [{"type": "subagent.job",
                            "runId": runs[0]["id"]}])
+
+    def test_dispatch_wires_the_injected_store(self):
+        """The spawn branch uses the injected ``chat_store`` kwarg.
+
+        The dispatcher must never reach for a module-global store:
+        the server's ``ralphman.paths`` twin is a distinct module
+        object whose unconfigured defaults point at the wrong data
+        dir, so a store resolved inside the dispatch module would
+        miss the chat the turn is running in. A call without the
+        kwarg degrades to an error string instead.
+        """
+        with mock.patch("tools.core.dispatch.get_default_log",
+                        return_value=self.log):
+            outcome = execute_tool(
+                "subagent", {"brief": "Do the thing."},
+                workspace=self.workspace, shell=self.shell,
+                shell_kind=self.kind, timeout=30, max_output=8000,
+                chat_id=self.chat_id, tool_call_id="call-7",
+                chat_store=self.store)
+        self.assertTrue(outcome.result.startswith("subagent run started"))
+        self.assertEqual(len(self.store.list_subagent_runs(self.chat_id)), 1)
+        # No store in context: the call degrades, never raises, and
+        # never creates anything. (The dispatch module's event-log
+        # import must never be touched here: the branch must fail on
+        # the missing store BEFORE resolving the log — patching it
+        # keeps the test independent of the ambient data dir.)
+        with mock.patch("tools.core.dispatch.get_default_log",
+                        return_value=self.log):
+            outcome = execute_tool(
+                "subagent", {"brief": "Do the thing."},
+                workspace=self.workspace, shell=self.shell,
+                shell_kind=self.kind, timeout=30, max_output=8000,
+                chat_id=self.chat_id, tool_call_id="call-8")
+        self.assertIn("no chat store", outcome.result)
 
     def test_store_failure_degrades_to_error_string(self):
         with mock.patch.object(self.store, "create_subagent_run",

@@ -10,8 +10,10 @@ from __future__ import annotations
 from tools.browser_tools import BROWSER_TOOLS, browser_label
 from tools.core.board_dispatch import _board_label
 from tools.core.board_dispatch import _feature_label
+from tools.core.dispatch import _is_chat_registry
 from tools.core.registry_names import BOARD_TOOLS
 from tools.core.registry_names import FEATURE_TOOLS
+from tools.core.registry_names import SUBAGENT_TOOLS
 
 
 def make_tool_metadata(tools: list, *, board_tools: bool = False):
@@ -22,11 +24,17 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
     "not visible in this registry" contract of ``make_execute_tool``.
 
     ``board_tools`` (chat registry only) makes the board tool names
-    labelable even before their specs are appended to ``TOOLS``.
+    labelable even before their specs are appended to ``TOOLS``. The
+    routing matches :func:`~tools.core.dispatch.make_execute_tool`:
+    the spawn tool is labelable only where it is routable (a registry
+    carrying a chat-marker name), so a read-only registry's labels
+    never name the spawn tool.
     """
     registered = {spec["function"]["name"] for spec in tools}
     if board_tools:
-        registered = registered | BOARD_TOOLS | FEATURE_TOOLS
+        registered = (registered | BOARD_TOOLS | FEATURE_TOOLS
+                      | (SUBAGENT_TOOLS if _is_chat_registry(tools)
+                         else frozenset()))
 
     def tool_metadata(name: str, arguments: dict, *,
                       board_path: str | None = None) -> dict:

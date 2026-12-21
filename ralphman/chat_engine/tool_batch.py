@@ -95,6 +95,12 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
     history)`` returns a fresh API view over the given history.
     """
     def run_batch(tool_calls):
+        """Execute one tool-call batch, mutating ``messages`` in place.
+
+        Every branch below produces a result string for the call it
+        is handling; the persistence decision at the bottom of the
+        loop keys on ``parks`` (set in the park branch only).
+        """
         blocked_commands: list = []
         blocked_targets: list = []
         stop_requested = False
@@ -106,7 +112,7 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
         # state is the dangling call in the persisted history. The
         # delivery appends the real tool result against the original
         # call_id when the call fires, then starts the resume turn.
-        parked = False  # set when ANY parkable call is in the batch
+        parked = False  # set when ANY parkable call actually parks
         # Cancel persistence: the call ids of this batch already
         # answered by a persisted result. The cancel checks below (the
         # between-calls check and the in-flight tool's cancel_check)
@@ -148,11 +154,16 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             # The image payloads for this call's outcome (reset per
             # call: the append/persist below consumes them).
             images = None
-            if is_parkable_tool(name):
-                # Parkable call: the turn parks after this batch
-                # (the park decision keys on the registry, not on
-                # the watch family specifically).
-                parked = True
+            # Whether this call parked the turn: a parkable call
+            # parks ONLY when it executed and yielded a real result.
+            # A blocked ladder call or an ``error:`` result does not
+            # park — the turn continues with the result persisted.
+            # Otherwise the call would dangle forever: a parked
+            # call's result is never persisted (it arrives from the
+            # delivery against the call_id), so a spawn that failed
+            # at dispatch time would leave the chat parked on a
+            # delivery that can never come.
+            parks = False
             raw_arguments = call.get("function", {}).get("arguments") or "{}"
             try:
                 arguments = json.loads(raw_arguments)
@@ -241,7 +252,6 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         raise
 
                     result = outcome.result
-                    result = outcome.result
                     # The tool's image payloads (currently only
                     # ``read_image`` produces them) ride alongside
                     # the text result — when this provider's dialect
@@ -295,13 +305,16 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 # rebuilt view; skip the generic append/persist/refresh
                 # below for this call.
                 continue
-            elif is_parkable_tool(name):
+            elif is_parkable_tool(name) and not result.startswith("error:"):
                 # Parked: the parkable call stays dangling in the
                 # persisted history; no tool result is appended
                 # (neither to the API view nor to the store). The real
                 # result arrives from the delivery against this same
-                # call_id when the call fires.
-                pass
+                # call_id when the call fires. An ``error:`` result
+                # does NOT park (no delivery can arrive for it) — it
+                # falls through to the generic persist below and the
+                # turn continues.
+                parks = parked = True
             else:
                 tool_message = {
                     "role": "tool",
@@ -311,10 +324,13 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 if images:
                     tool_message["attachments"] = images
                 messages.append(tool_message)
-            # Every other tool result is appended to the API view and
-            # persisted like any other message (parkable-call results
-            # are not persisted - see the park branch above).
-            if not is_parkable_tool(name):
+            # Every non-parking result is appended to the API view and
+            # persisted like any other message (a parked call's result
+            # is not persisted - see the park branch above). A parkable
+            # call whose execution was blocked by the ladder or that
+            # came back as an ``error:`` result does not park: its
+            # result is persisted here and the turn continues.
+            if not parks:
                 executed_ids.add(call_id)
                 if images:
                     add_message("tool", result, tool_call_id=call_id,

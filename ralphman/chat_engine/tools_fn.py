@@ -154,6 +154,12 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
     kwargs = {
         "chat_id": chat_id,
         "tool_call_id": call_id,
+        # The subagent spawn branch creates the run in THIS turn's
+        # store; it is injected here rather than imported because the
+        # dispatcher must never reach for a module-global store (the
+        # twin-module hazard: an unconfigured twin points at the wrong
+        # data dir).
+        "chat_store": store,
         "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
         "compact_fn": _make_compact_fn(store, chat_id),
         "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),

@@ -112,11 +112,15 @@ def _start_subsystems():
     Recovery first: wip cards are classified against liveness
     evidence (only dead ones fail), and features stranded in retired
     statuses are remapped. Then the consumers (log exporter, watch
-    dispatcher, chat consumer, card-link consumer), the browser
-    heartbeat ticker, the liveness watchdog — with one immediate pass
-    (reviving anything that died in a previous shutdown race) plus
-    the stuck-chat sweep it would otherwise defer — and finally the
-    health aggregator so ``/api/health`` always has a snapshot.
+    dispatcher, chat consumer, card-link consumer, subagent worker),
+    the browser heartbeat ticker, the liveness watchdog — with one
+    immediate pass (reviving anything that died in a previous
+    shutdown race) plus the stuck-chat sweep it would otherwise defer
+    — and finally the health aggregator so ``/api/health`` always has
+    a snapshot. The subagent worker starts at boot like the other
+    consumers: a queued brief is durable work that must drain (and
+    publish its health heartbeat) whether or not "Start work" was
+    ever pressed — a parked chat's delivery can never fire without it.
     """
     scheduler_service.get_scheduler().recover()
     scheduler_service.get_coordinator().recover()
@@ -124,6 +128,7 @@ def _start_subsystems():
     scheduler_service.get_watch_dispatcher().start()
     scheduler_service.get_chat_consumer().start()
     scheduler_service.get_card_link_consumer().start()
+    scheduler_service.get_subagent_worker().start()
     scheduler_service.start_browser_heartbeat()
     scheduler_service.start_watchdog()
     scheduler_service.run_watchdog_pass()
@@ -210,6 +215,15 @@ def main():
             scheduler_service.stop_browser_heartbeat()
         except Exception:
             log.debug("browser heartbeat stop failed", exc_info=True)
+        # The subagent worker's consumer thread dies with the process
+        # like every other daemon consumer; stopping it explicitly
+        # lets an in-flight run observe its stop event and unwind
+        # (the delivery hook never fires — the next boot's recovery
+        # resumes the run, per the worker's recovery contract).
+        try:
+            scheduler_service.get_subagent_worker().stop()
+        except Exception:
+            log.debug("subagent worker stop failed", exc_info=True)
         try:
             from ralphman.browser.runtime import shutdown_browser
             shutdown_browser()

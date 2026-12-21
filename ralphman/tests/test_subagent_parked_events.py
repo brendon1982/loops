@@ -18,9 +18,10 @@ parked-state contract end to end:
 * a mixed batch (subagent + regular tool) still parks on the
   subagent while the regular tool's result persists normally.
 
-The store and log are patched into ``tools.core.dispatch`` so the
-spawn branch writes into the throwaway catalogue board log — never
-the live data dir.
+The spawn branch takes the store from the turn's injected kwargs (the
+chat engine passes this store), and the log is patched into
+``tools.core.dispatch`` so the job row rides the throwaway board log
+— never the live data dir.
 
 Run with:  python -m unittest ralphman.tests.test_subagent_parked_events -v
 """
@@ -108,16 +109,13 @@ class SubagentParkedEventTests(ChatEngineTestCase):
     def setUp(self):
         super().setUp()
         self.log = _make_log(self.tmpdir)
-        # The spawn dispatch branch resolves the store and the log
-        # through these module-level names; both point at the
-        # throwaway catalogue store and board log for the duration.
-        self._store_patch = mock.patch(
-            "tools.core.dispatch.get_chat_store", return_value=self.store)
+        # The spawn branch writes through the store the chat engine
+        # injects (``tools_fn`` passes this turn's own store); only
+        # the log is module-resolved, so it is patched here to point
+        # at the throwaway board log for the duration.
         self._log_patch = mock.patch(
             "tools.core.dispatch.get_default_log", return_value=self.log)
-        self._store_patch.start()
         self._log_patch.start()
-        self.addCleanup(self._store_patch.stop)
         self.addCleanup(self._log_patch.stop)
 
     def _run_turn(self, tool_calls, text="go"):
