@@ -39,6 +39,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 import chat_migrations  # noqa: F401,E402  (registers the schemas)
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 
+import paths  # noqa: E402
 from shared import network_guard  # noqa: E402
 
 
@@ -309,6 +310,59 @@ class SubagentWorkerTest(ChatTemplateMixin, unittest.TestCase):
         self.assertFalse(shutdown.is_set())
         worker._on_stopped()
         self.assertTrue(shutdown.is_set())
+
+    # -- workspace resolution -------------------------------------------------
+
+    def _spy_run(self, worker, run):
+        """Run one job through a spying ``run_subagent`` (the import is
+        function-local in ``_execute_job``, so the patched attribute is
+        the one it calls); returns the kwargs it received."""
+        seen = {}
+        import ralphman.subagent.runner as runner_module
+        original = runner_module.run_subagent
+
+        def spy(store, run_id, **kwargs):
+            seen["run_id"] = run_id
+            seen.update(kwargs)
+
+        runner_module.run_subagent = spy
+        try:
+            worker._execute_job(run)
+        finally:
+            runner_module.run_subagent = original
+        return seen
+
+    def test_execute_job_passes_scoped_root_as_workspace(self):
+        """``_execute_job`` hands ``run_subagent`` the chat's scoped
+        root as the workspace."""
+        run = self.new_run()
+        self.store.set_scoped_root(self.chat_id, self.tmpdir)
+        worker = SubagentWorker(self.store, event_log=self.log,
+                                settings=None)
+        seen = self._spy_run(worker, run)
+        self.assertEqual(seen["workspace"], self.tmpdir)
+        self.assertEqual(seen["run_id"], run["id"])
+
+    def test_execute_job_falls_back_to_server_root_dir(self):
+        """A chat without a scoped root runs against the server default
+        ``paths.ROOT_DIR`` — never ``None`` (the file tools do
+        ``workspace / path``; ``run_command`` spawns with that cwd)."""
+        run = self.new_run()
+        worker = SubagentWorker(self.store, event_log=self.log,
+                                settings=None)
+        seen = self._spy_run(worker, run)
+        self.assertEqual(seen["workspace"], paths.ROOT_DIR)
+
+    def test_recovery_workspace_matches_job_resolution(self):
+        """Recovery resolves the same workspace as a fresh job: scoped
+        root when set, else ``paths.ROOT_DIR``."""
+        run = self.new_run()
+        worker = SubagentWorker(self.store, event_log=self.log,
+                                settings=None)
+        self.store.set_scoped_root(self.chat_id, self.tmpdir)
+        self.assertEqual(worker._recovery_workspace(run), self.tmpdir)
+        self.store.set_scoped_root(self.chat_id, None)
+        self.assertEqual(worker._recovery_workspace(run), paths.ROOT_DIR)
 
     def test_composite_or_semantics(self):
         """The composite reads through both wrapped events; the

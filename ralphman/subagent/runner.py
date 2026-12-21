@@ -107,8 +107,12 @@ def run_subagent(store, run_id: str, *, workspace=None,
     ``store`` is the :class:`chats.ChatStore`; ``run_id`` an existing
     run record (the worker creates it before calling). ``workspace`` is
     the directory the tools operate on and the guidance files are read
-    from. ``chat`` is the model client: ``callable(messages) ->
-    message``; ``None`` builds the production default.
+    from — it MUST be a real directory: the file tools do
+    ``workspace / path`` and ``run_command`` spawns with
+    ``cwd=str(workspace)``, so ``None`` fails the run. The worker
+    resolves the chat's scoped root, falling back to ``paths.ROOT_DIR``.
+    ``chat`` is the model client: ``callable(messages) -> message``;
+    ``None`` builds the production default.
 
     The API view is always rehydrated from the persisted transcript +
     compactions (the transcript is the state). An empty transcript is

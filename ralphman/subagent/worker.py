@@ -220,8 +220,11 @@ class SubagentWorker(ThreadedService):
         """Resolve the run's context and run the brief (the seam).
 
         Workspace resolution: the chat's scoped root when set, else
-        ``None`` (the tools and guidance loader fall back to the
-        server's working directory — the same default the loop uses).
+        the server default ``paths.ROOT_DIR`` — the same default a chat
+        turn falls back to (``chat_api_turns`` passes ``paths.ROOT_DIR``
+        into ``run_chat_turn``). A ``None`` workspace is NOT acceptable:
+        the file tools do ``workspace / path`` (a ``NoneType`` TypeError)
+        and ``run_command`` spawns with ``cwd=str(None)``.
         """
         if self._run_fn is not None:
             self._run_fn(run)
@@ -230,9 +233,29 @@ class SubagentWorker(ThreadedService):
 
         chat = self.store.get_chat(run["chat_id"])
         run_subagent(self.store, run["id"],
-                     workspace=chat.get("scoped_root"),
+                     workspace=self._resolve_workspace(chat),
                      settings=self._settings,
                      cancel_event=self._run_cancel_event(run["id"]))
+
+    def _resolve_workspace(self, chat: dict):
+        """The run's workspace: the chat's scoped root, else ``paths.ROOT_DIR``.
+
+        Read lazily (``configure()`` owns ``ROOT_DIR``; the value is read
+        at execution time so a reconfigured server's default is the one
+        new jobs see). A failed lazy import degrades to ``None`` (logged)
+        rather than failing the job — the import only fails in exotic
+        test contexts the server never runs in.
+        """
+        scoped_root = chat.get("scoped_root")
+        if scoped_root:
+            return scoped_root
+        try:
+            import paths  # noqa: PLC0415 - lazy, configure() owns it
+            return paths.ROOT_DIR
+        except ImportError:
+            logger.debug("subagent worker: paths import failed; running "
+                         "the job without a workspace fallback", exc_info=True)
+            return None
 
     def _run_cancel_event(self, run_id: str) -> threading.Event:
         """The cancel event for one run: per-run event OR-ed with the
@@ -304,7 +327,7 @@ class SubagentWorker(ThreadedService):
         """The run's workspace for recovery (same resolution as a job)."""
         try:
             chat = self.store.get_chat(run["chat_id"])
-            return chat.get("scoped_root")
+            return self._resolve_workspace(chat)
         except Exception:  # noqa: BLE001 — recovery resolves best-effort
             logger.debug("subagent worker: recovery workspace lookup for "
                          "run %s failed", run["id"], exc_info=True)
