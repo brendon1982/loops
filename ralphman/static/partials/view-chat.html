@@ -78,12 +78,14 @@
         </div>
         <!-- Subagents dialog: one entry per run of the open chat on
              an iteration rail (the goal dialog's iteration-rail
-             control). Under it, a Log / Prompt view switch: the Log
-             view shows the run's header block (error + the delivered
-             report) plus its transcript through the shared log-event
-             renderer; the Prompt view shows the run's full brief
-             preformatted, so the prompt never crowds the transcript.
-             Read-only: run controls are not part of this dialog. -->
+             control). Under it, a Log / Result / Prompt view switch:
+             the Log view shows the run's error line (terminal
+             failures) plus its transcript through the shared
+             log-event renderer; the Result view shows the delivered
+             report (or a placeholder while the run has none); the
+             Prompt view shows the run's full brief preformatted, so
+             neither crowds the transcript. Read-only: run controls
+             are not part of this dialog. -->
         <div id="subagents-dialog" class="board-dialog-overlay" hidden>
           <div class="board-dialog" role="dialog" aria-modal="true"
                aria-labelledby="subagents-dialog-title">
@@ -100,16 +102,19 @@
             <div class="board-tabs" id="subagent-view-tabs">
               <button id="subagent-tab-log" class="board-tab active"
                       type="button">Log</button>
+              <button id="subagent-tab-result" class="board-tab"
+                      type="button">Result</button>
               <button id="subagent-tab-prompt" class="board-tab"
                       type="button">Prompt</button>
             </div>
             <div class="board-dialog-section">
-              <div id="subagent-run-header" class="subagent-run-header"
+              <p id="subagent-run-error" class="subagent-run-error"
+                 hidden></p>
+              <div id="subagent-result" class="subagent-result"
                    hidden>
-                <p id="subagent-run-error" class="subagent-run-error"
-                   hidden></p>
-                <div id="subagent-run-report" class="subagent-run-report"
-                     hidden></div>
+                <p id="subagent-result-placeholder"
+                   class="subagent-result-empty" hidden></p>
+                <div id="subagent-result-report" hidden></div>
               </div>
               <div id="subagent-events" class="board-events"></div>
               <pre id="subagent-prompt" class="subagent-prompt"

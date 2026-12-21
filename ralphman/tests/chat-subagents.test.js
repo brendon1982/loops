@@ -4,9 +4,10 @@
 // chat-subagents.js + the chat.js/chat-stream.js wiring): the header
 // button's visibility rule (and the delete button's fixed position in
 // the cluster), the run-rail selection (the goal dialog's iteration-
-// rail control), the Log / Prompt view switch (the brief rides the
-// Prompt view, the transcript + error/report the Log view), and the
-// live `subagent_message` patch path.
+// rail control), the Log / Result / Prompt view switch (the brief
+// rides the Prompt view, the error the Log view, the delivered report
+// or the placeholder the Result view), and the live
+// `subagent_message` patch path.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { CHAT_C1, chatsFixture } = require("./chat-test-helpers.js");
@@ -76,13 +77,14 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
   let dom = acc.dom, chat = acc.chat;
   let fetchMock = acc.fetchMock, streamStub = acc.streamStub;
 
-  async function openChat1() {
+    async function openChat1() {
     dom = acc.dom; chat = acc.chat;
     fetchMock = acc.fetchMock; streamStub = acc.streamStub;
     await chat.refresh();
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
   }
+
 
   // The run-list fetches recorded so far (the button-visibility check
   // and the dialog open both refetch it; the tests assert deltas).
@@ -108,6 +110,34 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
       (c) => c.attributes && c.attributes.id);
     expect(order).toEqual(["chat-context-meter", "btn-subagents-chat",
       "btn-delete-chat"]);
+  });
+
+  it("the dialog's close button carries the x-mark icon and its labels", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    const close = dom.getElementById("btn-subagents-close");
+    // Icon-only buttons in the app paint a trusted-markup svg into
+    // the button (the innerHTML pattern; the partial owns the labels
+    // and leaves the content empty). The close button must show the
+    // x-mark glyph like the board dialog close buttons.
+    const svgs = close.querySelectorAll("svg");
+    expect(svgs).toHaveLength(1);
+    expect(svgs[0].hasClass("icon")).toBe(true);
+    expect(svgs[0].getAttribute("aria-hidden")).toBe("true");
+    // Assert through primitives, never expect() on a FakeElement:
+    // the failure path formats the value and the node's document
+    // back-reference makes the inspection explode (harness-core.js).
+    const use = svgs[0].querySelector("use");
+    expect(use !== null).toBe(true);
+    expect(use.getAttribute("href")).toContain("x-mark");
+    // The partial owns the accessibility labels (icon-only buttons
+    // need both aria-label and title; the svg itself is aria-hidden).
+    expect(close.getAttribute("aria-label")).toBeTruthy();
+    expect(close.getAttribute("title")).toBeTruthy();
+    // A re-wire must not duplicate the icon (.icon guard).
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    expect(close.querySelectorAll("svg")).toHaveLength(1);
   });
 
   it("the subagents button is hidden when the chat has no runs", async () => {
@@ -157,31 +187,68 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
     expect(tabs.children[1].hasClass("selected")).toBeTruthy();
     const events = dom.getElementById("subagent-events");
     expect(events.children).toHaveLength(1);
-    expect(events.children[0].hasClass("log-event")).toBeTruthy();
-    // The Log view is the default: the transcript shows, the prompt
-    // does not.
+    // The Log view is the default: the transcript shows, the Result
+    // and Prompt views do not.
     expect(dom.getElementById("subagent-events").hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-result").hidden).toBeTruthy();
     expect(dom.getElementById("subagent-prompt").hidden).toBeTruthy();
   });
 
-  it("switching tabs renders that run's rows and header block", async () => {
+  it("the view switch shows all three tabs and the views are mutually exclusive", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({}),
+      runFixture({ id: "r2", brief: "Second run" })] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const viewTabs = dom.getElementById("subagent-view-tabs");
+    // Three always-present view tabs in order: Log, Result, Prompt.
+    const ids = Array.prototype.map.call(viewTabs.children,
+      (b) => b.attributes && b.attributes.id);
+    expect(ids).toEqual(["subagent-tab-log", "subagent-tab-result",
+      "subagent-tab-prompt"]);
+    // The Log view is the default view.
+    expect(viewTabs.children[0].hasClass("active")).toBeTruthy();
+    expect(viewTabs.children[1].hasClass("active")).toBeFalsy();
+    expect(viewTabs.children[2].hasClass("active")).toBeFalsy();
+    // Switching views toggles exactly the right containers and the
+    // active classes: the Result view shows, the others hide.
+    dom.getElementById("subagent-tab-result").click();
+    await flush();
+    expect(dom.getElementById("subagent-events").hidden).toBeTruthy();
+    expect(dom.getElementById("subagent-result").hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-prompt").hidden).toBeTruthy();
+    expect(viewTabs.children[1].hasClass("active")).toBeTruthy();
+    expect(viewTabs.children[0].hasClass("active")).toBeFalsy();
+    expect(viewTabs.children[2].hasClass("active")).toBeFalsy();
+    dom.getElementById("subagent-tab-prompt").click();
+    await flush();
+    expect(dom.getElementById("subagent-events").hidden).toBeTruthy();
+    expect(dom.getElementById("subagent-result").hidden).toBeTruthy();
+    expect(dom.getElementById("subagent-prompt").hidden).toBeFalsy();
+    expect(viewTabs.children[2].hasClass("active")).toBeTruthy();
+    // Switching back to the Log view restores the transcript.
+    dom.getElementById("subagent-tab-log").click();
+    await flush();
+    expect(dom.getElementById("subagent-events").hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-result").hidden).toBeTruthy();
+    expect(dom.getElementById("subagent-prompt").hidden).toBeTruthy();
+    expect(viewTabs.children[0].hasClass("active")).toBeTruthy();
+  });
+
+  it("switching run tabs renders that run's rows and the views follow the selection", async () => {
     await setup(subagentRoutes({ runs: [runFixture({}),
       runFixture({ id: "r2", brief: "Second run" })] }));
     await openChat1();
     dom.getElementById("btn-subagents-chat").click();
     await flush();
     const tabs = dom.getElementById("subagents-tabs");
-    // Switch to r1: its row renders and its header block shows the
-    // brief + the delivered report fields.
+    // Switch to r1: its row renders through the shared renderer.
     tabs.children[0].click();
     await flush();
     const events = dom.getElementById("subagent-events");
     expect(events.children).toHaveLength(1);
     expect(events.textContent).toContain("Looking into it.");
-    const header = dom.getElementById("subagent-run-header");
-    expect(header.hidden).toBeFalsy();
-    // The brief is not on the Log view's header anymore — it rides
-    // the Prompt view (the switch's preformatted container).
+    // The brief rides the Prompt view, never the Log view.
     const prompt = dom.getElementById("subagent-prompt");
     expect(prompt.hidden).toBeTruthy();  // Log view default
     dom.getElementById("subagent-tab-prompt").click();
@@ -189,22 +256,71 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
     expect(prompt.hidden).toBeFalsy();
     expect(dom.getElementById("subagent-events").hidden).toBeTruthy();
     expect(prompt.textContent).toBe("Investigate the flaky test");
-    // Switching back to the Log view restores the transcript.
-    dom.getElementById("subagent-tab-log").click();
+    // The delivered report rides the Result view — and ONLY there.
+    dom.getElementById("subagent-tab-result").click();
     await flush();
-    expect(dom.getElementById("subagent-events").hidden).toBeFalsy();
-    expect(prompt.hidden).toBeTruthy();
-    const report = dom.getElementById("subagent-run-report");
+    const result = dom.getElementById("subagent-result");
+    const report = dom.getElementById("subagent-result-report");
+    expect(result.hidden).toBeFalsy();
     expect(report.hidden).toBeFalsy();
     expect(report.textContent).toContain("The flake was a missing await.");
     expect(report.textContent).toContain("- tests/test_x.py");
     expect(report.textContent).toContain("all passed");
     expect(report.textContent).toContain("- Should we also fix test_y?");
+    // The report is not in the transcript container and not in the
+    // error line's container (no block renders in two views).
+    expect(events.textContent).not.toContain("missing await");
+    dom.getElementById("subagent-tab-log").click();
+    await flush();
+    expect(events.hidden).toBeFalsy();
+    expect(result.hidden).toBeTruthy();
     // The cached rows re-render without another events refetch.
     const before = fetchMock.calls.length;
     tabs.children[1].click();
     await flush();
     expect(fetchMock.calls.length).toBe(before);
+  });
+
+  it("the Result view shows the placeholder while the run has no result", async () => {
+    // A result-less run (status running, no report yet): the Result
+    // view shows the centered placeholder, never the report. The
+    // emit path cannot swap the run in place by design — the open
+    // dialog patches known runs in place and refetches only when the
+    // dialog is closed or the chat changed — so the placeholder is
+    // exercised through the run's own state.
+    const running = runFixture({ status: "running", report: null,
+      finished: null });
+    await setup(subagentRoutes({ runs: [running] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    dom.getElementById("subagent-tab-result").click();
+    await flush();
+    expect(dom.getElementById("subagent-result").hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-result-report").hidden)
+      .toBeTruthy();
+    expect(dom.getElementById("subagent-result-placeholder").hidden)
+      .toBeFalsy();
+    expect(dom.getElementById("subagent-result-placeholder").textContent)
+      .toContain("No result yet");
+  });
+
+  it("the Result view shows the report for a completed run and hides the placeholder", async () => {
+    // The completed run's report is the Result view's only content:
+    // the placeholder hides and the report block carries the payload.
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    dom.getElementById("subagent-tab-result").click();
+    await flush();
+    expect(dom.getElementById("subagent-result").hidden).toBeFalsy();
+    expect(dom.getElementById("subagent-result-report").hidden)
+      .toBeFalsy();
+    expect(dom.getElementById("subagent-result-report").textContent)
+      .toContain("The flake was a missing await.");
+    expect(dom.getElementById("subagent-result-placeholder").hidden)
+      .toBeTruthy();
   });
 
   it("closing the dialog hides it; a fresh open refetches the runs", async () => {
@@ -218,12 +334,66 @@ describe("Chat subagents: header button, dialog tabs, live transcript", () => {
     expect(countRunFetches()).toBe(base + 1);
     expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
     dom.getElementById("btn-subagents-close").click();
+    await flush();
     expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+    // The close path re-checked the run list so the button's
+    // visibility follows the fresh state.
+    expect(countRunFetches()).toBe(base + 2);
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
     dom.getElementById("btn-subagents-chat").click();
     await flush();
     expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
     // And the fresh open refetched it again.
-    expect(countRunFetches()).toBe(base + 2);
+    expect(countRunFetches()).toBe(base + 3);
+  });
+
+  it("closing the dialog leaves the button visible for a chat with runs", async () => {
+    await setup(subagentRoutes({ runs: [runFixture({})] }));
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    expect(dom.getElementById("subagents-dialog").hidden).toBeFalsy();
+    dom.getElementById("btn-subagents-close").click();
+    await flush();
+    // The close path re-evaluates the button's visibility: the chat
+    // still has a run, so the button stays visible immediately — no
+    // chat defocus/refocus needed.
+    expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+  });
+
+  it("closing the dialog leaves the button hidden for a chat with no runs", async () => {
+    // The zero-run case of the close path's re-evaluation: the chat
+    // has runs, but the dialog was opened while the list endpoint
+    // served none (the open guard's auto-close path). Closing must
+    // re-check the run list — with the (now empty) response the
+    // button stays hidden — proving close re-evaluates rather than
+    // blindly hiding from cleared per-open state.
+    let serveRuns = false;
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: "/api/chats/c1/subagent-runs",
+        body: () => ({ runs: serveRuns ? [runFixture({})] : [] }) },
+    ]);
+    await openChat1();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
+    // A run appears before the dialog opens: the button's next check
+    // (chat re-selection) would see it.
+    serveRuns = true;
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeFalsy();
+    // Open -> the endpoint serves no runs -> the open guard
+    // auto-closes through the same close path under test.
+    serveRuns = false;
+    dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    expect(dom.getElementById("subagents-dialog").hidden).toBeTruthy();
+    // The close path re-checked the (empty) list: the button stays
+    // hidden until the next check sees the run again.
+    expect(dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
   });
 
   it("a subagent_message event patches the open tab in place without a refetch", async () => {
