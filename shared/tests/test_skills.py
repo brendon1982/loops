@@ -244,16 +244,16 @@ class DisabledSettingsTests(unittest.TestCase):
                                                   consumer="loop")
         self.assertNotIn("team-style", loop_listing or "")
 
-    def test_loop_defaults_disable_board_orchestration_skills(self):
+    def test_loop_defaults_disable_parent_side_skills(self):
         # Loop consumer, no settings: everything enabled EXCEPT the
-        # board-orchestration pair (subagent-delegation is a chat
-        # playbook and stays on for the loop).
+        # parent-side playbooks — the board-orchestration pair and
+        # subagent-delegation (a loop never spawns, so the spawn
+        # playbook is noise in its listing). With every built-in off
+        # the loop listing collapses to nothing (no workspace skills
+        # in the fixture).
         listing = skills.build_skill_listing(workspace=self.tmp,
                                              consumer="loop")
-        self.assertIsNotNone(listing)
-        self.assertIn("subagent-delegation", listing)
-        self.assertNotIn("goal-drafting", listing)
-        self.assertNotIn("working-with-the-board", listing)
+        self.assertIsNone(listing)
         with self.assertRaises(ValueError):
             skills.read_skill_text("goal-drafting", self.tmp,
                                    consumer="loop")
@@ -281,13 +281,13 @@ class DisabledSettingsTests(unittest.TestCase):
         # Chat defaults: everything enabled (the flat flags are dead).
         self.assertIn("goal-drafting", listing)
         self.assertIn("working-with-the-board", listing)
-        # Loop defaults: the board-orchestration pair stays off (the
-        # chat playbook subagent-delegation still lists).
+        # Loop defaults: the parent-side playbooks stay off
+        # (board-orchestration pair + subagent-delegation).
         loop_listing = skills.build_skill_listing(settings,
                                                   consumer="loop")
-        self.assertIn("subagent-delegation", loop_listing)
-        self.assertNotIn("goal-drafting", loop_listing)
-        self.assertNotIn("working-with-the-board", loop_listing)
+        # Every built-in is off for the loop by default, and no
+        # workspace skill exists in the fixture: nothing lists.
+        self.assertIsNone(loop_listing)
 
     def test_disabled_names_include_unknown_but_safe_entries(self):
         # A disabled entry for a name not currently resolvable still
@@ -380,19 +380,19 @@ class SubagentConsumerTests(unittest.TestCase):
                                    settings=settings,
                                    consumer="subagent")
 
-    def test_chat_and_loop_defaults_unchanged(self):
-        # Regression pin: the default-disabled refactor preserved both
-        # existing consumers' behaviour. Chat: everything on. Loop:
-        # the board-orchestration pair off, the rest on.
+    def test_chat_and_loop_defaults(self):
+        # Chat: everything on. Loop: the parent-side playbooks off
+        # (board-orchestration pair + subagent-delegation), the rest
+        # on.
         chat_listing = skills.build_skill_listing(workspace=self.tmp)
         self.assertIn("goal-drafting", chat_listing)
         self.assertIn("working-with-the-board", chat_listing)
         self.assertIn("subagent-delegation", chat_listing)
         loop_listing = skills.build_skill_listing(workspace=self.tmp,
                                                   consumer="loop")
-        self.assertIn("subagent-delegation", loop_listing)
-        self.assertNotIn("goal-drafting", loop_listing)
-        self.assertNotIn("working-with-the-board", loop_listing)
+        # All built-ins off for the loop; no workspace skills in the
+        # fixture, so the listing collapses to nothing.
+        self.assertIsNone(loop_listing)
 
 
 class SubagentDelegationSkillTests(unittest.TestCase):

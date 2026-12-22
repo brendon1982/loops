@@ -64,10 +64,12 @@ BUILT_IN_ROOT = os.path.join(
 WORKSPACE_DIR_NAME = ".skills"
 
 #: Skills that are OFF for the loop consumer when its enable map does
-#: not mention them: board-orchestration playbooks, not loop work
-#: skills.
+#: not mention them: parent-side playbooks (board orchestration,
+#: subagent spawning), not loop work skills. The rule generalizes:
+#: every new built-in skill must be explicitly classified per
+#: consumer — an unclassified name defaults ON for the loop.
 LOOP_DEFAULT_DISABLED = frozenset(
-    ("goal-drafting", "working-with-the-board"))
+    ("goal-drafting", "working-with-the-board", "subagent-delegation"))
 
 #: Skills that are OFF for the subagent consumer by default: every
 #: built-in skill ships disabled for the subagent, so a brief hands a

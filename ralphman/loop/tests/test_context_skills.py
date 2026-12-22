@@ -123,17 +123,16 @@ class SkillsListingPromptTest(unittest.TestCase):
         self.assertNotIn("custom-dir-skill", prompt_default)
 
     def test_listing_when_every_default_off_skill_is_disabled(self):
-        # No workspace skills and both built-ins default-off for the
-        # loop consumer: the board pair stays out, but the chat
-        # playbook subagent-delegation is not in the default-off set,
-        # so the listing still renders with it alone.
+        # No workspace skills and every built-in default-off for the
+        # loop consumer (the board pair + subagent-delegation): the
+        # listing collapses to nothing at all.
         prompt = self.build(
             skills={"loop": {"goal-drafting": False,
                              "working-with-the-board": False}})
-        self.assertIn("Skills available", prompt)
+        self.assertNotIn("Skills available", prompt)
         self.assertNotIn("goal-drafting", prompt)
         self.assertNotIn("working-with-the-board", prompt)
-        self.assertIn("- subagent-delegation:", prompt)
+        self.assertNotIn("subagent-delegation", prompt)
 
     def test_worktree_run_resolves_the_worktrees_skills_folder(self):
         # A loop running in a feature worktree receives the worktree
