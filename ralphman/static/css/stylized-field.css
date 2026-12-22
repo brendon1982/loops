@@ -1,0 +1,70 @@
+/* stylized-field.css — the <stylized-field> custom element's sheet
+   (static/js/stylized-field.js). Loaded by both page assemblies
+   (head.html, control_head.html) after components.css, so these rules
+   may consume the :root palette tokens from base.css.
+
+   The element's internals live in its shadow DOM, so this sheet
+   reaches them through ::part() selectors (the element exposes
+   part="label", part="control", part="hint", part="example") and
+   styles the host directly. Every colour is a palette token — the
+   marker adapts to the active palette without restating hex values.
+
+   The modified marker replicates the in-place .settings-form /
+   .workspace-form effect: a warn-coloured outline on the control and
+   a "• modified" suffix on the field's hint. The element toggles the
+   `modified` class on its host as its value drifts from the stored
+   baseline. The marker is rendered purely from CSS + a host class —
+   no "modified" text ever lands in the light DOM. */
+
+stylized-field {
+  display: block;
+}
+
+stylized-field::part(label) {
+  display: block;
+  color: var(--text);
+  margin-bottom: 0.2rem;
+}
+
+/* The control's resting box mirrors the shared .input-field idiom
+   (components.css): classes cannot cross the shadow boundary, so the
+   element re-states the box here with the same tokens. */
+stylized-field::part(control) {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+}
+
+stylized-field::part(control):focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+stylized-field::part(hint) {
+  display: block;
+  color: var(--muted);
+  margin: 0.2rem 0 0;
+}
+
+stylized-field::part(example) {
+  display: block;
+  color: var(--muted);
+  font-family: ui-monospace, Consolas, monospace;
+  margin: 0.1rem 0 0;
+}
+
+/* -- the modified marker ---------------------------------------------------
+   Same visual effect as the in-place form sheets' .modified rules: a
+   warn outline on the control, warn-coloured "• modified" suffix on
+   the hint. */
+stylized-field.modified::part(control) {
+  outline: 1px solid var(--warn);
+  outline-offset: 1px;
+}
+
+stylized-field.modified::part(hint)::after {
+  content: " \2022 modified";
+  color: var(--warn);
+}

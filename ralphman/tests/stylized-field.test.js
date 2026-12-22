@@ -1,0 +1,278 @@
+"use strict";
+
+// Structural tests for the <stylized-field> custom element
+// (static/js/stylized-field.js): the whole field package (label,
+// control, hint, example) lives in the shadow DOM, and the
+// baseline-tracked modified marker toggles per-kind without ever
+// leaking "modified" text into the light DOM.
+
+const { describe, it, expect, buildDom, run } = require("./harness.js");
+const { loadClientModules } = require("./load.js");
+const fs = require("fs");
+const path = require("path");
+
+const STATIC_DIR = path.join(__dirname, "..", "static");
+
+let ctx, dom;
+
+// Loads the client modules (registers <stylized-field>) and builds a
+// document. The fake document must be installed BEFORE any field is
+// created: the element resolves the document global when it builds
+// its control.
+function setup(bodyHtml) {
+  ctx = loadClientModules();
+  dom = buildDom("<!DOCTYPE html><html><body></body></html>");
+  ctx.document = dom;
+  dom.body.innerHTML = bodyHtml || "";
+  return dom;
+}
+
+// Builds one <stylized-field> with the given attribute markup. The
+// fake harness's upgrade constructs the element class as a fresh
+// instance and copies the original node's own keys (including
+// `attributes`) onto it AFTERWARD — so the constructor runs before
+// any attributes are attached and attribute reads there always see
+// none. The element therefore exposes configure() as a public seam
+// that stays reconfigurable until it has actually seen a
+// configuration attribute: build the instance, transplant the parsed
+// attributes, then configure() — the same end state as a browser,
+// where the attributes exist at upgrade time and the constructor
+// reads them. A `value` in the markup is the initial value applied
+// before any baseline is taken (the in-test equivalent of setting
+// the control's value before the form arms its baseline).
+function makeField(attrMarkup) {
+  const attrs = {};
+  const attrRe = /([a-zA-Z0-9-]+)(?:=\s*(?:"([^"]*)"|'([^']*)'))?/g;
+  let m;
+  while ((m = attrRe.exec(attrMarkup)) !== null) {
+    const value = m[2] !== undefined ? m[2] : m[3];
+    attrs[m[1]] = value === undefined ? "" : value;
+  }
+  const el = new ctx.StylizedFieldElement("stylized-field");
+  el.tagName = "STYLIZED-FIELD";
+  el._ownerDocument = dom;
+  el.attributes = attrs;
+  el.configure();
+  dom.body.appendChild(el);
+  return el;
+}
+
+// The shadow-root internals of a field.
+function parts(el) {
+  const root = el.shadowRoot;
+  return {
+    label: root.querySelector("label"),
+    hint: root.querySelector(".hint"),
+    example: root.querySelector(".hint-example"),
+  };
+}
+
+describe("<stylized-field>", () => {
+  it("is registered as a custom element", () => {
+    setup("");
+    expect(ctx.customElements.get("stylized-field")).toBeTruthy();
+  });
+
+  describe("baseline tracking", () => {
+    it("starts unmarked at the baseline", () => {
+      // The field carries its current value alongside the baseline,
+      // the way a form renders an entry: value written first, baseline
+      // taken over it.
+      const el = makeField('label="Model" value="gpt-4o" '
+        + 'baseline="gpt-4o"');
+      expect(el.classList.contains("modified")).toBeFalsy();
+      expect(el.modified).toBeFalsy();
+    });
+
+    it("marks a text field whose value drifts from the baseline", () => {
+      const el = makeField('label="Model" baseline="gpt-4o"');
+      el.value = "gpt-5";
+      expect(el.modified).toBeTruthy();
+      expect(el.classList.contains("modified")).toBeTruthy();
+    });
+
+    it("does not mark a whitespace-only drift on a text field", () => {
+      // Text compares trimmed strings: padding around the baseline
+      // value is not a change.
+      const el = makeField('label="Model" baseline="gpt-4o"');
+      el.value = "  gpt-4o  ";
+      expect(el.modified).toBeFalsy();
+    });
+
+    it("marks a numeric field whose value drifts from the baseline", () => {
+      const el = makeField('kind="number" value="10" baseline="10"');
+      el.value = "11";
+      expect(el.modified).toBeTruthy();
+      // Numeric equality: "11" and "11.0" are the same number, and
+      // re-arming the baseline over the drifted value clears the mark.
+      el.value = "11.0";
+      expect(el.modified).toBeTruthy();
+      el.setBaseline("11.0");
+      expect(el.modified).toBeFalsy();
+    });
+
+    it("marks a checkbox whose checked state drifts from the baseline", () => {
+      // Checkbox baselines compare with explicit boolean coercion
+      // (the component does not rely on the engine's string
+      // truthiness, which varies), so "false" is the falsy baseline
+      // literal for an unchecked field.
+      const el = makeField('kind="checkbox" baseline="false"');
+      expect(el.modified).toBeFalsy();
+      el.value = true;
+      expect(el.modified).toBeTruthy();
+      el.value = false;
+      expect(el.modified).toBeFalsy();
+    });
+
+    it("compares a select's value like text", () => {
+      const el = makeField(
+        "kind=\"select\" options='[\"strip\", \"full\"]' value=\"strip\" "
+        + "baseline=\"strip\"");
+      expect(el.modified).toBeFalsy();
+      el.value = "full";
+      expect(el.modified).toBeTruthy();
+      el.value = "strip";
+      expect(el.modified).toBeFalsy();
+    });
+
+    it("setBaseline clears the marker and re-arms tracking", () => {
+      const el = makeField('baseline="a"');
+      el.value = "b";
+      expect(el.modified).toBeTruthy();
+      el.setBaseline("b");
+      expect(el.modified).toBeFalsy();
+      // Re-armed: further drift marks again.
+      el.value = "c";
+      expect(el.modified).toBeTruthy();
+    });
+
+    it("setBaseline with the current value never flashes a mark", () => {
+      // The async-load case: a field built blank, given a real value
+      // before the baseline lands. The baseline arrives after the
+      // value; the field must end (and stay) unmarked — no transient
+      // modified state between the value write and setBaseline.
+      const el = makeField("");
+      el.value = "real";
+      // Without a baseline nothing can be marked: a value write alone
+      // must never mark the blank-field-then-load case.
+      expect(el.modified).toBeFalsy();
+      expect(el.classList.contains("modified")).toBeFalsy();
+      el.setBaseline("real");
+      expect(el.modified).toBeFalsy();
+      // And equal-but-differently-formatted writes stay unmarked.
+      el.value = "real ";
+      expect(el.modified).toBeFalsy();
+    });
+
+    it("the baseline attribute sets the initial baseline", () => {
+      const el = makeField('kind="number" value="5" baseline="5"');
+      el.value = "5";
+      expect(el.modified).toBeFalsy();
+      el.value = "6";
+      expect(el.modified).toBeTruthy();
+    });
+  });
+
+  describe("field package rendering", () => {
+    it("renders label, hint, and example in the shadow DOM", () => {
+      const el = makeField(
+        'label="Base URL" hint="The API endpoint." '
+        + 'example="https://api.example.com" baseline=""');
+      const p = parts(el);
+      expect(p.label.textContent).toBe("Base URL");
+      expect(p.hint.textContent).toBe("The API endpoint.");
+      expect(p.hint.hidden).toBeFalsy();
+      expect(p.example.textContent).toBe("https://api.example.com");
+      expect(p.example.hidden).toBeFalsy();
+    });
+
+    it("hides the example line when no example attribute is given", () => {
+      const el = makeField('label="Model" hint="Pick one."');
+      const p = parts(el);
+      expect(p.example.hidden).toBeTruthy();
+      expect(p.example.textContent).toBe("");
+    });
+
+    it("exposes the inner control for forms to read and write", () => {
+      const el = makeField('kind="text" baseline="x"');
+      const control = el.control;
+      expect(control).toBeTruthy();
+      // The control is inside the shadow root, not the light DOM.
+      expect(control.parentNode).toBe(el.shadowRoot);
+      el.value = "written";
+      expect(control.value).toBe("written");
+      control.value = "typed";
+      expect(el.value).toBe("typed");
+    });
+
+    it("passes control attributes through to the inner control", () => {
+      const el = makeField(
+        'kind="number" min="1" max="10" step="2" autocomplete="off" '
+        + 'baseline="4"');
+      const control = el.control;
+      expect(control.getAttribute("type")).toBe("number");
+      expect(control.getAttribute("min")).toBe("1");
+      expect(control.getAttribute("max")).toBe("10");
+      expect(control.getAttribute("step")).toBe("2");
+      expect(control.getAttribute("autocomplete")).toBe("off");
+    });
+  });
+
+  describe("marker stays out of the light DOM", () => {
+    it("never renders 'modified' text in the light DOM", () => {
+      // A later goal asserts this; pin it here. The marker is CSS +
+      // a host class — the words never appear as light-DOM content.
+      const el = makeField('label="Model" hint="Pick one." '
+        + 'baseline="gpt-4o"');
+      el.value = "gpt-5";
+      expect(el.modified).toBeTruthy();
+      // The light DOM holds no field content at all (everything lives
+      // in the shadow root), so "modified" cannot leak from here.
+      expect(el.textContent).not.toContain("modified");
+      const lightHtml = fs.readFileSync(
+        path.join(STATIC_DIR, "partials", "view-settings.html"), "utf-8");
+      expect(lightHtml).not.toContain("modified");
+    });
+  });
+});
+
+describe("stylized-field.css wiring", () => {
+  it("both page assemblies load the sheet after components.css", () => {
+    const linkRe = /<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g;
+    for (const partial of ["head.html", "control_head.html"]) {
+      const html = fs.readFileSync(
+        path.join(STATIC_DIR, "partials", partial), "utf-8");
+      const hrefs = [];
+      let m;
+      while ((m = linkRe.exec(html)) !== null) hrefs.push(m[1]);
+      const idx = hrefs.indexOf("css/stylized-field.css");
+      // The sheet is present, and components.css sits right before it.
+      expect(idx !== -1).toBeTruthy();
+      expect(hrefs[idx - 1]).toBe("css/components.css");
+    }
+  });
+
+  it("both script lists load stylized-field.js", () => {
+    const scriptRe = /<script src="([^"]+)"><\/script>/g;
+    for (const partial of ["foot.html", "control_foot.html"]) {
+      const html = fs.readFileSync(
+        path.join(STATIC_DIR, "partials", partial), "utf-8");
+      const srcs = [];
+      let m;
+      while ((m = scriptRe.exec(html)) !== null) srcs.push(m[1]);
+      expect(srcs).toContain("js/stylized-field.js");
+    }
+  });
+
+  it("the marker rules mirror the in-place form effect with tokens", () => {
+    const css = fs.readFileSync(
+      path.join(STATIC_DIR, "css", "stylized-field.css"), "utf-8");
+    expect(css).toContain("stylized-field.modified::part(control)");
+    expect(css).toContain("outline: 1px solid var(--warn)");
+    expect(css).toContain("outline-offset: 1px");
+    expect(css).toContain('content: " \\2022 modified"');
+    expect(css).toContain("stylized-field.modified::part(hint)::after");
+  });
+});
+
+run();
