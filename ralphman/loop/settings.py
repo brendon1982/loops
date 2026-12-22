@@ -70,6 +70,11 @@ class Settings:
     #: How many times a truncated XML tool call may be retried within
     #: one iteration before the iteration ends with ``no_action``.
     max_truncated_tool_call_retries: int = 2
+    #: How many times a turn truncated at the token cap
+    #: (``finish_reason == "length"`` with no tool calls) may be
+    #: retried within one iteration before the iteration ends with
+    #: ``no_action``.
+    max_length_truncated_retries: int = 2
     interval: float = 0.0
     #: Master on/off for the duplicate ladder in one loop iteration
     #: (``duplicateDetectionEnabled``); when false repeated identical

@@ -36,13 +36,13 @@ from .tool_seams import make_loop_compact_fn, make_read_skill_fn
 
 logger = logging.getLogger("ralphman.loop.steps")
 
-#: A model turn that opens an XML-style tool call but never closes it is
-#: almost always a response truncated by the token cap (the model fell
-#: back to text-format tool calls and ran out of tokens mid-tag).
-#: The clients now surface ``finish_reason`` on the returned message,
-#: which enables a ground-truth replacement for this content regex
-#: (``finish_reason == "length"``) — a deliberate behavior change kept
-#: out of the observability goal that introduced it.
+#: A model turn that opens an XML-style tool call but never closes it
+#: is a response that ran out of tokens mid-tag. The authoritative
+#: ``finish_reason == "length"`` path (see ``run_iteration``) covers
+#: truncation detected from the response metadata; this content regex
+#: stays for a different failure mode — a ``stop`` turn whose text
+#: looks like a tool call that never emitted a structured call, which
+#: the stop reason cannot detect.
 XML_TOOL_CALL_RE = re.compile(r"<tool_call>\s*<function=(\w+)>", re.I)
 
 
@@ -61,6 +61,17 @@ def truncated_tool_call_message(content: str) -> str:
         "limit). Do not write tool calls as XML text: use the structured "
         "tool-call interface instead. If the file you were writing is "
         "large, split it into smaller write_file/append calls."
+    )
+
+
+def length_truncated_message() -> str:
+    """The nudge sent back when a turn was truncated at the token cap."""
+    return (
+        "Your previous response was cut off because it hit the maximum "
+        "response length. Break the remaining work into smaller steps: "
+        "emit the part you can finish now, then make tool calls to "
+        "continue (e.g. append the rest of a large file in a separate "
+        "call)."
     )
 
 
@@ -95,6 +106,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     work_steps = max(1, settings.max_steps - settings.progress_steps)
     progress_phase = False
     truncated_retries = 0
+    length_truncated_retries = 0
 
     # Context-pressure nudge state for this iteration (mirrors the
     # chat's turn loop): one NudgeDecision per iteration — "at most
@@ -137,6 +149,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
         message = chat(messages)
         content = (message.get("content") or "").strip()
         calls = normalize_tool_calls(message.get("tool_calls") or [], step)
+        finish_reason = message.get("finish_reason")
 
         usage = message.get("usage")
         # Track the percent for the nudge state machine (skip-don't-zero:
@@ -146,7 +159,25 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
             "content": content,
             "tool_calls": calls,
             "usage": usage,
+            "finish_reason": finish_reason,
         })
+
+        # A turn truncated at the token cap (``finish_reason ==
+        # "length"``) is surfaced: the warning names the configured cap
+        # and the completion usage, which makes a max-tokens
+        # misconfiguration visible instead of silent. When the turn
+        # produced tool calls they are valid and the turn proceeds —
+        # only a text-only truncated turn gets nudged to retry, bounded
+        # like the truncated-tool-call retry above.
+        if finish_reason == "length":
+            completion_tokens = None
+            if isinstance(usage, dict):
+                completion_tokens = usage.get("completion_tokens")
+            logger.warning(
+                "response truncated at the token cap (max_tokens=%d, "
+                "completion_tokens=%s, iteration=%d step=%d)",
+                settings.max_tokens, completion_tokens,
+                iteration, step)
 
         # Accumulate the per-iteration token total:
         # completion tokens only — prompt tokens are the running
@@ -162,6 +193,25 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
         # to retry with a structured call instead of ending the iteration
         # with ``no_action``. Bounded so a persistently broken model
         # cannot burn the whole step budget on retries.
+        if finish_reason == "length" and not calls:
+            length_truncated_retries += 1
+            if length_truncated_retries > settings.max_length_truncated_retries:
+                state.emit(iteration, "length_truncated_gave_up", step, {
+                    "content": content,
+                    "retries": length_truncated_retries,
+                })
+                state.emit(iteration, "no_action", step,
+                           {"content": content})
+                return {"status": "no_action", "final": content}
+            state.emit(iteration, "length_truncated", step, {
+                "content": content,
+                "retry": length_truncated_retries,
+            })
+            messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "user",
+                             "content": length_truncated_message()})
+            continue
+
         if not calls and looks_truncated_tool_call(content):
             truncated_retries += 1
             if truncated_retries > settings.max_truncated_tool_call_retries:

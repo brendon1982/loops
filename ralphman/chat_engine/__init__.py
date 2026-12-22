@@ -18,6 +18,8 @@ The former single module ``ralphman/chat_engine.py`` was split into:
   factories (:func:`_make_chat_rename_fn`, :func:`_make_workspace_scope_fn`,
 :func:`_make_compact_fn`) and
   the compaction/context-usage helpers;
+* :mod:`ralphman.chat_engine.length_retry` — token-cap truncation
+  detection and the bounded retry nudge;
 * :mod:`ralphman.chat_engine.turn` — :func:`run_chat_turn`.
 
 This package re-exports the public surface so existing
@@ -62,6 +64,11 @@ from .tools_fn import (
     _resolve_compact_at_percent,
     make_nudge_rearm_cell,
 )
+from .length_retry import (
+    LENGTH_RETRY_MAX,
+    LENGTH_RETRY_NUDGE_TEXT,
+    length_retry_text,
+)
 from .turn import run_chat_turn
 
 __all__ = [
@@ -76,6 +83,8 @@ __all__ = [
     "COMPACT_TOOL_NOTE",
     "COMPACT_TOOL_NOTE_PLACEHOLDER",
     "COMPACT_TOOL_NOTE_TRUNCATE",
+    "LENGTH_RETRY_MAX",
+    "LENGTH_RETRY_NUDGE_TEXT",
     "PLACEHOLDER_CONTENT",
     "STOPPED_DUPLICATE_REPLY",
     "SUBAGENT_NOTE",
@@ -89,6 +98,7 @@ __all__ = [
     "_make_compact_fn",
     "_make_workspace_scope_fn",
     "_resolve_compact_at_percent",
+    "length_retry_text",
     "make_nudge_rearm_cell",
     "api_key_from_env",
     "build_chat_messages",
