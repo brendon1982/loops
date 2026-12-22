@@ -11,6 +11,13 @@
 // foot.html / tests/load.js, so its top-level declaration is visible to
 // settings.js in the shared scope.
 
+// The ``compactMode`` choices the client accepts. Membership check only
+// (the value decides no per-type rule). Adding a compaction mode means
+// one entry here plus an ``<option>`` in view-settings.html; the
+// canonical list of steps lives at ``COMPACT_MODE_CHOICES`` in
+// ralphman/settings/validation.py.
+const COMPACT_MODES = ["strip", "placeholder"];
+
 // Client-side validation mirroring the server rules.
 function validateSettings(data) {
   if (["openai-compatible", "anthropic", "openai-responses"].indexOf(data.provider) === -1) {
@@ -64,6 +71,9 @@ function validateSettings(data) {
   }
   if (!Number.isInteger(data.compactSummaryMaxChars) || data.compactSummaryMaxChars < 1000) {
     return "Compact summary max chars must be at least 1000.";
+  }
+  if (COMPACT_MODES.indexOf(data.compactMode) === -1) {
+    return "Compact mode must be one of: " + COMPACT_MODES.join(", ") + ".";
   }
   if (!Number.isFinite(data.pollInterval) || data.pollInterval <= 0) {
     return "Poll interval must be positive.";

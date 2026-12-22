@@ -84,8 +84,9 @@ describe("Settings view: rendering", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
       "setting-skills-dir",
+      "setting-compact-mode",
     ];
-    expect(fieldIds).toHaveLength(38);
+    expect(fieldIds).toHaveLength(39);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -123,8 +124,9 @@ describe("Settings view: rendering", () => {
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
       "setting-skills-dir",
+      "setting-compact-mode",
     ];
-    expect(fieldIds).toHaveLength(38);
+    expect(fieldIds).toHaveLength(39);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       const section = sections.find((s) => s.find(
@@ -137,6 +139,38 @@ describe("Settings view: rendering", () => {
       // One line only: no embedded newlines in the hint text.
       expect(hint.textContent).not.toContain("\n");
     }
+  });
+
+  it("the compact fields are grouped in the Model & API section", () => {
+    setup();
+    const modelApi = Array.from(el.settingsForm.children).find(
+      (c) => c.hasClass("settings-section") && Array.from(c.children).some(
+        (node) => node.tagName === "H3"
+          && node.textContent.trim() === "Model & API"));
+    const ids = ["setting-compact-at-percent", "setting-compact-summary-max-chars",
+                 "setting-compact-mode"];
+    const indexes = ids.map((id) => Array.from(modelApi.children).indexOf(
+      dom.getElementById(id)));
+    // All three compact fields sit in the same section, in document
+    // order, with no other field wedged between them: each label +
+    // control + hint is a fixed 3-child group, so the fields step by 3
+    // (the <select>'s <option> children live inside it, not in the
+    // section). Adjacent-label grouping, the same structural invariant
+    // the one-line-hint pin relies on.
+    expect(indexes[0] >= 0).toBe(true);
+    expect(indexes[1]).toBe(indexes[0] + 3);
+    expect(indexes[2]).toBe(indexes[1] + 3);
+  });
+
+  it("offers the two compact modes in the dropdown, strip first", () => {
+    setup();
+    const options = Array.from(el.settingCompactMode.children).filter(
+      (c) => c.tagName === "OPTION");
+    expect(options).toHaveLength(2);
+    // The default (``strip``) is the first option, matching the
+    // built-in default in ralphman/settings/defaults.py.
+    expect(options[0].attributes.value).toBe("strip");
+    expect(options[1].attributes.value).toBe("placeholder");
   });
 
   it("progress steps hint explains the reservation/budget semantics", () => {
@@ -388,6 +422,29 @@ describe("Settings view: rendering", () => {
     const ok = await mod.save();
     expect(ok).toBe(true);
     expect(fetchMock.lastBody.compactSummaryMaxChars).toBe(12000);
+  });
+
+  it("populates the compact mode dropdown from GET /api/settings", async () => {
+    setup([
+      { method: "GET", url: "/api/settings",
+        body: { settings: Object.assign({}, SETTINGS,
+          { compactMode: "placeholder" }),
+          defaults: SETTINGS } },
+    ]);
+    await mod.refresh();
+    expect(el.settingCompactMode.value).toBe("placeholder");
+  });
+
+  it("sends compactMode in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    el.settingCompactMode.value = "placeholder";
+    const ok = await mod.save();
+    expect(ok).toBe(true);
+    expect(fetchMock.lastBody.compactMode).toBe("placeholder");
   });
 
   it("sends the new tool settings in the save payload", async () => {

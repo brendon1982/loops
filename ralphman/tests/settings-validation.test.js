@@ -148,6 +148,25 @@ describe("Settings view: validation", () => {
       "Compact summary max chars must be at least 1000.");
   });
 
+  it("rejects an unknown compact mode", async () => {
+    await expectRejected("settingCompactMode", "shred",
+      "Compact mode must be one of: strip, placeholder.");
+  });
+
+  it("accepts either compact mode", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings",
+        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    // "strip" is the fixture default; also accept the other choice.
+    expect(await mod.save()).toBe(true);
+    el.settingCompactMode.value = "placeholder";
+    expect(await mod.save()).toBe(true);
+    expect(fetchMock.lastBody.compactMode).toBe("placeholder");
+  });
+
   it("offers the three provider dialects in the dropdown", async () => {
     setup();
     await mod.refresh();

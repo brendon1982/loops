@@ -45,6 +45,12 @@
               <label for="setting-compact-summary-max-chars">Compact summary max chars</label>
               <input id="setting-compact-summary-max-chars" type="number" min="1000" step="1">
               <small class="hint">Character cap on the compact tool's summary; the summary replaces the stripped tool results.</small>
+              <label for="setting-compact-mode">Compact mode</label>
+              <select id="setting-compact-mode">
+                <option value="strip">Strip</option>
+                <option value="placeholder">Placeholder</option>
+              </select>
+              <small class="hint">How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary.</small>
             </section>
             <section class="settings-section">
               <h3>Loop budget</h3>

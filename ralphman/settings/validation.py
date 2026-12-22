@@ -35,6 +35,18 @@ PROVIDER_CHOICES = ("openai-compatible", "anthropic", "openai-responses")
 #: API-view mode; see ``ralphman/chat_engine/context.py``).
 #: ``strip`` stays first: it is the default and the fallback the engine
 #: applies to any missing/malformed value.
+#:
+#: Adding a compaction mode touches exactly these places:
+#:   1. a new entry here (and in ``ralphman/settings/defaults.py`` only
+#:      when the default mode itself changes);
+#:   2. the view the mode selects, implemented where the compact view is
+#:      built (``ralphman/chat_engine/context.py``); the engine resolves
+#:      anything but the exact mode it knows to ``strip``;
+#:   3. client touchpoints — an ``<option>`` in
+#:      ``ralphman/static/partials/view-settings.html`` next to
+#:      ``setting-compact-mode``, an entry in ``COMPACT_MODES`` in
+#:      ``ralphman/static/js/settings-validation.js``, and the matching
+#:      fixture/el entries in ``ralphman/tests/settings-test-helpers.js``.
 COMPACT_MODE_CHOICES = ("strip", "placeholder")
 
 # Validation rules mirror ralph.py's parse_args().
