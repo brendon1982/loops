@@ -35,6 +35,12 @@ from .context import (
     resolve_chat_context,
     resolve_compact_mode,
 )
+from .length_retry import (
+    LENGTH_RETRY_MAX,
+    append_length_nudge,
+    should_retry_truncation,
+    warn_length_truncation,
+)
 from .park import dangling_parkable_calls
 from .repair import (
     INTERRUPTED_CALL_RESULT,
@@ -98,14 +104,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     provider-gated tool list (``tools.chat_registry.tools_for``) and can
     be replaced in tests. Every lifecycle event (``turn_started``,
     ``message``, ``turn_completed``, ``turn_cancelled``, ``turn_error``,
-    plus the duplicate-ladder events) goes out through ``emit``;
+    plus the duplicate-ladder events) goes out through ``emit``.
     ``should_cancel()`` is checked at the loop top and between tool
     calls — a True there stops the turn and raises
-    :class:`TurnCancelled` (a ``cancel_check`` callable is passed to
-    tool execution too, killing in-flight subprocesses). A cancel that
-    lands mid tool batch persists an interruption placeholder result
-    for every announced call the batch never answered, so the stored
-    transcript stays well-formed the moment the turn ends.
+    :class:`TurnCancelled` (a ``cancel_check`` callable kills
+    in-flight subprocesses). A cancel landing mid batch persists an
+    interruption placeholder for every unanswered announced call, so
+    the stored transcript stays well-formed.
 
     Before the first model call the turn-start orphan guard runs
     (:func:`chat_engine.repair.repair_orphan_tool_calls`): dangling
@@ -123,29 +128,27 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     replaces ``user_text``/``user_attachments`` when given; neither of
     those may also be set (a ``ValueError`` guards the misuse).
 
-    ``drain_queued()`` is the mid-turn injection seam: called at the
-    loop top and after every complete tool-batch loop (the only
-    well-formed points — a user message must never land between an
-    assistant message with pending tool calls and its results). Each
-    returned record is persisted as its own user message and publishes
-    a ``queue_removed`` event (per row id). ``clear_stop_flag()`` runs
-    once before any injected message is persisted; default None for
-    both — nothing is injected mid-turn and the stop flag is left
-    alone.
+    ``drain_queued()`` is the mid-turn injection seam, called only at
+    the well-formed points (loop top, after a complete tool batch) —
+    a user message must never land between an assistant message with
+    pending tool calls and its results. Each returned record is
+    persisted as its own user message and publishes a
+    ``queue_removed`` event (per row id); ``clear_stop_flag()`` runs
+    once before any injected message is persisted. Both default None:
+    nothing is injected mid-turn and the stop flag is left alone.
     """
     from functools import partial
 
     from shared import api_router
     from shared.duplicates import DuplicateThresholds
     # The turn's effective workspace: the chat's ``scoped_root`` when
-    # set and still existing, else the caller-passed server default.
-    # Re-read every turn (see ``_resolve_turn_workspace``); everything
-    # downstream (workspace note, batch executor, dispatch) flows from
-    # this single parameter — no second workspace channel exists.
+    # set and still existing, else the caller-passed server default
+    # (re-read every turn, see ``_resolve_turn_workspace``). Everything
+    # downstream flows from this single parameter.
     workspace = _resolve_turn_workspace(store, chat_id, workspace)
     # The turn's compact mode, resolved once here: the tool spec swap
-    # (below) and the per-call tool kwargs' compact payload (both view
-    # and live-event parity) all describe this same mode.
+    # (below) and the per-call tool kwargs' compact payload all describe
+    # this same mode.
     compact_mode = resolve_compact_mode(settings)
     from tools.chat_registry import tools_for
     from tools.shell_aware_tools import shell_aware_specs
@@ -195,10 +198,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         block_at=CHAT_DUPLICATE_BLOCK_AT,
         stop_at=int(duplicate_stop_at),
     )
-    # Whether this provider's dialect accepts images in tool results.
-    # When off, any image payload a tool produced is dropped from both
-    # the API view and the persisted message (debug-logged: deliberate,
-    # never silent). Duplicate state is per-turn only: never persisted.
+    # Whether this provider's dialect accepts images in tool results;
+    # when off, image payloads are dropped from the API view and the
+    # persisted message (debug-logged). Duplicate state: per-turn only.
     provider_caps = capabilities_for(settings.get("provider"))
     tool_result_images = provider_caps.tool_result_images
     # The chat tool list is provider-gated: ``read_image`` is offered
@@ -238,15 +240,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     def _persist_cancellations(exc) -> None:
         """Persist interrupted tool results when a turn is stopped.
 
-        The cancel context on :class:`TurnCancelled` names the calls
-        that never got a result: each is persisted with the
-        interruption placeholder via ``store.add_message`` — NOT
-        through ``_add`` — so no extra ``message`` events go out: the
-        cancel event already told subscribers the turn ended, and the
-        placeholders are bookkeeping for the next turn. Watch calls are
-        the parking signal and are never touched (``interrupted_ids``
-        excludes them by design: watch calls in a batch park the turn,
-        which never cancels).
+        The cancel context names the unanswered calls; each gets the
+        placeholder via ``store.add_message`` — not ``_add``, so no
+        extra ``message`` events go out (the cancel event already told
+        subscribers the turn ended). Watch calls are never touched —
+        they are the parking signal and never cancel.
         """
         interrupted = getattr(exc, "interrupted_ids", None) or []
         for call_id in interrupted:
@@ -306,14 +304,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                  attachments=item.get("attachments"))
         history = store.list_messages(chat_id)
     elif user_text is not None:
-        # Watch parking: a chat with a dangling watch call is parked —
-        # upstream, the only paths that could wedge a user message
-        # between the call and its result are blocked while parked
-        # (mid-turn injection defers at the boundaries, and queued
-        # sends wait in the queue), so no placeholder is ever needed
-        # here. A resume turn runs from the persisted history
-        # only: the dispatcher-appended result is already stored, no
-        # user text is appended.
+        # Watch parking: a chat with a dangling watch call is parked;
+        # the only paths that could wedge a user message between the
+        # call and its result are blocked while parked, so no
+        # placeholder is ever needed here. A resume turn runs from the
+        # persisted history only (the dispatcher-appended result is
+        # already stored): no user text is appended.
         _add("user", user_text, attachments=user_attachments)
         history = store.list_messages(chat_id)
     # Inject the current chat's title and id into the system
@@ -334,17 +330,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         compact_mode=compact_mode)
 
     # The shared nudge-decision helper tracks the last known percent
-    # (from the most recent model call carrying usable usage) and the
-    # ``compactAtPercent`` threshold: at most one nudge per
-    # threshold-crossing segment, and a successful mid-turn compaction
-    # re-arms the guard through ``nudge_cell`` (the loop engine's
-    # re-arm).
+    # against ``compactAtPercent``: at most one nudge per
+    # threshold-crossing segment; a mid-turn compaction re-arms the
+    # guard through ``nudge_cell``.
     nudge_decision = NudgeDecision()
     nudge_cell["nudge"] = nudge_decision
 
     # The compaction cell is SHARED with the batch executor: a compact
-    # call mid-batch refreshes it in place, and every API-view rebuild
-    # (executor or loop) reads it — one dict, not two.
+    # call mid-batch refreshes it in place; every API-view rebuild reads
+    # it — one dict, not two.
     state_box = {"compactions": compactions}
 
     def _rebuild_messages(history):
@@ -382,27 +376,28 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         rebuild_messages=_rebuild_messages, state_box=state_box)
 
     reply = ""
+    # Token-cap truncation retries for this turn (bounded by
+    # :data:`length_retry.LENGTH_RETRY_MAX`; see that module).
+    length_retries = 0
     # No round limit: the loop runs until the model replies without tool
     # calls. Repeated identical calls are handled by the duplicate ladder
     # (warn -> block -> reflect -> stop at the configured threshold).
     while True:
         if should_cancel():
             # Loop-top cancel: no batch was announced for THIS round;
-            # any danglers belong to an earlier turn and stay with the
-            # turn-start orphan guard.
+            # danglers belong to an earlier turn (turn-start orphan
+            # guard).
             emit("turn_cancelled", {"chatId": chat_id})
             raise TurnCancelled("Turn cancelled.")
         # Mid-turn injection boundary: queued messages picked up at the
-        # loop top (next to the cancel check) land BEFORE the model
-        # call; a history with dangling parkable calls is parked —
-        # a parked turn defers like end-of-turn dispatch does, and the
-        # messages stay queued for the resume turn.
+        # loop top land BEFORE the model call; a history with dangling
+        # parkable calls is parked (the turn defers, like end-of-turn
+        # dispatch) and the messages stay queued for the resume turn.
         if drain_queued is not None and not dangling_parkable_calls(history):
             if _inject_queued():
                 _rebind_api_view()
-        # The advisory compact nudge (see
-        # :func:`tools_fn._maybe_nudge_compact`): the model decides
-        # whether to compact — the engine never force-compacts.
+        # The advisory compact nudge (:func:`tools_fn.
+        # _maybe_nudge_compact`): the model decides — no force-compact.
         _maybe_nudge_compact(messages, history, compactions,
                              nudge_decision, settings, _add)
         chat_kwargs = {}
@@ -412,15 +407,20 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                           tools=chat_tools, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
-        # Token usage, when carried: persisted on the assistant
-        # message (None stores nothing — no empty dict), published over
-        # the bus channel for the UI meter (never zeros when unknown),
-        # and remembered for the next nudge check — computed from fresh
-        # usage, so after a mid-turn compaction the meter recovers.
+        # Token usage, when carried: persisted on the assistant message
+        # (None stores nothing), published over the bus for the UI meter
+        # (never zeros when unknown), and remembered for the next nudge
+        # check — from fresh usage, so after a mid-turn compaction the
+        # meter recovers.
         usage = message.get("usage") or None
         nudge_decision.observe(usage, settings.get("contextWindow"))
         _emit_context_usage(emit, chat_id, usage, settings)
         if tool_calls:
+            # A length-truncated reply whose tool calls came through is
+            # valid: warn but proceed (no retry — see the length branch
+            # below, which owns text-only truncation).
+            if message.get("finish_reason") == "length":
+                warn_length_truncation(message, chat_id, max_tokens)
             messages.append({
                 "role": "assistant",
                 "content": content or None,
@@ -439,8 +439,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 _persist_cancellations(exc)
                 raise
             # The executor may have refreshed the compaction cell
-            # mid-batch (a compact call); carry it into the loop's
-            # nudge check and any API-view rebuild.
+            # mid-batch (a compact call); carry it into the nudge check
+            # and any API-view rebuild.
             compactions = state_box["compactions"]
             if outcome.get("stopped"):
                 # The ladder hit the chat stop threshold: end the turn
@@ -448,17 +448,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": outcome["reply"]}
             if outcome.get("parked"):
-                # Parking: the turn parked on a parkable call — end it
-                # without another model call; the delivery (watch
-                # dispatcher or subagent batch delivery) resumes the
-                # chat when the wait ends. The parked events go out on
-                # the chat's channel so the client shows the waiting
-                # banner without a refetch (``subagent_parked`` /
-                # ``watch_parked``). The bus may drop slow subscribers;
-                # a missed event is a DELIBERATELY accepted gap — the
-                # banner returns on the next chat open / reconnect
-                # refetch, and a send attempt still gets the server's
-                # 409. A failed publish must never break the turn.
+                # Parking: end the turn; the delivery resumes the chat
+                # when the wait ends. The parked events let the client
+                # show the waiting banner without a refetch — a missed
+                # event is a DELIBERATELY accepted gap (the banner
+                # returns on the next open / reconnect refetch). A
+                # failed publish must never break the turn.
                 for event_name, payload in _parked_events(chat_id, history):
                     try:
                         emit(event_name, payload)
@@ -468,11 +463,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                             event_name, chat_id, exc_info=True)
                 emit("turn_completed", {"chatId": chat_id})
                 return {"reply": "", "parked": True}
-            # The second mid-turn injection boundary: the whole batch's
-            # results are persisted (all calls, including batched ones)
-            # — the only well-formed moment after an assistant message
-            # with tool calls. Skipped for a parked turn, same as the
-            # loop-top boundary.
+            # The second mid-turn injection boundary: the only
+            # well-formed moment after an assistant message with tool
+            # calls; skipped for a parked turn, same as the loop-top.
             if (drain_queued is not None
                     and not dangling_parkable_calls(history)):
                 if _inject_queued():
@@ -484,6 +477,17 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 messages.append({"role": "user", "content": reflection_text})
                 _add("user", reflection_text)
             continue
+        # Token-cap truncation (``finish_reason == "length"``, see
+        # :mod:`length_retry`), text-only: warn naming the cap, then
+        # nudge to re-emit concisely or split via tool calls — bounded
+        # by LENGTH_RETRY_MAX; past the cap the truncated reply ends
+        # the turn as-is.
+        if message.get("finish_reason") == "length":
+            warn_length_truncation(message, chat_id, max_tokens)
+            if should_retry_truncation(message, length_retries):
+                length_retries += 1
+                append_length_nudge(messages, _add, content, usage)
+                continue
         reply = content
         break
 
