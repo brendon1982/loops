@@ -202,14 +202,7 @@
 .status-line.error { color: var(--danger); }
 .status-line.warning { color: var(--warn); }
 
-/* -- severity left edge ------------------------------------------------------------ */
-
-/* The 3px coloured left-border idiom marking a row as needing
-   attention (warning/error/ok log events, dead-letter rows, stale
-   health rows). The invariant: attention severity is signalled by
-   one shared left-edge width, with per-surface colour modifiers —
-   a row carries the modifier for its own severity (.severity-left
-   alone paints no colour). */
-.severity-left-warning { border-left: 3px solid var(--warn); }
-.severity-left-error { border-left: 3px solid var(--danger); }
-.severity-left-ok { border-left: 3px solid var(--ok); }
+/* The 3px coloured left-edge severity modifiers (.severity-left-
+   warning/error/ok) are defined in lists.css, after the row-chrome
+   rules they must beat: a card row's border shorthand repaints the
+   edge, and lists.css loads after this sheet so it wins the tie. */

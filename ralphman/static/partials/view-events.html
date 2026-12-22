@@ -16,7 +16,14 @@
             <span id="events-queue-filter-count" class="event-filter-count"></span>
           </div>
           <div id="events-cursors" class="events-cursors"></div>
-          <ul id="events-queue-list" class="item-list"></ul>
+          <!-- The list sits inside the shared container well
+               (components.css .container-well), like the workspaces
+               list: the header and filter bar stay outside the well,
+               the well fills the panel's remaining height, and the
+               rows scroll inside it. -->
+          <div class="container-well">
+            <ul id="events-queue-list" class="item-list"></ul>
+          </div>
         </div>
         <div class="panel">
           <div class="panel-header">
@@ -27,6 +34,8 @@
                    placeholder="Filter dead letters (contains)">
             <span id="events-dead-letter-filter-count" class="event-filter-count"></span>
           </div>
-          <ul id="events-dead-letter-list" class="item-list"></ul>
+          <div class="container-well">
+            <ul id="events-dead-letter-list" class="item-list"></ul>
+          </div>
         </div>
       </section>

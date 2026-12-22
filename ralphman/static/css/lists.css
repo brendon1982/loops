@@ -87,12 +87,12 @@
   justify-content: center;
 }
 
-/* Events screen rows: card-styled items matching the logs view's
-   .event-list cards (border, radius, hover background), with a
+/* Events screen rows: shared interactable cards (components.css
+   .interact-card on .card-row, inside the .container-well), with a
    click-toggled <pre> payload detail capped at a scrollable height.
    The consumer cursors line sits under the queue panel header.
    Dead-letter rows carry the shared .severity-left-error modifier
-   (components.css) — painted by events-view.js.
+   (lists.css severity section) — painted by events-view.js.
 
    Client-side filter bar (one per panel, logs-view pattern): the
    search input and the "N of M" count share a wrapping row. The
@@ -118,20 +118,9 @@
   overflow-wrap: anywhere;
 }
 
-/* The card chrome on top of the shared .card-row flip
-   (components.css — the row's display/cursor override lives there,
-   once). The card's resting background is the standard hover shade,
-   so the hover steps up to the brighter token (--hover-bg-bright)
-   to stay visible. */
-.item-list li.events-row {
-  background: var(--hover-bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  margin-bottom: 0.5rem;
-}
-
-.item-list li.events-row:hover { background: var(--hover-bg-bright); }
-
+/* The row's card chrome is the shared .interact-card rule
+   (components.css) — the events-row class stays for the type-specific
+   layout rules below only. */
 .events-row-summary {
   display: flex;
   align-items: baseline;
@@ -149,9 +138,10 @@
   overflow-wrap: anywhere;
 }
 
-/* The payload sits in its own inset pane (background + radius, like
-   .inset-card) so it reads as part of the card rather than bare text
-   floating inside it. */
+/* The payload sits in its own inset pane inside the card — darker
+   than the card's --panel chrome, the inverse of .inset-card (which
+   is a dark pane on a light panel) — so it reads as recessed text
+   rather than bare text floating inside the card. */
 .events-row-detail {
   margin: 0.5rem 0 0;
   background: var(--panel);
@@ -173,30 +163,16 @@
    shared .card-row class (components.css) for the display flip out of
    the .item-list flex row so each region uses the full card width instead of collapsing into one narrow
    column. The relative publish time is prominent (it is the primary
-   freshness signal) and sits with the badge on the heading row. */
-/* The cards sit inside a darker container well (the board-column /
-   chat-list idiom): the container carries the darker background and
-   the cards the lighter panel background, so the card chrome reads
-   as a distinct layer instead of fading into the page. The container
-   fills the panel's remaining height (the chat-thread idiom) and the
-   card list scrolls inside it. */
-.health-container {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.5rem;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
+   freshness signal) and sits with the badge on the heading row.
+   The cards sit inside the shared .container-well (components.css);
+   the health-row rule below adds only the row's own sizing. */
 
 /* The cards wrap horizontally: as many cards per row as fit the
    container width, wrapping to new rows when there is not enough
    horizontal space. Each card takes a fixed share of the row so the
    grid stays even; the list uses the full container width and
    scrolls vertically when the cards overflow. */
-.health-container .item-list {
+.container-well .item-list {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -204,16 +180,19 @@
   overflow-y: auto;
 }
 
-.health-container .item-list li.health-row {
+.container-well .item-list li.health-row {
   flex: 1 1 18rem;
   max-width: 24rem;
 }
 
-/* Card chrome on top of the shared .card-row flip
-   (components.css — display + default cursor live there, once). */
+/* The card chrome comes from the shared .card-row flip
+   (components.css — display + default cursor live there, once).
+   A health row is NOT a click target (its buttons are), so it stays
+   on .cursor-default and skips .interact-card's pointer/ring hover;
+   the row type owns only its own card chrome, matching the shared
+   card values (the user's interactable-card concept covers the
+   clickable rows, not these). */
 .item-list li.health-row {
-  /* Card chrome: the row reads as a rounded panel, matching the
-     board cards, instead of a bare list line. */
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -291,6 +270,22 @@
 }
 
 .health-data-value { margin: 0; overflow-wrap: anywhere; flex: 1; min-width: 0; }
+
+/* -- severity left edge ------------------------------------------------------------ */
+
+/* The 3px coloured left-border idiom marking a row as needing
+   attention (warning/error/ok events, dead-letter rows, stale
+   health rows). The invariant: attention severity is signalled by
+   one shared left-edge width, with per-severity colour modifiers —
+   a row carries the modifier for its own severity (.severity-left
+   alone paints no colour). These rules live here, after the row-
+   chrome rules, on purpose: a card row's chrome carries a full
+   border shorthand that would otherwise repaint the edge, and this
+   sheet loads after components.css so it wins the equal-specificity
+   tie with the chrome rules. */
+.item-list li.severity-left-warning { border-left: 3px solid var(--warn); }
+.item-list li.severity-left-error { border-left: 3px solid var(--danger); }
+.item-list li.severity-left-ok { border-left: 3px solid var(--ok); }
 
 /* The run-detail card is two columns: the left column carries the
    iteration rail over the events thread, the right column stacks the

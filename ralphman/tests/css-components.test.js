@@ -63,7 +63,7 @@ describe("base.css design tokens", () => {
     expect(root).toContain("--shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45)");
     expect(root).toContain("--shadow-dialog: 0 8px 30px rgba(0, 0, 0, 0.4)");
     // The brighter hover shade: surfaces whose resting background is
-    // --hover-bg (the events-row cards) step up to this on hover.
+    // --hover-bg step up to this on hover.
     expect(root).toContain("--hover-bg-bright: #2f3641");
   });
 
@@ -166,12 +166,17 @@ describe("components.css shared pattern classes", () => {
   });
 
   it("defines the severity left-border modifiers with the shared 3px width", () => {
+    // Defined in lists.css, after the row-chrome rules: a card row's
+    // chrome carries a full border shorthand that would otherwise
+    // repaint the edge, and lists.css loads after this sheet so it
+    // wins the equal-specificity tie.
+    const lists = readCss("lists.css");
     for (const [selector, token] of [
-      [".severity-left-warning", "--warn"],
-      [".severity-left-error", "--danger"],
-      [".severity-left-ok", "--ok"],
+      [".item-list li.severity-left-warning", "--warn"],
+      [".item-list li.severity-left-error", "--danger"],
+      [".item-list li.severity-left-ok", "--ok"],
     ]) {
-      const body = ruleBody(css, selector);
+      const body = ruleBody(lists, selector);
       expect(body).toBeTruthy();
       expect(body).toContain("border-left: 3px solid var(" + token + ")");
     }

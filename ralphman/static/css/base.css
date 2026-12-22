@@ -10,8 +10,8 @@
   --ok: #43c06a;
   --hover-bg: #262b34;
   /* A brighter hover for cards whose resting background already
-     matches --hover-bg (the events list rows): the standard hover
-     would be invisible, so card hovers step up one shade. */
+     matches --hover-bg: the standard hover would be invisible, so
+     such a card's hover steps up one shade. */
   --hover-bg-bright: #2f3641;
   --selected-bg: #2b3342;
   --selected-border: #3a4356;

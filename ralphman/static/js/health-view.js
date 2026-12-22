@@ -182,7 +182,11 @@ function createHealthViewModule(deps) {
     // edge — even when its last reported status was healthy.
     const accent = (stale || status === "wedged")
       ? " health-row-stale severity-left-warning" : "";
-    const row = h("li", { class: "health-row card-row cursor-default" + accent }, heading);
+    // The card chrome is the shared .card-row flip (components.css);
+    // the row is NOT a click target (its buttons are), so it keeps the
+    // default cursor and skips .interact-card's pointer/ring hover.
+    const row = h("li",
+      { class: "health-row card-row cursor-default" + accent }, heading);
     if (subheading) row.appendChild(subheading);
     row.appendChild(buildDataList(info.data));
     return row;
