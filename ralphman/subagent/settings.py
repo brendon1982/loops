@@ -103,11 +103,12 @@ class SubagentSettings:
     skills_dir: str | None = None
     #: Character cap for the compact tool's summary.
     compact_summary_max_chars: int = 8000
-    #: The compaction view mode: ``"strip"`` (the default) or
-    #: ``"placeholder"`` — the chat's ``compactMode`` setting, read
-    #: from the same user settings. ``from_user_settings`` normalizes
-    #: the value so this field only ever holds a resolved mode string
-    #: (the chat engine's resolver semantics).
+    #: The compaction view mode: ``"strip"`` (the default),
+    #: ``"placeholder"``, or ``"truncate"`` — the chat's
+    #: ``compactMode`` setting, read from the same user settings.
+    #: ``from_user_settings`` normalizes the value so this field only
+    #: ever holds a resolved mode string (the chat engine's resolver
+    #: semantics).
     compact_mode: str = "strip"
     #: Size of the model's context window in tokens (the loop's
     #: ``Settings.context_window`` default): the runner computes

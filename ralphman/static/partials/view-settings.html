@@ -34,8 +34,8 @@
               <stylized-field id="setting-compact-summary-max-chars" label="Compact summary max chars" kind="number" min="1000" step="1"
                hint="Character cap on the compact tool's summary; the summary replaces the stripped tool results."></stylized-field>
               <stylized-field id="setting-compact-mode" label="Compact mode" kind="select"
-               options='[[&quot;strip&quot;, &quot;Strip&quot;], [&quot;placeholder&quot;, &quot;Placeholder&quot;]]'
-               hint="How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary."></stylized-field>
+               options='[[&quot;strip&quot;, &quot;Strip&quot;], [&quot;placeholder&quot;, &quot;Placeholder&quot;], [&quot;truncate&quot;, &quot;Truncate&quot;]]'
+               hint="How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary, truncate drops everything before the latest compact call."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Loop budget</h3>

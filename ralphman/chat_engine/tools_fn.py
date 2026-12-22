@@ -21,11 +21,12 @@ from shared.context_pressure import (
 )
 from shared.token_usage import call_usage
 
+from .compact_view import resolve_compact_mode, stripped_tool_call_ids
+from .compaction_flags import compaction_recorded_payload
 from .context import (
     COMPACT_AT_PERCENT_DEFAULT,
     COMPACT_NUDGE_TEXT,
     newest_attachment_seq,
-    stripped_tool_call_ids,
 )
 
 def _make_chat_rename_fn(store, chat_id: str):
@@ -125,6 +126,7 @@ def _server_board_path():
 
 def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
                       workspace=None, nudge_cell=None,
+                      compact_mode: str = None,
                       compact_summary_max_chars=None, poll_interval=None,
                       kill_grace_timeout=None, taskkill_timeout=None,
                       max_write_size=None, max_hunks=None,
@@ -136,6 +138,10 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
 
     ``call_id`` is the id of the call being executed — the batch
     executor passes it in (the watch tools dispatch against it).
+    ``compact_mode`` is this turn's resolved compact mode (the value
+    ``build_chat_messages`` runs in): the compact tool's
+    ``compaction_recorded`` payload must describe the view the next
+    refetch builds, mode included.
 
     The tool callables built per turn from this turn's store
     (rename, compact, workspace scope) plus the optional execution
@@ -167,7 +173,8 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
         # data dir).
         "chat_store": store,
         "chat_rename_fn": _make_chat_rename_fn(store, chat_id),
-        "compact_fn": _make_compact_fn(store, chat_id, nudge_cell),
+        "compact_fn": _make_compact_fn(store, chat_id, nudge_cell,
+                                       compact_mode),
         "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),
         "read_skill_fn": _make_read_skill_fn(workspace, settings),
         "board_path": _server_board_path(),
@@ -219,7 +226,8 @@ def make_nudge_rearm_cell() -> dict:
 
 
 
-def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None):
+def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None,
+                     compact_mode: str = None):
     """Build the ``compact_fn`` callable for one chat turn.
 
     The callable ``compact(summary) -> dict`` is all-or-nothing: it
@@ -235,8 +243,13 @@ def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None):
     tool results) for the confirmation message.
 
     On success it also publishes ``compaction_recorded`` on the chat's
-    bus channel so every connected tab can flag the stripped
-    tool results in place instead of waiting for a full chat refetch.
+    bus channel so every connected tab can flag the stripped rows in
+    place instead of waiting for a full chat refetch: the payload
+    carries the recorded tool-result ids plus the full dropped set
+    (rows and tool-call entries, mode-aware) built by
+    :func:`~ralphman.chat_engine.compaction_flags.
+    compaction_recorded_payload` — the same derivation the refetch
+    flagging consumes, so live and refetch flag identical rows.
 
     ``nudge_cell`` is the optional turn-scoped cell from
     :func:`make_nudge_rearm_cell` holding this turn's nudge decision:
@@ -245,6 +258,11 @@ def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None):
     engine's re-arm. The call never touches the cell on the refusal
     path — recording and publishing stay exactly as they are.
     """
+    # ``compact_mode`` may arrive unresolved (a caller not threading
+    # the turn's resolution); resolve it at build time so the payload
+    # builder always sees a valid mode (None resolves to strip).
+    resolved_mode = resolve_compact_mode({"compactMode": compact_mode})
+
     def compact(summary: str) -> dict:
         messages = store.list_messages(chat_id)
         # Tool results stored in this chat, in chronological order.
@@ -305,7 +323,7 @@ def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None):
             nudge_cell["nudge"].last_percent = None
         record = store.record_compaction(chat_id, ids, summary)
         # Publish the moment the compaction is recorded so every
-        # connected tab can flag the stripped tool results in place — the
+        # connected tab can flag the stripped rows in place — the
         # ``compacted`` display flag otherwise only appears on a full chat
         # fetch. Same shared-bus path as ``chat_updated``, so a
         # second tab receives it even though it did not start the turn.
@@ -314,10 +332,14 @@ def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None):
         # source of truth on refetch.
         try:
             import events as events_module
-            events_module.bus.publish(chat_id, "compaction_recorded", {
-                "chatId": chat_id,
-                "toolCallIds": ids,
-            })
+            # The history AND the recorded compactions re-read after
+            # the record: the dropped set must describe the view the
+            # NEXT refetch builds (this compaction included).
+            events_module.bus.publish(
+                chat_id, "compaction_recorded",
+                compaction_recorded_payload(
+                    chat_id, ids, store.list_messages(chat_id),
+                    store.list_compactions(chat_id), resolved_mode))
         except Exception:  # noqa: BLE001 - the compaction itself succeeded
             pass
         record["stripped_chars"] = stripped_chars
