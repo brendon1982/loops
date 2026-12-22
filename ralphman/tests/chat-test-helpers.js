@@ -110,8 +110,13 @@ function createStreamStub() {
 }
 
 async function setup(routes) {
-  state.dom = buildDom(INDEX_HTML);
+  state.toastTimers = makeToastTimerShim();
   state.ctx = loadClientModules();
+  // Install the toast timer shim BEFORE buildDom so the <toast-host>
+  // upgrade picks it up; no real timer is ever waited on.
+  state.ctx.window._toastScheduler = state.toastTimers.schedule;
+  state.ctx.window._toastCanceller = state.toastTimers.cancel;
+  state.dom = buildDom(INDEX_HTML);
   state.ctx.document = state.dom;
   state.fetchMock = installFetch(routes || [
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
@@ -125,7 +130,6 @@ async function setup(routes) {
     chatContextMeter: state.dom.getElementById("chat-context-meter"),
     chatMessages: state.dom.getElementById("chat-messages"),
     chatInput: state.dom.getElementById("chat-input"),
-    chatMessage: state.dom.getElementById("chat-message"),
     btnSendChat: state.dom.getElementById("btn-send-chat"),
     btnDeleteChat: state.dom.getElementById("btn-delete-chat"),
     btnStopChat: state.dom.getElementById("btn-stop-chat"),
@@ -158,11 +162,33 @@ async function setup(routes) {
   await state.chat.ensureLoaded();
 }
 
+// A queue-based toast timer shim: schedule() records a closure, fire()
+// drains it (like a timer elapsing), cancel() drops a pending entry —
+// the toast.test.js pattern. Installed per boot BEFORE buildDom so the
+// toast host never waits on a real timer (the hook is resolved per
+// toast, so this ordering is safe either way).
+function makeToastTimerShim() {
+  const queue = [];
+  return {
+    schedule(fn) { queue.push(fn); },
+    cancel(fn) {
+      const i = queue.indexOf(fn);
+      if (i !== -1) queue.splice(i, 1);
+    },
+    fire() {
+      const batch = queue.splice(0);
+      for (const fn of batch) fn();
+    },
+    pending() { return queue.length; },
+  };
+}
+
 module.exports = {
   CHAT_C1,
   CHATS,
   chatsFixture,
   createStreamStub,
+  makeToastTimerShim,
   setup,
   get dom() { return state.dom; },
   get ctx() { return state.ctx; },
@@ -170,4 +196,24 @@ module.exports = {
   get confirmDialog() { return state.confirmDialog; },
   get fetchMock() { return state.fetchMock; },
   get streamStub() { return state.streamStub; },
+  get toastHost() { return state.dom.querySelector("toast-host"); },
+  get toastCards() {
+    const host = state.dom.querySelector("toast-host");
+    return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+  },
+  get toastTexts() {
+    return Array.prototype.map.call(module.exports.toastCards, (card) =>
+      card.querySelector(".toast-text").textContent);
+  },
+  // The turn-running placeholder bubbles currently attached to the
+  // thread (chat-thinking.js). An array (not a live HTMLCollection)
+  // so a caller can assert on length and contents directly.
+  get thinkingNodes() {
+    const kids = state.dom.getElementById("chat-messages").children;
+    const out = [];
+    for (let i = 0; i < kids.length; i++) {
+      if (kids[i].hasClass("chat-message-thinking")) out.push(kids[i]);
+    }
+    return out;
+  },
 };

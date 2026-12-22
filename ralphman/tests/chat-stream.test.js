@@ -331,7 +331,6 @@ it("a chat switch through the real registry leaves one live chat stream", async 
       chatContextMeter: dom.getElementById("chat-context-meter"),
       chatMessages: dom.getElementById("chat-messages"),
       chatInput: dom.getElementById("chat-input"),
-      chatMessage: dom.getElementById("chat-message"),
       btnSendChat: dom.getElementById("btn-send-chat"),
       btnDeleteChat: dom.getElementById("btn-delete-chat"),
       btnStopChat: dom.getElementById("btn-stop-chat"),

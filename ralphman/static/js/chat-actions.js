@@ -16,7 +16,8 @@
 //   stream     — the event-stream client; attach/close calls for the
 //                selected chat's channel.
 //   callbacks  — the shell functions the commands drive:
-//                setMessage, renderMessages, setTurnRunning,
+//                showThinking / hideThinking (the thinking-placeholder
+//                API, chat-thinking.js), renderMessages, setTurnRunning,
 //                setWatchPending, setStopFlagged, syncPanels,
 //                renderList, applyChatRecord, dropLocalChat,
 //                closePreviousChatStream, resetWindowing (the
@@ -84,15 +85,15 @@ function createChatActionsModule(deps) {
         const running = Boolean(chat.turnRunning);
         callbacks.setTurnRunning(running);
         if (running) {
-          callbacks.setMessage(TURN_RUNNING_MESSAGE);
+          callbacks.showThinking();
         } else {
-          callbacks.setMessage("");
+          callbacks.hideThinking();
         }
         callbacks.syncPanels();
         callbacks.renderList();
       },
       () => state.selected !== prev && state.selected !== id,
-      (err) => callbacks.setMessage(err.message, "error"));
+      (err) => toast(err.message, "error"));
   }
 
   async function create() {
@@ -104,7 +105,7 @@ function createChatActionsModule(deps) {
       callbacks.applyChatRecord(chat);
       await open(chat.id);
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -118,7 +119,7 @@ function createChatActionsModule(deps) {
       // the panels so no EventSource lingers.
       callbacks.dropLocalChat(id);
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -138,7 +139,6 @@ function createChatActionsModule(deps) {
     // empty composer with no attachments is a no-op.
     const hasAttachments = callbacks.hasAttachments();
     if (!text && !hasAttachments) return;
-    callbacks.setMessage("");
     try {
       if (state.turnRunning || state.watchPending) {
         // The busy send carries attachments like any other: the
@@ -161,12 +161,12 @@ function createChatActionsModule(deps) {
       // this POST, so they are no longer pending.
       callbacks.clearAttachments();
       callbacks.setTurnRunning(true);
-      callbacks.setMessage(TURN_RUNNING_MESSAGE);
+      callbacks.showThinking();
     } catch (err) {
       // The server's error message (e.g. an oversized image) is shown
-      // verbatim; the composer keeps its text and attachments so the
-      // user can fix and retry.
-      callbacks.setMessage(err.message, "error");
+      // verbatim in a toast; the composer keeps its text and
+      // attachments so the user can fix and retry.
+      toast(err.message, "error");
     }
   }
 
@@ -182,9 +182,9 @@ function createChatActionsModule(deps) {
     try {
       await api.stopChatTurn(state.selected);
       callbacks.setStopFlagged(true);
-      callbacks.setMessage("Chat stopped. Send a message to resume.");
+      toast("Chat stopped. Send a message to resume.", "info");
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -209,9 +209,9 @@ function createChatActionsModule(deps) {
       const parts = [];
       if (hasWatch) parts.push("Watch cancelled.");
       if (hasSubagent) parts.push("Subagent run(s) terminated.");
-      callbacks.setMessage(parts.join(" ") || "Cancelled.");
+      toast(parts.join(" ") || "Cancelled.", "info");
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 

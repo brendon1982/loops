@@ -22,14 +22,13 @@
 //               state.turnRunning is read only to decide whether the
 //               send button should be re-enabled after a tray change;
 //               the guard itself stays in chat.js's send().
-//   callbacks — { setMessage } — the chat module's error/info line
-//               writer, used for rejection messages.
+// Rejection messages surface as toasts (toast.js), not a status line.
 //
 // h, clear, setHidden and textNode live in dom.js (loaded before this
 // file).
 
 function createChatAttachmentsModule(deps) {
-  const { el, state, callbacks } = deps;
+  const { el, state } = deps;
 
   // The pending attachments: [{ name, mime, data }] where data is the
   // base64 payload (no data: prefix). Removable until send.
@@ -122,8 +121,7 @@ function createChatAttachmentsModule(deps) {
     if (!file) return;
     const mime = file.type || "";
     if (!mime.startsWith("image/")) {
-      callbacks.setMessage(
-        "Only image files can be attached ('" + (file.name || "file")
+      toast("Only image files can be attached ('" + (file.name || "file")
         + "' is not an image).", "error");
       return;
     }
@@ -132,7 +130,7 @@ function createChatAttachmentsModule(deps) {
       const url = String(reader.result || "");
       const comma = url.indexOf(",");
       if (comma === -1) {
-        callbacks.setMessage("Could not read '" + (file.name || "file")
+        toast("Could not read '" + (file.name || "file")
           + "' as an image.", "error");
         return;
       }
@@ -146,7 +144,7 @@ function createChatAttachmentsModule(deps) {
       renderTray();
     };
     reader.onerror = () => {
-      callbacks.setMessage("Could not read '" + (file.name || "file")
+      toast("Could not read '" + (file.name || "file")
         + "' as an image.", "error");
     };
     reader.readAsDataURL(file);

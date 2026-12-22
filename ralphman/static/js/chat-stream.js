@@ -21,8 +21,9 @@
 //   stream    — the shared event stream (events.js); wireStream is a
 //               no-op when it is absent.
 //   callbacks — the chat.js functions the stream handlers drive:
-//               appendMessage, setTurnRunning, setMessage,
-//               renderContextMeter (the parameterised global from
+//               appendMessage, setTurnRunning, showThinking /
+//               hideThinking (the thinking-placeholder API from
+//               chat-thinking.js), renderContextMeter (the parameterised global from
 //               chat-helpers.js), renderMessages, renderList, refresh,
 //               markCompactedToolCalls (chat-messages.js: in-place
 //               compacted markers), appendQueueRow / removeQueueRow /
@@ -40,8 +41,9 @@
 
 function createChatStreamModule(deps) {
   const { el, state, api, stream, callbacks, subagents } = deps;
-  const { appendMessage, setTurnRunning, setMessage, renderContextMeter,
-          renderMessages, renderList, refresh, updateListItemTitle,
+  const { appendMessage, setTurnRunning, showThinking, hideThinking,
+          renderContextMeter, renderMessages, renderList, refresh,
+          updateListItemTitle,
           markCompactedToolCalls, setStopFlagged, refreshQueue,
           dropSelectedChat, applyChatRecord, appendQueueRow,
           removeQueueRow, clearQueue } = callbacks;
@@ -127,37 +129,28 @@ function createChatStreamModule(deps) {
       const handled = subagents && subagents.appendLiveEvent(payload);
       if (!handled && subagents) subagents.refreshRuns();
     });
-    // Duplicate-ladder events: show a system-style line so the user can
-    // see why the turn stalled on repeated tool calls.
+    // Duplicate-ladder events: toast notices so the user can see why
+    // the turn stalled on repeated tool calls (rare statuses belong in
+    // toasts, not the transcript or a status line).
     stream.subscribe("duplicate_warning", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      setMessage("Repeated tool call detected: " + (payload.command || "unknown"), "warning");
+      toast("Repeated tool call detected: " + (payload.command || "unknown"), "warning");
     });
     stream.subscribe("duplicate_blocked", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      setMessage("Duplicate tool call blocked: " + (payload.command || "unknown"), "error");
+      toast("Duplicate tool call blocked: " + (payload.command || "unknown"), "error");
     });
     for (const type of ["turn_completed", "turn_cancelled", "turn_error"]) {
       stream.subscribe(type, (payload) => {
         if (!state.selected || payload.chatId !== state.selected) return;
         setTurnRunning(false);
+        hideThinking();
         if (type === "turn_error") {
-          // Errors stay visible until the next user action.
-          setMessage(payload.error || "The turn failed.", "error");
+          // The failure is a toast notice (auto-fading); the placeholder
+          // clears above so no ghost indicator survives a failed turn.
+          toast(payload.error || "The turn failed.", "error");
         } else if (type === "turn_cancelled") {
-          // The cancellation line is informational: clear it after a
-          // short delay so the user sees it briefly, then the composer
-          // line goes back to empty.
-          setMessage("Turn stopped.");
-          setTimeout(() => {
-            if (state.selected === payload.chatId && !state.turnRunning) {
-              setMessage("");
-            }
-          }, 3000);
-        } else {
-          // turn_completed: the turn is done, so the "Thinking..."
-          // indicator is cleared.
-          setMessage("");
+          toast("Turn stopped.", "info");
         }
         // No queue refresh here: the terminal state ends the turn and
         // the dispatcher drains the batch, publishing `queue_drained`
@@ -279,11 +272,14 @@ function createChatStreamModule(deps) {
       // empties the whole queue at once) have no other delivery, and
       // the refresh is the backstop for the push-driven events.
       if (refreshQueue) refreshQueue();
-      // A turn still running server-side restores the indicator (a
+      // A turn still running server-side restores the placeholder (a
       // turn_started event never re-fires for a turn that started
-      // before the connection dropped); a finished turn clears the
-      // line.
-      setMessage(running ? TURN_RUNNING_MESSAGE : "");
+      // before the connection dropped); a finished turn hides it.
+      if (running) {
+        showThinking();
+      } else {
+        hideThinking();
+      }
       // Reconcile the context meter from the refetched record:
       // without this the meter keeps its stale value until the user
       // switches chats and back. Same discipline as the chat-open path;
@@ -336,7 +332,7 @@ function createChatStreamModule(deps) {
     // backstop for the push-driven queue events.
     if (refreshQueue) refreshQueue();
     setTurnRunning(false);
-    setMessage("");
+    hideThinking();
   }
 
   return { wireStream, reconcile };

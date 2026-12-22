@@ -17,9 +17,8 @@
 //               The fields are NOT duplicated here.
 //   api       — for reorderChat (api.reorderChat).
 //   refresh   — the chat module's refresh(): called on reorder failure
-//               so the list snaps back to the server's order.
-//   setMessage — the chat module's message line setter, for the
-//               reorder-failure error.
+//               so the list snaps back to the server's order. The
+//               reorder-failure notice surfaces as a toast (toast.js).
 //   open — the chat module's item action: the item button opens the
 //               chat, reading the id from the node's dataset so a
 //               reused item keeps working across keyed re-renders.
@@ -40,7 +39,7 @@
 const domRenderList = renderList;
 
 function createChatListModule(deps) {
-  const { el, state, api, refresh, setMessage, renderList, open } = deps;
+  const { el, state, api, refresh, renderList, open } = deps;
 
   // -- drag and drop -------------------------------------------------------
   // Native HTML5 DnD, mirroring board.js's patterns: draggable items,
@@ -146,7 +145,7 @@ function createChatListModule(deps) {
       }
     } catch (err) {
       await refresh();
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 

@@ -116,7 +116,6 @@ it("updates the meter from a context_usage frame through the real event stream",
       chatContextMeter: dom.getElementById("chat-context-meter"),
       chatMessages: dom.getElementById("chat-messages"),
       chatInput: dom.getElementById("chat-input"),
-      chatMessage: dom.getElementById("chat-message"),
       btnSendChat: dom.getElementById("btn-send-chat"),
       btnDeleteChat: dom.getElementById("btn-delete-chat"),
       btnStopChat: dom.getElementById("btn-stop-chat"),
@@ -348,7 +347,7 @@ it("renders the readout on live message events identically", async () => {
     .toBe(readouts[0]);
 });
 
-it("shows API errors in the message line", async () => {
+it("surfaces API errors as toast notices", async () => {
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
     { method: "GET", url: "/api/chats/c1", status: 404,
@@ -357,8 +356,10 @@ it("shows API errors in the message line", async () => {
   await chat.refresh();
   dom.getElementById("chat-list").children[0].children[0].click();
   await flush();
-  expect(dom.getElementById("chat-message").textContent)
-    .toContain("Chat not found");
+  // The open path's failure toast carries the server's message
+  // verbatim, with the error severity class.
+  expect(acc.toastTexts).toEqual(["Chat not found"]);
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
 });
 
 function messageDivs() {

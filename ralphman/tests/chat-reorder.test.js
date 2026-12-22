@@ -178,9 +178,10 @@ it("a failed reorder shows the error and refreshes", async () => {
   });
   await flush();
   await flush();
-  expect(dom.getElementById("chat-message").textContent)
-    .toContain("Position must be a number.");
-  expect(dom.getElementById("chat-message").hasClass("error")).toBeTruthy();
+  // The failure surfaces as an error-severity toast (the status line
+  // below the composer is retired).
+  expect(acc.toastTexts).toEqual(["Position must be a number."]);
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
   // The failure path refreshed the catalogue (two list calls total).
   expect(listCalls).toBe(2);
 });
@@ -286,7 +287,7 @@ it("a failed reorder snaps the list back to the server order", async () => {
   expect(items[0].dataset.chatId).toBe("c1");
   expect(items[1].dataset.chatId).toBe("c2");
   expect(chat.state.chats.map((c) => c.id)).toEqual(["c1", "c2"]);
-  expect(dom.getElementById("chat-message").hasClass("error")).toBeTruthy();
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
 });
 
 it("chat_reordered reorders the list in place", async () => {

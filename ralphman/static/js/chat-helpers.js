@@ -19,10 +19,6 @@
 
 const SUMMARY_MAX = 120;
 
-// The message-line text shown while a turn is running (send path and
-// the chat-open / SSE-reconnect state restore share it).
-const TURN_RUNNING_MESSAGE = "Thinking...";
-
 // One-line summary for a tool result: first line of the output, with a
 // line count when the result spans multiple lines.
 function toolResultSummary(content) {
@@ -191,8 +187,6 @@ function buildIconButtonTable(el, extra) {
     // Attach: paperclip inside the input area (the partial owns the
     // positioning; only the glyph is markup).
     [el.btnAttachFile, icon("paper-clip"), "afterbegin"],
-    // Message-line dismiss: x-mark icon in place of the × character.
-    [el.btnDismissMessage, icon("x-mark", { size: "sm" }), "afterbegin"],
   ];
   return extra ? table.concat([extra]) : table;
 }

@@ -43,8 +43,14 @@ describe("Chat attachments", () => {
   let dom, ctx, chat, fetchMock;
 
   function setup(routes) {
-    dom = buildDom(INDEX_HTML);
     ctx = loadClientModules();
+    // Install the toast timer shim BEFORE buildDom so the <toast-host>
+    // upgrade picks it up; no real timer is ever waited on
+    // (chat-test-helpers.js pattern).
+    const toastTimers = require("./chat-test-helpers.js").makeToastTimerShim();
+    ctx.window._toastScheduler = toastTimers.schedule;
+    ctx.window._toastCanceller = toastTimers.cancel;
+    dom = buildDom(INDEX_HTML);
     ctx.document = dom;
     // The vm context has no FileReader; the module resolves it lazily
     // inside addFile, so installing the stub before booting is enough.
@@ -68,7 +74,6 @@ describe("Chat attachments", () => {
       chatContextMeter: dom.getElementById("chat-context-meter"),
       chatMessages: dom.getElementById("chat-messages"),
       chatInput: dom.getElementById("chat-input"),
-      chatMessage: dom.getElementById("chat-message"),
       btnSendChat: dom.getElementById("btn-send-chat"),
       btnDeleteChat: dom.getElementById("btn-delete-chat"),
       btnStopChat: dom.getElementById("btn-stop-chat"),
@@ -106,6 +111,16 @@ describe("Chat attachments", () => {
 
   function trayChips() {
     return tray().querySelectorAll(".chat-attachment-chip");
+  }
+
+  function toastHost() { return dom.querySelector("toast-host"); }
+  function toastCards() {
+    const host = toastHost();
+    return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+  }
+  function toastTexts() {
+    return Array.prototype.map.call(toastCards(), (card) =>
+      card.querySelector(".toast-text").textContent);
   }
 
   function sendPosts() {
@@ -148,10 +163,10 @@ describe("Chat attachments", () => {
     setup();
     await openChat("c1");
     attachViaFileInput({ name: "notes.txt", type: "text/plain", data: "x" });
-    const line = dom.getElementById("chat-message");
-    expect(line.textContent).toContain("notes.txt");
-    expect(line.hasClass("error")).toBeTruthy();
-    expect(line.hidden).toBeFalsy();
+    const card = toastCards()[0];
+    expect(card.querySelector(".toast-text").textContent)
+      .toContain("notes.txt");
+    expect(card.hasClass("error")).toBeTruthy();
     // Nothing was attached: the tray stays hidden.
     expect(tray().hidden).toBeTruthy();
   });
@@ -341,10 +356,9 @@ describe("Chat attachments", () => {
     dom.getElementById("btn-send-chat").click();
     await flush();
     await flush();
-    // The server's error is surfaced and the composer keeps both the
-    // text and the pending attachment.
-    expect(dom.getElementById("chat-message").textContent)
-      .toContain("image too large");
+    // The server's error is surfaced as a toast and the composer keeps
+    // both the text and the pending attachment.
+    expect(toastTexts()).toContain("image too large");
     expect(dom.getElementById("chat-input").value).toBe("see attached");
     expect(trayChips()).toHaveLength(1);
   });

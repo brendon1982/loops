@@ -170,8 +170,7 @@ it("the reconciliation net clears turnRunning when the server has no running tur
   await flush();
   await flush();
   expect(chat.state.turnRunning).toBeTruthy();
-  expect(dom.getElementById("chat-message").textContent)
-    .toContain("Thinking...");
+  expect(acc.thinkingNodes).toHaveLength(1);
   // The turn finished server-side but the terminal event never arrived
   // (bus queue drop). The reconcile refetch reports the truth.
   await chat.reconcile();
@@ -181,7 +180,7 @@ it("the reconciliation net clears turnRunning when the server has no running tur
   // The open refetch plus the reconcile refetch.
   expect(gets.length).toBe(2);
   expect(chat.state.turnRunning).toBeFalsy();
-  expect(dom.getElementById("chat-message-text").textContent).toBe("");
+  expect(acc.thinkingNodes).toHaveLength(0);
   expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
   expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
 });
@@ -218,9 +217,48 @@ it("the reconciliation net keeps the turn UI when the server says a turn is runn
   await chat.reconcile();
   await flush();
   expect(chat.state.turnRunning).toBeTruthy();
-  expect(dom.getElementById("chat-message").textContent)
-    .toContain("Thinking...");
+  expect(acc.thinkingNodes).toHaveLength(1);
   expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+});
+
+it("a bottom-pinned view stays pinned across the first message of a running turn", async () => {
+  // The placeholder lives INSIDE the thread, so its height is part of
+  // the scrollable content: the turn's first real message must keep a
+  // bottom-pinned view pinned (the pre-placeholder bug was a status
+  // line below the composer toggling the container's geometry while
+  // scrollTop sat untouched).
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+      status: 202, body: { ok: true } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const area = dom.getElementById("chat-messages");
+  // Simulate a scrollable thread pinned to the bottom; every bubble
+  // (placeholder included) is 60px tall in the fake DOM.
+  area.clientHeight = 100;
+  area.scrollHeight = 300;
+  area.scrollTop = 200;
+  area._childHeight = 60;
+  dom.getElementById("chat-input").value = "how are you";
+  dom.getElementById("btn-send-chat").click();
+  await flush();
+  await flush();
+  // The placeholder appended and the view followed it to the new
+  // bottom (showThinking scrolls like any other content).
+  expect(acc.thinkingNodes).toHaveLength(1);
+  expect(area.scrollHeight).toBe(360);
+  expect(area.scrollTop).toBe(360);
+  // The turn's first real message lands on the bottom-pinned view and
+  // keeps it pinned: the pre-append stick decision sees the distance
+  // from the bottom (placeholder included) BEFORE the append grows it.
+  streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+    content: "thinking done" });
+  expect(area.scrollHeight).toBe(420);
+  expect(area.scrollTop).toBe(420);
 });
 
 it("the reconciliation net does nothing when no turn is running", async () => {
