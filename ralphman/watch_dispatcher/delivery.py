@@ -389,13 +389,20 @@ class DeliveryMixin:
         return dangling[0].get("id")
 
     def _format_result(self, sub: dict, target: dict) -> str:
-        """The bounded notification result (final record + history rows).
+        """The bounded notification result (outcome + waited + history).
 
         The text shaping lives in
         :mod:`~ralphman.watch_dispatcher.message_text`; this is the
-        mixin's store-bound entry point.
+        mixin's store-bound entry point, supplying the fire moment
+        (the subscription's ``fired_at``, stamped by ``_fire``) and
+        the best-effort fetches the formatter needs (history, the
+        goal-iteration count, the feature's cards).
         """
-        return message_text.format_result(sub, target, self._safe_history)
+        return message_text.format_result(
+            sub, target, self._safe_history,
+            fire_ts=sub.get("fired_at"),
+            safe_iterations=self._safe_iterations,
+            safe_feature_cards=self._safe_feature_cards)
 
     @staticmethod
     def _append_time_line(lines: list, label: str, value) -> None:
@@ -405,6 +412,14 @@ class DeliveryMixin:
     def _safe_history(self, kind: str, target_id: str) -> list:
         """The last :data:`HISTORY_ROWS` history rows (best-effort)."""
         return message_text.safe_history(self.store, kind, target_id)
+
+    def _safe_iterations(self, card_id: str):
+        """The goal's iteration count (best-effort; ``None`` unknown)."""
+        return message_text.safe_goal_iterations(self.store, card_id)
+
+    def _safe_feature_cards(self, feature_id: str) -> list:
+        """The feature's cards (best-effort; ``[]`` when unreadable)."""
+        return message_text.safe_feature_cards(self.store, feature_id)
 
     def _log_drop(self, sub: dict, reason: str) -> None:
         """Log a dropped notification (chat deleted) silently."""
