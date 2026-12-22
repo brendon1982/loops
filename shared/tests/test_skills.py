@@ -64,7 +64,8 @@ class ReadSkillTextTests(unittest.TestCase):
             self.tmp, ignore_errors=True))
 
     def test_built_in_skills_resolve(self):
-        for name in ("goal-drafting", "working-with-the-board"):
+        for name in ("goal-drafting", "working-with-the-board",
+                     "subagent-delegation"):
             with self.subTest(name=name):
                 content, origin = skills.read_skill_text(name, None)
                 self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
@@ -245,10 +246,14 @@ class DisabledSettingsTests(unittest.TestCase):
 
     def test_loop_defaults_disable_board_orchestration_skills(self):
         # Loop consumer, no settings: everything enabled EXCEPT the
-        # board-orchestration pair.
+        # board-orchestration pair (subagent-delegation is a chat
+        # playbook and stays on for the loop).
         listing = skills.build_skill_listing(workspace=self.tmp,
                                              consumer="loop")
-        self.assertIsNone(listing)
+        self.assertIsNotNone(listing)
+        self.assertIn("subagent-delegation", listing)
+        self.assertNotIn("goal-drafting", listing)
+        self.assertNotIn("working-with-the-board", listing)
         with self.assertRaises(ValueError):
             skills.read_skill_text("goal-drafting", self.tmp,
                                    consumer="loop")
@@ -276,10 +281,13 @@ class DisabledSettingsTests(unittest.TestCase):
         # Chat defaults: everything enabled (the flat flags are dead).
         self.assertIn("goal-drafting", listing)
         self.assertIn("working-with-the-board", listing)
-        # Loop defaults: the board-orchestration pair stays off.
+        # Loop defaults: the board-orchestration pair stays off (the
+        # chat playbook subagent-delegation still lists).
         loop_listing = skills.build_skill_listing(settings,
                                                   consumer="loop")
-        self.assertIsNone(loop_listing)
+        self.assertIn("subagent-delegation", loop_listing)
+        self.assertNotIn("goal-drafting", loop_listing)
+        self.assertNotIn("working-with-the-board", loop_listing)
 
     def test_disabled_names_include_unknown_but_safe_entries(self):
         # A disabled entry for a name not currently resolvable still
@@ -288,6 +296,36 @@ class DisabledSettingsTests(unittest.TestCase):
         settings = {"skills": {"chat": {"renamed-away": False}}}
         disabled = skills._disabled_names(settings, "chat")
         self.assertIn("renamed-away", disabled)
+
+
+class SubagentDelegationSkillTests(unittest.TestCase):
+    """The delegation skill is discoverable, resolvable, and visible in
+    the level-1 listing (an empty description is invisible to the model
+    at decision time)."""
+
+    def test_discovered_for_chat_and_resolves(self):
+        entries = skills.discover_skills(None)
+        names = [e["name"] for e in entries]
+        self.assertIn("subagent-delegation", names)
+        entry = next(e for e in entries
+                     if e["name"] == "subagent-delegation")
+        self.assertEqual(entry["origin"], skills.ORIGIN_BUILT_IN)
+        self.assertTrue(entry["description"].strip())
+        content, origin = skills.read_skill_text(
+            "subagent-delegation", None)
+        self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
+        self.assertIn("name: subagent-delegation", content)
+
+    def test_listing_line_renders_with_description(self):
+        listing = skills.build_skill_listing()
+        self.assertIsNotNone(listing)
+        self.assertIn("- subagent-delegation: ", listing)
+        # The listing line carries the description, not just the name.
+        line = next(line for line in listing.splitlines()
+                    if line.startswith("- subagent-delegation:"))
+        description = line.split(": ", 1)[1].rsplit(" (built-in)", 1)[0]
+        self.assertTrue(description.strip())
+        self.assertTrue(line.endswith("(built-in)"))
 
 
 class DiscoverAndListingTests(unittest.TestCase):
@@ -323,8 +361,13 @@ class DiscoverAndListingTests(unittest.TestCase):
         # built-ins yields no listing block at all.
         settings = {"skills": {"chat": {"goal-drafting": False,
                                         "working-with-the-board": False}}}
-        self.assertIsNone(skills.build_skill_listing(settings,
-                                                     workspace=self.tmp))
+        listing = skills.build_skill_listing(settings,
+                                             workspace=self.tmp)
+        # The built-in set is no longer just that pair: the disabled
+        # pair is gone, but the other built-ins still list.
+        self.assertNotIn("goal-drafting", listing)
+        self.assertNotIn("working-with-the-board", listing)
+        self.assertIn("subagent-delegation", listing)
 
     def test_discover_entries_shape(self):
         _make_skill(os.path.join(self.tmp, ".skills"),
