@@ -167,3 +167,24 @@ def has_board_tool(specs) -> bool:
         if name in BOARD_TOOL_NAMES:
             return True
     return False
+
+
+def has_subagent_tool(specs) -> bool:
+    """Whether ``specs`` contains the subagent spawn tool.
+
+    ``specs`` is any iterable of tool specs (the chat registry's
+    ``TOOLS`` / ``tools_for`` lists, or the API-view dicts built from
+    them); each spec's name is read from ``spec["function"]["name"]``
+    with a plain-string fallback. Membership is decided by
+    :data:`SUBAGENT_TOOLS`, the single authoritative source for "is
+    this the subagent tool?" - so renaming or extending the set keeps
+    any prompt-assembly gate in sync without touching callers.
+    """
+    for spec in specs or []:
+        if isinstance(spec, dict):
+            name = (spec.get("function") or {}).get("name", "")
+        else:
+            name = str(spec)
+        if name in SUBAGENT_TOOLS:
+            return True
+    return False

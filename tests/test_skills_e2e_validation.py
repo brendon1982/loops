@@ -19,7 +19,9 @@ The checks mirror the validation goal, one test per check:
    built-ins still resolve — skills are server-resolved, immune to
    scope;
 5. path-traversal names are rejected by ``read_skill``;
-6. a chat with no board tools offered receives no listing.
+6. a chat with no board tools offered still receives the listing
+   (skills are not board knowledge), but the classifier path (no
+   tool specs) receives none.
 
 Run with:  python -m unittest tests.test_skills_e2e_validation -v
 """
@@ -183,13 +185,15 @@ class SkillsEndToEndValidationTest(unittest.TestCase):
 
     # -- check 6: presence gating holds ------------------------------
 
-    def test_chat_without_board_tools_gets_no_listing(self):
+    def test_listing_is_independent_of_the_offered_tool_set(self):
+        # A tool set without a board tool still gets the listing:
+        # skills are not board knowledge.
         built = chat_engine.build_chat_messages(
             [], workspace=self._ws_a,
             tool_specs=[{"function": {"name": "run_command"}},
                         {"function": {"name": "read_file"}}])
-        self.assertNotIn("Skills available", built[0]["content"])
-        # And the classifier path (no tool specs at all):
+        self.assertIn("Skills available", built[0]["content"])
+        # Only the classifier path (no tool specs at all) gets none.
         built = chat_engine.build_chat_messages([], workspace=self._ws_a)
         self.assertNotIn("Skills available", built[0]["content"])
 

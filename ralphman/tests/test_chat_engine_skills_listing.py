@@ -2,12 +2,12 @@
 """The chat system message carries the level-1 skills listing.
 
 ``build_chat_messages`` appends the skills listing (``shared.skills.
-build_skill_listing``) right after ``BOARD_GUIDANCE_NOTE`` under the
-SAME board gate: the listing rides on every system message only when
-the offered tool specs include a board tool. Skills are board-context
-knowledge, so registries without board tools (and the classifier's
-trimmed-history path) get no listing. The listing labels each
-skill's origin so a workspace override is visible.
+build_skill_listing``) right after ``BOARD_GUIDANCE_NOTE``, on its own
+condition: the listing rides on every system message whenever there
+are skills to show, whatever the offered tool specs are. Only the
+classifier's trimmed-history path (no tool specs at all) gets no
+listing. The listing labels each skill's origin so a workspace
+override is visible.
 
 Run with:  python -m unittest ralphman.tests.test_chat_engine_skills_listing -v
 """
@@ -83,9 +83,12 @@ class BuildChatMessagesSkillsListingTest(unittest.TestCase):
         built = chat_engine.build_chat_messages([])
         self.assertNotIn("Skills available", built[0]["content"])
 
-    def test_listing_absent_when_specs_carry_only_non_board_tools(self):
+    def test_listing_present_when_specs_carry_only_non_board_tools(self):
+        # Skills are not board knowledge: a tool set without a board
+        # tool still gets the listing.
         built = chat_engine.build_chat_messages([], tool_specs=_NONBOARD_SPECS)
-        self.assertNotIn("Skills available", built[0]["content"])
+        self.assertIn("Skills available", built[0]["content"])
+        self.assertIn("goal-drafting", built[0]["content"])
 
     def test_listing_shows_workspace_override_origin(self):
         _make_skill(os.path.join(self._tmp, ".skills"), "goal-drafting",

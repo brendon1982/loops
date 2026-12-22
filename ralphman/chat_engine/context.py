@@ -270,18 +270,19 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         # The board-usage guidance rides along only when the offered
         # tool set actually includes a board tool (same append
         # pattern). The board tools are chat-registry-only today;
-        # registries without them and the classifier path get none.
+        # registries without them (and the classifier path) get none.
         if has_board_tool(tool_specs):
             system = system + "\n\n" + BOARD_GUIDANCE_NOTE
-            # The level-1 skills listing rides the same board gate:
-            # skills are board-context knowledge, so a registry
-            # without board tools (and the classifier path) gets no
-            # listing. Re-read every turn (freshness like the
-            # guidance section); ``None`` means nothing to show.
-            skills_listing = build_skill_listing(
-                settings, workspace=workspace)
-            if skills_listing:
-                system = system + "\n\n" + skills_listing
+        # The level-1 skills listing rides on its own condition: it
+        # appears whenever there are skills to show, regardless of
+        # the offered tool set (skills are not board knowledge). The
+        # classifier's trimmed-history path passes no tool specs and
+        # gets no listing. Re-read every turn (freshness like the
+        # guidance section); ``None`` means nothing to show.
+        skills_listing = build_skill_listing(
+            settings, workspace=workspace)
+        if skills_listing:
+            system = system + "\n\n" + skills_listing
     # The project-guidance section rides on every system
     # message, even a user-configured prompt, and is re-read every turn
     # (same freshness as the compact note). Omitted when empty.
