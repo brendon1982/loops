@@ -46,6 +46,7 @@ from ralphman.chat_engine.prompt_constants import (  # noqa: F401
     COMPACT_NUDGE_TEXT,
     COMPACT_TOOL_NOTE,
     COMPACT_TOOL_NOTE_PLACEHOLDER,
+    COMPACT_TOOL_NOTE_TRUNCATE,
     STOPPED_DUPLICATE_REPLY,
     SUBAGENT_NOTE,
 )
@@ -58,12 +59,14 @@ from ralphman.chat_engine.prompt_constants import (  # noqa: F401
 from ralphman.chat_engine.compact_view import (  # noqa: F401
     COMPACT_MODE_PLACEHOLDER,
     COMPACT_MODE_STRIP,
+    COMPACT_MODE_TRUNCATE,
     PLACEHOLDER_CONTENT,
     _api_content,
     _is_compacted_tool,
     newest_attachment_seq,
     resolve_compact_mode,
     stripped_tool_call_ids,
+    truncate_cutoff_seq,
 )
 
 
@@ -187,8 +190,16 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     the assistant messages keep their ``tool_calls`` entries intact
     (pairing is preserved by construction, so the group rules never
     run), and the image-strip rule is unchanged (images ride user
-    messages, not tool rows). With no compactions both modes produce
-    the plain unstripped view.
+    messages, not tool rows). ``COMPACT_MODE_TRUNCATE`` drops every
+    message with a ``seq`` before the latest compact tool call's
+    assistant message (``truncate_cutoff_seq``): user messages,
+    assistant text, tool results, and image parts ALL go — the
+    newest-attachment keep exemption does NOT apply in truncate mode
+    (images before the cutoff drop with everything else). The compact
+    call's assistant message, its summary result, and every message
+    after them survive verbatim; the summary never rides a dropped
+    row. With no compactions every mode produces the plain unstripped
+    view.
 
     Group rules (strip mode only):
 
@@ -225,6 +236,8 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     # rows, so its note must not claim the results are dropped.
     if compact_mode == COMPACT_MODE_PLACEHOLDER:
         system = system + "\n\n" + COMPACT_TOOL_NOTE_PLACEHOLDER
+    elif compact_mode == COMPACT_MODE_TRUNCATE:
+        system = system + "\n\n" + COMPACT_TOOL_NOTE_TRUNCATE
     else:
         system = system + "\n\n" + COMPACT_TOOL_NOTE
     # The bulk-kill rule rides on every system message too (same
@@ -283,6 +296,38 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         # No compactions: the plain path, unchanged from the
         # pre-stripping behavior.
         for message in history:
+            entry = {"role": message["role"],
+                     "content": _api_content(message)}
+            if message.get("tool_calls"):
+                entry["tool_calls"] = message["tool_calls"]
+            if message.get("tool_call_id"):
+                entry["tool_call_id"] = message["tool_call_id"]
+            messages.append(entry)
+        return messages
+
+    if compact_mode == COMPACT_MODE_TRUNCATE:
+        # Truncate mode: one cutoff, everything before it is gone.
+        # The cutoff is the seq of the assistant message carrying the
+        # latest compact tool call; every message with a smaller seq
+        # is dropped verbatim — user turns, assistant text, tool
+        # results, and image parts all included (the newest-attachment
+        # keep exemption does NOT apply here). Pairing is preserved by
+        # construction: the kept region starts AT the compact call's
+        # assistant message, so every kept tool call keeps its result
+        # (the compact call's own result is never in the compacted set
+        # — record-before-exists — and every later tool call travels
+        # with its persisted result). The summary survives verbatim in
+        # the kept call's arguments and result — never dropped, never
+        # placeholdered. Messages without a ``seq`` cannot be ordered
+        # against the cutoff and are kept (defensive: stored rows
+        # always carry one).
+        # No compact call identifiable in the history (``None``) keeps
+        # the plain unstripped view — nothing is dropped on a guess.
+        cutoff = truncate_cutoff_seq(history, compactions)
+        for message in history:
+            seq = message.get("seq")
+            if cutoff is not None and seq is not None and seq < cutoff:
+                continue
             entry = {"role": message["role"],
                      "content": _api_content(message)}
             if message.get("tool_calls"):
