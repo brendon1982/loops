@@ -16,7 +16,7 @@
 // one entry here plus an ``<option>`` in view-settings.html; the
 // canonical list of steps lives at ``COMPACT_MODE_CHOICES`` in
 // ralphman/settings/validation.py.
-const COMPACT_MODES = ["strip", "placeholder"];
+const COMPACT_MODES = ["strip", "placeholder", "truncate"];
 
 // Client-side validation mirroring the server rules.
 function validateSettings(data) {
