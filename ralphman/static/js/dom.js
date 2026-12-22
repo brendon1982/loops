@@ -240,15 +240,7 @@ function byId(id) {
 // status line never reserves space or shows a dismiss affordance.
 function domSetMessage(node, text, severity) {
   const value = text || "";
-  // Structured line (text span + dismiss button): set the text on the
-  // span so the button survives. The span is resolved by id, so a plain
-  // text-only line (no span child) keeps the simple textContent path.
-  const span = node.getElementById ? node.getElementById("chat-message-text") : null;
-  if (span) {
-    span.textContent = value;
-  } else {
-    node.textContent = value;
-  }
+  node.textContent = value;
   node.classList.remove("error", "warning");
   if (severity === "error" || severity === "warning") {
     node.classList.add(severity);

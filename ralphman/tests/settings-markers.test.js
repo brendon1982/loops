@@ -12,7 +12,7 @@ const helpers = require("./settings-test-helpers.js");
 const { setup, afterEachHook, SETTINGS } = helpers;
 
 describe("Settings view: load errors, refresh and modified markers", () => {
-  let ctx, dom, el, mod, fetchMock;
+  let ctx, dom, el, mod, fetchMock, toastCards, toastTexts;
   afterEach(afterEachHook);
 
   function setup(routes) {
@@ -22,6 +22,8 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     el = handles.el;
     mod = handles.mod;
     fetchMock = handles.fetchMock;
+    toastCards = handles.toastCards;
+    toastTexts = handles.toastTexts;
   }
 
   // Collects the stylized-field components inside the settings form that
@@ -42,8 +44,10 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     await mod.refresh();
     const ok = await mod.save();
     expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toBe("bad value");
-    expect(el.settingsMessage.hasClass("error")).toBeTruthy();
+    // A save failure is an outcome, not form validation: it toasts.
+    expect(toastTexts()[0]).toBe("bad value");
+    expect(toastCards()[0].hasClass("error")).toBeTruthy();
+    expect(el.settingsMessage.textContent).toBe("");
   });
 
   it("the reset button restores the defaults", async () => {
@@ -53,7 +57,9 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     el.btnResetSettings.click();
     await flush();
     expect(el.settingMaxIterations.value).toBe("100");
-    expect(el.settingsMessage.textContent).toContain("Defaults loaded");
+    // The reset outcome surfaces as an info toast, not the inline line.
+    expect(toastTexts()[0]).toContain("Defaults loaded");
+    expect(toastCards()[0].hasClass("info")).toBeTruthy();
   });
 
 

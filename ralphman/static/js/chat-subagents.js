@@ -30,7 +30,7 @@
 //
 // Closure dependencies are explicit (createChatSubagentsModule(deps)):
 //   api    — the shared API client (same object chat.js uses).
-//   callbacks.setMessage — the chat module's status-line writer.
+// Failure notices surface as toasts (toast.js), not a status line.
 //
 // The module resolves its own elements by id (registry.js
 // convention): chat.js never extends its own element map for the
@@ -39,7 +39,7 @@
 // buildLogEventNode (log-renderer.js) are shared globals.
 
 function createChatSubagentsModule(deps) {
-  const { api, callbacks } = deps;
+  const { api } = deps;
 
   // The Log view's error line and the Result view's report live in
   // the sibling modules (chat-subagents-header.js /
@@ -190,9 +190,7 @@ function createChatSubagentsModule(deps) {
       logClientError("subagents dialog open", err);
       if (!isCurrent(gen)) return;
       close();
-      if (callbacks && callbacks.setMessage) {
-        callbacks.setMessage("Could not load subagent runs.", "error");
-      }
+      toast("Could not load subagent runs.", "error");
     }
   }
 
@@ -329,10 +327,7 @@ function createChatSubagentsModule(deps) {
     } catch (err) {
       logClientError("subagents transcript load", err);
       if (!isCurrent(gen) || mod.selectedRunId !== runId) return;
-      if (callbacks && callbacks.setMessage) {
-        callbacks.setMessage("Could not load the run transcript.",
-          "error");
-      }
+      toast("Could not load the run transcript.", "error");
       return;
     }
     if (!isCurrent(gen) || mod.selectedRunId !== runId) return;

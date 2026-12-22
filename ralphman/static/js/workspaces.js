@@ -96,8 +96,10 @@ function createWorkspacesModule(deps) {
   };
 
   // The visible message span: the form screen carries its own header
-  // message area, so validation/action messages surface there while
-  // the form is open and in the list panel otherwise.
+  // message area, so validation messages surface there while the form
+  // is open and in the list panel otherwise. Supervision failures
+  // (start/stop/delete) toast (toast.js) instead — they are outcomes,
+  // not form validation.
   function activeMessageSpan() {
     return el.formView && !el.formView.hidden
       ? el.formMessage : el.message;
@@ -307,7 +309,7 @@ function createWorkspacesModule(deps) {
     try {
       await api.startWorkspace(entry.id);
     } catch (err) {
-      setMessage("Start failed: " + err.message, true);
+      toast("Start failed: " + err.message, "error");
       return;
     }
     await refresh();
@@ -320,7 +322,7 @@ function createWorkspacesModule(deps) {
     try {
       await api.stopWorkspace(entry.id);
     } catch (err) {
-      setMessage("Stop failed: " + err.message, true);
+      toast("Stop failed: " + err.message, "error");
       return;
     }
     await refresh();
@@ -336,7 +338,7 @@ function createWorkspacesModule(deps) {
     } catch (err) {
       // The control plane refuses a delete while the instance runs;
       // the refusal message is the actionable guidance (stop first).
-      setMessage("Delete failed: " + err.message, true);
+      toast("Delete failed: " + err.message, "error");
       return;
     }
     if (state.form === entry.id) closeForm();

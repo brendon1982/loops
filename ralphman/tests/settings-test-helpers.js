@@ -77,7 +77,27 @@ const SKILL_ENTRIES = [
     origin: "built-in", enabled_chat: true, enabled_loop: false,
     enabled_subagent: false },
 ];
-let ctx, dom, el, mod, fetchMock;
+let ctx, dom, el, mod, fetchMock, toastTimers;
+
+  // A queue-based toast timer shim: schedule() records a closure,
+  // fire() drains it (like a timer elapsing) — the toast.test.js /
+  // chat-test-helpers.js pattern. Installed per boot BEFORE buildDom
+  // so no toast ever waits on a real timer.
+  function makeToastTimerShim() {
+    const queue = [];
+    return {
+      schedule(fn) { queue.push(fn); },
+      cancel(fn) {
+        const i = queue.indexOf(fn);
+        if (i !== -1) queue.splice(i, 1);
+      },
+      fire() {
+        const batch = queue.splice(0);
+        for (const fn of batch) fn();
+      },
+      pending() { return queue.length; },
+    };
+  }
 
   function setup(routes) {
     // Boot order matters for the custom-element classes: the modules
@@ -88,6 +108,11 @@ let ctx, dom, el, mod, fetchMock;
     // installed afterwards, and a configure pass completes every
     // deferred field build (same seam as the workspaces tests).
     ctx = loadClientModules();
+    toastTimers = makeToastTimerShim();
+    // Install the shim BEFORE buildDom so the <toast-host> upgrade
+    // picks it up; the hook is resolved per toast anyway.
+    ctx.window._toastScheduler = toastTimers.schedule;
+    ctx.window._toastCanceller = toastTimers.cancel;
     dom = buildDom(INDEX_HTML);
     ctx.document = dom;
     // The buildDom upgrade walk constructs the <stylized-field> elements
@@ -173,7 +198,7 @@ let ctx, dom, el, mod, fetchMock;
     };
     mod = ctx.createSettingsModule({ api: ctx.api, el, document: dom });
     mod.wire();
-  return { ctx, dom, el, mod, fetchMock };
+  return { ctx, dom, el, mod, fetchMock, toastCards, toastTexts };
 }
 
 // Per-test hook: restores the fake fetch installed by setup().
@@ -196,6 +221,21 @@ function afterEachHook() { if (fetchMock) fetchMock.restore(); }
       expect(saveCall).toBeFalsy();
     }
   }
+// The toast cards currently in the host's shadow stack (oldest first),
+// and their texts — the assertion surface for migrated outcome messages.
+// Returned from setup() alongside the handles so a test destructures
+// them in one go.
+function toastCards() {
+  const host = dom.querySelector("toast-host");
+  return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+}
+
+function toastTexts() {
+  return Array.prototype.map.call(toastCards(), (card) =>
+    card.querySelector(".toast-text").textContent);
+}
+
 module.exports = {
   INDEX_HTML, SETTINGS, SKILL_ENTRIES, setup, afterEachHook, expectRejected,
+  get toastTimers() { return toastTimers; },
 };

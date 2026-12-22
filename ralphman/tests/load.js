@@ -143,9 +143,9 @@ function loadClientModules(files) {
   // minus workspaces.js: the switcher is control-plane-only now. Callers
   // pass an explicit file list to mirror another page's script tags
   // (e.g. control_foot.html for the control plane's page).
-  const MODULES = files || ["api.js", "dom.js", "stylized-field.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js",
+  const MODULES = files || ["api.js", "dom.js", "stylized-field.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js", "toast.js",
                       "tool-bubble.js", "log-renderer.js", "nav.js", "events.js",
-                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat-actions.js", "chat-subagents.js", "chat-subagents-header.js", "chat-subagents-result.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
+                      "chat-helpers.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-thinking.js", "chat-messages.js", "chat-attachments.js", "chat-queue.js", "chat-actions.js", "chat-subagents.js", "chat-subagents-header.js", "chat-subagents-result.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
                       "board-goal-events.js", "board-goal-detail.js", "board-goal-edit.js",
                       "board-feature-dialog.js", "instance-indicator.js",
                       "board-cards.js", "board-system.js", "board-stream.js",
@@ -166,13 +166,13 @@ function loadClientModules(files) {
     "StylizedFieldElement",
     "isNode", "logClientError", "icon",
     "domSetMessage", "isAtBottom", "scrollBottom", "SCROLL_BOTTOM_THRESHOLD", "textNode", "renderEmpty", "makeToggle", "setHidden",
-    "createConfirmElement", "ToolBubbleElement",
+    "createConfirmElement", "createToastHostElement", "toast", "ToolBubbleElement",
     "formatTokens", "formatDurationSeconds", "formatDate", "truncate", "metaLine",
     "renderMarkdown", "marked", "DOMPurify",
     "toolCallHint", "toolCallSummary", "toolCallDetail", "parseUsage", "formatUsageText", "usageTooltip",
     "setToolIconCatalog", "toolIconFor",
     "buildLogEventNode", "logNoteText", "logEventLabel", "logEventBody",
-    "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatAttachmentsModule", "createChatQueueModule",
+    "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatThinkingModule", "createChatAttachmentsModule", "createChatQueueModule",
     "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createWorkspacesModule", "createSettingsModule", "validateSettings",
     "createWorkspacesFormModule",
     "createChatActionsModule", "createChatSubagentsModule",

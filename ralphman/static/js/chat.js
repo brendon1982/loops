@@ -5,7 +5,8 @@
 // the sidebar list + drag-and-drop in chat-list.js, the event-stream
 // wiring + reconcile safety net in chat-stream.js, the message-thread
 // rendering in chat-messages.js, and the commands (open/create/remove/
-// send/stop/cancelWatch) in chat-actions.js (all loaded before this
+// send/stop/cancelWatch) in chat-actions.js, and the turn-running
+// placeholder bubble in chat-thinking.js (all loaded before this
 // file).
 
 function createChatModule(deps) {
@@ -22,8 +23,6 @@ function createChatModule(deps) {
     chatContextMeter: byId("chat-context-meter"),
     chatMessages: byId("chat-messages"),
     chatInput: byId("chat-input"),
-    chatMessage: byId("chat-message"),
-    btnDismissMessage: byId("btn-dismiss-message"),
     chatWatchPending: byId("chat-watch-pending"),
     btnCancelWatch: byId("btn-cancel-watch"),
     btnNewChat: byId("btn-new-chat"),
@@ -145,9 +144,17 @@ function createChatModule(deps) {
   // listener on each full render) and the window module gets the
   // messages module's builder.
   let windowModule;
+  // The turn-running placeholder (chat-thinking.js): an ephemeral
+  // bubble inside the message thread. The stream module and the
+  // actions' open/send paths drive show/hide; syncPanels hides it when
+  // the selection is dropped so no ghost survives a chat switch or
+  // deletion. renderMessages re-appends it after its clear whenever it
+  // is showing.
+  const thinking = createChatThinkingModule({ el });
   const messages = createChatMessagesModule({
     el, state, window: { attach: () => windowModule.attach() },
     openLightbox: (attachment) => attachments.openLightbox(attachment),
+    thinking,
     scheduleScroll,
   });
   windowModule = createChatWindowModule({
@@ -190,8 +197,8 @@ function createChatModule(deps) {
 
   // Single source of truth for panel visibility: derive it from
   // state.selected so the panels can never drift out of sync. When no chat
-  // is selected, clear any stale thread content (title, messages, message
-  // line) so a deleted chat leaves no ghost behind.
+  // is selected, clear any stale thread content (title, messages) so a
+  // deleted chat leaves no ghost behind.
   function syncPanels() {
     // The Delete Chat button is only meaningful with a chat open; mirror
     // the Send button's disabled-when-inapplicable pattern.
@@ -237,7 +244,7 @@ function createChatModule(deps) {
     el.chatTitle.textContent = "Chat";
     renderContextMeter(el.chatContextMeter, null);
     clear(el.chatMessages);
-    setMessage("");
+    thinking.hideThinking();
   }
 
   // Close the chat stream of `prev` when the selection moves to some
@@ -293,10 +300,10 @@ function createChatModule(deps) {
   // chat-list.js (loaded before this file). The module is constructed
   // here with the shared state object (state.dragging stays in state,
   // not duplicated) and the callbacks the list needs: refresh for the
-  // reorder-failure snap-back, setMessage for the error line, and
-  // renderList itself (the local function below, which delegates to
-  // the list module) so a reorder re-renders through the same entry
-  // point as refresh and open.
+  // reorder-failure snap-back and renderList itself (the local
+  // function below, which delegates to the list module) so a reorder
+  // re-renders through the same entry point as refresh and open. The
+  // reorder failure surfaces as a toast (the module calls toast() directly).
   // The commands (open, create, remove, send, stop, cancelWatch) live in
   // chat-actions.js (loaded before this file). Constructed with the
   // shared element map and state object and the shell functions the
@@ -305,7 +312,9 @@ function createChatModule(deps) {
   const actions = createChatActionsModule({
     el, state, api, confirm: confirmFn, stream,
     callbacks: {
-      setMessage, renderMessages, setTurnRunning, setWatchPending,
+      showThinking: thinking.showThinking,
+      hideThinking: thinking.hideThinking,
+      renderMessages, setTurnRunning, setWatchPending,
       setStopFlagged, syncPanels, renderList, applyChatRecord,
       dropLocalChat, closePreviousChatStream,
       clearComposerTray: () => {
@@ -321,16 +330,16 @@ function createChatModule(deps) {
   const { open, create, remove, send, stop, cancelWatch } = actions;
 
   const list = createChatListModule({
-    el, state, api, refresh, setMessage, renderList, open, remove,
+    el, state, api, refresh, renderList, open, remove,
   });
 
   // Image attachments (composer side): the pending tray, the attach
   // paths (paperclip, drag-and-drop, paste) and the lightbox live in
-  // chat-attachments.js. Constructed with the shared state object and
-  // the error/info line writer; send() reads the pending payload from
+  // chat-attachments.js. Constructed with the shared state object;
+  // failures toast (toast.js). send() reads the pending payload from
   // it and clears it on success / chat switch.
   const attachments = createChatAttachmentsModule({
-    el, state, callbacks: { setMessage },
+    el, state,
   });
 
   // The subagents dialog (chat-subagents.js, loaded before this
@@ -343,19 +352,19 @@ function createChatModule(deps) {
   const subagentIconButton =
     [elBtnSubagents, icon("cpu-chip"), "afterbegin"];
   const subagents = createChatSubagentsModule({
-    api, state, callbacks: { setMessage },
+    api, state,
   });
 
   // The queue strip (messages sent while a turn runs): rendered from
   // the chat record's `queued` list by chat-queue.js (loaded before
-  // this file). Constructed with the shared state object and the error
-  // line writer. Push-driven maintenance: the stream handlers patch
+  // this file). Constructed with the shared state object; failures
+  // toast (toast.js). Push-driven maintenance: the stream handlers patch
   // the strip in place from the `queued` / `queue_removed` /
   // `queue_drained` events (passed through as appendQueueRow /
   // removeQueueRow / clearQueue below); refresh() only runs on the
   // recovery paths.
   const queue = createChatQueueModule({
-    state, api, callbacks: { setMessage },
+    state, api,
   });
 
   // Event-stream wiring + reconcile safety net (goal CS3): the module
@@ -365,7 +374,9 @@ function createChatModule(deps) {
   const streamModule = createChatStreamModule({
     el, state, api, stream, subagents,
     callbacks: {
-      appendMessage, setTurnRunning, setMessage, renderContextMeter,
+      appendMessage, setTurnRunning, renderContextMeter,
+      showThinking: thinking.showThinking,
+      hideThinking: thinking.hideThinking,
       renderMessages, renderList, refresh, markCompactedSet,
       setWatchPending, setStopFlagged, refreshQueue: queue.refresh,
       appendQueueRow: queue.appendRow, removeQueueRow: queue.removeRow,
@@ -423,13 +434,7 @@ function createChatModule(deps) {
   // formatDate and truncate live in format.js (loaded before this file).
 
   // isAtBottom/scrollBottom live in dom.js (stick-to-bottom, 40px
-  // threshold). The message line can carry a severity class ("error",
-  // "warning") so duplicate-ladder lines stand out from plain
-  // informational text; domSetMessage always resets the class first, so
-  // a later call can never leave a stale severity class behind.
-  function setMessage(text, severity) {
-    domSetMessage(el.chatMessage, text, severity);
-  }
+  // threshold); rare status notices surface as toasts (toast.js).
 
   // The icon-adorned controls' static markup table lives in
   // chat-helpers.js (buildIconButtonTable + paintButtonIcons, loaded
@@ -457,11 +462,6 @@ function createChatModule(deps) {
       elBtnSubagents.addEventListener("click", () => {
         if (state.selected) subagents.open(state.selected);
       });
-    }
-    // The status line's dismiss affordance: clears the line (errors
-    // included) so the user can get rid of a stale message.
-    if (el.btnDismissMessage) {
-      el.btnDismissMessage.addEventListener("click", () => setMessage(""));
     }
     el.chatInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey) {

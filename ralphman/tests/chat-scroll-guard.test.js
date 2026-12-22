@@ -1,11 +1,12 @@
 "use strict";
 
 
-// Tests for the scroll guard: the view stays pinned to the
-// bottom while at the bottom, does not move when the user
-// scrolled up, and re-attaches the stream on refresh
+// Tests for the scroll guard and the thinking-placeholder
+// guards: the view stays pinned to the bottom while at the bottom,
+// does not move when the user scrolled up, re-attaches the stream
+// on refresh, and no re-render grows a ghost placeholder
 // (static/js/chat.js scroll wiring, dom.js
-// createScrollBottomGuard).
+// createScrollBottomGuard, static/js/chat-thinking.js).
 
 const { describe, it, expect, flush, run } =
   require("./harness.js");
@@ -170,8 +171,7 @@ it("the reconciliation net clears turnRunning when the server has no running tur
   await flush();
   await flush();
   expect(chat.state.turnRunning).toBeTruthy();
-  expect(dom.getElementById("chat-message").textContent)
-    .toContain("Thinking...");
+  expect(acc.thinkingNodes).toHaveLength(1);
   // The turn finished server-side but the terminal event never arrived
   // (bus queue drop). The reconcile refetch reports the truth.
   await chat.reconcile();
@@ -181,7 +181,7 @@ it("the reconciliation net clears turnRunning when the server has no running tur
   // The open refetch plus the reconcile refetch.
   expect(gets.length).toBe(2);
   expect(chat.state.turnRunning).toBeFalsy();
-  expect(dom.getElementById("chat-message-text").textContent).toBe("");
+  expect(acc.thinkingNodes).toHaveLength(0);
   expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
   expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
 });
@@ -218,9 +218,48 @@ it("the reconciliation net keeps the turn UI when the server says a turn is runn
   await chat.reconcile();
   await flush();
   expect(chat.state.turnRunning).toBeTruthy();
-  expect(dom.getElementById("chat-message").textContent)
-    .toContain("Thinking...");
+  expect(acc.thinkingNodes).toHaveLength(1);
   expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
+});
+
+it("a bottom-pinned view stays pinned across the first message of a running turn", async () => {
+  // The placeholder lives INSIDE the thread, so its height is part of
+  // the scrollable content: the turn's first real message must keep a
+  // bottom-pinned view pinned (the pre-placeholder bug was a status
+  // line below the composer toggling the container's geometry while
+  // scrollTop sat untouched).
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+      status: 202, body: { ok: true } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const area = dom.getElementById("chat-messages");
+  // Simulate a scrollable thread pinned to the bottom; every bubble
+  // (placeholder included) is 60px tall in the fake DOM.
+  area.clientHeight = 100;
+  area.scrollHeight = 300;
+  area.scrollTop = 200;
+  area._childHeight = 60;
+  dom.getElementById("chat-input").value = "how are you";
+  dom.getElementById("btn-send-chat").click();
+  await flush();
+  await flush();
+  // The placeholder appended and the view followed it to the new
+  // bottom (showThinking scrolls like any other content).
+  expect(acc.thinkingNodes).toHaveLength(1);
+  expect(area.scrollHeight).toBe(360);
+  expect(area.scrollTop).toBe(360);
+  // The turn's first real message lands on the bottom-pinned view and
+  // keeps it pinned: the pre-append stick decision sees the distance
+  // from the bottom (placeholder included) BEFORE the append grows it.
+  streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+    content: "thinking done" });
+  expect(area.scrollHeight).toBe(420);
+  expect(area.scrollTop).toBe(420);
 });
 
 it("the reconciliation net does nothing when no turn is running", async () => {
@@ -237,6 +276,84 @@ it("the reconciliation net does nothing when no turn is running", async () => {
     && c.url === "/api/chats/c1").length;
   expect(getsAfter).toBe(getsBefore);
   expect(chat.state.turnRunning).toBeFalsy();
+});
+
+it("cancelWatch leaves no ghost placeholder in the re-rendered thread", async () => {
+  // Regression: a turn ran (the placeholder showed), then completed —
+  // hideThinking detached the placeholder but RETAINED its node.
+  // "Stop waiting" (cancelWatch) re-renders the returned record with no
+  // show/hide call afterwards; re-attaching merely because the node
+  // exists grew a permanent "Thinking..." bubble in a chat with no
+  // running turn. render() is gated on the module's explicit visible
+  // flag instead.
+  const cancelled = {
+    ...CHAT_C1,
+    watchPending: false,
+    stopFlagged: false,
+    messages: CHAT_C1.messages.concat([
+      { seq: 3, role: "assistant", content: "",
+        tool_calls: [{ id: "call_w1", type: "function",
+                       function: { name: "goal_watch",
+                                   arguments: "{}" } }] },
+      { seq: 4, role: "tool", tool_call_id: "call_w1",
+        content: "Watch cancelled by the user (goal_watch)." },
+    ]),
+  };
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+      status: 202, body: { ok: true } },
+    { method: "POST", url: /\/api\/chats\/c1\/cancel-watch$/,
+      body: cancelled },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  // An idle chat (no running turn, no pending watch): a local send
+  // shows the placeholder for the turn it starts.
+  dom.getElementById("chat-input").value = "hello";
+  dom.getElementById("btn-send-chat").click();
+  await flush();
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(1);
+  // The turn completes and the engine parks it on a watch: the
+  // placeholder is hidden — its node detached but RETAINED by the
+  // module — and the waiting indicator shows.
+  streamStub.emit("turn_completed", { chatId: "c1" });
+  streamStub.emit("watch_parked", { chatId: "c1", name: "watch" });
+  await flush();
+  expect(chat.state.watchPending).toBeTruthy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  // "Stop waiting": cancelWatch re-renders the returned record and
+  // calls NO show/hideThinking — the idle chat must not grow a ghost.
+  dom.getElementById("btn-cancel-watch").click();
+  await flush();
+  expect(chat.state.watchPending).toBeFalsy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+});
+
+it("re-rendering an idle chat never grows a thinking placeholder", async () => {
+  // The placeholder module is constructed once per chat view; a
+  // hidden placeholder's node is detached-but-retained, so every
+  // full re-render (renderMessages clears the thread, then
+  // thinking.render() runs) is a ghost opportunity. Only an explicit
+  // show may attach it — an idle chat re-rendering stays clean.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  // A full re-render of the idle chat (same record refetched).
+  await chat.open("c1");
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  await chat.open("c1");
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
 });
 
 function messageDivs() {

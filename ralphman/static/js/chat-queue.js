@@ -16,8 +16,7 @@
 //               oldest first). The fields are NOT duplicated here.
 //   api       — for listQueued (the strip refresh) and deleteQueued
 //               (the row's delete button).
-//   callbacks — { setMessage } — the chat module's error/info line
-//               writer, used for delete failures.
+// Delete failures surface as toasts (toast.js), not a status line.
 //
 // Live updates: the strip is PUSH-driven. The server publishes
 // granular events on the chat's own channel — `queued` (a row was
@@ -34,7 +33,7 @@
 // this file).
 
 function createChatQueueModule(deps) {
-  const { state, api, callbacks } = deps;
+  const { state, api } = deps;
 
   // The module's own elements (resolved from the document like the
   // attachments module's): the strip and its row container.
@@ -171,7 +170,7 @@ function createChatQueueModule(deps) {
     try {
       await api.deleteQueued(id, messageId);
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
       return;
     }
     await refresh();

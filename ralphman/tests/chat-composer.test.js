@@ -56,12 +56,18 @@ it("sending a message posts it and shows the turn-running UI", async () => {
     && /\/api\/chats\/c1\/messages$/.test(c.url));
   expect(posts).toHaveLength(1);
   expect(dom.getElementById("chat-input").value).toBe("");
-  expect(messageDivs()).toHaveLength(2);
-  // Turn-running UI: Stop visible, Send disabled, thinking indicator.
+  // The transcript holds the two fixture messages; the thinking
+  // placeholder is a third (non-message) node in the thread.
+  expect(messageDivs()).toHaveLength(3);
+  // Turn-running UI: Stop visible, Send disabled, and the thinking
+  // placeholder inside the thread (not a line below the composer).
   expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
   expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
-  expect(dom.getElementById("chat-message").textContent)
-    .toContain("Thinking...");
+  const thinking = acc.thinkingNodes;
+  expect(thinking).toHaveLength(1);
+  expect(thinking[0].textContent).toContain("Thinking...");
+  // The retired status line no longer exists at all.
+  expect(dom.getElementById("chat-message")).toBeFalsy();
 });
 
 it("surfaces the server's error message when the send POST fails", async () => {
@@ -78,21 +84,18 @@ it("surfaces the server's error message when the send POST fails", async () => {
   dom.getElementById("btn-send-chat").click();
   await flush();
   await flush();
-  // The server's message is shown verbatim on the error line, which is
-  // visible (not hidden) and carries the error severity class.
-  const line = dom.getElementById("chat-message");
-  expect(line.textContent).toContain("image too large");
-  expect(line.hasClass("error")).toBeTruthy();
-  expect(line.hidden).toBeFalsy();
+  // The server's message is shown verbatim in an error-severity toast
+  // (the retired #chat-message line is gone with its dismiss button;
+  // the toast's own close button is the dismissal affordance).
+  expect(acc.toastTexts).toEqual(["image too large: 12 MB exceeds the 10 MB limit"]);
+  const card = acc.toastCards[0];
+  expect(card.hasClass("toast")).toBeTruthy();
+  expect(card.hasClass("error")).toBeTruthy();
   // The input is not cleared: the message was not sent.
   expect(dom.getElementById("chat-input").value).toBe("see attached");
-  // The dismiss button clears the line and hides it. The line's
-  // textContent includes the dismiss button's "×" glyph, so assert on
-  // the text span (shape-independent).
-  dom.getElementById("btn-dismiss-message").click();
-  await flush();
-  expect(dom.getElementById("chat-message-text").textContent).toBe("");
-  expect(line.hidden).toBeTruthy();
+  // Dismissing the toast removes the card from the stack.
+  card.querySelector(".toast-close").click();
+  expect(acc.toastCards).toHaveLength(0);
 });
 
 it("sending with no chat selected does nothing", async () => {

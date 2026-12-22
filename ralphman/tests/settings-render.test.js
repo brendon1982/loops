@@ -17,7 +17,7 @@ const { setup, afterEachHook, SETTINGS, SKILL_ENTRIES } = helpers;
 describe("Settings view: rendering", () => {
   // Per-boot handles; the local setup() wrapper captures them so the
   // test bodies keep the exact names from the monolith.
-  let ctx, dom, el, mod, fetchMock;
+  let ctx, dom, el, mod, fetchMock, toastCards, toastTexts;
   afterEach(afterEachHook);
 
   function setup(routes) {
@@ -27,6 +27,8 @@ describe("Settings view: rendering", () => {
     el = handles.el;
     mod = handles.mod;
     fetchMock = handles.fetchMock;
+    toastCards = handles.toastCards;
+    toastTexts = handles.toastTexts;
   }
 
     const SECTION_HEADINGS = [
@@ -303,7 +305,9 @@ describe("Settings view: rendering", () => {
     expect(payload.maxIterations).toBe(42);
     expect(payload.baseUrl).toBe("http://127.0.0.1:8080/v1");
     expect(payload.verbose).toBe(true);
-    expect(el.settingsMessage.textContent).toContain("Settings saved");
+    // The save outcome surfaces as a success toast, not the inline line.
+    expect(toastTexts()[0]).toContain("Settings saved");
+    expect(toastCards()[0].hasClass("success")).toBeTruthy();
   });
 
   it("sends progressSteps in the save payload", async () => {

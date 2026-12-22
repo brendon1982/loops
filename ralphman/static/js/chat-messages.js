@@ -251,6 +251,10 @@ function createChatMessagesModule(deps) {
       if (!state.seqTracker.shouldProcess(message)) continue;
       el.chatMessages.appendChild(buildMessageNode(message));
     }
+    // A running turn's placeholder re-attaches after the clear: the
+    // indicator is ephemeral UI (never transcript data), so the
+    // re-render must restore it whenever a turn is running.
+    if (deps.thinking) deps.thinking.render();
     scrollBottom(el.chatMessages);
     // Re-arm the scroll-up prepend listener (it detaches itself once the
     // history is exhausted; addEventListener is idempotent anyway).

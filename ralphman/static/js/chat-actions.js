@@ -16,7 +16,8 @@
 //   stream     — the event-stream client; attach/close calls for the
 //                selected chat's channel.
 //   callbacks  — the shell functions the commands drive:
-//                setMessage, renderMessages, setTurnRunning,
+//                showThinking / hideThinking (the thinking-placeholder
+//                API, chat-thinking.js), renderMessages, setTurnRunning,
 //                setWatchPending, setStopFlagged, syncPanels,
 //                renderList, applyChatRecord, dropLocalChat,
 //                closePreviousChatStream, resetWindowing (the
@@ -28,7 +29,8 @@ function createChatActionsModule(deps) {
 
   // Open one chat: fetch it, then apply the record (dom.js loadGuarded).
   // The stale guard covers the user switching chats while the request is
-  // in flight; on failure the error goes to the message line via onError.
+  // in flight; on failure the error surfaces as an error toast via the
+  // onError callback (the caller owns the error display).
   // Stale means "the selection *changed* to some other chat while the
   // request was in flight": the selection at open time is captured as
   // `prev`, so a plain switch away from the chat being opened (prev is
@@ -84,15 +86,15 @@ function createChatActionsModule(deps) {
         const running = Boolean(chat.turnRunning);
         callbacks.setTurnRunning(running);
         if (running) {
-          callbacks.setMessage(TURN_RUNNING_MESSAGE);
+          callbacks.showThinking();
         } else {
-          callbacks.setMessage("");
+          callbacks.hideThinking();
         }
         callbacks.syncPanels();
         callbacks.renderList();
       },
       () => state.selected !== prev && state.selected !== id,
-      (err) => callbacks.setMessage(err.message, "error"));
+      (err) => toast(err.message, "error"));
   }
 
   async function create() {
@@ -104,7 +106,7 @@ function createChatActionsModule(deps) {
       callbacks.applyChatRecord(chat);
       await open(chat.id);
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -118,7 +120,7 @@ function createChatActionsModule(deps) {
       // the panels so no EventSource lingers.
       callbacks.dropLocalChat(id);
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -138,7 +140,6 @@ function createChatActionsModule(deps) {
     // empty composer with no attachments is a no-op.
     const hasAttachments = callbacks.hasAttachments();
     if (!text && !hasAttachments) return;
-    callbacks.setMessage("");
     try {
       if (state.turnRunning || state.watchPending) {
         // The busy send carries attachments like any other: the
@@ -161,12 +162,12 @@ function createChatActionsModule(deps) {
       // this POST, so they are no longer pending.
       callbacks.clearAttachments();
       callbacks.setTurnRunning(true);
-      callbacks.setMessage(TURN_RUNNING_MESSAGE);
+      callbacks.showThinking();
     } catch (err) {
       // The server's error message (e.g. an oversized image) is shown
-      // verbatim; the composer keeps its text and attachments so the
-      // user can fix and retry.
-      callbacks.setMessage(err.message, "error");
+      // verbatim in a toast; the composer keeps its text and
+      // attachments so the user can fix and retry.
+      toast(err.message, "error");
     }
   }
 
@@ -182,9 +183,9 @@ function createChatActionsModule(deps) {
     try {
       await api.stopChatTurn(state.selected);
       callbacks.setStopFlagged(true);
-      callbacks.setMessage("Chat stopped. Send a message to resume.");
+      toast("Chat stopped. Send a message to resume.", "info");
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -194,7 +195,7 @@ function createChatActionsModule(deps) {
   // appends the synthetic tool result against each dangling call (the
   // history closes) and clears the stop flag; the returned record is
   // re-rendered so the waiting indicator and the composer reset
-  // immediately. The status line names the terminated family.
+  // immediately. An info toast names the terminated family.
   async function cancelWatch() {
     if (!state.selected || !state.watchPending) return;
     const terminated = danglingTerminatedNames();
@@ -209,15 +210,15 @@ function createChatActionsModule(deps) {
       const parts = [];
       if (hasWatch) parts.push("Watch cancelled.");
       if (hasSubagent) parts.push("Subagent run(s) terminated.");
-      callbacks.setMessage(parts.join(" ") || "Cancelled.");
+      toast(parts.join(" ") || "Cancelled.", "info");
     } catch (err) {
-      callbacks.setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
   // The names of the currently dangling parkable calls, read from the
   // rendered transcript state (chat.js keeps every message in
-  // state.allMessages). Used only to phrase the cancel status line;
+  // state.allMessages). Used only to phrase the cancel toast;
   // an empty list falls back to the generic wording.
   function danglingTerminatedNames() {
     const names = [];

@@ -206,13 +206,11 @@ it("clears stale thread content when the open chat is deleted", async () => {
   confirmDialog.shadowRoot.querySelector(".modal-ok").click();
   await flush();
   await flush();
-  // No ghost of the deleted chat: messages, title and message line
-  // are all cleared.
+  // No ghost of the deleted chat: messages, title and the thinking
+  // placeholder are all cleared.
   expect(messageDivs()).toHaveLength(0);
   expect(dom.getElementById("chat-title").textContent).toBe("Chat");
-  // The message line is cleared (its textContent includes the dismiss
-  // button's "×" glyph, so assert on the text span).
-  expect(dom.getElementById("chat-message-text").textContent).toBe("");
+  expect(acc.thinkingNodes).toHaveLength(0);
 });
 
 it("refresh() re-syncs the panels with state.selected", async () => {
