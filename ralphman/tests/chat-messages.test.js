@@ -2,9 +2,11 @@
 
 
 // Tests for chat message rendering: stream-event rendering and
-// turn lifecycle, compaction markers, duplicate-ladder system
-// lines, and the Stop button's cancel path
-// (static/js/chat-messages.js).
+// turn lifecycle, reconnect reconciliation, and the Stop button's
+// cancel path (static/js/chat-messages.js). The thinking
+// placeholder's tail-anchoring tests live in chat-thinking.test.js;
+// the scroll-guard and ghost-placeholder tests in
+// chat-scroll-guard.test.js.
 
 const { describe, it, expect, flush, run } =
   require("./harness.js");
@@ -13,7 +15,7 @@ const path = require("path");
 const { CHAT_C1, CHATS, chatsFixture, messageDivs } =
   require("./chat-test-helpers.js");
 
-describe("Chat messages: rendering, bubbles, compaction, meter, markdown", () => {
+describe("Chat messages: rendering, turn lifecycle, reconnect", () => {
   let setup = require("./chat-test-helpers.js").setup;
   // Per-boot accessors: setup() (chat-test-helpers.js) refills these
   // getters' backing state on every call; reading them inside each
@@ -397,10 +399,6 @@ it("the Stop button asks the server to cancel the running turn", async () => {
     && /\/api\/chats\/c1\/stop$/.test(c.url));
   expect(stops).toHaveLength(1);
 });
-
-// -- thinking placeholder: re-render ghosts ------------------------------
-// (The ghost tests moved to chat-scroll-guard.test.js — the scenario
-// is a full re-render of the thread, the guard's home.)
 
 function messageDivs() {
   return dom.getElementById("chat-messages").children;

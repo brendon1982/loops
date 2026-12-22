@@ -19,7 +19,7 @@
 //
 // Closure dependencies are explicit parameters:
 //   el — the chat module's element map; only el.chatMessages (the
-//        scroll container the placeholder is appended to) is used.
+//        scroll container the placeholder is attached to) is used.
 //
 // h / isAtBottom-adjacent helpers live in dom.js (loaded before this
 // file); toast.js is unrelated. Loaded before chat-messages.js /
@@ -86,16 +86,48 @@ function createChatThinkingModule(deps) {
     return false;
   }
 
-  // Re-append the placeholder after a full re-render (renderMessages
+  // Re-anchor the placeholder to the END of the thread whenever it is
+  // visible: while a turn streams, every new message is appended AFTER
+  // the placeholder, so the bubble must follow the newest content or it
+  // is stranded mid-thread. Idempotent — no move when the node is
+  // already last — and a no-op while hidden (a hidden placeholder's
+  // node stays detached). appendMessage calls this after every append;
+  // render() calls it after a full re-render. A re-anchor moves the
+  // node WITHOUT scrolling: a bottom-pinned view stays pinned (the
+  // move leaves the thread's content height unchanged and append
+  // Message's stick decision already did the scroll), and a user
+  // scrolled up to read history is never yanked back — reanchor
+  // never calls scrollBottom.
+  function reanchor() {
+    if (!visible || !node) return;
+    const kids = el.chatMessages.children;
+    if (!kids) return;
+    if (kids[kids.length - 1] === node) return;
+    // Detach first, then append: a same-parent appendChild is a MOVE in
+    // the real DOM, but remove-then-append is correct in both the real
+    // DOM and the test harness (whose fake appendChild does not splice
+    // the child out of its old index), and it keeps the thread's
+    // content height unchanged across the move. The detach is
+    // conditional: after a full re-render the retained node is not
+    // among the children yet, so it is appended straight away.
+    for (let i = 0; i < kids.length; i++) {
+      if (kids[i] === node) { el.chatMessages.removeChild(node); break; }
+    }
+    el.chatMessages.appendChild(node);
+  }
+
+  // Restore the placeholder after a full re-render (renderMessages
   // clears the thread): a turn that was running keeps its indicator
   // across reconnect / reconcile refetches. Gated on the `visible`
   // flag, not on the node merely existing: a hidden placeholder's
   // node is detached-but-retained, so a re-render of an idle chat
-  // must never re-attach it (that would grow a ghost "Thinking..."
+  // must never attach it (that would grow a ghost "Thinking..."
   // bubble with no running turn).
   function render() {
-    if (visible && node && !isShowing()) el.chatMessages.appendChild(node);
+    if (!visible) return;
+    if (!node) node = buildNode();
+    reanchor();
   }
 
-  return { showThinking, hideThinking, render, isShowing };
+  return { showThinking, hideThinking, render, reanchor, isShowing };
 }

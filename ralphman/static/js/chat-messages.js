@@ -220,6 +220,10 @@ function createChatMessagesModule(deps) {
     const stick = isAtBottom(el.chatMessages);
     el.chatMessages.appendChild(div);
     if (stick) scrollBottom(el.chatMessages);
+    // The thinking placeholder trails the newest content: a visible
+    // placeholder is moved AFTER this message (reanchor is idempotent
+    // and never scrolls — a hidden placeholder is never attached).
+    if (deps.thinking) deps.thinking.reanchor();
   }
 
   // Full re-render (open a chat, reconnect refetch): retain the whole
@@ -253,7 +257,8 @@ function createChatMessagesModule(deps) {
     }
     // A running turn's placeholder re-attaches after the clear: the
     // indicator is ephemeral UI (never transcript data), so the
-    // re-render must restore it whenever a turn is running.
+    // re-render must restore it at the tail of the rebuilt window
+    // whenever a turn is running.
     if (deps.thinking) deps.thinking.render();
     scrollBottom(el.chatMessages);
     // Re-arm the scroll-up prepend listener (it detaches itself once the
