@@ -34,7 +34,9 @@
 // build the instance, transplant the parsed attributes, and call
 // configure() — the component's public seam, which stays
 // reconfigurable until it has actually seen a configuration
-// attribute.
+// attribute. A field whose upgrade happens with no document available
+// yet (the harness's buildDom walk) defers the same way: configure()
+// builds nothing until an owner document exists.
 //
 // The inner control is exposed for forms to read/write and listen on:
 //   value        getter/setter — checkbox reads/writes `checked`,
@@ -119,9 +121,13 @@ class StylizedFieldElement extends HTMLElement {
 
     // Build the control for this kind against the element's owner
     // document (the fake test harness installs its document before
-    // upgrading; a browser always has one).
-    const doc = (this._ownerDocument && this._ownerDocument.createElement)
-      ? this._ownerDocument : document;
+    // upgrading; a browser always has one). With neither available —
+    // the harness's attribute-blind upgrade walk, where the class is
+    // constructed before any document exists — defer the whole build:
+    // _built stays unset and the documented post-attribute
+    // configure() call does the real build once a document is set.
+    const doc = this._ownerDocument || document;
+    if (!doc || typeof doc.createElement !== "function") return;
     const control = this._buildControl(doc, kind);
     control.classList.add("control");
     for (const [attr, value] of Object.entries(passthrough)) {

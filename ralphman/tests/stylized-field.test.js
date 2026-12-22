@@ -216,6 +216,44 @@ describe("<stylized-field>", () => {
       expect(control.getAttribute("step")).toBe("2");
       expect(control.getAttribute("autocomplete")).toBe("off");
     });
+
+    it("defers the build until a document exists, then configures fully", () => {
+      // The harness's upgrade walk constructs the class before any
+      // document is attached to the instance (buildDom upgrades with
+      // no owner document yet). The constructor must not throw and
+      // must not build against a missing document; the field stays
+      // reconfigurable, and the documented post-upgrade call — owner
+      // document set, attributes transplanted, configure() — produces
+      // the same end state as a browser's populated construction.
+      // No owner document and no global document reachable (buildDom's
+      // upgrade walk constructs before ctx.document is assigned):
+      // configure() must defer, not throw. Both the construction and
+      // the deferred configure() call must see a null document, so the
+      // global is nulled for the whole sequence.
+      const savedDocument = ctx.document;
+      ctx.document = null;
+      try {
+        const el = new ctx.StylizedFieldElement("stylized-field");
+        el.tagName = "STYLIZED-FIELD";
+        el.configure();
+        expect(el.control).toBeFalsy();
+        expect(el.shadowRoot.querySelector("label")).toBeTruthy();
+        // The deferred build: attributes + owner document, then
+        // configure() (the same seam makeField documents).
+        el._ownerDocument = dom;
+        el.attributes = { label: "Deferred", hint: "Built later."
+          + "", kind: "number", min: "1" };
+        el.configure();
+        const p = parts(el);
+        expect(p.label.textContent).toBe("Deferred");
+        expect(p.hint.textContent).toBe("Built later.");
+        expect(el.control).toBeTruthy();
+        expect(el.control.getAttribute("type")).toBe("number");
+        expect(el.control.getAttribute("min")).toBe("1");
+      } finally {
+        ctx.document = savedDocument;
+      }
+    });
   });
 
   describe("marker stays out of the light DOM", () => {

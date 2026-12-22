@@ -132,10 +132,14 @@ function createWorkspacesFormModule(deps) {
   // Leave the "created" state and return the form elements to a fresh
   // add/edit: every field re-enabled, the save button back to Add/Save,
   // Cancel visible. The disclosure content is cleared by the next
-  // openForm/mode change, not here.
+  // openForm/mode change, not here. A field is a <stylized-field>, so
+  // its host carries the disabled flag (the form's own read-back) and
+  // the inner control must be disabled too (the browser's actual
+  // interaction surface).
   function exitCreatedState() {
     for (const field of FORM_FIELDS) {
       if (field.el()) field.el().disabled = false;
+      if (field.control()) field.control().disabled = false;
     }
     el.save.disabled = false;
     if (el.cancel) el.cancel.hidden = false;
@@ -204,6 +208,7 @@ function createWorkspacesFormModule(deps) {
       el.launchCommand.value = "";
       el.port.value = "";
       el.save.textContent = "Add";
+      applyFormBaselines();
     } else {
       state.formSnapshot = {
         name: entry.name,
@@ -237,22 +242,43 @@ function createWorkspacesFormModule(deps) {
       // hides the switch, shows the full field set (isQuickAdd is
       // false outside the add form) and resets the disclosure.
       setAddMode("quick");
+      applyFormBaselines();
     }
-    updateModifiedMarks();
+  }
+
+  // Drive each field's modified marker from its baseline: the value
+  // write above lands first (the component re-evaluates on write),
+  // then setBaseline stores the snapshot value and re-evaluates in the
+  // same step, so the form opens unmarked whether the values arrived
+  // blank (add) or prefilled (edit). From here on the component's own
+  // input/change listeners keep the marker in sync with the user's
+  // edits — no manual diffing.
+  function applyFormBaselines() {
+    for (const field of FORM_FIELDS) {
+      field.el().setBaseline(state.formSnapshot[field.key]);
+    }
   }
 
   // -- unsaved-change tracking ------------------------------------------------
 
-  // The tracked form fields: their elements plus the snapshot keys that
-  // hold the baseline values (state.formSnapshot).
+  // The tracked form fields: their <stylized-field> elements plus the
+  // snapshot keys that hold the baseline values
+  // (state.formSnapshot). control() is the field's inner control
+  // element (the component's `control` accessor) — the surface the
+  // form's own listeners attach to and the created state disables.
   const FORM_FIELDS = [
-    { key: "name", el: () => el.name },
-    { key: "workspaceDirectory", el: () => el.workspaceDirectory },
-    { key: "dataDir", el: () => el.dataDir },
-    { key: "worktreeRoot", el: () => el.worktreeRoot },
-    { key: "distDir", el: () => el.distDir },
-    { key: "launchCommand", el: () => el.launchCommand },
-    { key: "port", el: () => el.port },
+    { key: "name", el: () => el.name, control: () => el.name.control },
+    { key: "workspaceDirectory", el: () => el.workspaceDirectory,
+      control: () => el.workspaceDirectory.control },
+    { key: "dataDir", el: () => el.dataDir,
+      control: () => el.dataDir.control },
+    { key: "worktreeRoot", el: () => el.worktreeRoot,
+      control: () => el.worktreeRoot.control },
+    { key: "distDir", el: () => el.distDir,
+      control: () => el.distDir.control },
+    { key: "launchCommand", el: () => el.launchCommand,
+      control: () => el.launchCommand.control },
+    { key: "port", el: () => el.port, control: () => el.port.control },
   ];
 
   // True while any tracked field differs from its baseline snapshot.
@@ -264,21 +290,6 @@ function createWorkspacesFormModule(deps) {
     if (state.form == null || !state.formSnapshot) return false;
     return FORM_FIELDS.some((field) =>
       field.el().value !== state.formSnapshot[field.key]);
-  }
-
-  // Mark each field whose value differs from the snapshot with the
-  // "modified" class (the settings-form modified pattern: the outline
-  // lands on the input and the "• modified" suffix on its hint — see
-  // workspace.css). Runs on input and on open; the snapshot is the
-  // entry being edited (edit mode) or the blank fields (add mode).
-  function updateModifiedMarks() {
-    const snapshot = state.formSnapshot;
-    for (const field of FORM_FIELDS) {
-      const node = field.el();
-      const dirty = Boolean(snapshot)
-        && node.value !== snapshot[field.key];
-      node.classList.toggle("modified", dirty);
-    }
   }
 
   // Close the form, confirming first when there are unsaved changes
@@ -307,7 +318,11 @@ function createWorkspacesFormModule(deps) {
 
   function openAddForm() {
     openForm(NEW_FORM, null);
-    el.name.focus();
+    // Focus the name field's control when it exists (the browser's
+    // real interaction surface); the host fallback keeps the pre-
+    // migration harness behavior.
+    if (el.name.control) el.name.control.focus();
+    else el.name.focus();
   }
 
   function openEditForm(entry) {
@@ -465,6 +480,7 @@ function createWorkspacesFormModule(deps) {
     if (el.addModeSwitch) el.addModeSwitch.hidden = true;
     for (const field of FORM_FIELDS) {
       if (field.el()) field.el().disabled = true;
+      if (field.control()) field.control().disabled = true;
     }
     el.save.textContent = "Done";
     el.save.disabled = false;
@@ -472,7 +488,7 @@ function createWorkspacesFormModule(deps) {
   }
 
   return { NEW_FORM, FORM_FIELDS, suggestDataDir, suggestPort,
-           applyAddSuggestions, formIsDirty, updateModifiedMarks,
+           applyAddSuggestions, formIsDirty,
            cancelForm, onFormKeydown, openAddForm, openEditForm,
            closeForm, validateForm, collectForm, submitForm,
            isQuickAdd, setAddMode, updateAddModeVisibility };

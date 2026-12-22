@@ -71,7 +71,10 @@ class FakeResizeObserver {
       }
       const node = new (FakeElementRef())(tag);
       if (attrs) {
-        const attrRe = /([a-zA-Z0-9-]+)(?:="([^"]*)")?/g;
+        // Attribute names may carry underscores (HTML attribute names
+        // allow them; the form fields' ids and data-* keys do): the old
+        // class-less pattern silently skipped them.
+        const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)")?/g;
         let a;
         while ((a = attrRe.exec(attrs)) !== null) {
           const name = a[1];

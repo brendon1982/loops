@@ -106,17 +106,11 @@ it("add mode shows the form title and a one-line hint per field", async () => {
     "workspace-port": "unique across workspaces",
   };
   for (const [inputId, phrase] of Object.entries(hintFor)) {
-    const input = dom.getElementById(inputId);
-    expect(input).toBeTruthy();
-    // The hint is the <small class="hint"> among the siblings AFTER
-    // the input in the settings-section grid (walking all siblings
-    // would pick the PREVIOUS field's hint).
-    let hint = null;
-    const sibs = [...input.parentNode.children];
-    for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
-      if (hint) break;
-      if (sib.hasClass("hint")) hint = sib;
-    }
+    const field = dom.getElementById(inputId);
+    expect(field).toBeTruthy();
+    // The field is a <stylized-field>: the hint is the component's
+    // shadow-DOM .hint node, rendered from its hint attribute.
+    const hint = field.shadowRoot.querySelector(".hint");
     expect(hint).toBeTruthy();
     expect(hint.textContent).toContain(phrase);
   }
@@ -141,42 +135,38 @@ it("every field carries a concrete example line in the hint-example class", asyn
       "python server.py --data-dir C:\\systems\\research-data",
   };
   for (const [inputId, example] of Object.entries(exampleFor)) {
-    const input = dom.getElementById(inputId);
-    expect(input).toBeTruthy();
-    // The example is the <small class="hint-example"> immediately
-    // after the field's prose hint in the settings-section grid.
-    let hint = null;
-    const sibs = [...input.parentNode.children];
-    for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
-      if (hint) break;
-      if (sib.hasClass("hint")) hint = sib;
-    }
+    const field = dom.getElementById(inputId);
+    expect(field).toBeTruthy();
+    // The example is the component's shadow-DOM .hint-example node,
+    // rendered from its example attribute — a separate node from the
+    // prose .hint, so the two lines coexist on one field.
+    const hint = field.shadowRoot.querySelector(".hint");
     expect(hint).toBeTruthy();
-    // .children filters the whitespace text nodes the harness DOM
-    // emits, so the next element sibling is the example line.
-    const hintSibs = [...hint.parentNode.children];
-    const next = hintSibs[hintSibs.indexOf(hint) + 1];
-    expect(next).toBeTruthy();
-    expect(next.hasClass("hint-example")).toBe(true);
-    expect(next.hasClass("hint")).toBe(false);
-    expect(next.textContent).toContain(example);
+    const exampleNode = field.shadowRoot.querySelector(".hint-example");
+    expect(exampleNode).toBeTruthy();
+    expect(exampleNode).not.toBe(hint);
+    expect(exampleNode.textContent).toContain(example);
   }
 });
 
-it("example lines are styled distinctly from the prose hints by workspace.css", () => {
-  // The JS harness does not load CSS; assert the stylesheet gives
-  // .hint-example a distinct treatment (muted monospace) so
+it("example lines are styled distinctly from the prose hints by stylized-field.css", () => {
+  // The JS harness does not load CSS; assert the component's sheet
+  // gives the example part a distinct treatment (muted monospace) so
   // examples read as examples, not instructions, and that the
-  // modified-marker suffix still targets only the prose .hint.
+  // modified-marker suffix still targets only the prose hint part.
+  // (The form's fields are <stylized-field> elements, so the example
+  // styling lives in the component's sheet, not workspace.css.)
   const css = fs.readFileSync(
-    path.join(STATIC_DIR, "css", "workspace.css"), "utf-8");
-  const exampleBlock = css.match(/\.workspace-form \.hint-example\s*\{[^}]*\}/);
+    path.join(STATIC_DIR, "css", "stylized-field.css"), "utf-8");
+  const exampleBlock = css.match(
+    /stylized-field::part\(example\)\s*\{[^}]*\}/);
   expect(exampleBlock).toBeTruthy();
   expect(exampleBlock[0]).toContain("monospace");
   expect(exampleBlock[0]).toContain("var(--muted)");
-  // The modified suffix rule targets .hint, not .hint-example, so
-  // the two lines coexist on a modified field.
-  expect(css).toContain(".workspace-form .modified + .hint::after");
+  // The modified suffix rule targets the hint part, not the example
+  // part, so the two lines coexist on a modified field. The marker
+  // effect itself is asserted in stylized-field.test.js.
+  expect(css).toContain("stylized-field.modified::part(hint)::after");
 });
 
 it("add mode suggests a data dir and free port for empty fields", async () => {
@@ -193,14 +183,14 @@ it("add mode suggests a data dir and free port for empty fields", async () => {
   dirField.value = "C:\\ws\\gamma";
   // The suggestion pass runs on both blur and change; the harness's
   // blur() does not fire listeners, so dispatch the event directly.
-  dirField.dispatchEvent({ type: "blur" });
+  dirField.control.dispatchEvent({ type: "blur" });
   expect(dataField.value).toBe("C:\\ws\\gamma\\data");
   expect(portField.value).toBe("8000");
   // The registry's ports (8001, 8002) count as taken.
   expect(mod.suggestPort()).toBe("8000");
   dirField.value = "C:\\ws\\delta";
   portField.value = "";
-  dirField.dispatchEvent({ type: "change" });
+  dirField.control.dispatchEvent({ type: "change" });
   expect(portField.value).toBe("8000");
   expect(dataField.value).toBe("C:\\ws\\gamma\\data");
 });
@@ -219,7 +209,7 @@ it("suggestions never overwrite typed input", async () => {
   // directory field: both must survive the suggestion pass untouched.
   dom.getElementById("workspace-data-dir").value = "D:\\my-data";
   dom.getElementById("workspace-port").value = "9100";
-  dirField.dispatchEvent({ type: "blur" });
+  dirField.control.dispatchEvent({ type: "blur" });
   expect(dom.getElementById("workspace-data-dir").value).toBe("D:\\my-data");
   expect(dom.getElementById("workspace-port").value).toBe("9100");
   // Edit mode gets no suggestions at all.
