@@ -34,6 +34,14 @@ from tools.search_file import (
 from tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 
+def _resolve_compact_mode(settings: dict) -> str:
+    """The chat engine's shared resolver, imported lazily (see the
+    ``from_user_settings`` call site for the cycle rationale).
+    """
+    from ralphman.chat_engine.context import resolve_compact_mode
+    return resolve_compact_mode(settings)
+
+
 @dataclass
 class SubagentSettings:
     """Configuration for one :func:`ralphman.subagent.runner.run_subagent`."""
@@ -95,6 +103,12 @@ class SubagentSettings:
     skills_dir: str | None = None
     #: Character cap for the compact tool's summary.
     compact_summary_max_chars: int = 8000
+    #: The compaction view mode: ``"strip"`` (the default) or
+    #: ``"placeholder"`` — the chat's ``compactMode`` setting, read
+    #: from the same user settings. ``from_user_settings`` normalizes
+    #: the value so this field only ever holds a resolved mode string
+    #: (the chat engine's resolver semantics).
+    compact_mode: str = "strip"
     #: Size of the model's context window in tokens (the loop's
     #: ``Settings.context_window`` default): the runner computes
     #: context pressure from it for the nudge check.
@@ -186,6 +200,13 @@ class SubagentSettings:
                 "projectGuidanceHint") or cls.project_guidance_hint),
             compact_summary_max_chars=int(settings.get(
                 "compactSummaryMaxChars", 8000)),
+            # Normalized through the chat engine's shared resolver at
+            # construction: the field only ever holds a resolved mode
+            # string, so a malformed user value degrades to strip
+            # exactly like the chat turn. The import is function-local:
+            # ``ralphman.chat_engine``'s import chain reaches this
+            # package, so a module-level import would be circular.
+            compact_mode=_resolve_compact_mode(settings),
             context_window=int(settings.get("contextWindow", 128000)),
             compact_at_percent=int(settings.get(
                 "compactAtPercent", COMPACT_AT_PERCENT_DEFAULT)),

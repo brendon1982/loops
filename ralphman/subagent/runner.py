@@ -16,9 +16,11 @@ What is different from the loop:
   the state: a restart-resumed run rebuilds its API view from it.
 * **Compaction is chat-style, not the loop's in-memory collapse.** The
   run may call ``compact`` (the chat's store-backed spec, offered on
-  top of the registry list — see :mod:`ralphman.subagent.compaction`);
-  the record goes through ``record_subagent_compaction`` and strips
-  the API view, never the stored transcript.
+  top of the registry list with its description selected by the
+  settings' ``compactMode`` — see :mod:`ralphman.subagent.compaction`);
+  the record goes through ``record_subagent_compaction`` and reshapes
+  the API view (strip or placeholder, per ``compactMode``), never the
+  stored transcript.
 * **The run ends when the model files ``subagent_report``** (or fails,
   or is cancelled). The report's arguments persist on the run record
   (the ``report`` column) and decide the run status: ``complete`` and
@@ -53,7 +55,7 @@ from shared.context_pressure import NudgeDecision, nudge_text
 from shared.skills import build_skill_listing
 from shared.normalization import normalize_tool_calls, normalize_tool_result
 from shared.token_usage import accumulate
-from tools.compact import TOOL_SPEC as COMPACT_SPEC
+from tools.compact import compact_spec_for
 from tools.subagent_registry import execute_tool, tools_for
 
 from .compaction import (
@@ -217,7 +219,8 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
     transcript = store.list_subagent_messages(run_id)
     compactions = store.list_subagent_compactions(run_id)
     api_messages = build_run_api_view(transcript, compactions,
-                                      system_prompt)
+                                      system_prompt,
+                                      compact_mode=context.settings.compact_mode)
 
     # The context-pressure nudge (the loop's pattern, the chat's
     # persisted-nudge rule): the nudge is a PERSISTED user message —
@@ -275,17 +278,22 @@ def _make_default_chat(settings: SubagentSettings):
     settings' ``provider``; the tool list is the subagent registry's
     provider-gated list plus the chat-style compact spec (the
     runner's compaction decision — see :mod:`ralphman.subagent.
-    compaction`).
+    compaction`). The offered spec's description is selected by the
+    settings' ``compactMode`` (``tools.compact.compact_spec_for``), so
+    the rules shown to the model match the view the runner applies;
+    the description is resolved once here and never mutates the
+    registry's spec.
     """
     from shared.api_router import chat as api_chat
     from shared.provider_capabilities import capabilities_for
 
     provider_caps = capabilities_for(settings.provider)
+    compact_spec = compact_spec_for(settings.compact_mode)
 
     def default_chat(messages: list[dict]) -> dict:
         return api_chat(settings.base_url, settings.api_key, settings.model,
                         messages,
-                        tools=tools_for(provider_caps) + [COMPACT_SPEC],
+                        tools=tools_for(provider_caps) + [compact_spec],
                         max_tokens=settings.max_tokens,
                         provider=settings.provider)
 

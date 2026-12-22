@@ -7,10 +7,14 @@ of the registry list. The loop's collapse mechanism does not fit a
 subagent: the run's state IS its persisted transcript, so a compaction
 must be a durable record (``record_subagent_compaction``), not an
 in-memory collapse of the current message list. The runner builds the
-API view through the chat's stripping machinery
-(``ralphman.chat_engine.context`` rules) and persists the compaction
+API view through the chat's machinery (``ralphman.chat_engine.context``
+rules, shared with the chat engine) and persists the compaction
 through the run-scoped store API, so a restart-resumed run rebuilds the
-same stripped view from the transcript alone.
+same view from the transcript alone. The view MODE is the chat's
+``compactMode`` setting (strip or placeholder, resolved from the run's
+settings): strip omits the compacted rows, placeholder keeps every row
+in place with a pointer — the mode changes the VIEW and the offered
+spec text only, never the record.
 
 The compact result message (carrying the summary) is persisted like
 every other tool result and is never itself stripped: the compaction
@@ -28,7 +32,11 @@ from __future__ import annotations
 import logging
 
 from ralphman.chat_engine.context import (
+    COMPACT_MODE_PLACEHOLDER,
+    COMPACT_MODE_STRIP,
     COMPACT_TOOL_NOTE,
+    COMPACT_TOOL_NOTE_PLACEHOLDER,
+    PLACEHOLDER_CONTENT,
     stripped_tool_call_ids,
 )
 from ralphman.chat_engine.tools_fn import _compactable_tool_call_ids
@@ -126,32 +134,65 @@ def make_run_compact_fn(store, run_id: str, max_chars: int | None = None):
 
 
 def build_run_api_view(transcript: list[dict], compactions: list[dict],
-                       system_prompt: str) -> list[dict]:
-    """The stripped API view of a run's transcript (chat strip rules).
+                       system_prompt: str,
+                       compact_mode: str | None = None) -> list[dict]:
+    """The API view of a run's transcript in the selected compact mode.
 
     The subagent analogue of ``build_chat_messages``' history half —
     WITHOUT the chat system-prompt composition (the runner builds its
-    own system message) — reusing the chat's ``COMPACT_TOOL_NOTE``:
+    own system message). ``compact_mode`` selects the view for the
+    compacted ids through the chat's shared resolver semantics
+    (:func:`ralphman.chat_engine.context.resolve_compact_mode`):
 
-    1. A stripped tool result's row is omitted.
-    2. An assistant message whose ``tool_calls`` all point at stripped
-       results loses them; the message is omitted when its content is
-       empty, kept as a plain message otherwise.
-    3. Everything else rides verbatim.
+    * ``COMPACT_MODE_STRIP`` (the default, resolved from the
+      ``compactMode`` setting when the parameter is ``None``) applies
+      the strip rules: a stripped tool result's row is omitted; an
+      assistant message whose ``tool_calls`` all point at stripped
+      results loses them, omitted when its content is empty and kept
+      as a plain message otherwise; everything else rides verbatim.
+    * ``COMPACT_MODE_PLACEHOLDER`` keeps EVERY message in place: each
+      stripped tool result's content is swapped for the pointer
+      placeholder (``PLACEHOLDER_CONTENT`` — never the summary text,
+      which survives once in the compact tool call's own arguments and
+      result) and assistant ``tool_calls`` stay intact, so pairing is
+      preserved by construction and no group rule runs.
 
     The stored transcript is never touched — this is the API view only,
     rebuilt from the persisted rows on every call, so a restart-resumed
-    run sees exactly the same view.
+    run sees exactly the same view in either mode.
 
     Every ``tool_calls`` list is SNAPSHOT-COPIED into the view: a
     client may keep mutating the message dict it handed back (streaming
     tool-call lists), and aliasing that list would let the view — and
     whatever iterates it next — change under its feet.
     """
+    if compact_mode is None:
+        compact_mode = COMPACT_MODE_STRIP
     compacted = (stripped_tool_call_ids(compactions)
                  if compactions else set())
+    note = (COMPACT_TOOL_NOTE_PLACEHOLDER
+            if compact_mode == COMPACT_MODE_PLACEHOLDER
+            else COMPACT_TOOL_NOTE)
     messages = [{"role": "system", "content":
-                 system_prompt + "\n\n" + COMPACT_TOOL_NOTE}]
+                 system_prompt + "\n\n" + note}]
+    if compact_mode == COMPACT_MODE_PLACEHOLDER and compacted:
+        # Placeholder mode: every message keeps its place — the
+        # stripped rows carry the pointer (never the summary), the
+        # assistant tool_calls stay intact, and the group rules never
+        # run.
+        for message in transcript:
+            entry = {"role": message["role"],
+                     "content": message.get("content") or ""}
+            if (message.get("role") == "tool"
+                    and message.get("tool_call_id") is not None
+                    and str(message["tool_call_id"]) in compacted):
+                entry["content"] = PLACEHOLDER_CONTENT
+            if message.get("tool_calls"):
+                entry["tool_calls"] = list(message["tool_calls"])
+            if message.get("tool_call_id"):
+                entry["tool_call_id"] = message["tool_call_id"]
+            messages.append(entry)
+        return messages
     for message in transcript:
         if (message.get("role") == "tool"
                 and message.get("tool_call_id") is not None
