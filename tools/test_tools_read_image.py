@@ -4,7 +4,6 @@ import base64
 import os
 import sys
 import tempfile
-import types
 import unittest
 from pathlib import Path
 
@@ -111,9 +110,13 @@ class ReadImageTests(unittest.TestCase):
 class BrowserArtifactExemptionTests(unittest.TestCase):
     """Screenshot paths under the browser artifacts root are allowed.
 
-    ``browser_screenshot`` writes under the server's data dir (not the
-    workspace), so the exemption resolves ``paths.DATA_DIR`` lazily;
-    the test stubs the ``paths`` module with a sandboxed ``DATA_DIR``.
+    ``browser_screenshot`` writes under the OS temp directory (not the
+    workspace), resolved by the shared ``browser_artifact_base``
+    resolver. The tests sandbox that resolver's temp root by pointing
+    ``tempfile.tempdir`` at a temp dir -- no ``paths`` stub anywhere:
+    the production failure mode was a wrong ``paths`` binding moving
+    the exemption root away from the capture root, and the pure
+    resolver must never depend on ``paths``.
     """
 
     def setUp(self):
@@ -121,21 +124,20 @@ class BrowserArtifactExemptionTests(unittest.TestCase):
         base = Path(self._tmp.name)
         self.workspace = base / "workspace"
         self.workspace.mkdir()
-        self.artifacts = base / "data" / "browser-artifacts"
+        # Sandbox the resolver's temp root: gettempdir() -> this dir.
+        self._fake_temp = base / "os-temp"
+        self._fake_temp.mkdir()
+        self._saved_tempdir = tempfile.tempdir
+        tempfile.tempdir = str(self._fake_temp)
+        self.addCleanup(self._restore_tempdir)
+        self.artifacts = self._fake_temp / "browser-artifacts"
         self.artifacts.mkdir(parents=True)
         shot = self.artifacts / "shot.png"
         shot.write_bytes(_PNG_BYTES)
         self.shot = shot
-        self._stub = types.ModuleType("paths")
-        self._stub.DATA_DIR = str(base / "data")
-        self._saved = sys.modules.get("paths")
-        sys.modules["paths"] = self._stub
 
-    def tearDown(self):
-        if self._saved is None:
-            sys.modules.pop("paths", None)
-        else:
-            sys.modules["paths"] = self._saved
+    def _restore_tempdir(self):
+        tempfile.tempdir = self._saved_tempdir
         self._tmp.cleanup()
 
     def test_artifact_under_browser_root_is_read(self):
@@ -146,20 +148,32 @@ class BrowserArtifactExemptionTests(unittest.TestCase):
         self.assertEqual(images[0]["mime"], "image/png")
 
     def test_path_outside_the_exempt_root_still_rejected(self):
-        elsewhere = self.shot.parent.parent / "settings.json"
+        elsewhere = self._fake_temp / "settings.json"
         elsewhere.write_text("{}")
         result, images = read_image(str(elsewhere), self.workspace)
         self.assertIn("escapes the workspace", result)
         self.assertIsNone(images)
 
     def test_sibling_directory_is_not_exempt(self):
-        sibling = self.shot.parent.parent / "other"
+        sibling = self._fake_temp / "other"
         sibling.mkdir()
         stray = sibling / "x.png"
         stray.write_bytes(_PNG_BYTES)
         result, images = read_image(str(stray), self.workspace)
         self.assertIn("escapes the workspace", result)
         self.assertIsNone(images)
+
+    def test_exemption_needs_no_paths_module(self):
+        # The production failure mode: a wrong or missing ``paths``
+        # binding. The exemption resolves through the pure shared
+        # resolver, so no ``paths`` stub exists or is consulted --
+        # a legitimate screenshot path still reads.
+        sys.modules.pop("paths", None)
+        sys.modules.pop("ralphman.paths", None)
+        result, images = read_image(str(self.shot), self.workspace)
+        self.assertNotIn("error", result)
+        self.assertEqual(len(images), 1)
+        self.assertEqual(images[0]["mime"], "image/png")
 
 
 if __name__ == "__main__":

@@ -2,9 +2,10 @@
 """Hard single-writer lock for a RalphMan data directory.
 
 Only one server may operate on a given ``DATA_DIR`` at a time: the
-board database, chat catalogue, goal databases, the server log and the
-browser artifacts must never see two writers. This module owns the
-exclusive lock that enforces that rule.
+board database, chat catalogue, goal databases and the server log must
+never see two writers. This module owns the exclusive lock that
+enforces that rule. (Browser screenshot artifacts are not among these
+concerns: they live under the OS temp directory, outside the data dir.)
 
 Mechanism
 ---------

@@ -74,7 +74,10 @@ same for every host: a chat agent's "turn" and a loop agent's
   use; `shutdown_browser()` at server teardown releases every live
   lease and stops the pool (idempotent; failures logged at debug).
 - **`ralphman/browser/artifacts.py`.** Screenshot files are written
-  under `<data dir>/browser-artifacts/<lease_id>/...`.
+  under `<OS temp dir>/browser-artifacts/<lease_id>/...` (the root
+  comes from the shared `shared/browser_paths.py` resolver, which
+  `tools/read_image.py` exempts from its workspace-escape guard).
+  Cleanup/reaping of temp artifacts is a deliberate follow-up.
 - **`tools/browser_tools.py` + `tools/core/host_dispatch.py`.** The
   dispatch boundary: registry specs (JSON schemas), the
   session-id/chat-id argument plumbing, and the translation of the

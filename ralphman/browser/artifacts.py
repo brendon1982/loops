@@ -11,9 +11,11 @@ Layout
 location (never a real-data path baked into tests); callers inject it
 via :class:`BrowserTools` ``artifact_base`` or the module default.
 
-The default base resolves lazily through :mod:`ralphman.paths` when the
-tools are constructed, so a sandboxed ``APP_DIR`` in tests is honoured
-without any patching here.
+The default base lives under the OS temp directory (``tempfile.
+gettempdir()``, resolved by :func:`shared.browser_paths.
+browser_artifact_base` -- the same resolver ``tools/read_image.py``
+exempts from its workspace-escape guard, so the two sides always
+agree), not the data dir.
 """
 
 from __future__ import annotations
@@ -33,9 +35,6 @@ __all__ = [
     "sanitize_lease_id",
 ]
 
-#: Directory name (under the data dir) that holds browser artifacts.
-_ARTIFACT_ROOT_NAME = "browser-artifacts"
-
 #: Lease ids are opaque hex tokens in production, but the sanitizer keeps
 #: arbitrary ids (fakes, replays) from escaping the artifact root.
 _UNSAFE_ID = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -48,14 +47,14 @@ def sanitize_lease_id(lease_id: str) -> str:
 
 
 def default_artifact_base() -> str:
-    """Sandboxed default base: ``<APP_DIR>/data/browser-artifacts``.
+    """Default base: ``<tempfile.gettempdir()>/browser-artifacts``.
 
-    Resolved lazily so tests that rebind ``paths.APP_DIR`` (via the
-    paths-snapshot convention) get a temp-dir-backed base.
+    Delegates to the shared resolver so the capture root and the
+    ``read_image`` exemption root can never drift apart.
     """
-    from ralphman import paths
+    from shared.browser_paths import browser_artifact_base
 
-    return os.path.join(paths.DATA_DIR, _ARTIFACT_ROOT_NAME)
+    return browser_artifact_base()
 
 
 _CAPTURE_SEQ = {"n": 0}

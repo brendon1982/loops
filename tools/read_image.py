@@ -10,9 +10,12 @@ image payload (base64) in the ``images`` channel of ``ToolOutcome``.
 from __future__ import annotations
 
 import base64
+import logging
 import mimetypes
 import os
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 TOOL_NAME = "read_image"
 
@@ -75,17 +78,20 @@ def _extra_image_roots() -> list:
 
     The browser automation artifacts root is exempt so an agent can
     ``read_image`` a screenshot path returned by ``browser_screenshot``
-    (those live under the server's data directory, not the workspace).
-    Resolution is lazy: a test sandbox's ``paths.DATA_DIR`` is honoured
-    as configured, and any import/lookup failure simply exempts nothing.
+    (those live under the OS temp directory, not the workspace). The
+    root comes from the shared resolver -- the same one the capture
+    side uses for its default base -- so the exemption can never
+    drift from where screenshots actually land.
     """
     try:
-        import paths
-        root = os.path.join(paths.DATA_DIR, "browser-artifacts")
-    except Exception:  # noqa: BLE001 - no exemption is a fine default
+        from shared.browser_paths import browser_artifact_base
+        root = browser_artifact_base()
+    except Exception:  # noqa: BLE001 - logged; no exemption is the fallback
+        logger.debug("could not resolve browser artifact root",
+                     exc_info=True)
         return []
     # realpath: match the resolved (long-path) form the caller uses, so
-    # 8.3 short paths in the data dir do not defeat the exemption.
+    # 8.3 short paths in the temp root do not defeat the exemption.
     return [os.path.realpath(root)]
 
 

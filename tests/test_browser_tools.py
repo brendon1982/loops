@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from ralphman.browser.artifacts import default_artifact_base  # noqa: E402
 from ralphman.browser.pool import PoolExhausted  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
 from ralphman.browser.tools import RELEASE_REMINDER, BrowserTools  # noqa: E402
@@ -351,6 +352,40 @@ class ScreenshotTests(unittest.TestCase):
         self._tmpdir = tempfile.TemporaryDirectory(prefix="tools-artifacts-")
         self.addCleanup(self._tmpdir.cleanup)
         self.base = os.path.join(self._tmpdir.name, "artifacts")
+
+    def test_default_base_is_under_the_os_temp_dir(self):
+        # No artifact_base injected: the default base is the shared
+        # resolver's OS-temp location, never a data dir.
+        base = default_artifact_base()
+        self.assertEqual(
+            base,
+            os.path.join(tempfile.gettempdir(), "browser-artifacts"),
+        )
+        # The no-injection construction path captures under that
+        # default base, resolved at call time.
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        saved = tempfile.tempdir
+        temp_root = None
+        try:
+            with tempfile.TemporaryDirectory() as sandbox:
+                temp_root = os.path.realpath(sandbox)
+                tempfile.tempdir = sandbox
+                result = tools.screenshot()
+                # The fake page wrote the PNG inside the sandbox; the
+                # dir cleanup below must not be the reason it exists.
+                self.assertTrue(os.path.isfile(result.data["path"]))
+        finally:
+            tempfile.tempdir = saved
+        self.assertTrue(result.ok)
+        # Per-lease dir under the OS-temp artifact base, inside the
+        # sandbox the capture ran under (nothing touched the real
+        # temp tree or any data dir). realpath absorbs the 8.3
+        # short-path form Windows may hand back.
+        self.assertEqual(
+            os.path.realpath(os.path.dirname(result.data["path"])),
+            os.path.join(temp_root, "browser-artifacts", "lease-1"),
+        )
 
     def test_screenshot_writes_png_under_per_lease_dir(self):
         tools, manager, pool, clock = make_tools(artifact_base=self.base)
