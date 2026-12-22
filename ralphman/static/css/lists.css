@@ -183,17 +183,28 @@
    The cards sit inside the shared .container-well (components.css);
    the health-row rule below adds only the row's own sizing. */
 
-/* The cards wrap horizontally: as many cards per row as fit the
-   container width, wrapping to new rows when there is not enough
-   horizontal space. Each card takes a fixed share of the row so the
-   grid stays even; the list uses the full container width and
-   scrolls vertically when the cards overflow. */
+/* The default well-list layout: a wrapping grid — as many cards per
+   row as fit the container width, wrapping to new rows when there is
+   not enough horizontal space. Each card takes a fixed share of the
+   row so the grid stays even; the list uses the full container width
+   and scrolls vertically when the cards overflow. This is the layout
+   for well lists whose rows do not override it (the health grid);
+   the events lists override to a vertical stack below. */
 .container-well .item-list {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 0.5rem;
   overflow-y: auto;
+}
+
+/* The events screen overrides the wrapping grid: the queue and
+   dead-letter cards stack one per row, each at the full well width
+   (block layout keeps .interact-card's margin-bottom rhythm — the
+   flex gap does not apply to a block container). Scoped to
+   .events-view so the workspaces and health grids keep wrapping. */
+.events-view .container-well .item-list {
+  display: block;
 }
 
 .container-well .item-list li.health-row {
