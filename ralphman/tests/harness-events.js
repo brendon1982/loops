@@ -113,7 +113,7 @@ const METHODS = {
         }
         return false;
       }
-      const m = /^([a-zA-Z]+)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
+      const m = /^([a-zA-Z][a-zA-Z0-9-]*)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
       if (!m) throw new Error("FakeElement.querySelectorAll does not support: " + part);
       return (!m[1] || node.tagName === m[1].toUpperCase()) &&
              (!m[2] || node.hasClass(m[2]));

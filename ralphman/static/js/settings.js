@@ -72,61 +72,23 @@ function createSettingsModule(deps) {
     defaults: null,
   };
 
-  // Fields compared against the built-in defaults to decide whether the
-  // form shows a "modified" marker. Each entry: [el key, settings key,
-  // kind] where kind is "text" (trimmed string compare), "number"
-  // (numeric compare) or "bool" (checkbox).
-  const MODIFIED_FIELD_SPECS = [
-    ["settingModel", "model", "text"],
-    ["settingProvider", "provider", "text"],
-    ["settingBaseUrl", "baseUrl", "text"],
-    ["settingMaxIterations", "maxIterations", "number"],
-    ["settingMaxSteps", "maxSteps", "number"],
-    ["settingProgressSteps", "progressSteps", "number"],
-    ["settingProgressPromptLimit", "progressPromptLimit", "number"],
-    ["settingPromptFiles", "promptFiles", "list"],
-    ["settingPromptFileLimit", "promptFileLimit", "number"],
-    ["settingProjectGuidanceHint", "projectGuidanceHint", "text"],
-    ["settingCommandTimeout", "commandTimeout", "number"],
-    ["settingMaxOutput", "maxOutput", "number"],
-    ["settingMaxTokens", "maxTokens", "number"],
-    ["settingContextWindow", "contextWindow", "number"],
-    ["settingCompactAtPercent", "compactAtPercent", "number"],
-    ["settingCompactSummaryMaxChars", "compactSummaryMaxChars", "number"],
-    ["settingCompactMode", "compactMode", "text"],
-    ["settingPollInterval", "pollInterval", "number"],
-    ["settingKillGraceTimeout", "killGraceTimeout", "number"],
-    ["settingTaskkillTimeout", "taskkillTimeout", "number"],
-    ["settingMaxWriteSize", "maxWriteSize", "number"],
-    ["settingMaxEditHunks", "maxEditHunks", "number"],
-    ["settingReadImageMaxSizeMB", "readImageMaxSizeMB", "number"],
-    ["settingBoardQueryLimit", "boardQueryLimit", "number"],
-    ["settingBoardSearchLimit", "boardSearchLimit", "number"],
-    ["settingSearchSkipDirs", "searchSkipDirs", "list"],
-    ["settingSearchContextLines", "searchContextLines", "number"],
-    ["settingSearchMaxMatches", "searchMaxMatches", "number"],
-    ["settingSearchLineMaxChars", "searchLineMaxChars", "number"],
-    ["settingCodeToolsEnabled", "codeToolsEnabled", "bool"],
-    ["settingCodeToolsMaxFileSize", "codeToolsMaxFileSize", "number"],
-    ["settingCodeOutlineMaxEntries", "codeOutlineMaxEntries", "number"],
-    ["settingCodeSearchDefMaxResults", "codeSearchDefMaxResults", "number"],
-    ["settingCodeSearchDefMaxBytes", "codeSearchDefMaxBytes", "number"],
-    ["settingCodeSearchNodeMaxResults", "codeSearchNodeMaxResults", "number"],
-    ["settingCodeToolsDryRunDefault", "codeToolsDryRunDefault", "bool"],
-    ["settingCodeEditNodeMaxReplacements",
-      "codeEditNodeMaxReplacements", "number"],
-    ["settingInterval", "interval", "number"],
-    ["settingVerbose", "verbose", "bool"],
-    ["settingDuplicateDetectionEnabled",
-      "duplicateDetectionEnabled", "bool"],
-    ["settingChatSystemPrompt", "chatSystemPrompt", "text"],
-    ["settingChatDuplicateDetectionEnabled",
-      "chatDuplicateDetectionEnabled", "bool"],
-    ["settingChatDuplicateStopAt", "chatDuplicateStopAt", "number"],
-    ["settingChatImageMaxSizeMB", "chatImageMaxSizeMB", "number"],
-    ["settingLoopPrompt", "loopPrompt", "text"],
-    ["settingSkillsDir", "skillsDir", "text"],
+  // Settings whose baseline must be compared with semantics the field
+  // component does not own: "list" fields compare cleaned comma-
+  // separated entries, so whitespace-only edits do not count. The
+  // component owns the text/number/checkbox comparison. Each entry:
+  // [el key, settings key].
+  const LIST_BASELINE_SPECS = [
+    ["settingPromptFiles", "promptFiles"],
+    ["settingSearchSkipDirs", "searchSkipDirs"],
   ];
+
+  // Maps an el key ("settingMaxIterations") to its settings key
+  // ("maxIterations"): drop the "setting" prefix, then lower-case the
+  // first letter of what remains.
+  function settingsKeyFor(elKey) {
+    return elKey.slice("setting".length, "setting".length + 1).toLowerCase()
+      + elKey.slice("setting".length + 1);
+  }
 
   function setMessage(text, isError) {
     domSetMessage(el.settingsMessage, text, isError ? "error" : undefined);
@@ -171,7 +133,7 @@ function createSettingsModule(deps) {
     el.settingSearchContextLines.value = String(settings.searchContextLines);
     el.settingSearchMaxMatches.value = String(settings.searchMaxMatches);
     el.settingSearchLineMaxChars.value = String(settings.searchLineMaxChars);
-    el.settingCodeToolsEnabled.checked = Boolean(settings.codeToolsEnabled);
+    el.settingCodeToolsEnabled.value = Boolean(settings.codeToolsEnabled);
     el.settingCodeToolsMaxFileSize.value =
       String(settings.codeToolsMaxFileSize);
     el.settingCodeOutlineMaxEntries.value =
@@ -182,63 +144,56 @@ function createSettingsModule(deps) {
       String(settings.codeSearchDefMaxBytes);
     el.settingCodeSearchNodeMaxResults.value =
       String(settings.codeSearchNodeMaxResults);
-    el.settingCodeToolsDryRunDefault.checked =
+    el.settingCodeToolsDryRunDefault.value =
       Boolean(settings.codeToolsDryRunDefault);
     el.settingCodeEditNodeMaxReplacements.value =
       String(settings.codeEditNodeMaxReplacements);
     el.settingInterval.value = String(settings.interval);
-    el.settingVerbose.checked = Boolean(settings.verbose);
-    el.settingDuplicateDetectionEnabled.checked =
+    el.settingVerbose.value = Boolean(settings.verbose);
+    el.settingDuplicateDetectionEnabled.value =
       Boolean(settings.duplicateDetectionEnabled);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
-    el.settingChatDuplicateDetectionEnabled.checked =
+    el.settingChatDuplicateDetectionEnabled.value =
       Boolean(settings.chatDuplicateDetectionEnabled);
     el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
     el.settingChatImageMaxSizeMB.value = String(settings.chatImageMaxSizeMB);
     el.settingLoopPrompt.value = settings.loopPrompt || "";
     el.settingSkillsDir.value = settings.skillsDir || ".skills";
     skills.applyLoaded(settings.skills, lastSkillEntries);
-    markModified();
+    applyBaselines();
   }
 
   // -- modified markers --------------------------------------------------
 
-  // True when a field's current value differs from the built-in default.
-  // Without defaults (not loaded yet) nothing is marked.
-  function isFieldModified(spec) {
-    const defaults = state.defaults;
-    if (!defaults) return false;
-    const node = el[spec[0]];
-    const def = defaults[spec[1]];
-    if (spec[2] === "bool") {
-      return Boolean(node.checked) !== Boolean(def);
-    }
-    const current = node.value.trim();
-    if (spec[2] === "list") {
-      // Comma-separated list field (search skip dirs): compare the
-      // cleaned entries, so whitespace-only edits do not count.
-      const clean = (text) => text.split(",")
-        .map((entry) => entry.trim())
-        .filter((entry) => entry !== "")
-        .join(",");
-      const def = Array.isArray(defaults[spec[1]])
-        ? defaults[spec[1]].join(",") : "";
-      return clean(current) !== clean(def);
-    }
-    if (spec[2] === "number") {
-      if (current === "") return true;
-      const num = Number(current);
-      if (!Number.isFinite(num)) return true;
-      return num !== Number(def);
-    }
-    return current !== String(def === undefined || def === null ? "" : def);
+  // Cleans a comma-separated list into its comparable form, so
+  // whitespace-only edits do not count as modifications.
+  function cleanList(entries) {
+    return entries
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== "")
+      .join(",");
   }
 
-  // Toggles the "modified" class on every field whose value differs from
-  // the default.
-  function markModified() {
-    for (const spec of MODIFIED_FIELD_SPECS) {
-      el[spec[0]].classList.toggle("modified", isFieldModified(spec));
+  // Drives every field's modified marker from the built-in defaults:
+  // the component evaluates text/number/checkbox itself, so the
+  // baseline is just the default value; list fields get their baseline
+  // pre-cleaned. Without defaults (not loaded yet) nothing is marked.
+  function applyBaselines() {
+    const defaults = state.defaults;
+    if (!defaults) return;
+    for (const key of Object.keys(el)) {
+      const field = el[key];
+      const settingsKey = settingsKeyFor(key);
+      if (field && typeof field.setBaseline === "function"
+          && defaults[settingsKey] !== undefined) {
+        field.setBaseline(defaults[settingsKey]);
+      }
+    }
+    for (const [key, settingsKey] of LIST_BASELINE_SPECS) {
+      const field = el[key];
+      const def = defaults[settingsKey];
+      field.setBaseline(Array.isArray(def) ? cleanList(def.join(",")) : "");
     }
   }
 
@@ -279,21 +234,21 @@ function createSettingsModule(deps) {
       searchContextLines: Number(el.settingSearchContextLines.value),
       searchMaxMatches: Number(el.settingSearchMaxMatches.value),
       searchLineMaxChars: Number(el.settingSearchLineMaxChars.value),
-      codeToolsEnabled: el.settingCodeToolsEnabled.checked,
+      codeToolsEnabled: el.settingCodeToolsEnabled.value,
       codeToolsMaxFileSize: Number(el.settingCodeToolsMaxFileSize.value),
       codeOutlineMaxEntries: Number(el.settingCodeOutlineMaxEntries.value),
       codeSearchDefMaxResults: Number(el.settingCodeSearchDefMaxResults.value),
       codeSearchDefMaxBytes: Number(el.settingCodeSearchDefMaxBytes.value),
       codeSearchNodeMaxResults: Number(el.settingCodeSearchNodeMaxResults.value),
-      codeToolsDryRunDefault: el.settingCodeToolsDryRunDefault.checked,
+      codeToolsDryRunDefault: el.settingCodeToolsDryRunDefault.value,
       codeEditNodeMaxReplacements: Number(
         el.settingCodeEditNodeMaxReplacements.value),
       interval: Number(el.settingInterval.value),
-      verbose: el.settingVerbose.checked,
-      duplicateDetectionEnabled: el.settingDuplicateDetectionEnabled.checked,
+      verbose: el.settingVerbose.value,
+      duplicateDetectionEnabled: el.settingDuplicateDetectionEnabled.value,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
       chatDuplicateDetectionEnabled:
-        el.settingChatDuplicateDetectionEnabled.checked,
+        el.settingChatDuplicateDetectionEnabled.value,
       chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
       chatImageMaxSizeMB: Number(el.settingChatImageMaxSizeMB.value),
       loopPrompt: el.settingLoopPrompt.value.trim(),
@@ -374,10 +329,8 @@ function createSettingsModule(deps) {
       if (event && event.preventDefault) event.preventDefault();
       save();
     });
-    // The markers track unsaved edits: re-evaluate on every input/change
-    // event in the form (both bubble up from the fields).
-    el.settingsForm.addEventListener("input", () => markModified());
-    el.settingsForm.addEventListener("change", () => markModified());
+    // The markers are owned by the fields themselves: each <stylized-
+    // field> re-evaluates its baseline on its control's input/change.
   }
 
   // validate comes from settings-validation.js (validateSettings); the

@@ -107,6 +107,7 @@ class FakeElement extends FakeNode {
     // to simulate tall messages.
     this._childHeight = 0;
     this.disabled = false;
+    this.checked = false;
     this._hidden = false;
     this.focused = false;
     this.classList = new FakeClassList(this);
@@ -381,12 +382,17 @@ class FakeElement extends FakeNode {
     // fake base class takes it as a plain argument, so pass the node's
     // own tag name explicitly. The subclass constructor ignores extra
     // arguments, so this is safe for any element class.
-    //
     // The fake document is installed as the global `document` before
     // the upgrade (tests do `ctx.document = dom`), so the element's
     // constructor can parse its shadow template against this document
     // and get real FakeElement nodes back.
     const upgraded = new ctor(tag);
+    // Record which class upgraded this node so the registry can tell a
+    // node upgraded against a PREVIOUS test's class for the same tag
+    // apart from one already upgraded to the CURRENT class (the
+    // `instanceof` check alone conflates the two when the registry is
+    // shared process-globally).
+    upgraded._upgradedTo = ctor;
     // The constructor's listeners and instance fields (e.g. the
     // confirm dialog's click handlers) close over the constructed
     // instance, so copying them onto this node would leave them
@@ -443,7 +449,8 @@ class FakeElement extends FakeNode {
       if (key === "parentNode" || key === "_children"
           || key === "listeners" || key === "_shadowRoot"
           || key === "_ownerDocument" || key === "classList"
-          || key === "focused" || key === "tagName") continue;
+          || key === "focused" || key === "tagName"
+          || key === "checked") continue;
       if (elementFields.has(key)) continue;
       upgraded[key] = this[key];
     }
@@ -459,8 +466,38 @@ class FakeElement extends FakeNode {
   get shadowRoot() { return this._shadowRoot || null; }
 }
 
+// Minimal stand-in for the browser's HTMLOptionElement: writing the
+// `value` property also reflects into the `value` attribute (a real
+// <option> submits the value attribute when present, else its label as
+// the text). Only the property write reflects; a direct write to the
+// attributes map stays an attributes-only change, so this cannot mask a
+// component that sets the attribute directly.
+class FakeOption extends FakeElement {
+  constructor() {
+    super("option");
+  }
+  set value(value) {
+    this.attributes.value = String(value);
+    this._optionValue = String(value);
+  }
+  get value() {
+    if (this._optionValue !== undefined) return this._optionValue;
+    if (this.attributes.value !== undefined) return this.attributes.value;
+    return this.textContent;
+  }
+}
+
+// Routes createElement("option") to the option subclass. Defined here
+// (after FakeElement) because the document factory in harness-doc.js
+// calls this hook through the shared module cache.
+function createElementWithOption(tag) {
+  return String(tag).toLowerCase() === "option"
+    ? new FakeOption()
+    : new FakeElement(tag);
+}
+
 module.exports = {
-  FakeElement, FakeNode,
+  FakeElement, FakeNode, FakeOption, createElementWithOption,
 };
 
 // Attaches the query/event helper methods (keydown, click,

@@ -9,9 +9,8 @@
    styles the host directly. Every colour is a palette token — the
    marker adapts to the active palette without restating hex values.
 
-   The modified marker replicates the in-place .settings-form /
-   .workspace-form effect: a warn-coloured outline on the control and
-   a "• modified" suffix on the field's hint. The element toggles the
+   The modified marker: a warn-coloured outline on the control and a
+   "• modified" suffix on the field's hint. The element toggles the
    `modified` class on its host as its value drifts from the stored
    baseline. The marker is rendered purely from CSS + a host class —
    no "modified" text ever lands in the light DOM. */
@@ -56,9 +55,8 @@ stylized-field::part(example) {
 }
 
 /* -- the modified marker ---------------------------------------------------
-   Same visual effect as the in-place form sheets' .modified rules: a
-   warn outline on the control, warn-coloured "• modified" suffix on
-   the hint. */
+   A warn outline on the control and a warn-coloured "• modified"
+   suffix on the hint. */
 stylized-field.modified::part(control) {
   outline: 1px solid var(--warn);
   outline-offset: 1px;

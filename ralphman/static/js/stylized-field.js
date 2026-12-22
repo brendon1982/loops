@@ -4,10 +4,9 @@
 // control, prose hint, and an optional example line, all inside the
 // element's shadow DOM, plus a baseline-tracked "modified" marker.
 //
-// The marker replicates the in-place form effect (the .settings-form /
-// .workspace-form .modified rules in forms.css / workspace.css): when
-// the current value drifts from the stored baseline, the control gains
-// a warn-coloured outline and the hint gains a "• modified" suffix.
+// The marker is the standard form effect: when the current value
+// drifts from the stored baseline, the control gains a warn-coloured
+// outline and the hint gains a "• modified" suffix.
 // The marker is pure CSS + a host class (see css/stylized-field.css) —
 // the words "modified" never appear in the light DOM.
 //
@@ -21,8 +20,8 @@
 //                comparison semantics (see below)
 //   placeholder, and pass-through control attributes: type, min, max,
 //   step, autocomplete, rows
-//   options      select only: a JSON array of option strings, or a
-//                newline-separated list
+//   options      select only: a JSON array of option strings or
+//                [value, label] pairs, or a newline-separated list
 //   value        the initial value, applied BEFORE the baseline
 //                (baseline attribute or first write) is taken; a field
 //                created blank and loaded later uses setBaseline
@@ -186,7 +185,8 @@ class StylizedFieldElement extends HTMLElement {
 
   // Builds the inner control element for the kind: a checkbox input,
   // textarea, select (options from the `options` attribute — a JSON
-  // array or a newline-separated list), or a text/number input.
+  // array of option strings or [value, label] pairs, or a
+  // newline-separated list), or a text/number input.
   // Pass-through attributes are applied by the caller.
   _buildControl(doc, kind) {
     let control;
@@ -203,11 +203,16 @@ class StylizedFieldElement extends HTMLElement {
         try { options = JSON.parse(raw); } catch (err) { /* not JSON */ }
         if (!Array.isArray(options)) options = raw.split("\n");
         for (const option of options) {
-          const text = String(option).trim();
-          if (!text) continue;
+          // Each option is either a string (value = label = text) or a
+          // [value, label] pair (a select whose option labels differ
+          // from the submitted values).
+          const value = Array.isArray(option) ? String(option[0]).trim() : String(option).trim();
+          const label = Array.isArray(option) && option[1] !== undefined
+            ? String(option[1]).trim() : value;
+          if (!value && !label) continue;
           const opt = doc.createElement("option");
-          opt.value = text;
-          opt.textContent = text;
+          opt.value = value;
+          opt.textContent = label;
           control.appendChild(opt);
         }
       }
