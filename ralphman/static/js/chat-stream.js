@@ -94,6 +94,14 @@ function createChatStreamModule(deps) {
     stream.subscribe("turn_started", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
       setTurnRunning(true);
+      // Show the placeholder for remotely-started turns too: a turn
+      // the dispatcher spawned (a queued message drained after a
+      // completion, a watch-resumed turn) emits no local send path,
+      // so this event is the only delivery — without it the turn ran
+      // to completion with no indicator if no re-render happened in
+      // between. Terminal events (turn_completed / turn_cancelled /
+      // turn_error below) hide the placeholder.
+      showThinking();
     });
     // Parked-turn notifications, push-driven, in both directions: the
     // engine publishes `watch_parked` (a watch subscription parked the

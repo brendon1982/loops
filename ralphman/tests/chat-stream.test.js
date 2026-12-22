@@ -370,9 +370,79 @@ function positionCalls() {
 }
 
 
-// -- cross-tab delivery via the global "chats" channel -------------------
+// -- duplicate-ladder toast notices --------------------------------------
+// The ladder subscriptions live in the chat stream wiring
+// (chat-stream.js): rare statuses belong in toasts, not the
+// transcript or a status line. (Moved here from
+// chat-messages.test.js — the tests drive stream subscriptions.)
 
+it("shows toast notices for duplicate ladder events", async () => {
+  await setup();
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  // duplicate_warning: the model repeated a call; the turn keeps running.
+  streamStub.emit("duplicate_warning", {
+    chatId: "c1", command: "ls", intent: "run_command:ls", count: 2,
+  });
+  expect(acc.toastTexts).toEqual(["Repeated tool call detected: ls"]);
+  expect(acc.toastCards[0].hasClass("warning")).toBeTruthy();
+  // duplicate_blocked: the call was not executed.
+  streamStub.emit("duplicate_blocked", {
+    chatId: "c1", command: "ls", intent: "run_command:ls", count: 3,
+  });
+  expect(acc.toastTexts).toEqual([
+    "Repeated tool call detected: ls",
+    "Duplicate tool call blocked: ls",
+  ]);
+  expect(acc.toastCards[1].hasClass("error")).toBeTruthy();
+  // Events for another chat are ignored.
+  streamStub.emit("duplicate_blocked", {
+    chatId: "c2", command: "rm", intent: "run_command:rm", count: 3,
+  });
+  expect(acc.toastTexts).toHaveLength(2);
+});
 
+// -- turn_started placeholder delivery -------------------------------------
+
+it("turn_started shows the placeholder for a remotely-started turn", async () => {
+  // A turn the dispatcher spawned (a queued message drained after a
+  // completion, a watch-resumed turn) has no local send path: the
+  // turn_started event is the only delivery, so it must show the
+  // placeholder — the terminal event hides it again.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  expect(chat.state.turnRunning).toBeTruthy();
+  const thinking = acc.thinkingNodes;
+  expect(thinking).toHaveLength(1);
+  expect(thinking[0].textContent).toContain("Thinking...");
+  streamStub.emit("turn_completed", { chatId: "c1" });
+  await flush();
+  expect(chat.state.turnRunning).toBeFalsy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+});
+
+it("turn_started for another chat does not show the placeholder", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c2" });
+  await flush();
+  expect(chat.state.turnRunning).toBeFalsy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+});
 
 // -- catalogue events: chat_created / chat_deleted ------------------------
 // Creation and deletion are push-driven on the global "chats"

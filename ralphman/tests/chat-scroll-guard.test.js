@@ -1,11 +1,12 @@
 "use strict";
 
 
-// Tests for the scroll guard: the view stays pinned to the
-// bottom while at the bottom, does not move when the user
-// scrolled up, and re-attaches the stream on refresh
+// Tests for the scroll guard and the thinking-placeholder
+// guards: the view stays pinned to the bottom while at the bottom,
+// does not move when the user scrolled up, re-attaches the stream
+// on refresh, and no re-render grows a ghost placeholder
 // (static/js/chat.js scroll wiring, dom.js
-// createScrollBottomGuard).
+// createScrollBottomGuard, static/js/chat-thinking.js).
 
 const { describe, it, expect, flush, run } =
   require("./harness.js");
@@ -275,6 +276,84 @@ it("the reconciliation net does nothing when no turn is running", async () => {
     && c.url === "/api/chats/c1").length;
   expect(getsAfter).toBe(getsBefore);
   expect(chat.state.turnRunning).toBeFalsy();
+});
+
+it("cancelWatch leaves no ghost placeholder in the re-rendered thread", async () => {
+  // Regression: a turn ran (the placeholder showed), then completed —
+  // hideThinking detached the placeholder but RETAINED its node.
+  // "Stop waiting" (cancelWatch) re-renders the returned record with no
+  // show/hide call afterwards; re-attaching merely because the node
+  // exists grew a permanent "Thinking..." bubble in a chat with no
+  // running turn. render() is gated on the module's explicit visible
+  // flag instead.
+  const cancelled = {
+    ...CHAT_C1,
+    watchPending: false,
+    stopFlagged: false,
+    messages: CHAT_C1.messages.concat([
+      { seq: 3, role: "assistant", content: "",
+        tool_calls: [{ id: "call_w1", type: "function",
+                       function: { name: "goal_watch",
+                                   arguments: "{}" } }] },
+      { seq: 4, role: "tool", tool_call_id: "call_w1",
+        content: "Watch cancelled by the user (goal_watch)." },
+    ]),
+  };
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+      status: 202, body: { ok: true } },
+    { method: "POST", url: /\/api\/chats\/c1\/cancel-watch$/,
+      body: cancelled },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  // An idle chat (no running turn, no pending watch): a local send
+  // shows the placeholder for the turn it starts.
+  dom.getElementById("chat-input").value = "hello";
+  dom.getElementById("btn-send-chat").click();
+  await flush();
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(1);
+  // The turn completes and the engine parks it on a watch: the
+  // placeholder is hidden — its node detached but RETAINED by the
+  // module — and the waiting indicator shows.
+  streamStub.emit("turn_completed", { chatId: "c1" });
+  streamStub.emit("watch_parked", { chatId: "c1", name: "watch" });
+  await flush();
+  expect(chat.state.watchPending).toBeTruthy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  // "Stop waiting": cancelWatch re-renders the returned record and
+  // calls NO show/hideThinking — the idle chat must not grow a ghost.
+  dom.getElementById("btn-cancel-watch").click();
+  await flush();
+  expect(chat.state.watchPending).toBeFalsy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+});
+
+it("re-rendering an idle chat never grows a thinking placeholder", async () => {
+  // The placeholder module is constructed once per chat view; a
+  // hidden placeholder's node is detached-but-retained, so every
+  // full re-render (renderMessages clears the thread, then
+  // thinking.render() runs) is a ghost opportunity. Only an explicit
+  // show may attach it — an idle chat re-rendering stays clean.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  // A full re-render of the idle chat (same record refetched).
+  await chat.open("c1");
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  await chat.open("c1");
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
 });
 
 function messageDivs() {

@@ -370,33 +370,6 @@ it("hides the context meter on reconnect when the record has no usage", async ()
   expect(contextMeter().hidden).toBeTruthy();
 });
 
-it("shows toast notices for duplicate ladder events", async () => {
-  await setup();
-  await chat.refresh();
-  dom.getElementById("chat-list").children[0].children[0].click();
-  await flush();
-  // duplicate_warning: the model repeated a call; the turn keeps running.
-  streamStub.emit("duplicate_warning", {
-    chatId: "c1", command: "ls", intent: "run_command:ls", count: 2,
-  });
-  expect(acc.toastTexts).toEqual(["Repeated tool call detected: ls"]);
-  expect(acc.toastCards[0].hasClass("warning")).toBeTruthy();
-  // duplicate_blocked: the call was not executed.
-  streamStub.emit("duplicate_blocked", {
-    chatId: "c1", command: "ls", intent: "run_command:ls", count: 3,
-  });
-  expect(acc.toastTexts).toEqual([
-    "Repeated tool call detected: ls",
-    "Duplicate tool call blocked: ls",
-  ]);
-  expect(acc.toastCards[1].hasClass("error")).toBeTruthy();
-  // Events for another chat are ignored.
-  streamStub.emit("duplicate_blocked", {
-    chatId: "c2", command: "rm", intent: "run_command:rm", count: 3,
-  });
-  expect(acc.toastTexts).toHaveLength(2);
-});
-
 it("the Stop button asks the server to cancel the running turn", async () => {
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
@@ -419,6 +392,10 @@ it("the Stop button asks the server to cancel the running turn", async () => {
     && /\/api\/chats\/c1\/stop$/.test(c.url));
   expect(stops).toHaveLength(1);
 });
+
+// -- thinking placeholder: re-render ghosts ------------------------------
+// (The ghost tests moved to chat-scroll-guard.test.js — the scenario
+// is a full re-render of the thread, the guard's home.)
 
 function messageDivs() {
   return dom.getElementById("chat-messages").children;

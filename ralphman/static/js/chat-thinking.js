@@ -11,8 +11,11 @@
 // The placeholder is EPHEMERAL UI, never transcript data: it is never
 // pushed onto state.allMessages and never goes through the seq
 // tracker. The module is constructed once per chat view with the
-// thread element; visibility is module state (the open chat's turn
-// drives it), and the DOM node is the visible artifact.
+// thread element; an explicit `visible` flag is module state (the
+// open chat's turn drives it via show/hide), and the DOM node is the
+// visible artifact. Attachment alone is NOT the intent: the node is
+// detached-and-retained while hidden, so re-render decisions key off
+// the flag, not off whether the node happens to be attached.
 //
 // Closure dependencies are explicit parameters:
 //   el — the chat module's element map; only el.chatMessages (the
@@ -26,8 +29,13 @@ function createChatThinkingModule(deps) {
   const { el } = deps;
 
   // The placeholder node is built lazily and reused: showing/hiding is
-  // an attach/detach on the thread, never a rebuild.
+  // an attach/detach on the thread, never a rebuild. `visible` is the
+  // explicit intent flag: hideThinking detaches but RETAINS the node,
+  // so "hidden" and "never shown" are indistinguishable by DOM alone
+  // (e.g. after a full re-render clears the thread) — only the flag
+  // tells them apart.
   let node = null;
+  let visible = false;
 
   function buildNode() {
     // A regular bubble (the .chat-message family) so the placeholder
@@ -43,6 +51,7 @@ function createChatThinkingModule(deps) {
   // content, so the first real message of the turn lands on a
   // bottom-pinned view.
   function showThinking() {
+    visible = true;
     if (!node) node = buildNode();
     const kids = el.chatMessages.children;
     if (kids && kids[kids.length - 1] === node) return;
@@ -54,6 +63,7 @@ function createChatThinkingModule(deps) {
   // hidden placeholder costs nothing, and re-showing later re-attaches
   // the same node.
   function hideThinking() {
+    visible = false;
     if (!node) return;
     const kids = el.chatMessages.children;
     for (let i = 0; i < (kids ? kids.length : 0); i++) {
@@ -78,10 +88,13 @@ function createChatThinkingModule(deps) {
 
   // Re-append the placeholder after a full re-render (renderMessages
   // clears the thread): a turn that was running keeps its indicator
-  // across reconnect / reconcile refetches. A no-op while hidden, so
-  // an idle chat re-rendering never grows a ghost placeholder.
+  // across reconnect / reconcile refetches. Gated on the `visible`
+  // flag, not on the node merely existing: a hidden placeholder's
+  // node is detached-but-retained, so a re-render of an idle chat
+  // must never re-attach it (that would grow a ghost "Thinking..."
+  // bubble with no running turn).
   function render() {
-    if (node && !isShowing()) el.chatMessages.appendChild(node);
+    if (visible && node && !isShowing()) el.chatMessages.appendChild(node);
   }
 
   return { showThinking, hideThinking, render, isShowing };
