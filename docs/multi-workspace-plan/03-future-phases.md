@@ -224,7 +224,14 @@ body read on demand; resources deeper). Agreed properties:
   only ever receives merges that are known-good. This is what keeps
   parallel features from colliding: independent features can run
   simultaneously and each reconciles before merging out. (User
-  decision, 2026-12-19.)
+  decision, 2026-12-19.) Two further steps belong to the same sequence:
+  a **trunk-identity check** immediately before merging into `master`
+  (the trunk must still point at the commit the reconciled suite ran
+  against — record it and compare with `git rev-parse`; if it moved,
+  re-reconcile, re-run the suite, and re-verify), and **post-merge fast
+  gates on `master`** (ruff, semgrep, file-size guardrail — seconds,
+  not minutes) after every merge, with a failure treated as an
+  immediate follow-up fix rather than a silently broken `master`.
 - **Cross-feature code dependencies are gated by feature-level links;
   the manual gate is the fallback for unlinked features.** A
   feature-level `depends_on` link makes the scheduler hold back the

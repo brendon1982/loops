@@ -136,7 +136,19 @@ Consequences for you when sequencing features:
    reconcile-first sequence: merge the trunk INTO the worktree, run
    the full test suite against the reconciled state, and only then
    merge the worktree branch INTO the trunk. The trunk should only
-   ever receive merges that are known-good.
+   ever receive merges that are known-good. Two more steps are
+   mandated as part of that sequence:
+   - **Trunk-identity check, immediately before merging into the
+     trunk.** Record the commit the reconciled suite ran against, then
+     compare it with `git rev-parse` at merge time. If the trunk has
+     moved, merge the new trunk into the worktree, re-run the full
+     suite, and re-verify the identity before merging. A green suite
+     only proves the reconciled state was good, not that the trunk is
+     still at it.
+   - **Post-merge fast gates on the trunk.** After every merge into
+     the trunk, run the repo's static gates there (ruff, semgrep,
+     file-size guardrail — seconds, not minutes). A failure means an
+     immediate follow-up fix, never a silently broken trunk.
 2. This matters most when features run in parallel: independent
    features can run simultaneously and each reconciles the trunk
    before merging out. A linked feature whose predecessor already has a

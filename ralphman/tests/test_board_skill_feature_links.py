@@ -69,6 +69,25 @@ class SkillFeatureLinkClaimsTest(unittest.TestCase):
         self.assertIn("manual gate exists ONLY for dependencies you",
                       text)
 
+    def test_skill_states_the_trunk_identity_check(self):
+        # The reconciled suite proves the reconciled state, not that
+        # the trunk is still at the commit it ran against; the skill
+        # must mandate the identity check before the trunk merge.
+        text = _read_skill()
+        self.assertIn("Trunk-identity check", text)
+        self.assertIn("git rev-parse", text)
+        self.assertIn("re-verify the identity before merging", text)
+        self.assertIn("not that the trunk is", text)
+
+    def test_skill_states_the_post_merge_fast_gates(self):
+        # Post-merge static gates on the trunk, with failure treated
+        # as an immediate follow-up rather than silence.
+        text = _read_skill()
+        self.assertIn("Post-merge fast gates on the trunk", text)
+        self.assertIn("ruff, semgrep", text)
+        self.assertIn("file-size guardrail", text)
+        self.assertIn("immediate follow-up fix, never a silently broken trunk", text)
+
     def test_skill_keeps_the_manual_gate_as_fallback(self):
         # The manual gate survives as the fallback for UNLINKED
         # features — it must be framed as the fallback, not the
