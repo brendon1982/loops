@@ -9,11 +9,12 @@
 /* The chat list panel width is controlled by the .view grid column
    (320px) in layout.css; no max-width is needed here. */
 
-/* Two-line chat list item: the name and the date stack in the shared
-   two-line column (lists.css .item-stack) inside the item button. The
+/* Two-line chat list item: the name and the date stack in a column —
+   the shared .item-stack class (lists.css) provides the flex-column
+   layout; `chat-item-stack` is the chat-scope hook carried alongside it,
+   anchoring the queued-count badge and padding the date line below. The
    name is left-aligned and ellipsised; the date sits on the second
-   line, right-aligned against the Delete button (the li's gap accounts
-   for the space between them). */
+   line, right-aligned within the stack. */
 .chat-item-stack { position: relative; }
 
 .chat-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
