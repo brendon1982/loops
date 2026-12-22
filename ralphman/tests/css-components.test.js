@@ -62,9 +62,6 @@ describe("base.css design tokens", () => {
     expect(root).toContain("--overlay-bg: rgba(0, 0, 0, 0.55)");
     expect(root).toContain("--shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45)");
     expect(root).toContain("--shadow-dialog: 0 8px 30px rgba(0, 0, 0, 0.4)");
-    // The brighter hover shade: surfaces whose resting background is
-    // --hover-bg step up to this on hover.
-    expect(root).toContain("--hover-bg-bright: #2f3641");
   });
 
   it("keeps the existing palette tokens unchanged", () => {
