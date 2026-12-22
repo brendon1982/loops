@@ -16,7 +16,7 @@ TOOL_SPEC_SUBAGENT = {
             "parks the conversation: the run starts in the "
             "background, the conversation waits, and when the run "
             "finishes a digest of its outcome is appended against "
-            "this call and the conversation continues. "
+            "this call and the conversation resumes. "
             "'brief' is the COMPLETE task description you write for "
             "the subagent, like a system prompt: goal, constraints, "
             "relevant context from the conversation, and the "
@@ -28,8 +28,13 @@ TOOL_SPEC_SUBAGENT = {
             "standing context above a '## Task' heading and the task "
             "itself below it. The subagent files its outcome with "
             "the subagent_report tool. Use one call per "
-            "independent task; batch several calls in one message "
-            "to run them concurrently."
+            "independent task; batch several calls in one "
+            "message: the batch runs, and when the runs have "
+            "finished a digest of each outcome is appended "
+            "against its call and the conversation resumes — "
+            "park PAUSES the turn, it does not end it, so "
+            "expect a result from the subagent following "
+            "the call."
         ),
         "parameters": {
             "type": "object",

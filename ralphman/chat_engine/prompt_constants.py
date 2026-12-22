@@ -94,6 +94,52 @@ BOARD_GUIDANCE_NOTE = (
     "skills and in the tool descriptions, not here."
 )
 
+#: The subagent mechanism's note for the chat turn. Appended for the
+#: same reason as :data:`BOARD_GUIDANCE_NOTE`: the subagent tool is
+#: chat-registry-only but the default prompt is user-overridable, so
+#: anything folded into ``chatSystemPrompt`` would vanish whenever a
+#: user configures it. :func:`build_chat_messages` appends it only
+#: when the offered tool specs include the subagent spawn tool;
+#: registries without it (loops, the classifier's trimmed-history
+#: path) get nothing appended.
+#:
+#: Like the board note, this carries the mechanism's PURPOSE and the
+#: skill gate, nothing else. The tier tests (inline vs. subagent vs.
+#: board), the brief formula, and the anti-patterns live in the
+#: ``subagent-delegation`` skill; the park/resume delivery mechanics
+#: live in the spawn tool's own description. The gate makes the skill
+#: mandatory before any spawn, so restating its content here would
+#: only duplicate and drift.
+SUBAGENT_NOTE = (
+    "A subagent mechanism is available alongside the two others for "
+    "big work: you can do a task inline in this turn, spawn a "
+    "subagent for it, or decompose it into board goals for a Ralph "
+    "loop. Choosing among them is a real decision to make for each "
+    "piece of work. "
+    "\n"
+    "\n"
+    "The subagent tool spawns a scoped worker that completes one task "
+    "in its own run, with its own context window, and files its "
+    "outcome back: the work's exploration and process cost land in "
+    "the subagent's context, not yours. The right kind of work is "
+    "medium-sized, self-contained work whose outcome is a report or "
+    "a bounded change — an investigation with a report, a refactor, "
+    "a code review, a UX review. "
+    "\n"
+    "\n"
+    "A spawn call parks the turn: the conversation pauses, the run "
+    "happens, and when it finishes the tool result is inserted "
+    "against the call and the turn resumes as any turn does. Park "
+    "PAUSES the turn — it does not end it — so expect a result from "
+    "the subagent following the spawn call. "
+    "\n"
+    "\n"
+    "Strict requirement: before spawning any subagent, you must "
+    "first load the 'subagent-delegation' skill with read_skill "
+    "(when to delegate, and how to write a brief the subagent can "
+    "execute without asking questions)."
+)
+
 #: The context-pressure nudge. Injected as a user-style message
 #: when the last known context usage reaches ``compactAtPercent`` of the
 #: window and something is compactable. Advisory only: the model decides
