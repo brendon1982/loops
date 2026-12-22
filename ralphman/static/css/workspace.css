@@ -150,31 +150,20 @@
   margin-top: 0.25rem;
 }
 
-/* The modified marker (adapted from the shared .settings-form pattern
-   in forms.css, scoped to this form): a warn-coloured outline on the
-   field whose value differs from the form's baseline, plus a
-   "• modified" suffix on the field's own hint. Toggled by
-   workspaces.js as the user edits. */
-.workspace-form .modified {
-  outline: 1px solid var(--warn);
-  outline-offset: 1px;
-}
-
-.workspace-form .modified + .hint::after {
-  content: " \2022 modified";
-  color: var(--warn);
-}
-
-/* The concrete example under each field hint: muted monospace so it
-   reads as an example value, not another instruction. The modified
-   marker targets the prose .hint, so the two coexist on one field. */
-.workspace-form .hint-example {
+/* The fields are <stylized-field> elements (each one a complete field
+   package — label, control, hint, example line — inside its shadow
+   DOM). Inside the sections' two-column grid a field spans the full
+   width and the control keeps the .settings-form input sizing, so the
+   form reads as one column of full-width fields like the rest of the
+   settings forms. The modified marker and the example-line styling
+   live in the component's own sheet (css/stylized-field.css). */
+.workspace-form .settings-section stylized-field {
   grid-column: 1 / -1;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.72rem;
-  color: var(--muted);
-  opacity: 0.85;
-  margin-top: -0.2rem;
+}
+
+.workspace-form .settings-section stylized-field::part(control) {
+  width: 100%;
+  max-width: 20rem;
 }
 
 /* The message areas: both the list panel header and the form screen's

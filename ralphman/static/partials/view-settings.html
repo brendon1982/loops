@@ -18,190 +18,134 @@
           <form id="settings-form" class="settings-form">
             <section class="settings-section">
               <h3>Model & API</h3>
-              <label for="setting-model">Model</label>
-              <input id="setting-model" type="text"
-                     placeholder="(empty = first model from /v1/models)">
-              <small class="hint">Model name sent to the API; empty picks the first from /v1/models.</small>
-              <label for="setting-provider">API provider</label>
-              <select id="setting-provider">
-                <option value="openai-compatible">OpenAI-compatible (Chat Completions)</option>
-                <option value="anthropic">Anthropic</option>
-                <option value="openai-responses">OpenAI (Responses API)</option>
-              </select>
-              <small class="hint">API dialect used by every surface (chat, loops, classifier).</small>
-              <label for="setting-base-url">Base URL</label>
-              <input id="setting-base-url" type="text"
-                     placeholder="http://127.0.0.1:8080/v1">
-              <small class="hint">OpenAI-compatible API endpoint the loop talks to.</small>
-              <label for="setting-max-tokens">Max tokens</label>
-              <input id="setting-max-tokens" type="number" min="1">
-              <small class="hint">Maximum tokens the model may generate per response.</small>
-              <label for="setting-context-window">Context window</label>
-              <input id="setting-context-window" type="number" min="1">
-              <small class="hint">Size of the model's context window in tokens; used to show context pressure in the chat.</small>
-              <label for="setting-compact-at-percent">Compact at percent</label>
-              <input id="setting-compact-at-percent" type="number" min="1" max="100">
-              <small class="hint">Context-pressure threshold: when chat context usage reaches this percent of the window, the agent is nudged to call the compact tool.</small>
-              <label for="setting-compact-summary-max-chars">Compact summary max chars</label>
-              <input id="setting-compact-summary-max-chars" type="number" min="1000" step="1">
-              <small class="hint">Character cap on the compact tool's summary; the summary replaces the stripped tool results.</small>
-              <label for="setting-compact-mode">Compact mode</label>
-              <select id="setting-compact-mode">
-                <option value="strip">Strip</option>
-                <option value="placeholder">Placeholder</option>
-                <option value="truncate">Truncate</option>
-              </select>
-              <small class="hint">How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary, truncate drops everything before the latest compact call.</small>
+              <stylized-field id="setting-model" label="Model" placeholder="(empty = first model from /v1/models)"
+               hint="Model name sent to the API; empty picks the first from /v1/models."></stylized-field>
+              <stylized-field id="setting-provider" label="API provider" kind="select"
+               options='[[&quot;openai-compatible&quot;, &quot;OpenAI-compatible (Chat Completions)&quot;], [&quot;anthropic&quot;, &quot;Anthropic&quot;], [&quot;openai-responses&quot;, &quot;OpenAI (Responses API)&quot;]]'
+               hint="API dialect used by every surface (chat, loops, classifier)."></stylized-field>
+              <stylized-field id="setting-base-url" label="Base URL" placeholder="http://127.0.0.1:8080/v1"
+               hint="OpenAI-compatible API endpoint the loop talks to."></stylized-field>
+              <stylized-field id="setting-max-tokens" label="Max tokens" kind="number" min="1"
+               hint="Maximum tokens the model may generate per response."></stylized-field>
+              <stylized-field id="setting-context-window" label="Context window" kind="number" min="1"
+               hint="Size of the model's context window in tokens; used to show context pressure in the chat."></stylized-field>
+              <stylized-field id="setting-compact-at-percent" label="Compact at percent" kind="number" min="1" max="100"
+               hint="Context-pressure threshold: when chat context usage reaches this percent of the window, the agent is nudged to call the compact tool."></stylized-field>
+              <stylized-field id="setting-compact-summary-max-chars" label="Compact summary max chars" kind="number" min="1000" step="1"
+               hint="Character cap on the compact tool's summary; the summary replaces the stripped tool results."></stylized-field>
+              <stylized-field id="setting-compact-mode" label="Compact mode" kind="select"
+               options='[[&quot;strip&quot;, &quot;Strip&quot;], [&quot;placeholder&quot;, &quot;Placeholder&quot;], [&quot;truncate&quot;, &quot;Truncate&quot;]]'
+               hint="How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary, truncate drops everything before the latest compact call."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Loop budget</h3>
-              <label for="setting-max-iterations">Max iterations</label>
-              <input id="setting-max-iterations" type="number" min="1">
-              <small class="hint">Outer fresh-context iterations of the loop.</small>
-              <label for="setting-max-steps">Max steps</label>
-              <input id="setting-max-steps" type="number" min="1">
-              <small class="hint">Model/tool turns allowed per iteration.</small>
-              <label for="setting-interval">Interval (s)</label>
-              <input id="setting-interval" type="number" min="0" step="any">
-              <small class="hint">Seconds to sleep between loop iterations.</small>
-              <label for="setting-verbose">Verbose</label>
-              <input id="setting-verbose" type="checkbox">
-              <small class="hint">Print full command output instead of a truncated view.</small>
-              <label for="setting-duplicate-detection-enabled">Duplicate detection enabled</label>
-              <input id="setting-duplicate-detection-enabled" type="checkbox">
-              <small class="hint">Master on/off for the duplicate ladder; disabling it removes the duplicate ladder, including the runaway-iteration brake.</small>
+              <stylized-field id="setting-max-iterations" label="Max iterations" kind="number" min="1"
+               hint="Outer fresh-context iterations of the loop."></stylized-field>
+              <stylized-field id="setting-max-steps" label="Max steps" kind="number" min="1"
+               hint="Model/tool turns allowed per iteration."></stylized-field>
+              <stylized-field id="setting-interval" label="Interval (s)" kind="number" min="0" step="any"
+               hint="Seconds to sleep between loop iterations."></stylized-field>
+              <stylized-field id="setting-verbose" label="Verbose" kind="checkbox"
+               hint="Print full command output instead of a truncated view."></stylized-field>
+              <stylized-field id="setting-duplicate-detection-enabled" label="Duplicate detection enabled" kind="checkbox"
+               hint="Master on/off for the duplicate ladder; disabling it removes the duplicate ladder, including the runaway-iteration brake."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Loop progress record</h3>
-              <label for="setting-progress-steps">Progress steps</label>
-              <input id="setting-progress-steps" type="number" min="1">
-              <small class="hint">Progress budget: the last N steps of each iteration are reserved for updating the progress record (work steps = max steps − this).</small>
-              <label for="setting-progress-prompt-limit">Progress prompt limit (chars)</label>
-              <input id="setting-progress-prompt-limit" type="number" min="1000">
-              <small class="hint">Character cap on the progress record injected into the prompt.</small>
+              <stylized-field id="setting-progress-steps" label="Progress steps" kind="number" min="1"
+               hint="Progress budget: the last N steps of each iteration are reserved for updating the progress record (work steps = max steps − this)."></stylized-field>
+              <stylized-field id="setting-progress-prompt-limit" label="Progress prompt limit (chars)" kind="number" min="1000"
+               hint="Character cap on the progress record injected into the prompt."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Loop prompt</h3>
-              <label for="setting-loop-prompt">Loop prompt</label>
-              <textarea id="setting-loop-prompt" rows="10"
-                        placeholder="(the loop's instruction text; must not be empty)"></textarea>
-              <small class="hint">Instruction text the loop agent starts each iteration with.</small>
+              <stylized-field id="setting-loop-prompt" label="Loop prompt" kind="textarea" rows="10"
+               placeholder="(the loop's instruction text; must not be empty)"
+               hint="Instruction text the loop agent starts each iteration with."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Prompt injection</h3>
-              <label for="setting-prompt-files">Prompt files</label>
-              <input id="setting-prompt-files" type="text"
-                     placeholder="AGENTS.md">
-              <small class="hint">Comma-separated workspace-relative files injected into the prompt as project guidance.</small>
-              <label for="setting-prompt-file-limit">Prompt file limit (chars)</label>
-              <input id="setting-prompt-file-limit" type="number" min="1000">
-              <small class="hint">Character cap per injected prompt file (applies to loop and chat prompts).</small>
-              <label for="setting-project-guidance-hint">Project guidance hint</label>
-              <input id="setting-project-guidance-hint" type="text">
-              <small class="hint">Preamble line injected above the prompt-file sections.</small>
+              <stylized-field id="setting-prompt-files" label="Prompt files" placeholder="AGENTS.md"
+               hint="Comma-separated workspace-relative files injected into the prompt as project guidance."></stylized-field>
+              <stylized-field id="setting-prompt-file-limit" label="Prompt file limit (chars)" kind="number" min="1000"
+               hint="Character cap per injected prompt file (applies to loop and chat prompts)."></stylized-field>
+              <stylized-field id="setting-project-guidance-hint" label="Project guidance hint"
+               hint="Preamble line injected above the prompt-file sections."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Tool limits</h3>
-              <label for="setting-command-timeout">Command timeout (s)</label>
-              <input id="setting-command-timeout" type="number" min="0.1" step="any">
-              <small class="hint">Seconds before a shell command is killed.</small>
-              <label for="setting-max-output">Max output (bytes)</label>
-              <input id="setting-max-output" type="number" min="500">
-              <small class="hint">Command-output cap returned to the model.</small>
-              <label for="setting-max-write-size">Max write size (bytes)</label>
-              <input id="setting-max-write-size" type="number" min="1">
-              <small class="hint">Largest file the write tool may create.</small>
-              <label for="setting-max-edit-hunks">Max edit hunks</label>
-              <input id="setting-max-edit-hunks" type="number" min="1">
-              <small class="hint">Find/replace hunks allowed per edit call.</small>
-              <label for="setting-read-image-max-size-mb">Max read image size (MB)</label>
-              <input id="setting-read-image-max-size-mb" type="number" min="1">
-              <small class="hint">Largest image the read_image tool may return; bigger files get an error instead.</small>
-              <label for="setting-board-query-limit">Board query limit</label>
-              <input id="setting-board-query-limit" type="number" min="1">
-              <small class="hint">Max rows returned by board_query in chat.</small>
-              <label for="setting-board-search-limit">Board search limit</label>
-              <input id="setting-board-search-limit" type="number" min="1">
-              <small class="hint">Max rows returned by board_search in chat.</small>
+              <stylized-field id="setting-command-timeout" label="Command timeout (s)" kind="number" min="0.1" step="any"
+               hint="Seconds before a shell command is killed."></stylized-field>
+              <stylized-field id="setting-max-output" label="Max output (bytes)" kind="number" min="500"
+               hint="Command-output cap returned to the model."></stylized-field>
+              <stylized-field id="setting-max-write-size" label="Max write size (bytes)" kind="number" min="1"
+               hint="Largest file the write tool may create."></stylized-field>
+              <stylized-field id="setting-max-edit-hunks" label="Max edit hunks" kind="number" min="1"
+               hint="Find/replace hunks allowed per edit call."></stylized-field>
+              <stylized-field id="setting-read-image-max-size-mb" label="Max read image size (MB)" kind="number" min="1"
+               hint="Largest image the read_image tool may return; bigger files get an error instead."></stylized-field>
+              <stylized-field id="setting-board-query-limit" label="Board query limit" kind="number" min="1"
+               hint="Max rows returned by board_query in chat."></stylized-field>
+              <stylized-field id="setting-board-search-limit" label="Board search limit" kind="number" min="1"
+               hint="Max rows returned by board_search in chat."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Search</h3>
-              <label for="setting-search-skip-dirs">Skip dirs</label>
-              <input id="setting-search-skip-dirs" type="text"
-                     placeholder=".git, __pycache__, node_modules, .ralph">
-              <small class="hint">Comma-separated directory names skipped during search_file recursion; empty skips nothing.</small>
-              <label for="setting-search-context-lines">Default context lines</label>
-              <input id="setting-search-context-lines" type="number" min="0">
-              <small class="hint">Default context lines around search_file matches; per-call arguments still win.</small>
-              <label for="setting-search-max-matches">Default max matches</label>
-              <input id="setting-search-max-matches" type="number" min="1">
-              <small class="hint">Default match cap for search_file; per-call arguments still win.</small>
-              <label for="setting-search-line-max-chars">Line max chars</label>
-              <input id="setting-search-line-max-chars" type="number" min="50">
-              <small class="hint">Per-line truncation threshold for search_file output.</small>
+              <stylized-field id="setting-search-skip-dirs" label="Skip dirs" placeholder=".git, __pycache__, node_modules, .ralph"
+               hint="Comma-separated directory names skipped during search_file recursion; empty skips nothing."></stylized-field>
+              <stylized-field id="setting-search-context-lines" label="Default context lines" kind="number" min="0"
+               hint="Default context lines around search_file matches; per-call arguments still win."></stylized-field>
+              <stylized-field id="setting-search-max-matches" label="Default max matches" kind="number" min="1"
+               hint="Default match cap for search_file; per-call arguments still win."></stylized-field>
+              <stylized-field id="setting-search-line-max-chars" label="Line max chars" kind="number" min="50"
+               hint="Per-line truncation threshold for search_file output."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Code tools</h3>
-              <label for="setting-code-tools-enabled">Code tools enabled</label>
-              <input id="setting-code-tools-enabled" type="checkbox">
-              <small class="hint">Master on/off for the Tree-sitter code_* tools; when off they report a disabled error.</small>
-              <label for="setting-code-tools-max-file-size">Max file size (bytes)</label>
-              <input id="setting-code-tools-max-file-size" type="number" min="1">
-              <small class="hint">Skip parsing files above this byte size; the code tools report "file too large" instead.</small>
-              <label for="setting-code-outline-max-entries">Outline max entries</label>
-              <input id="setting-code-outline-max-entries" type="number" min="1">
-              <small class="hint">Cap on definitions returned by code_outline.</small>
-              <label for="setting-code-search-def-max-results">Search-def max results</label>
-              <input id="setting-code-search-def-max-results" type="number" min="1">
-              <small class="hint">Cap on matches returned by code_search_def.</small>
-              <label for="setting-code-search-def-max-bytes">Search-def max bytes</label>
-              <input id="setting-code-search-def-max-bytes" type="number" min="500">
-              <small class="hint">Output byte budget for code_search_def.</small>
-              <label for="setting-code-search-node-max-results">Search-node max results</label>
-              <input id="setting-code-search-node-max-results" type="number" min="1">
-              <small class="hint">Cap on matches returned by code_search_node.</small>
-              <label for="setting-code-tools-dry-run-default">Dry-run default</label>
-              <input id="setting-code-tools-dry-run-default" type="checkbox">
-              <small class="hint">When on, code_edit_node and code_wrap_node default to dry-run mode; the model can override per call.</small>
-              <label for="setting-code-edit-node-max-replacements">Edit-node max replacements</label>
-              <input id="setting-code-edit-node-max-replacements" type="number" min="1">
-              <small class="hint">Cap on lines in new_text for code_edit_node; prevents accidental massive pastes.</small>
+              <stylized-field id="setting-code-tools-enabled" label="Code tools enabled" kind="checkbox"
+               hint="Master on/off for the Tree-sitter code_* tools; when off they report a disabled error."></stylized-field>
+              <stylized-field id="setting-code-tools-max-file-size" label="Max file size (bytes)" kind="number" min="1"
+               hint="Skip parsing files above this byte size; the code tools report &quot;file too large&quot; instead."></stylized-field>
+              <stylized-field id="setting-code-outline-max-entries" label="Outline max entries" kind="number" min="1"
+               hint="Cap on definitions returned by code_outline."></stylized-field>
+              <stylized-field id="setting-code-search-def-max-results" label="Search-def max results" kind="number" min="1"
+               hint="Cap on matches returned by code_search_def."></stylized-field>
+              <stylized-field id="setting-code-search-def-max-bytes" label="Search-def max bytes" kind="number" min="500"
+               hint="Output byte budget for code_search_def."></stylized-field>
+              <stylized-field id="setting-code-search-node-max-results" label="Search-node max results" kind="number" min="1"
+               hint="Cap on matches returned by code_search_node."></stylized-field>
+              <stylized-field id="setting-code-tools-dry-run-default" label="Dry-run default" kind="checkbox"
+               hint="When on, code_edit_node and code_wrap_node default to dry-run mode; the model can override per call."></stylized-field>
+              <stylized-field id="setting-code-edit-node-max-replacements" label="Edit-node max replacements" kind="number" min="1"
+               hint="Cap on lines in new_text for code_edit_node; prevents accidental massive pastes."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Skills</h3>
-              <label for="setting-skills-dir">Skills folder</label>
-              <input id="setting-skills-dir" type="text" placeholder=".skills">
-              <small class="hint">Workspace-relative folder holding workspace skills (e.g. .skills — the canonical workspace-relative folder; workspace skills live there).</small>
+              <stylized-field id="setting-skills-dir" label="Skills folder" placeholder=".skills"
+               hint="Workspace-relative folder holding workspace skills (e.g. .skills — the canonical workspace-relative folder; workspace skills live there)."></stylized-field>
               <div id="setting-skills" class="skills-list"></div>
               <small class="hint">Skills the agent may read on demand; the Chat and Loop checkboxes enable a skill per consumer (the loop defaults off for the board-orchestration playbooks). Unchecking both keeps a skill out of every prompt and blocks its read. Saved with the rest of the settings.</small>
             </section>
             <section class="settings-section">
               <h3>Command tool execution</h3>
-              <label for="setting-poll-interval">Poll interval (s)</label>
-              <input id="setting-poll-interval" type="number" min="0.01" step="any">
-              <small class="hint">Seconds between checks on a running process.</small>
-              <label for="setting-kill-grace-timeout">Kill grace timeout (s)</label>
-              <input id="setting-kill-grace-timeout" type="number" min="0.1" step="any">
-              <small class="hint">How long to wait after terminating a command before force-killing its process tree.</small>
-              <label for="setting-taskkill-timeout">Taskkill timeout (s)</label>
-              <input id="setting-taskkill-timeout" type="number" min="0.1" step="any">
-              <small class="hint">How long the Windows taskkill call itself may take.</small>
+              <stylized-field id="setting-poll-interval" label="Poll interval (s)" kind="number" min="0.01" step="any"
+               hint="Seconds between checks on a running process."></stylized-field>
+              <stylized-field id="setting-kill-grace-timeout" label="Kill grace timeout (s)" kind="number" min="0.1" step="any"
+               hint="How long to wait after terminating a command before force-killing its process tree."></stylized-field>
+              <stylized-field id="setting-taskkill-timeout" label="Taskkill timeout (s)" kind="number" min="0.1" step="any"
+               hint="How long the Windows taskkill call itself may take."></stylized-field>
             </section>
             <section class="settings-section">
               <h3>Chat</h3>
-              <label for="setting-chat-system-prompt">Chat system prompt</label>
-              <textarea id="setting-chat-system-prompt" rows="4"
-                        placeholder="(empty = built-in default)"></textarea>
-              <small class="hint">System prompt for chat turns; empty uses the built-in default.</small>
-              <label for="setting-chat-duplicate-detection-enabled">Chat duplicate detection enabled</label>
-              <input id="setting-chat-duplicate-detection-enabled" type="checkbox">
-              <small class="hint">Master on/off for chat duplicate detection; disabling it stops the chat turn's duplicate warnings, blocks, reflections, and the duplicate stop reply.</small>
-              <label for="setting-chat-duplicate-stop-at">Chat duplicate stop threshold</label>
-              <input id="setting-chat-duplicate-stop-at" type="number" min="1">
-              <small class="hint">Repeated identical tool calls that stop a chat turn.</small>
-              <label for="setting-chat-image-max-size-mb">Chat image max size (MB)</label>
-              <input id="setting-chat-image-max-size-mb" type="number" min="1">
-              <small class="hint">Maximum decoded size of a single image attachment sent in chat.</small>
+              <stylized-field id="setting-chat-system-prompt" label="Chat system prompt" kind="textarea" rows="4"
+               placeholder="(empty = built-in default)"
+               hint="System prompt for chat turns; empty uses the built-in default."></stylized-field>
+              <stylized-field id="setting-chat-duplicate-detection-enabled" label="Chat duplicate detection enabled" kind="checkbox"
+               hint="Master on/off for chat duplicate detection; disabling it stops the chat turn's duplicate warnings, blocks, reflections, and the duplicate stop reply."></stylized-field>
+              <stylized-field id="setting-chat-duplicate-stop-at" label="Chat duplicate stop threshold" kind="number" min="1"
+               hint="Repeated identical tool calls that stop a chat turn."></stylized-field>
+              <stylized-field id="setting-chat-image-max-size-mb" label="Chat image max size (MB)" kind="number" min="1"
+               hint="Maximum decoded size of a single image attachment sent in chat."></stylized-field>
             </section>
           </form>
           <p id="settings-message" class="message status-line"></p>

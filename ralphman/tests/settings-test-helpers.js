@@ -80,9 +80,23 @@ const SKILL_ENTRIES = [
 let ctx, dom, el, mod, fetchMock;
 
   function setup(routes) {
-    dom = buildDom(INDEX_HTML);
+    // Boot order matters for the custom-element classes: the modules
+    // load FIRST so the shared registry holds the real classes, then
+    // buildDom upgrades the markup's custom elements (constructing them
+    // while the context's document global is still unset —
+    // <stylized-field> defers its build). The fake document is
+    // installed afterwards, and a configure pass completes every
+    // deferred field build (same seam as the workspaces tests).
     ctx = loadClientModules();
+    dom = buildDom(INDEX_HTML);
     ctx.document = dom;
+    // The buildDom upgrade walk constructs the <stylized-field> elements
+    // while ctx.document is still unset, so each field defers its build;
+    // now that the fake document is installed, a configure pass
+    // completes every deferred build (same seam as the workspaces tests).
+    for (const field of dom.querySelectorAll("stylized-field")) {
+      field.configure();
+    }
     el = {
       settingsForm: dom.getElementById("settings-form"),
       settingModel: dom.getElementById("setting-model"),

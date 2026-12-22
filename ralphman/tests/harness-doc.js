@@ -10,6 +10,16 @@
 // use time.
 function FakeElementRef() { return require("./harness-dom.js").FakeElement; }
 
+// Creates an element for the parser: <option> goes to the option
+// subclass (property/attribute value reflection, like a browser's
+// HTMLOptionElement); every other tag is a plain FakeElement.
+function createElementRef(tag) {
+  const dom = require("./harness-dom.js");
+  return String(tag).toLowerCase() === "option"
+    ? new dom.FakeOption()
+    : new dom.FakeElement(tag);
+}
+
 // Minimal ResizeObserver stand-in: a real browser fires the observer
 // after an observed element's size changes (and once on initial
 // observation). The fake DOM ignores CSS, so tests apply layout deltas
@@ -48,20 +58,31 @@ class FakeResizeObserver {
   // (tags, attributes, nesting). Parses `html` into a list of top-level
   // nodes; when `byId` is given, elements with an id are registered in it.
   const voidTags = new Set(["meta", "link", "input", "br", "img", "hr"]);
+  // Minimal HTML entity decoding for attribute values and text: the
+  // attribute-value pattern only spans double quotes, so values that
+  // contain double quotes themselves (e.g. a <stylized-field>
+  // options JSON wrapped in single quotes) must escape them as
+  // &quot; — the browser decodes on parse, and so does this.
+  const decodeEntities = (text) => String(text)
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
   function parseFragment(html, byId) {
     const roots = [];
     const stack = [null];
     // The attribute value pattern allows newlines so tags whose
     // attributes wrap onto the next line (e.g. multi-line <input> tags in
     // the partials) are matched as a single tag.
-    const tagRe = /<\/?([a-zA-Z0-9-]+)((?:\s+[a-zA-Z0-9-]+(?:="[^"]*")?)*)\s*\/?>|([^<]+)/gs;
+    const tagRe = /<\/?([a-zA-Z0-9-]+)((?:\s+[a-zA-Z0-9-]+(?:="[^"]*"|='[^']*')?)*)\s*\/?>|([^<]+)/gs;
     let match;
     while ((match = tagRe.exec(html)) !== null) {
       const [full, tag, attrs, text] = match;
       if (text !== undefined) {
         if (text.trim()) {
           const top = stack[stack.length - 1];
-          if (top) top._text += text.trim();
+          if (top) top._text += decodeEntities(text.trim());
         }
         continue;
       }
@@ -69,13 +90,18 @@ class FakeResizeObserver {
         if (stack.length > 1) stack.pop();
         continue;
       }
-      const node = new (FakeElementRef())(tag);
+      const node = createElementRef(tag);
       if (attrs) {
-        const attrRe = /([a-zA-Z0-9-]+)(?:="([^"]*)")?/g;
+        // Attribute names may carry underscores (HTML attribute names
+        // allow them; the form fields' ids and data-* keys do): the old
+        // class-less pattern silently skipped them.
+        const attrRe = /([a-zA-Z0-9_-]+)(?:="([^"]*)"|='([^']*)')?/g;
         let a;
         while ((a = attrRe.exec(attrs)) !== null) {
           const name = a[1];
-          const value = a[2] === undefined ? "" : a[2];
+          const value = a[2] === undefined
+            ? (a[3] === undefined ? "" : decodeEntities(a[3]))
+            : decodeEntities(a[2]);
           if (name === "id") {
             node.attributes.id = value;
             if (byId) byId[value] = node;
@@ -118,7 +144,7 @@ function buildDom(html) {
       (this.listeners[type] = this.listeners[type] || []).push(handler);
     },
     createElement: (tag) => {
-      const node = new (FakeElementRef())(tag);
+      const node = createElementRef(tag);
       node._ownerDocument = doc;
       return node;
     },
@@ -228,12 +254,20 @@ function sharedCustomElements() {
         const ctor = this._registry[node.tagName.toLowerCase()];
         // The registry is process-global while each test defines its class
         // in a fresh vm context, so a node may already be an instance of a
-        // PREVIOUS test's class for the same tag. Re-upgrading against the
-        // stale class is both wasteful and the source of stale-closure
-        // contamination; skip when the node is already upgraded to any
-        // class registered for its tag.
-        if (ctor && node instanceof ctor) return node;
-        if (ctor) return node.upgradeWith(ctor);
+        // PREVIOUS test's class for the same tag. `instanceof` alone
+        // cannot tell that apart from an up-to-date upgrade, because both
+        // are instance checks against a class that was never registered
+        // under this tag in the current context. `upgradeWith` stamps the
+        // constructed instance with `_upgradedTo`; a node whose recorded
+        // class differs from the registry's current one is stale and
+        // must be re-upgraded, while a node already upgraded to exactly
+        // this class is left alone (re-upgrading would swap node identity
+        // on every insert and break keyed-render identity assertions).
+        if (!ctor) return node;
+        if (node._upgradedTo === ctor) return node;
+        if (!(node instanceof ctor) && node.upgradeWith) {
+          return node.upgradeWith(ctor);
+        }
         return node;
       },
     };

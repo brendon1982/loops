@@ -352,10 +352,9 @@ function createWorkspacesModule(deps) {
     callbacks: { setMessage, refresh },
   });
   const { suggestDataDir, suggestPort, applyAddSuggestions, formIsDirty,
-          updateModifiedMarks, cancelForm, onFormKeydown, openAddForm,
-          openEditForm, closeForm, validateForm, collectForm,
-          submitForm, isQuickAdd, setAddMode,
-          updateAddModeVisibility } = form;
+          cancelForm, onFormKeydown, openAddForm, openEditForm,
+          closeForm, validateForm, collectForm, submitForm, isQuickAdd,
+          setAddMode, updateAddModeVisibility } = form;
 
   // -- wiring --------------------------------------------------------------------
 
@@ -382,18 +381,21 @@ function createWorkspacesModule(deps) {
     // confirms before discarding). Registered on the form so a stray
     // Escape elsewhere on the page never reaches this handler.
     el.form.addEventListener("keydown", onFormKeydown);
-    // Modified-marker tracking: every tracked field re-marks itself on
-    // input, so the outline and "• modified" suffix follow the user's
-    // edits live (edit mode compares against the entry snapshot).
-    for (const field of form.FORM_FIELDS) {
-      field.el().addEventListener("input", updateModifiedMarks);
-    }
+    // Modified-marker tracking lives in the <stylized-field> component
+    // itself: it re-evaluates its baseline on the control's own
+    // input/change events, so the outline and "• modified" suffix
+    // follow the user's edits live (edit mode compares against the
+    // entry snapshot).
     // Add-mode suggestions fire on both "change" (edit then leave the
     // field) and "blur" (tab out); the pass only fills empty fields.
     // (Quick-add mode skips the pass entirely — workspaces-form.js.)
-    el.workspaceDirectory.addEventListener("change",
+    // The listeners sit on the directory field's inner control: the
+    // component re-fires those events from the control, and a listener
+    // on the host would never see them (shadow-boundary events do not
+    // cross to the host's own listeners here).
+    el.workspaceDirectory.control.addEventListener("change",
       applyAddSuggestions);
-    el.workspaceDirectory.addEventListener("blur",
+    el.workspaceDirectory.control.addEventListener("blur",
       applyAddSuggestions);
     // The add-mode switch (add mode only): Quick add vs Advanced.
     if (el.modeQuick) {

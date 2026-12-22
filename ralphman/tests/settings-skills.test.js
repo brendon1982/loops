@@ -60,15 +60,12 @@ describe("Settings view: skills folder + per-consumer checkbox columns", () => {
 
   it("the skills folder input carries a one-line hint", () => {
     setupWith();
-    const section = Array.from(el.settingsForm.children).find(
-      (c) => c.hasClass("settings-section")
-        && c.find((node) => node.attributes.id === "setting-skills-dir"));
+    // The hint now lives on the field component as its ``hint``
+    // attribute (rendered inside the shadow DOM).
     const field = dom.getElementById("setting-skills-dir");
-    const index = Array.from(section.children).indexOf(field);
-    const hint = section.children[index + 1];
-    expect(hint.hasClass("hint")).toBe(true);
-    expect(hint.textContent).toContain(".skills");
-    expect(hint.textContent).not.toContain("\n");
+    const hint = field.getAttribute("hint") || "";
+    expect(hint).toContain(".skills");
+    expect(hint).not.toContain("\n");
   });
 
   it("sends skillsDir in the save payload", async () => {

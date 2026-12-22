@@ -173,7 +173,8 @@ describe("Settings view: validation", () => {
   it("offers the three provider dialects in the dropdown", async () => {
     setup();
     await mod.refresh();
-    const options = [...el.settingProvider.children].filter(
+    // The <select> lives inside the field component's shadow DOM.
+    const options = [...el.settingProvider.control.children].filter(
       (c) => c.tagName === "OPTION");
     expect(options.length).toBe(3);
     // The value is the dialect key; the label distinguishes the two

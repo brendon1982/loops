@@ -63,22 +63,23 @@ describe("main.js wiring", () => {
   let mainDeps = null;
 
   function boot() {
-    dom = buildDom(INDEX_HTML);
-    eventSources = [];
+    // Boot order matters for the custom-element classes: the modules
+    // load FIRST so the shared registry holds the real classes, then
+    // buildDom upgrades the markup's custom elements (constructing them
+    // while the context's document global is still unset —
+    // <stylized-field> defers its build). The fake document is
+    // installed afterwards, and a configure pass completes every
+    // deferred field build (same seam as settings-test-helpers.js).
     const ctx = loadClientModules();
+    dom = buildDom(INDEX_HTML);
     ctx.document = dom;
     ctx.EventSource = FakeEventSource;
-    // Capture the deps the real board factory receives (it runs once,
-    // during main.js's construction loop). board.js registered its
-    // factory with the view registry at load time, so the registry entry
-    // (not the createBoardModule global) is what main.js invokes: wrap
-    // the entry's factory in place before main.js boots.
-    const boardEntry = ctx.getViewRegistry().find((e) => e.name === "board");
-    const realBoardFactory = boardEntry.factory;
-    boardEntry.factory = function (deps) {
-      ctx.__exports.boardDeps = deps;
-      return realBoardFactory(deps);
-    };
+    resetEventSources();
+    // The configure pass must run BEFORE main.js boots: the settings
+    // view populates the fields during its construction.
+    for (const field of dom.querySelectorAll("stylized-field")) {
+      field.configure();
+    }
     // Record interval registrations instead of scheduling real timers.
     const intervals = [];
     ctx.setInterval = (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; };
@@ -99,6 +100,17 @@ describe("main.js wiring", () => {
       { method: "GET", url: "/api/tool-icons",
         body: { icons: { run_command: "\ud83d\udcbb" } } },
     ]);
+    // Capture the deps the real board factory receives (it runs once,
+    // during main.js's construction loop). board.js registered its
+    // factory with the view registry at load time, so the registry entry
+    // (not the createBoardModule global) is what main.js invokes: wrap
+    // the entry's factory in place before main.js boots.
+    const boardEntry = ctx.getViewRegistry().find((e) => e.name === "board");
+    const realBoardFactory = boardEntry.factory;
+    boardEntry.factory = function (deps) {
+      ctx.__exports.boardDeps = deps;
+      return realBoardFactory(deps);
+    };
     const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
     vm.runInContext(mainCode, ctx, { filename: "main.js" });
     // Capture the deps main.js hands to the view factories: the real
@@ -127,7 +139,10 @@ describe("main.js wiring", () => {
     expect(dom.getElementById("setting-command-timeout").value).toBe("120");
     expect(dom.getElementById("setting-max-output").value).toBe("102400");
     expect(dom.getElementById("setting-interval").value).toBe("1");
-    expect(dom.getElementById("setting-verbose").checked).toBe(true);
+    // Post-migration the checkbox state lives on the component's inner
+    // control; .value is the component's value API (checkbox → boolean),
+    // preserving the "verbose is on" assertion.
+    expect(dom.getElementById("setting-verbose").value).toBe(true);
     expect(dom.getElementById("settings-message").textContent).toBe("");
   });
 
@@ -279,11 +294,22 @@ describe("main.js wiring", () => {
       .replace('<button data-view="logs">Logs</button>',
         '<button data-view="dummy">Dummy</button>\n' +
         '      <button data-view="logs">Logs</button>');
+    // Boot order matches boot(): the modules load FIRST so the shared
+    // registry holds the real classes, then buildDom upgrades the
+    // markup's custom elements (constructing them while the context's
+    // document global is still unset — <stylized-field> defers its
+    // build). The fake document is installed afterwards, and a
+    // configure pass completes every deferred field build.
+    const ctx = loadClientModules();
     dom = buildDom(html);
     eventSources = [];
-    const ctx = loadClientModules();
     ctx.document = dom;
     ctx.EventSource = FakeEventSource;
+    // Configure pass for the deferred <stylized-field> builds (the
+    // page partials include the settings fields); see boot() above.
+    for (const field of dom.querySelectorAll("stylized-field")) {
+      field.configure();
+    }
     ctx.setInterval = () => 0;
     fetchMock = installFetch([
       { method: "GET", url: "/api/chats", body: { chats: [] } },
