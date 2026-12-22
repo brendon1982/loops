@@ -129,6 +129,10 @@ class StylizedFieldElement extends HTMLElement {
     if (!doc || typeof doc.createElement !== "function") return;
     const control = this._buildControl(doc, kind);
     control.classList.add("control");
+    // The stylesheet's theming rules target ::part(control) (background,
+    // border, focus ring, modified outline), so the control must expose
+    // the part name like the template's label/hint/example spans do.
+    control.setAttribute("part", "control");
     for (const [attr, value] of Object.entries(passthrough)) {
       control.setAttribute(attr, value);
     }
@@ -137,7 +141,11 @@ class StylizedFieldElement extends HTMLElement {
     control.addEventListener("input", () => this._evaluate());
     control.addEventListener("change", () => this._evaluate());
     control.slot = "control";
-    this.shadowRoot.appendChild(control);
+    // Place the control where the template's <slot name="control"> sits —
+    // between the label and the hint — so the shadow children order is
+    // label -> control -> hint -> example (the visual order the sheet
+    // assumes), not appended after the hint/example spans.
+    this.shadowRoot.insertBefore(control, this._hint);
     this._control = control;
 
     // The initial value (from markup) lands before any baseline is
