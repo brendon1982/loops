@@ -69,6 +69,27 @@ COMPACT_TOOL_NOTE_PLACEHOLDER = (
     "messages that issued the calls stay intact."
 )
 
+#: The truncate-mode compact-tool note (the ``compactMode`` setting
+#: selects it instead of :data:`COMPACT_TOOL_NOTE`): same trigger
+#: wording, but it describes the truncate view exactly — everything
+#: before the compact call is dropped from context (user turns,
+#: assistant turns, images, prior summaries), the call, its summary
+#: result, and everything after survive, and a new summary supersedes
+#: any prior summaries dropped by this compact. Appended by
+#: ``build_chat_messages`` on every system message in truncate mode
+#: (same append pattern).
+COMPACT_TOOL_NOTE_TRUNCATE = (
+    "A compact tool is available for managing context: when the user "
+    "asks to compact the conversation, or when a context-pressure "
+    "nudge arrives, call it with a short summary. It drops EVERYTHING "
+    "before the call from the model context — user messages, "
+    "assistant replies, images, and any prior summaries — while this "
+    "call, its summary result, and everything after them survive. "
+    "Your new summary supersedes any prior summaries the compact "
+    "drops, so make it self-contained: write into it anything you "
+    "may still need later."
+)
+
 #: The board-usage guidance for the chat turn. This text is appended
 #: to the system prompt (like :data:`COMPACT_TOOL_NOTE`) instead of
 #: living in the default ``chatSystemPrompt``: the board tools are

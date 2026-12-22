@@ -138,15 +138,16 @@ describe("Settings view: rendering", () => {
     expect(indexes[2]).toBe(indexes[1] + 1);
   });
 
-  it("offers the two compact modes in the dropdown, strip first", () => {
+  it("offers the three compact modes in the dropdown, strip first", () => {
     setup();
     // The <select> lives inside the field component's shadow DOM.
     const options = Array.from(el.settingCompactMode.control.children);
-    expect(options).toHaveLength(2);
+    expect(options).toHaveLength(3);
     // The default (``strip``) is the first option, matching the
     // built-in default in ralphman/settings/defaults.py.
     expect(options[0].attributes.value).toBe("strip");
     expect(options[1].attributes.value).toBe("placeholder");
+    expect(options[2].attributes.value).toBe("truncate");
   });
 
   it("progress steps hint explains the reservation/budget semantics", () => {
@@ -397,26 +398,30 @@ describe("Settings view: rendering", () => {
   });
 
   it("populates the compact mode dropdown from GET /api/settings", async () => {
-    setup([
-      { method: "GET", url: "/api/settings",
-        body: { settings: Object.assign({}, SETTINGS,
-          { compactMode: "placeholder" }),
-          defaults: SETTINGS } },
-    ]);
-    await mod.refresh();
-    expect(el.settingCompactMode.value).toBe("placeholder");
+    for (const mode of ["placeholder", "truncate"]) {
+      setup([
+        { method: "GET", url: "/api/settings",
+          body: { settings: Object.assign({}, SETTINGS,
+            { compactMode: mode }),
+            defaults: SETTINGS } },
+      ]);
+      await mod.refresh();
+      expect(el.settingCompactMode.value).toBe(mode);
+    }
   });
 
   it("sends compactMode in the save payload", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
-    ]);
-    await mod.refresh();
-    el.settingCompactMode.value = "placeholder";
-    const ok = await mod.save();
-    expect(ok).toBe(true);
-    expect(fetchMock.lastBody.compactMode).toBe("placeholder");
+    for (const mode of ["placeholder", "truncate"]) {
+      setup([
+        { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+        { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
+      ]);
+      await mod.refresh();
+      el.settingCompactMode.value = mode;
+      const ok = await mod.save();
+      expect(ok).toBe(true);
+      expect(fetchMock.lastBody.compactMode).toBe(mode);
+    }
   });
 
   it("sends the new tool settings in the save payload", async () => {

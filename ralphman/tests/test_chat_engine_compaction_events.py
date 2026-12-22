@@ -91,9 +91,20 @@ class ChatEngineCompactionEventsTest(ChatEngineTestCase):
         recorded = [e for e in events if e["type"] == "compaction_recorded"]
         self.assertEqual(len(recorded), 1)
         self.assertEqual(recorded[0]["chatId"], self.chat["id"])
-        self.assertEqual(recorded[0]["payload"]["chatId"], self.chat["id"])
-        self.assertEqual(recorded[0]["payload"]["toolCallIds"],
-                         ["call1", "call2"])
+        payload = recorded[0]["payload"]
+        self.assertEqual(payload["chatId"], self.chat["id"])
+        # The legacy key stays the recorded tool-result ids in order.
+        self.assertEqual(payload["toolCallIds"], ["call1", "call2"])
+        # The additive dropped-set keys describe the view the NEXT
+        # refetch builds (same derivation the refetch flagging
+        # consumes): strip mode flags the fully-dropped assistant
+        # bubble (seq 2 — both calls compacted) and the two stripped
+        # tool rows (seq 3, 4); the assistant's edited-out entry ids
+        # ride in droppedToolCallIds alongside the tool rows' ids.
+        self.assertEqual(payload["compactMode"], "strip")
+        self.assertEqual(payload["droppedSeqs"], [2, 3, 4])
+        self.assertEqual(sorted(payload["droppedToolCallIds"]),
+                         ["call1", "call1", "call2", "call2"])
 
     def test_compaction_recorded_event_not_published_on_refusal(self):
         # A refused compact (nothing compactable) records

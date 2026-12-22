@@ -11,9 +11,10 @@ API view through the chat's machinery (``ralphman.chat_engine.context``
 rules, shared with the chat engine) and persists the compaction
 through the run-scoped store API, so a restart-resumed run rebuilds the
 same view from the transcript alone. The view MODE is the chat's
-``compactMode`` setting (strip or placeholder, resolved from the run's
-settings): strip omits the compacted rows, placeholder keeps every row
-in place with a pointer — the mode changes the VIEW and the offered
+``compactMode`` setting (strip, placeholder, or truncate, resolved from
+the run's settings): strip omits the compacted rows, placeholder keeps
+every row in place with a pointer, truncate drops everything before the
+latest compact tool call — the mode changes the VIEW and the offered
 spec text only, never the record.
 
 The compact result message (carrying the summary) is persisted like
@@ -34,10 +35,13 @@ import logging
 from ralphman.chat_engine.context import (
     COMPACT_MODE_PLACEHOLDER,
     COMPACT_MODE_STRIP,
+    COMPACT_MODE_TRUNCATE,
     COMPACT_TOOL_NOTE,
     COMPACT_TOOL_NOTE_PLACEHOLDER,
+    COMPACT_TOOL_NOTE_TRUNCATE,
     PLACEHOLDER_CONTENT,
     stripped_tool_call_ids,
+    truncate_cutoff_seq,
 )
 from ralphman.chat_engine.tools_fn import _compactable_tool_call_ids
 from tools.compact import _validate_summary
@@ -156,10 +160,19 @@ def build_run_api_view(transcript: list[dict], compactions: list[dict],
       which survives once in the compact tool call's own arguments and
       result) and assistant ``tool_calls`` stay intact, so pairing is
       preserved by construction and no group rule runs.
+    * ``COMPACT_MODE_TRUNCATE`` drops every message before the latest
+      compact tool call's assistant message (``truncate_cutoff_seq`` —
+      the chat engine's cutoff helper, shape-agnostic and reused here
+      on the transcript rows, which carry the same ``seq`` marker):
+      the call, its summary result, and everything after them survive
+      verbatim (images before the cutoff drop with their message);
+      with no compact call identifiable, the plain rows survive —
+      nothing is dropped on a guess.
 
     The stored transcript is never touched — this is the API view only,
     rebuilt from the persisted rows on every call, so a restart-resumed
-    run sees exactly the same view in either mode.
+    run sees exactly the same view in any mode (the truncate cutoff is
+derivable from the transcript + compaction rows alone).
 
     Every ``tool_calls`` list is SNAPSHOT-COPIED into the view: a
     client may keep mutating the message dict it handed back (streaming
@@ -170,11 +183,38 @@ def build_run_api_view(transcript: list[dict], compactions: list[dict],
         compact_mode = COMPACT_MODE_STRIP
     compacted = (stripped_tool_call_ids(compactions)
                  if compactions else set())
-    note = (COMPACT_TOOL_NOTE_PLACEHOLDER
-            if compact_mode == COMPACT_MODE_PLACEHOLDER
-            else COMPACT_TOOL_NOTE)
+    if compact_mode == COMPACT_MODE_PLACEHOLDER:
+        note = COMPACT_TOOL_NOTE_PLACEHOLDER
+    elif compact_mode == COMPACT_MODE_TRUNCATE:
+        note = COMPACT_TOOL_NOTE_TRUNCATE
+    else:
+        note = COMPACT_TOOL_NOTE
     messages = [{"role": "system", "content":
                  system_prompt + "\n\n" + note}]
+    if (compact_mode == COMPACT_MODE_TRUNCATE
+            and compactions and compacted):
+        # Truncate mode: one cutoff, everything before it is gone.
+        # Pairing is preserved by construction: the kept region starts
+        # AT the compact call's assistant message, so every kept tool
+        # call keeps its result (the compact call's own result is never
+        # in the compacted set — record-before-exists). Messages
+        # without a ``seq`` cannot be ordered against the cutoff and
+        # are kept (defensive: stored rows always carry one). No
+        # compact call identifiable (``None``) keeps the plain rows —
+        # nothing is dropped on a guess.
+        cutoff = truncate_cutoff_seq(transcript, compactions)
+        for message in transcript:
+            seq = message.get("seq")
+            if cutoff is not None and seq is not None and seq < cutoff:
+                continue
+            entry = {"role": message["role"],
+                     "content": message.get("content") or ""}
+            if message.get("tool_calls"):
+                entry["tool_calls"] = list(message["tool_calls"])
+            if message.get("tool_call_id"):
+                entry["tool_call_id"] = message["tool_call_id"]
+            messages.append(entry)
+        return messages
     if compact_mode == COMPACT_MODE_PLACEHOLDER and compacted:
         # Placeholder mode: every message keeps its place — the
         # stripped rows carry the pointer (never the summary), the

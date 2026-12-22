@@ -54,6 +54,14 @@ function createRunsModule(deps) {
     eventFilter: "",
   };
 
+  // The run list's row rendering lives in runs-list-items.js
+  // (createRunsListItemsModule): the item builder and the folder-name
+  // helpers, constructed once with the shared state and openRun action.
+  const listItems = createRunsListItemsModule({
+    state,
+    openRun: (id) => openRun(id),
+  });
+
   // -- windowed run list ---------------------------------------------------
   // The shared windowing logic (window-list.js, append mode) over the
   // run list: the scroll handler arms when the viewport nears the
@@ -65,7 +73,7 @@ function createRunsModule(deps) {
     state,
     // window-list wants a raw node builder (chat/events contract);
     // buildRunItem returns the keyed-render record, so unwrap it.
-    buildItem: (run) => buildRunItem(run).node,
+    buildItem: (run) => listItems.buildRunItem(run).node,
     windowSize: RUNS_WINDOW_SIZE,
     appendMarginPx: RUNS_APPEND_MARGIN_PX,
     itemsKey: "runs",
@@ -168,69 +176,11 @@ function createRunsModule(deps) {
     const end = state.renderedStart + state.renderedCount;
     const rows = state.runs.slice(state.renderedStart, end);
     renderList(el.runList, rows, (run) => run.id,
-      (run) => buildRunItem(run));
-  }
-
-  // One run list item: the item button with the formatted run id and the
-  // iteration count. Built once per run id; later renders call `update`
-  // to mutate the node in place.
-  function buildRunItem(run) {
-    // A real <button> inside the <li> keeps the item keyboard-focusable
-    // and activatable with Enter/Space (native button behavior).
-    const name = h("span", { class: "run-name" });
-    const runSuffix = h("span", { class: "run-suffix" });
-    const meta = h("span", { class: "meta" });
-    const button = h("button", {
-      type: "button",
-      class: "item-button",
-      on: { click: () => openRun(li.dataset.runId) },
-    }, name, runSuffix, meta);
-    // Stamp the keyed-render bookkeeping on the node: chunk-appended
-    // rows bypass renderList, but a later re-render (refresh, selecting
-    // a run) must still recognize them by key and reuse them.
-    const li = h("li", { dataset: { runId: run.id } }, button);
-    li._domKey = String(run.id);
-    li._domUpdate = update;
-
-    function update(next) {
-      li.classList.toggle("selected", next.id === state.selectedRun);
-      const parts = splitRunFolderName(next.id);
-      name.textContent = formatRunId(parts.timestamp);
-      runSuffix.textContent = parts.runId ? parts.runId : "";
-      meta.textContent = next.iterations
-        + (next.iterations === 1 ? " iteration" : " iterations");
-    }
-
-    update(run);
-    li._domData = run;
-    return { key: run.id, node: li, update };
+      (run) => listItems.buildRunItem(run));
   }
 
   function renderRunListError(message) {
     renderEmptyItem(el.runList, "empty error", message);
-  }
-
-  // Split an exported run folder name into its timestamp prefix and its
-  // run_id suffix, joined by "--" (mirrors the exporter's
-  // RUN_FOLDER_SEPARATOR in ralphman/log_exporter.py). Legacy folders
-  // exported before run identity existed carry no suffix: runId is
-  // then the empty string (omitted from the render, never a
-  // placeholder). The suffix is the FIRST "--"-separated segment: the
-  // timestamp prefix never contains "--", so the split is unambiguous.
-  function splitRunFolderName(id) {
-    const idx = id.indexOf("--");
-    if (idx < 0) return { timestamp: id, runId: "" };
-    return {
-      timestamp: id.slice(0, idx),
-      runId: id.slice(idx + 2).split("--")[0],
-    };
-  }
-
-  function formatRunId(id) {
-    // 20261207-181619-848154 -> 2026-12-07 18:16:19
-    const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/.exec(id);
-    if (!m) return id;
-    return m[1] + "-" + m[2] + "-" + m[3] + " " + m[4] + ":" + m[5] + ":" + m[6];
   }
 
   async function openRun(id) {
@@ -240,8 +190,8 @@ function createRunsModule(deps) {
     setHidden(el.runDetail, false);
     // The header shows the formatted timestamp plus, when the folder
     // carries one, the run_id suffix (legacy folders render without it).
-    const parts = splitRunFolderName(id);
-    el.runTitle.textContent = "Run " + formatRunId(parts.timestamp)
+    const parts = listItems.splitRunFolderName(id);
+    el.runTitle.textContent = "Run " + listItems.formatRunId(parts.timestamp)
       + (parts.runId ? " — " + parts.runId : "");
     // The rail is reconciled by iteration number in renderIterationRail
     // (dom.js renderList), so stale pills from a previously opened run

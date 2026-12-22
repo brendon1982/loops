@@ -155,7 +155,7 @@ function createChatModule(deps) {
   });
   const appendMessage = messages.appendMessage;
   const renderMessages = messages.renderMessages;
-  const markCompactedToolCalls = messages.markCompactedToolCalls;
+  const markCompactedSet = messages.markCompactedSet;
 
   // Strip-layout guard (watch-pending banner): start observing the
   // scroll container once the thread is visible, so a strip toggling
@@ -366,7 +366,7 @@ function createChatModule(deps) {
     el, state, api, stream, subagents,
     callbacks: {
       appendMessage, setTurnRunning, setMessage, renderContextMeter,
-      renderMessages, renderList, refresh, markCompactedToolCalls,
+      renderMessages, renderList, refresh, markCompactedSet,
       setWatchPending, setStopFlagged, refreshQueue: queue.refresh,
       appendQueueRow: queue.appendRow, removeQueueRow: queue.removeRow,
       clearQueue: queue.clear,

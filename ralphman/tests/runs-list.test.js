@@ -1,9 +1,10 @@
 "use strict";
 
 // Tests for the runs (logs panel) list screen: run row rendering
-// (newest-first order, iteration counts, run_id suffix, legacy folders),
-// run-list interaction and reconciliation (selection, open on activate,
-// id-based reconcile, iteration-rail reconcile), and the empty state.
+// (newest-first order, the two-line item layout, iteration counts, run_id
+// suffix, legacy folders), run-list interaction and reconciliation
+// (selection, open on activate, id-based reconcile, iteration-rail
+// reconcile), and the empty state.
 // Live SSE, infinite scroll, and scroll preservation live in
 // runs-list-live.test.js.
 // scroll, scroll preservation across refetch and refresh, and the
@@ -35,6 +36,42 @@ describe("Logs panel (loop history): run list", () => {
   function tick() {
     return new Promise((resolve) => setTimeout(resolve, 0));
   }
+
+it("stacks the timestamp and the subtext as two lines in the item", async () => {
+  setup([{
+    method: "GET", url: "/api/runs",
+    body: { runs: [{
+      id: "20261207-180000-000000--abc123def456", iterations: [1, 2, 3],
+      modified: 1,
+    }] },
+  }]);
+  await runs.refresh();
+  const li = runRows()[0];
+  const button = li.children[0];
+  // The two-line layout (the chat-list pattern): the item button holds
+  // a single shared two-line stack (lists.css .item-stack) — line 1 is
+  // the formatted timestamp, line 2 the muted subtext line.
+  const stack = button.find((c) => c.hasClass("item-stack"));
+  expect(stack).toBeTruthy();
+  const name = stack.find((c) => c.hasClass("run-name"));
+  const subtext = stack.find((c) => c.hasClass("item-subtext"));
+  expect(name).toBeTruthy();
+  expect(subtext).toBeTruthy();
+  // Line 1 first, line 2 second (the two-line order).
+  expect(stack.children[0]).toBe(name);
+  expect(stack.children[1]).toBe(subtext);
+  // Line 1: the formatted timestamp alone — no crowding on one row.
+  expect(name.textContent).toBe("2026-12-07 18:00:00");
+  // Line 2: the run ID and the iteration count, separated by " · ".
+  expect(subtext.find((c) => c.hasClass("run-suffix")))
+    .toBeTruthy();
+  expect(subtext.find((c) => c.hasClass("meta")))
+    .toBeTruthy();
+  expect(subtext.textContent).toBe("abc123def456 \u00b7 3 iterations");
+  // The button is the li's only child; the stack is the button's.
+  expect(li.children).toHaveLength(1);
+  expect(button.children).toHaveLength(1);
+});
 
 it("lists runs newest first with iteration counts", async () => {
   setup([{
@@ -107,6 +144,16 @@ it("renders a legacy folder (no run_id suffix) without one", async () => {
   const suffix = li.querySelector(".run-suffix");
   expect(suffix).toBeTruthy();
   expect(suffix.textContent).toBe("");
+  // Line 2 carries only the iteration count: the separator is hidden
+  // (textContent still includes hidden children, like a real DOM), so
+  // the visible children are checked individually.
+  const subtext = li.querySelector(".item-subtext");
+  expect(subtext).toBeTruthy();
+  const sep = Array.from(subtext.children)
+    .find((c) => !c.hasClass("run-suffix") && !c.hasClass("meta"));
+  expect(sep.hidden).toBe(true);
+  expect(subtext.find((c) => c.hasClass("meta")).textContent)
+    .toBe("1 iteration");
   li.children[0].click();
   await flush();
   const title = dom.getElementById("run-title").text();

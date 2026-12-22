@@ -9,21 +9,14 @@
 /* The chat list panel width is controlled by the .view grid column
    (320px) in layout.css; no max-width is needed here. */
 
-/* Two-line chat list item: the name and the date stack in a column
-   inside the item button. The name is left-aligned and ellipsised;
-   the date sits on the second line, right-aligned against the Delete
-   button (the li's gap accounts for the space between them). */
-.chat-item-stack {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
+/* Two-line chat list item: the name and the date stack in the shared
+   two-line column (lists.css .item-stack) inside the item button. The
+   name is left-aligned and ellipsised; the date sits on the second
+   line, right-aligned against the Delete button (the li's gap accounts
+   for the space between them). */
+.chat-item-stack { position: relative; }
 
 .chat-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.chat-item-stack .meta { align-self: flex-end; margin-left: auto; }
 
 /* Queued-count badge on a chat list item: a small accent pill on the
    date line, shown only when the chat has messages waiting in its
@@ -42,10 +35,9 @@
   text-align: center;
 }
 
-/* The badge anchors to the stack's bottom-right (the date line); the
-   date line carries right padding so the two never overlap. */
-.chat-item-stack { position: relative; }
-
+/* The badge anchors to the stack's bottom-right (the date line; the
+   stack is `position: relative` above); the date line carries right
+   padding so the two never overlap. */
 .chat-item-stack .meta:has(+ .chat-item-queued:not([hidden])) {
   padding-right: 2.2em;
 }
