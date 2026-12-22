@@ -298,6 +298,103 @@ class DisabledSettingsTests(unittest.TestCase):
         self.assertIn("renamed-away", disabled)
 
 
+class SubagentConsumerTests(unittest.TestCase):
+    """The ``subagent`` consumer: every built-in OFF by default, an
+    explicit ``True`` opts one in (the inverse of chat's default)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(
+            self.tmp, ignore_errors=True))
+
+    def test_built_ins_resolve_nothing_by_default(self):
+        listing = skills.build_skill_listing(workspace=self.tmp,
+                                             consumer="subagent")
+        self.assertIsNone(listing)
+        for name in ("goal-drafting", "working-with-the-board",
+                     "subagent-delegation"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    skills.read_skill_text(name, self.tmp,
+                                           consumer="subagent")
+
+    def test_explicit_enable_opts_a_built_in_in(self):
+        settings = {"skills": {"subagent": {"goal-drafting": True}}}
+        content, origin = skills.read_skill_text(
+            "goal-drafting", self.tmp, settings=settings,
+            consumer="subagent")
+        self.assertEqual(origin, skills.ORIGIN_BUILT_IN)
+        listing = skills.build_skill_listing(settings,
+                                             consumer="subagent")
+        self.assertIn("goal-drafting", listing)
+        # The other built-ins are still off: the enable is per name.
+        self.assertNotIn("working-with-the-board", listing)
+        self.assertNotIn("subagent-delegation", listing)
+
+    def test_workspace_skill_override_kept_for_subagent(self):
+        # Override order is workspace-then-built-in: an enabled
+        # workspace skill shadows the built-in of the same name.
+        _make_skill(os.path.join(self.tmp, ".skills"),
+                    "goal-drafting", "Workspace override description.")
+        settings = {"skills": {"subagent": {"goal-drafting": True}}}
+        content, origin = skills.read_skill_text(
+            "goal-drafting", self.tmp, settings=settings,
+            consumer="subagent")
+        self.assertEqual(origin, skills.ORIGIN_WORKSPACE)
+        self.assertIn("Workspace override description.", content)
+
+    def test_subagent_map_disabled_entry_filters_workspace_skill(self):
+        _make_skill(os.path.join(self.tmp, ".skills"),
+                    "team-style", "How this team writes cards.")
+        settings = {"skills": {"subagent": {"team-style": False}}}
+        with self.assertRaises(ValueError):
+            skills.read_skill_text("team-style", self.tmp,
+                                   settings=settings,
+                                   consumer="subagent")
+        # Other consumers still see it (the maps are isolated).
+        listing = skills.build_skill_listing(settings, workspace=self.tmp)
+        self.assertIn("team-style", listing)
+
+    def test_legacy_flat_map_is_ignored_for_subagent(self):
+        # Flat name -> bool entries carry no per-consumer preference:
+        # the subagent defaults (everything built-in off) apply.
+        settings = {"skills": {"goal-drafting": True}}
+        listing = skills.build_skill_listing(settings, workspace=self.tmp,
+                                             consumer="subagent")
+        self.assertIsNone(listing)
+        with self.assertRaises(ValueError):
+            skills.read_skill_text("goal-drafting", self.tmp,
+                                   settings=settings,
+                                   consumer="subagent")
+
+    def test_consumer_maps_are_isolated_from_chat_and_loop(self):
+        # A chat-side True does not leak into the subagent consumer
+        # and vice versa.
+        settings = {"skills": {"chat": {"goal-drafting": True},
+                               "subagent": {"goal-drafting": False}}}
+        content, origin = skills.read_skill_text("goal-drafting", self.tmp,
+                                                 settings=settings)
+        self.assertEqual(origin, skills.ORIGIN_BUILT_IN)  # chat resolves.
+        with self.assertRaises(ValueError):
+            skills.read_skill_text("goal-drafting", self.tmp,
+                                   settings=settings,
+                                   consumer="subagent")
+
+    def test_chat_and_loop_defaults_unchanged(self):
+        # Regression pin: the default-disabled refactor preserved both
+        # existing consumers' behaviour. Chat: everything on. Loop:
+        # the board-orchestration pair off, the rest on.
+        chat_listing = skills.build_skill_listing(workspace=self.tmp)
+        self.assertIn("goal-drafting", chat_listing)
+        self.assertIn("working-with-the-board", chat_listing)
+        self.assertIn("subagent-delegation", chat_listing)
+        loop_listing = skills.build_skill_listing(workspace=self.tmp,
+                                                  consumer="loop")
+        self.assertIn("subagent-delegation", loop_listing)
+        self.assertNotIn("goal-drafting", loop_listing)
+        self.assertNotIn("working-with-the-board", loop_listing)
+
+
 class SubagentDelegationSkillTests(unittest.TestCase):
     """The delegation skill is discoverable, resolvable, and visible in
     the level-1 listing (an empty description is invisible to the model

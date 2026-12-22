@@ -1,10 +1,10 @@
 "use strict";
 
 // Tests for the settings view's skills surface: the skills folder
-// input (the ``skillsDir`` key) and the per-consumer skill rows — two
-// checkbox columns (Chat and Loop) seeded from the /api/skills
-// listing's effective per-consumer state, saved as the per-consumer
-// ``skills`` shape. Split out of settings-render.test.js (which keeps
+// input (the ``skillsDir`` key) and the per-consumer skill rows —
+// checkbox columns (Chat, Loop, and Subagent) seeded from the
+// /api/skills listing's effective per-consumer state, saved as the
+// per-consumer ``skills`` shape. Split out of settings-render.test.js (which keeps
 // the form-structure and save-payload tests); shared boot/fixtures
 // live in settings-test-helpers.js.
 
@@ -23,7 +23,7 @@ const SKILLS_ROUTES = [
     body: (u, o) => ({ ok: true, settings: JSON.parse((o && o.body) || "{}") }) },
 ];
 
-describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
+describe("Settings view: skills folder + per-consumer checkbox columns", () => {
   let ctx, dom, el, mod, fetchMock;
   afterEach(afterEachHook);
 
@@ -80,8 +80,8 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
     expect(fetchMock.lastBody.skillsDir).toBe("team-skills");
   });
 
-  // -- the two checkbox columns -------------------------------------------
-  it("renders two checkbox columns (Chat and Loop) per skill row", async () => {
+  // -- the per-consumer checkbox columns ----------------------------------
+  it("renders three checkbox columns (Chat, Loop, Subagent) per row", async () => {
     setupWith();
     await mod.refresh();
     const rows = Array.from(el.settingSkills.children);
@@ -92,27 +92,31 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
     expect(rows[1].textContent).toContain("built-in");
     for (const row of rows) {
       const boxes = boxesOf(row);
-      expect(boxes).toHaveLength(2);
+      expect(boxes).toHaveLength(3);
       expect(boxes[0].parentNode.textContent).toContain("Chat");
       expect(boxes[1].parentNode.textContent).toContain("Loop");
+      expect(boxes[2].parentNode.textContent).toContain("Subagent");
     }
   });
 
-  it("seeds each column from the per-consumer state, including the loop defaults", async () => {
+  it("seeds each column from the per-consumer state, including the defaults", async () => {
     setupWith();
     await mod.refresh();
     const rows = Array.from(el.settingSkills.children);
-    // deploy-checklist: on for chat and loop.
+    // deploy-checklist: on for every consumer.
     const deploy = boxesOf(rows[0]);
     expect(deploy[0].checked).toBe(true);
     expect(deploy[1].checked).toBe(true);
+    expect(deploy[2].checked).toBe(true);
     expect(rows[0].hasClass("disabled")).toBe(false);
-    // goal-drafting: on for chat, OFF for loop (the loop default-off
-    // board-orchestration skill, reflected in the seeded state).
+    // goal-drafting: on for chat, OFF for loop (the loop
+    // default-off board-orchestration skill) and OFF for the
+    // subagent (every built-in ships off there).
     const draft = boxesOf(rows[1]);
     expect(draft[0].checked).toBe(true);
     expect(draft[1].checked).toBe(false);
-    // A row is muted only when both consumers are off; goal-drafting
+    expect(draft[2].checked).toBe(false);
+    // A row is muted only when every consumer is off; goal-drafting
     // stays readable because chat still enables it.
     expect(rows[1].hasClass("disabled")).toBe(false);
   });
@@ -122,10 +126,11 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
     // can only come from the persisted map (persisted wins over the
     // listing's effective defaults).
     const custom = Object.assign({}, SETTINGS, {
-      skills: { chat: { "goal-drafting": false }, loop: {} },
+      skills: { chat: { "goal-drafting": false }, loop: {},
+        subagent: {} },
     });
     const listing = SKILL_ENTRIES.map((e) => Object.assign({}, e,
-      { enabled_chat: true, enabled_loop: true }));
+      { enabled_chat: true, enabled_loop: true, enabled_subagent: true }));
     setupWith([
       { method: "GET", url: "/api/settings",
         body: { settings: custom, defaults: custom } },
@@ -138,9 +143,10 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
     // The persisted chat off-flag wins over the listing's enabled_chat.
     const draft = boxesOf(rows[1]);
     expect(draft[0].checked).toBe(false);
-    // The loop column has no persisted entry: the listing's effective
-    // flag (on here) shows through.
+    // The loop and subagent columns have no persisted entry: the
+    // listing's effective flags (on here) show through.
     expect(draft[1].checked).toBe(true);
+    expect(draft[2].checked).toBe(true);
   });
 
   it("toggling one column updates only that consumer", async () => {
@@ -153,19 +159,21 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
     // Chat stays on, so the row is not muted.
     expect(boxesOf(rows[0])[0].checked).toBe(true);
     expect(rows[0].hasClass("disabled")).toBe(false);
-    // Uncheck chat too: now both columns are off and the row mutes.
-    const chatBox = boxesOf(rows[0])[0];
-    chatBox.checked = false;
-    chatBox.dispatchEvent({ type: "change" });
+    // Uncheck every column: now all three are off and the row mutes.
+    for (const target of [boxesOf(rows[0])[0], boxesOf(rows[0])[2]]) {
+      target.checked = false;
+      target.dispatchEvent({ type: "change" });
+    }
     expect(rows[0].hasClass("disabled")).toBe(true);
   });
 
   // -- the save payload shape ---------------------------------------------
-  it("saves the per-consumer shape with every row in both maps", async () => {
+  it("saves the per-consumer shape with every row in every map", async () => {
     setupWith();
     await mod.refresh();
     const rows = Array.from(el.settingSkills.children);
-    // Turn goal-drafting off for chat (it ships off for the loop).
+    // Turn goal-drafting off for chat (it ships off for loop and
+    // subagent, which the seeded state already reflects).
     const box = boxesOf(rows[1])[0];
     box.checked = false;
     box.dispatchEvent({ type: "change" });
@@ -174,6 +182,7 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
     expect(fetchMock.lastBody.skills).toEqual({
       chat: { "deploy-checklist": true, "goal-drafting": false },
       loop: { "deploy-checklist": true, "goal-drafting": false },
+      subagent: { "deploy-checklist": true, "goal-drafting": false },
     });
   });
 
@@ -184,6 +193,7 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
       skills: {
         chat: { "renamed-away": false },
         loop: { "renamed-away": false },
+        subagent: { "renamed-away": false },
       },
     });
     setupWith([
@@ -192,7 +202,8 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
       { method: "GET", url: "/api/skills",
         body: { skills: [{ name: "deploy-checklist",
           description: "", origin: "workspace",
-          enabled_chat: true, enabled_loop: true }] } },
+          enabled_chat: true, enabled_loop: true,
+          enabled_subagent: true }] } },
       { method: "POST", url: "/api/settings",
         body: (u, o) => ({ ok: true, settings: JSON.parse((o && o.body) || "{}") }) },
     ]);
@@ -202,12 +213,13 @@ describe("Settings view: skills folder + Chat/Loop checkbox columns", () => {
     expect(rows[0].textContent).toContain("deploy-checklist");
     expect(rows[1].textContent).toContain("renamed-away");
     expect(rows[1].hasClass("disabled")).toBe(true);
-    // Both seeded checkboxes are off; the save keeps the entry.
+    // Every seeded checkbox is off; the save keeps the entry.
     for (const box of boxesOf(rows[1])) expect(box.checked).toBe(false);
     const ok = await mod.save();
     expect(ok).toBe(true);
     expect(fetchMock.lastBody.skills.chat["renamed-away"]).toBe(false);
     expect(fetchMock.lastBody.skills.loop["renamed-away"]).toBe(false);
+    expect(fetchMock.lastBody.skills.subagent["renamed-away"]).toBe(false);
   });
 
 });

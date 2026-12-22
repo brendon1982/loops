@@ -38,7 +38,8 @@ def split_brief(brief: str) -> tuple[str, str]:
 
 
 def build_subagent_prompt(brief: str, workspace=None, settings=None,
-                          iteration: int = 1) -> str:
+                          iteration: int = 1,
+                          skills_listing: str | None = None) -> str:
     """Build one subagent run's system prompt.
 
     ``brief`` is the parent-authored text; the ``## Task`` portion is
@@ -47,6 +48,10 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
     :class:`~ralphman.subagent.settings.SubagentSettings` (or ``None``
     for the defaults); ``workspace`` is where the guidance files are
     read from. ``iteration`` is only used for a status line.
+    ``skills_listing`` is the pre-built level-1 skills listing (the
+    runner builds it from the run's settings with the ``subagent``
+    consumer so the prompt builder stays pure); ``None`` omits the
+    block.
     """
     settings = settings or _default_settings()
     context, _task = split_brief(brief)
@@ -68,6 +73,8 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
             sections.append(settings.project_guidance_hint)
         for header, content in guidance:
             sections.append("### %s\n\n%s" % (header, content))
+    if skills_listing:
+        sections.append(skills_listing)
     sections.append("Current iteration: %d." % iteration)
     return "\n\n".join(section for section in sections if section)
 

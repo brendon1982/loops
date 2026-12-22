@@ -76,18 +76,18 @@ def _clean_skills_map(raw, consumer) -> dict:
 def _clean_skills(data, default) -> dict:
     """Clean the ``skills`` settings key (per-consumer enable maps).
 
-    The key holds one enable map per consumer (``chat`` and ``loop``;
-    see ``shared/skills.py``). Both default maps are always present in
-    the output (absent map -> empty dict). A legacy FLAT map (name ->
-    bool entries at the top level) is rejected: the resolver ignores
-    flat flags entirely, so persisting them would be dead data — the
-    user must re-express preferences per consumer.
+    The key holds one enable map per consumer (``chat``, ``loop``, and
+    ``subagent``; see ``shared/skills.py``). Every default map is always
+    present in the output (absent map -> empty dict). A legacy FLAT map
+    (name -> bool entries at the top level) is rejected: the resolver
+    ignores flat flags entirely, so persisting them would be dead data
+    — the user must re-express preferences per consumer.
     """
     skills = data.get("skills", default)
     if not isinstance(skills, dict):
         raise ValueError("Skills must be an object mapping consumers "
                          "to name -> boolean maps.")
-    consumers = {"chat", "loop"}
+    consumers = {"chat", "loop", "subagent"}
     for key in skills:
         if not isinstance(key, str) or key not in consumers:
             raise ValueError(

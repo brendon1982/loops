@@ -261,6 +261,92 @@ class SubagentRunnerTest(SubagentRunnerTemplateMixin, unittest.TestCase):
         self.assertEqual(result.iterations, 2)
         self.assertEqual(len(calls), 2)
 
+    # -- the read_skill wiring (subagent consumer) -----------------------------
+
+    def _write_workspace_skill(self, name, description):
+        folder = os.path.join(self.ws, ".skills", name)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "SKILL.md"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("---\nname: %s\ndescription: %s\n---\n\n"
+                         "Body instructions.\n" % (name, description))
+
+    def test_read_skill_resolves_enabled_skill_for_subagent(self):
+        # The subagent consumer starts with every built-in OFF; an
+        # explicitly enabled workspace skill resolves through the
+        # registry's read_skill dispatch.
+        self._write_workspace_skill("team-style",
+                                    "How this team writes cards.")
+        run = self.new_run()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_skill", {"name": "team-style"})]},
+            {"content": "Done.", "tool_calls": [
+                tool_call("c2", "subagent_report", REPORT_ARGS)]},
+        ])
+        settings = SubagentSettings(skills={"subagent": {
+            "team-style": True}})
+        result = self.run_it(run["id"], chat, settings=settings)
+        self.assertEqual(result.status, STATUS_COMPLETE)
+        rows = self.store.list_subagent_messages(run["id"])
+        first_tool = [r for r in rows
+                      if r.get("tool_call_id") == "c1"][0]
+        self.assertIn("Body instructions.", first_tool["content"])
+        self.assertIn("team-style", first_tool["content"])
+        self.assertNotIn("error:", first_tool["content"])
+
+    def test_read_skill_error_string_for_disabled_or_unknown(self):
+        # A default-off built-in and an unknown name both come back as
+        # the dispatcher's ``error: ...`` string (never an exception).
+        run = self.new_run()
+        chat = FakeChat([
+            {"content": "", "tool_calls": [
+                tool_call("c1", "read_skill",
+                          {"name": "goal-drafting"}),
+                tool_call("c2", "read_skill",
+                          {"name": "no-such-skill"})]},
+            {"content": "Done.", "tool_calls": [
+                tool_call("c3", "subagent_report", REPORT_ARGS)]},
+        ])
+        result = self.run_it(run["id"], chat)
+        self.assertEqual(result.status, STATUS_COMPLETE)
+        rows = self.store.list_subagent_messages(run["id"])
+        for call_id in ("c1", "c2"):
+            tool_row = [r for r in rows
+                        if r.get("tool_call_id") == call_id][0]
+            self.assertTrue(tool_row["content"].startswith("error:"),
+                            tool_row["content"])
+
+    def test_enabled_skill_appears_in_the_system_prompt_listing(self):
+        # The runner builds the level-1 listing with the subagent
+        # consumer: an enabled skill is visible to the model, and
+        # with nothing enabled the block is absent (no noise).
+        self._write_workspace_skill("team-style",
+                                    "How this team writes cards.")
+        run = self.new_run()
+        chat = FakeChat([
+            {"content": "done", "tool_calls": [
+                tool_call("c1", "subagent_report", REPORT_ARGS)]},
+        ])
+        settings = SubagentSettings(skills={"subagent": {
+            "team-style": True}})
+        self.run_it(run["id"], chat, settings=settings)
+        system = chat.calls[0][0]["content"]
+        self.assertIn("read_skill", system)
+        self.assertIn("team-style", system)
+
+    def test_no_listing_block_when_nothing_is_enabled(self):
+        # Default subagent settings: every built-in is off, no
+        # workspace skills — the listing block costs nothing.
+        run = self.new_run()
+        chat = FakeChat([
+            {"content": "done", "tool_calls": [
+                tool_call("c1", "subagent_report", REPORT_ARGS)]},
+        ])
+        self.run_it(run["id"], chat)
+        system = chat.calls[0][0]["content"]
+        self.assertNotIn("Skills available", system)
+
     # -- chat-only tool gating ------------------------------------------------
 
     def test_chat_only_tool_is_reported_unknown(self):

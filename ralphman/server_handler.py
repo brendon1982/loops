@@ -62,35 +62,41 @@ def skills_payload() -> dict:
 
     ``skills`` is the full per-consumer listing — the same
     ``list_all_skills`` entries computed once for each consumer
-    (``chat`` and ``loop``) — so each entry carries ``enabled_chat`` /
-    ``enabled_loop`` and the settings UI can seed both checkbox columns
-    from one request. ``maps`` mirrors the effective per-consumer
-    enable state (every skill name, boolean) for clients that want the
-    maps directly. Disabled skills stay listed so they remain
-    re-enableable.
+    (``chat``, ``loop``, and ``subagent``) — so each entry carries
+    ``enabled_chat`` / ``enabled_loop`` / ``enabled_subagent`` and the
+    settings UI can seed every checkbox column from one request.
+    ``maps`` mirrors the effective per-consumer enable state (every
+    skill name, boolean) for clients that want the maps directly.
+    Disabled skills stay listed so they remain re-enableable.
     """
-    from shared.skills import list_all_skills, LOOP_DEFAULT_DISABLED
+    from shared.skills import (list_all_skills, LOOP_DEFAULT_DISABLED,
+                               SUBAGENT_DEFAULT_DISABLED)
     settings = get_settings()
     entries = {entry["name"]: entry for entry in list_all_skills(
         paths.ROOT_DIR, settings=settings, consumer="chat")}
-    for entry in list_all_skills(paths.ROOT_DIR, settings=settings,
-                                 consumer="loop"):
-        base = entries.setdefault(entry["name"], {
-            "name": entry["name"],
-            "description": entry["description"],
-            "origin": entry["origin"],
-        })
-        base["enabled_loop"] = entry["enabled"]
+    for consumer in ("loop", "subagent"):
+        for entry in list_all_skills(paths.ROOT_DIR, settings=settings,
+                                     consumer=consumer):
+            base = entries.setdefault(entry["name"], {
+                "name": entry["name"],
+                "description": entry["description"],
+                "origin": entry["origin"],
+            })
+            base["enabled_" + consumer] = entry["enabled"]
+    defaults_disabled = {
+        "loop": LOOP_DEFAULT_DISABLED,
+        "subagent": SUBAGENT_DEFAULT_DISABLED,
+    }
     for entry in entries.values():
         entry.setdefault("enabled_chat", entry.pop("enabled", True))
-        entry.setdefault(
-            "enabled_loop",
-            entry["name"] not in LOOP_DEFAULT_DISABLED)
+        for consumer, disabled in defaults_disabled.items():
+            entry.setdefault("enabled_" + consumer,
+                             entry["name"] not in disabled)
     listing = [entries[name] for name in sorted(entries)]
     maps = {
         consumer: {entry["name"]: bool(entry["enabled_" + consumer])
                    for entry in listing}
-        for consumer in ("chat", "loop")
+        for consumer in ("chat", "loop", "subagent")
     }
     return {"skills": listing, "maps": maps}
 
