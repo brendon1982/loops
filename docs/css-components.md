@@ -192,9 +192,53 @@ has nothing to recolour, so these carry a small accent outline
 (`--accent`, offset 2px). Kept in one place so the variant is
 deliberate, not scattered.
 
+## The `<stylized-field>` component
+
+One complete form field: label, themed control, prose hint, and an
+optional example line, all inside the element's shadow DOM. Form
+fields that want the modified marker (the workspace form, the
+settings screen) are `<stylized-field>` elements; the old in-place
+pattern — an `.input-field` input with a form-scoped `.modified`
+rule plus a `.hint::after` suffix — is retired (the settings sheet's
+`.settings-form .modified` rules are gone; forms.css and
+workspace.css hold no marker CSS of their own).
+
+### What the component owns
+
+- **The field package**: the shadow DOM (label, control, hint,
+  example) styled by `stylized-field.css` — loaded by both page
+  assemblies after `components.css` — through `::part()` selectors
+  (`label`, `control`, `hint`, `example`) plus the host. The control
+  box restates the shared `.input-field` idiom with the same
+  `base.css` tokens, because a class cannot cross the shadow
+  boundary.
+- **The modified marker**: when the value drifts from the stored
+  baseline the element toggles the `modified` class on its host; the
+  marker is pure CSS — a warn-coloured outline on the control and a
+  warn "• modified" suffix on the hint. The words "modified" never
+  land in the light DOM.
+- **The control and the value API**: `kind` (text | number |
+  checkbox | select | textarea) picks the control; `value`
+  getter/setter reads/writes it (checkbox → boolean via explicit
+  coercion, select → the option value), and `control` exposes the
+  inner element for listeners and direct reads.
+- **Baseline tracking**: the baseline is set via the `baseline`
+  attribute or `setBaseline(value)`; forms load real values after
+  construction and call `setBaseline` with the built-in defaults,
+  so the marker reflects drift from the defaults, not from a blank
+  field. Comparison semantics are per kind: text/textarea/select
+  compare trimmed strings; number compares numerically (empty means
+  0); checkbox compares booleans (engine-independent coercion).
+- **Configuration**: light-DOM attributes (`label`, `hint`,
+  `example`, `kind`, `placeholder`, `baseline`, pass-through control
+  attributes `type`/`min`/`max`/`step`/`autocomplete`/`rows`, and
+  `options` for a select — a JSON array of option strings or
+  `[value, label]` pairs, or a newline-separated list).
+
 ## When to use which
 
 ```
+Is it a form field with a modified marker? -> <stylized-field>
 Is it a text/number field?                -> .input-field
 Is it a scrollable inset area?            -> .inset-card
 Does it select one of many items in a

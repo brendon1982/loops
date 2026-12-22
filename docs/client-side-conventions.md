@@ -26,15 +26,18 @@ Two script orders exist, in the foot partials:
 - **Workspace server** — `static/partials/foot.html`: vendor libraries
   first (`js/vendor/marked.umd.js`, `purify.min.js`), then the shared
   helpers (`markdown, api, dom, icons, format, registry, window-list,
-  events, confirm, tool-bubble, log-renderer, nav`), then the chat group
-  (`chat-helpers` … `chat-actions`, `chat` last), the board group
+  events, confirm, tool-bubble, log-renderer, nav`, `stylized-field`
+  before its consumers), then the chat group
+  (`chat-helpers` … `chat-actions`, `chat-subagents` + its split
+  modules, `chat` last), the board group
   (`board-helpers` … `board-cards, board-system, board-stream`, `board`
   last), and finally the remaining views (`runs, events-view,
-  health-view, settings-validation, settings, instance-indicator, main`).
+  health-view, settings-validation, settings-skills, settings,
+  instance-indicator, main`).
 - **Control plane** — `static/partials/control_foot.html`: the shared
-  rendering helpers only, then `workspaces-form, workspaces,
-  control_main`. Board/chat/health modules are never loaded here — the
-  control plane does not serve their endpoints.
+  rendering helpers only, then `stylized-field, workspaces-form,
+  workspaces, control_main`. Board/chat/health modules are never
+  loaded here — the control plane does not serve their endpoints.
 
 Both pages are assembled by `ralphman/index_render.py` from `<!--
 partial: NAME -->` markers in the skeletons `static/index.html` /
@@ -53,11 +56,12 @@ partial**.
 ### CSS: ordered `<link>` tags, cascade order matters
 
 - **Workspace server** — `static/partials/head.html`: `base,
-  components, layout, lists, chat, chat-attachments, chat-queue,
-  chat-subagents, board-cards, board, board-dialogs, board-events,
-  forms, status, runs`.
+  components, stylized-field, layout, lists, chat, chat-attachments,
+  chat-queue, chat-subagents, board-cards, board, board-dialogs,
+  board-events, forms, status, runs`.
 - **Control plane** — `static/partials/control_head.html`: `base,
-  components, layout, lists, forms, status, workspace`.
+  components, stylized-field, layout, lists, forms, status,
+  workspace`.
 
 `components.css` is the shared pattern layer: the `.input-field`,
 `.inset-card`, `.rail`/`.rail-pill`, `.popover`, `.tab-row`/`.tab`,
@@ -68,6 +72,14 @@ before the view sheets that build on it). `docs/css-components.md` is
 the reference for what each token and class owns, the
 when-to-use-which guide, and the deliberate scoped exceptions — a new
 surface composes those classes instead of restating their patterns.
+
+`stylized-field.css` (the `<stylized-field>` custom element's sheet,
+loaded right after `components.css`) owns the element's shadow DOM
+internals via `::part()` selectors and the modified marker (host
+`modified` class + warn outline + hint suffix); see
+`docs/css-components.md`. Form fields that want the marker are
+`<stylized-field>` elements — no form sheet carries its own `.modified`
+rule.
 
 Later links win ties at equal specificity. `tests/css.test.js` reads
 the assembled page's stylesheet list, so a change to link order is

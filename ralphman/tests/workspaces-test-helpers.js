@@ -66,15 +66,26 @@ function statusFixture(overrides) {
 // tool-bubble.js rides along: the shared exports block references its
 // ToolBubbleElement unconditionally, and customElements.define is
 // harmless without a <tool-bubble> element in the page.
-const CONTROL_SCRIPTS = ["api.js", "dom.js", "icons.js", "format.js",
+const CONTROL_SCRIPTS = ["api.js", "dom.js", "stylized-field.js", "icons.js", "format.js",
   "registry.js", "tool-bubble.js", "confirm.js", "nav.js",
   "workspaces-form.js", "workspaces.js"];
 
 function setup(options) {
   const opts = options || {};
-  state.dom = buildDom(CONTROL_HTML);
+  // Boot order matters for the custom-element classes: the modules
+  // load FIRST so the shared registry holds the real classes, then
+  // buildDom upgrades the markup's custom elements (constructing them
+  // while the context's document global is still null — <stylized-field>
+  // defers its build, see stylized-field.js). The fake document is
+  // installed afterwards, and a configure pass completes every
+  // deferred field build now that its attributes and the document
+  // are both available.
   state.ctx = loadClientModules(CONTROL_SCRIPTS);
+  state.dom = buildDom(CONTROL_HTML);
   state.ctx.document = state.dom;
+  for (const field of state.dom.querySelectorAll("stylized-field")) {
+    field.configure();
+  }
   const routes = [
     { method: "GET", url: "/api/workspaces",
       body: opts.list === undefined ? workspacesFixture() : opts.list },

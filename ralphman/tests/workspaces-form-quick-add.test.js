@@ -64,10 +64,12 @@ it("add opens in Quick add: switch visible, quick active, full controls hidden",
   expect(full.hasClass("active")).toBeFalsy();
   expect(mod.isQuickAdd()).toBe(true);
   // The Advanced containers are hidden, and the directory label is
-  // the same in both modes (no per-mode reword).
+  // the same in both modes (no per-mode reword). The field is a
+  // <stylized-field>, so the label lives in its shadow DOM.
   expect(dom.getElementById("workspace-full-controls").hidden).toBe(true);
   expect(dom.getElementById("workspace-identity-full").hidden).toBe(true);
-  expect(dom.getElementById("workspace-directory-label").textContent)
+  expect(dom.getElementById("workspace-directory")
+    .shadowRoot.querySelector("label").textContent)
     .toBe("Workspace directory");
   // The resolved-values block exists, is hidden and empty.
   const resolved = dom.getElementById("workspace-resolved");
@@ -89,8 +91,10 @@ it("switching to Advanced flips the containers and pressed marks", async () => {
   expect(quick.hasClass("active")).toBeFalsy();
   expect(dom.getElementById("workspace-full-controls").hidden).toBeFalsy();
   expect(dom.getElementById("workspace-identity-full").hidden).toBeFalsy();
-  // The directory label never changes between modes.
-  expect(dom.getElementById("workspace-directory-label").textContent)
+  // The directory label never changes between modes (the field is a
+  // <stylized-field>; its label lives in the shadow DOM).
+  expect(dom.getElementById("workspace-directory")
+    .shadowRoot.querySelector("label").textContent)
     .toBe("Workspace directory");
   // The quick-add-only resolved-values block is hidden in Advanced
   // mode (its content only describes a completed quick-add create).
@@ -146,9 +150,14 @@ it("quick-add submit posts ONLY name and workspace_directory, then the created s
   expect(dom.getElementById("btn-workspace-save").textContent)
     .toBe("Done");
   expect(dom.getElementById("btn-workspace-cancel").hidden).toBe(true);
-  // The fields went inert so the values cannot be edited in place.
-  expect(dom.getElementById("workspace-name").disabled).toBe(true);
-  expect(dom.getElementById("workspace-directory").disabled).toBe(true);
+  // The fields went inert so the values cannot be edited in place:
+  // both the <stylized-field> host and its inner control are disabled.
+  const nameField = dom.getElementById("workspace-name");
+  const dirField = dom.getElementById("workspace-directory");
+  expect(nameField.disabled).toBe(true);
+  expect(nameField.control.disabled).toBe(true);
+  expect(dirField.disabled).toBe(true);
+  expect(dirField.control.disabled).toBe(true);
   // The resolved-values block is VISIBLE — the values are readable
   // without any click or expansion.
   const resolved = dom.getElementById("workspace-resolved");
@@ -189,7 +198,9 @@ it("the created state's Done returns to the list; the next add resets it", async
   // A fresh add resets the created state: enabled fields, Add label,
   // Cancel visible, and the resolved-values block cleared and hidden.
   dom.getElementById("btn-add-workspace").click();
-  expect(dom.getElementById("workspace-name").disabled).toBe(false);
+  const nameField = dom.getElementById("workspace-name");
+  expect(nameField.disabled).toBe(false);
+  expect(nameField.control.disabled).toBe(false);
   expect(dom.getElementById("btn-workspace-save").textContent)
     .toBe("Add");
   expect(dom.getElementById("btn-workspace-cancel").hidden).toBe(false);

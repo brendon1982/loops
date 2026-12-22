@@ -59,48 +59,55 @@
         </div>
         <section class="settings-section">
           <h3>Identity</h3>
-          <label for="workspace-name">Name</label>
-          <input id="workspace-name" type="text" autocomplete="off">
-          <small class="hint">A friendly label for this workspace — shown on the Workspaces screen.</small>
-          <small class="hint-example">e.g. Research Bot</small>
-          <!-- id is a test seam: the quick-add tests assert the label text in both modes. -->
-          <label for="workspace-directory" id="workspace-directory-label">Workspace directory</label>
-          <input id="workspace-directory" type="text" autocomplete="off">
-          <small class="hint">The source-code directory the workspace server runs against.</small>
-          <small class="hint-example">e.g. C:\systems\research</small>
+          <!-- One stylized-field element per field (see
+               static/js/stylized-field.js): the element itself carries
+               the field id so the existing getElementById lookups keep
+               working; the label, hint and example line are the
+               component's attributes, rendered inside its shadow DOM.
+               The form writes/reads values through the element and
+               drives the modified marker through its baseline
+               (workspaces-form.js). -->
+          <stylized-field id="workspace-name" label="Name"
+            hint="A friendly label for this workspace — shown on the Workspaces screen."
+            example="e.g. Research Bot"
+            autocomplete="off"></stylized-field>
+          <stylized-field id="workspace-directory" label="Workspace directory"
+            hint="The source-code directory the workspace server runs against."
+            example="e.g. C:\systems\research"
+            autocomplete="off"></stylized-field>
         </section>
         <!-- Advanced-mode container: the storage/server sections, plus
-             their labels under the shared identity section. Hidden in
+             their fields under the shared identity section. Hidden in
              quick-add mode (workspaces-form.js toggles the container
-             and the identity section's advanced-only labels). -->
+             and the identity section's advanced-only fields). -->
         <section class="settings-section" id="workspace-identity-full" hidden>
-          <label for="workspace-worktree-root">Worktree root (optional)</label>
-          <input id="workspace-worktree-root" type="text" autocomplete="off">
-          <small class="hint">Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees.</small>
-          <small class="hint-example">e.g. C:\systems\research-worktrees</small>
-          <label for="workspace-dist-dir">Dist directory (optional)</label>
-          <input id="workspace-dist-dir" type="text" autocomplete="off">
-          <small class="hint">A re-distributed build to launch from instead of the source directory.</small>
-          <small class="hint-example">e.g. C:\systems\research-dist</small>
+          <stylized-field id="workspace-worktree-root" label="Worktree root (optional)"
+            hint="Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees."
+            example="e.g. C:\systems\research-worktrees"
+            autocomplete="off"></stylized-field>
+          <stylized-field id="workspace-dist-dir" label="Dist directory (optional)"
+            hint="A re-distributed build to launch from instead of the source directory."
+            example="e.g. C:\systems\research-dist"
+            autocomplete="off"></stylized-field>
         </section>
         <div id="workspace-full-controls" hidden>
         <section class="settings-section">
           <h3>Storage</h3>
-          <label for="workspace-data-dir">Data directory</label>
-          <input id="workspace-data-dir" type="text" autocomplete="off">
-          <small class="hint">Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory.</small>
-          <small class="hint-example">e.g. C:\systems\research-data</small>
+          <stylized-field id="workspace-data-dir" label="Data directory"
+            hint="Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory."
+            example="e.g. C:\systems\research-data"
+            autocomplete="off"></stylized-field>
         </section>
         <section class="settings-section">
           <h3>Server</h3>
-          <label for="workspace-port">Port</label>
-          <input id="workspace-port" type="number" min="1" max="65535">
-          <small class="hint">Port for this workspace's server. Must be unique across workspaces.</small>
-          <small class="hint-example">e.g. 8001</small>
-          <label for="workspace-launch-command">Launch command (optional)</label>
-          <input id="workspace-launch-command" type="text" autocomplete="off">
-          <small class="hint">Exact command used to start the workspace server. Empty uses the built-in default.</small>
-          <small class="hint-example">e.g. python server.py --data-dir C:\systems\research-data</small>
+          <stylized-field id="workspace-port" kind="number" label="Port"
+            hint="Port for this workspace's server. Must be unique across workspaces."
+            example="e.g. 8001"
+            min="1" max="65535"></stylized-field>
+          <stylized-field id="workspace-launch-command" label="Launch command (optional)"
+            hint="Exact command used to start the workspace server. Empty uses the built-in default."
+            example="e.g. python server.py --data-dir C:\systems\research-data"
+            autocomplete="off"></stylized-field>
         </section>
         </div>
         <!-- Quick add only: after a successful create, the form stays

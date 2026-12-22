@@ -42,19 +42,21 @@ it("edit mode marks a field as modified while its example line stays in place", 
   await flush();
   mod.openEditForm(workspacesFixture().workspaces[0]);
   const name = dom.getElementById("workspace-name");
-  // Walk the grid's element children (.children skips the
-  // whitespace text nodes the harness DOM emits): prose hint
-  // first, then the example line.
-  const nameSibs = [...name.parentNode.children];
-  const hint = nameSibs[nameSibs.indexOf(name) + 1];
-  expect(hint.hasClass("hint")).toBe(true);
-  const example = nameSibs[nameSibs.indexOf(hint) + 1];
-  expect(example.hasClass("hint-example")).toBe(true);
-  // Marking the input with the modified class (a value differing
+  // The field is a <stylized-field>: the prose hint and the example
+  // line are distinct shadow-DOM nodes rendered from the component's
+  // hint/example attributes.
+  const hint = name.shadowRoot.querySelector(".hint");
+  expect(hint).toBeTruthy();
+  const example = name.shadowRoot.querySelector(".hint-example");
+  expect(example).toBeTruthy();
+  expect(example).not.toBe(hint);
+  // Marking the field with the modified class (a value differing
   // from the entry's "alpha") does not touch the example line: it
-  // keeps its class and text.
+  // keeps its node, class and text. The component toggles `modified`
+  // on its HOST as its value drifts from the baseline; the example
+  // part is untouched by the marker.
   name.value = "gamma";
-  name.dispatchEvent({ type: "input" });
+  name.control.dispatchEvent({ type: "input" });
   expect(name.hasClass("modified")).toBe(true);
   expect(example.hasClass("hint-example")).toBe(true);
   expect(example.hasClass("modified")).toBe(false);
@@ -176,13 +178,10 @@ it("edit mode shows the same per-field hints as the add flow", async () => {
     "workspace-port": "unique across workspaces",
   };
   for (const [inputId, phrase] of Object.entries(hintFor)) {
-    const input = dom.getElementById(inputId);
-    let hint = null;
-    const sibs = [...input.parentNode.children];
-    for (const sib of sibs.slice(sibs.indexOf(input) + 1)) {
-      if (hint) break;
-      if (sib.hasClass("hint")) hint = sib;
-    }
+    const field = dom.getElementById(inputId);
+    // The field is a <stylized-field>: the hint is the component's
+    // shadow-DOM .hint node, rendered from its hint attribute.
+    const hint = field.shadowRoot.querySelector(".hint");
     expect(hint).toBeTruthy();
     expect(hint.textContent).toContain(phrase);
   }
@@ -199,14 +198,15 @@ it("edit mode marks fields as modified while they differ from the entry", async 
   expect(port.hasClass("modified")).toBeFalsy();
   expect(dist.hasClass("modified")).toBeFalsy();
   // Editing a field marks it (the harness's direct value set does not
-  // fire events, so dispatch the input event the wiring listens on).
+  // fire events, so dispatch the input event on the field's inner
+  // control — the surface the component's own listener sits on).
   port.value = "9001";
-  port.dispatchEvent({ type: "input" });
+  port.control.dispatchEvent({ type: "input" });
   expect(port.hasClass("modified")).toBe(true);
   expect(dist.hasClass("modified")).toBeFalsy();
   // Reverting the value clears the mark again.
   port.value = "8001";
-  port.dispatchEvent({ type: "input" });
+  port.control.dispatchEvent({ type: "input" });
   expect(port.hasClass("modified")).toBeFalsy();
   // Add mode marks fields that differ from the blank baseline: a
   // filled name is modified, the untouched fields are not.
@@ -214,7 +214,7 @@ it("edit mode marks fields as modified while they differ from the entry", async 
   const name = dom.getElementById("workspace-name");
   expect(name.hasClass("modified")).toBeFalsy();
   name.value = "gamma";
-  name.dispatchEvent({ type: "input" });
+  name.control.dispatchEvent({ type: "input" });
   expect(name.hasClass("modified")).toBe(true);
 });
 
@@ -289,15 +289,19 @@ it("Escape closes a clean form but is ignored with unsaved changes", async () =>
 it("the form is styled as a distinct panel by workspace.css", () => {
   // The JS harness does not load CSS; assert the stylesheet carries
   // the panel chrome (so the form reads as its own block, not text
-  // floating above the rows) and the modified-marker rules.
+  // floating above the rows). The modified-marker rules live in the
+  // <stylized-field> component's sheet now (the form's fields are
+  // components); stylized-field.test.js asserts those marker rules.
   const css = fs.readFileSync(
     path.join(STATIC_DIR, "css", "workspace.css"), "utf-8");
   const formBlock = css.match(/\.workspace-form\s*\{[^}]*\}/);
   expect(formBlock).toBeTruthy();
   expect(formBlock[0]).toContain("border");
   expect(formBlock[0]).toContain("background");
-  expect(css).toContain(".workspace-form .modified");
-  expect(css).toContain(".workspace-form .modified + .hint::after");
+  const fieldCss = fs.readFileSync(
+    path.join(STATIC_DIR, "css", "stylized-field.css"), "utf-8");
+  expect(fieldCss).toContain("stylized-field.modified::part(control)");
+  expect(fieldCss).toContain("stylized-field.modified::part(hint)::after");
 });
 
 });

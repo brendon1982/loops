@@ -24,6 +24,15 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     fetchMock = handles.fetchMock;
   }
 
+  // Collects the stylized-field components inside the settings form that
+  // currently show the modified marker. The marker lives on the component
+  // (host element), not on light-DOM children, so the walk only picks up
+  // <stylized-field> hosts.
+  function markedFields() {
+    return el.settingsForm.findAll(
+      (node) => node.tagName === "stylized-field" && node.hasClass("modified"));
+  }
+
   // -- load errors / refresh behavior ----------------------------------
   it("reports server-side errors in the message line", async () => {
     setup([
@@ -52,16 +61,17 @@ describe("Settings view: load errors, refresh and modified markers", () => {
   it("marks no field when every value equals the default", async () => {
     setup();
     await mod.refresh();
-    const marked = el.settingsForm.findAll(
-      (node) => node.hasClass("modified"));
+    const marked = markedFields();
     expect(marked).toHaveLength(0);
   });
 
   it("marks a field whose value differs from the default", async () => {
     setup();
     await mod.refresh();
+    // The field writes the value through the component; the component
+    // listens on its inner control, so the edit event goes there.
     el.settingMaxIterations.value = "10";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    el.settingMaxIterations.control.dispatchEvent({ type: "input" });
     expect(el.settingMaxIterations.hasClass("modified")).toBe(true);
   });
 
@@ -69,10 +79,10 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     setup();
     await mod.refresh();
     el.settingMaxIterations.value = "10";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    el.settingMaxIterations.control.dispatchEvent({ type: "input" });
     expect(el.settingMaxIterations.hasClass("modified")).toBe(true);
     el.settingMaxIterations.value = "100";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    el.settingMaxIterations.control.dispatchEvent({ type: "input" });
     expect(el.settingMaxIterations.hasClass("modified")).toBe(false);
   });
 
@@ -81,17 +91,18 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     await mod.refresh();
     // Whitespace-only edits do not count as modified for text fields.
     el.settingModel.value = "  gpt-test  ";
-    el.settingModel.dispatchEvent({ type: "input" });
+    el.settingModel.control.dispatchEvent({ type: "input" });
     expect(el.settingModel.hasClass("modified")).toBe(false);
     el.settingModel.value = "other-model";
-    el.settingModel.dispatchEvent({ type: "input" });
+    el.settingModel.control.dispatchEvent({ type: "input" });
     expect(el.settingModel.hasClass("modified")).toBe(true);
-    // Checkbox: toggling marks, toggling back unmarks.
-    el.settingVerbose.checked = false;
-    el.settingVerbose.dispatchEvent({ type: "change" });
+    // Checkbox: toggling marks, toggling back unmarks. The component
+    // exposes the boolean through its value API.
+    el.settingVerbose.value = false;
+    el.settingVerbose.control.dispatchEvent({ type: "change" });
     expect(el.settingVerbose.hasClass("modified")).toBe(true);
-    el.settingVerbose.checked = true;
-    el.settingVerbose.dispatchEvent({ type: "change" });
+    el.settingVerbose.value = true;
+    el.settingVerbose.control.dispatchEvent({ type: "change" });
     expect(el.settingVerbose.hasClass("modified")).toBe(false);
   });
 
@@ -99,13 +110,13 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     setup();
     await mod.refresh();
     el.settingLoopPrompt.value = "  " + SETTINGS.loopPrompt + "  ";
-    el.settingLoopPrompt.dispatchEvent({ type: "input" });
+    el.settingLoopPrompt.control.dispatchEvent({ type: "input" });
     expect(el.settingLoopPrompt.hasClass("modified")).toBe(false);
     el.settingLoopPrompt.value = "Something else entirely.";
-    el.settingLoopPrompt.dispatchEvent({ type: "input" });
+    el.settingLoopPrompt.control.dispatchEvent({ type: "input" });
     expect(el.settingLoopPrompt.hasClass("modified")).toBe(true);
     el.settingChatSystemPrompt.value = "Be terse.";
-    el.settingChatSystemPrompt.dispatchEvent({ type: "input" });
+    el.settingChatSystemPrompt.control.dispatchEvent({ type: "input" });
     expect(el.settingChatSystemPrompt.hasClass("modified")).toBe(true);
   });
 
@@ -113,17 +124,16 @@ describe("Settings view: load errors, refresh and modified markers", () => {
     setup();
     await mod.refresh();
     el.settingMaxIterations.value = "10";
-    el.settingMaxIterations.dispatchEvent({ type: "input" });
+    el.settingMaxIterations.control.dispatchEvent({ type: "input" });
     el.settingModel.value = "custom";
-    el.settingModel.dispatchEvent({ type: "input" });
+    el.settingModel.control.dispatchEvent({ type: "input" });
     el.btnResetSettings.click();
     await flush();
     // The changed fields are back to their defaults: unmarked.
     expect(el.settingMaxIterations.hasClass("modified")).toBe(false);
     expect(el.settingModel.hasClass("modified")).toBe(false);
     // No field is marked after a reset.
-    const marked = el.settingsForm.findAll(
-      (node) => node.hasClass("modified"));
+    const marked = markedFields();
     expect(marked).toHaveLength(0);
   });
 

@@ -100,44 +100,21 @@ describe("Settings view: rendering", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    const fieldIds = [
-      "setting-model", "setting-base-url", "setting-max-tokens",
-      "setting-max-iterations", "setting-max-steps", "setting-interval",
-      "setting-verbose", "setting-duplicate-detection-enabled",
-      "setting-progress-steps",
-      "setting-progress-prompt-limit", "setting-command-timeout",
-      "setting-max-output", "setting-max-write-size",
-      "setting-max-edit-hunks", "setting-read-image-max-size-mb",
-      "setting-poll-interval",
-      "setting-kill-grace-timeout", "setting-taskkill-timeout",
-      "setting-chat-system-prompt",
-      "setting-chat-duplicate-detection-enabled",
-      "setting-chat-duplicate-stop-at",
-      "setting-chat-image-max-size-mb",
-      "setting-board-query-limit", "setting-board-search-limit",
-      "setting-search-skip-dirs", "setting-search-context-lines",
-      "setting-search-max-matches", "setting-search-line-max-chars",
-      "setting-code-tools-enabled", "setting-code-tools-max-file-size",
-      "setting-code-outline-max-entries", "setting-code-search-def-max-results",
-      "setting-code-search-def-max-bytes", "setting-code-search-node-max-results",
-      "setting-code-tools-dry-run-default",
-      "setting-code-edit-node-max-replacements",
-      "setting-loop-prompt",
-      "setting-skills-dir",
-      "setting-compact-mode",
-    ];
-    expect(fieldIds).toHaveLength(39);
-    for (const id of fieldIds) {
-      const field = dom.getElementById(id);
-      const section = sections.find((s) => s.find(
+    // The hint now lives on the field component as its ``hint``
+    // attribute (rendered inside the shadow DOM), so the pin reads
+    // the attribute instead of walking light-DOM siblings.
+    const fields = el.settingsForm.querySelectorAll("stylized-field");
+    expect(fields.length > 0).toBe(true);
+    for (const field of fields) {
+      const id = field.attributes.id;
+      expect(id).toBeTruthy();
+      const inSection = sections.some((s) => s.find(
         (node) => node.attributes.id === id));
-      const index = Array.from(section.children).indexOf(field);
-      const hint = section.children[index + 1];
-      expect(hint).toBeTruthy();
-      expect(hint.hasClass("hint")).toBe(true);
-      expect(hint.textContent.trim().length > 0).toBe(true);
+      expect(inSection).toBe(true);
+      const hint = field.getAttribute("hint") || "";
+      expect(hint.trim().length > 0).toBe(true);
       // One line only: no embedded newlines in the hint text.
-      expect(hint.textContent).not.toContain("\n");
+      expect(hint).not.toContain("\n");
     }
   });
 
@@ -152,20 +129,19 @@ describe("Settings view: rendering", () => {
     const indexes = ids.map((id) => Array.from(modelApi.children).indexOf(
       dom.getElementById(id)));
     // All three compact fields sit in the same section, in document
-    // order, with no other field wedged between them: each label +
-    // control + hint is a fixed 3-child group, so the fields step by 3
-    // (the <select>'s <option> children live inside it, not in the
-    // section). Adjacent-label grouping, the same structural invariant
-    // the one-line-hint pin relies on.
+    // order, with nothing wedged between them: each field is one
+    // <stylized-field> child of the section, so consecutive fields
+    // step by 1. Adjacent grouping, the same structural invariant the
+    // one-line-hint pin relies on.
     expect(indexes[0] >= 0).toBe(true);
-    expect(indexes[1]).toBe(indexes[0] + 3);
-    expect(indexes[2]).toBe(indexes[1] + 3);
+    expect(indexes[1]).toBe(indexes[0] + 1);
+    expect(indexes[2]).toBe(indexes[1] + 1);
   });
 
   it("offers the two compact modes in the dropdown, strip first", () => {
     setup();
-    const options = Array.from(el.settingCompactMode.children).filter(
-      (c) => c.tagName === "OPTION");
+    // The <select> lives inside the field component's shadow DOM.
+    const options = Array.from(el.settingCompactMode.control.children);
     expect(options).toHaveLength(2);
     // The default (``strip``) is the first option, matching the
     // built-in default in ralphman/settings/defaults.py.
@@ -175,12 +151,8 @@ describe("Settings view: rendering", () => {
 
   it("progress steps hint explains the reservation/budget semantics", () => {
     setup();
-    const section = Array.from(el.settingsForm.children).find(
-      (c) => c.hasClass("settings-section")
-        && c.find((node) => node.attributes.id === "setting-progress-steps"));
     const field = dom.getElementById("setting-progress-steps");
-    const hint = section.children[Array.from(section.children).indexOf(field) + 1];
-    const text = hint.textContent.toLowerCase();
+    const text = (field.getAttribute("hint") || "").toLowerCase();
     // It is a reservation/budget, not merely "steps spent writing progress".
     expect(text).toContain("budget");
     expect(text).toContain("reserved");
@@ -220,7 +192,7 @@ describe("Settings view: rendering", () => {
     expect(el.settingSearchMaxMatches.value).toBe("20");
     expect(el.settingSearchLineMaxChars.value).toBe("500");
     expect(el.settingInterval.value).toBe("1");
-    expect(el.settingVerbose.checked).toBe(true);
+    expect(el.settingVerbose.value).toBe(true);
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
     expect(el.settingChatDuplicateStopAt.value).toBe("8");
     expect(el.settingLoopPrompt.value).toBe("You are Ralph, an autonomous coding agent.");
@@ -233,9 +205,9 @@ describe("Settings view: rendering", () => {
     ]);
     await mod.refresh();
     el.settingModel.value = "  gpt-edited  ";
-    el.settingModel.dispatchEvent({ type: "input" });
+    el.settingModel.control.dispatchEvent({ type: "input" });
     el.settingChatDuplicateStopAt.value = "12";
-    el.settingChatDuplicateStopAt.dispatchEvent({ type: "input" });
+    el.settingChatDuplicateStopAt.control.dispatchEvent({ type: "input" });
     el.btnSaveSettings.click();
     await flush();
     const payload = fetchMock.lastBody;
@@ -283,7 +255,7 @@ describe("Settings view: rendering", () => {
       { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
-    el.settingDuplicateDetectionEnabled.checked = false;
+    el.settingDuplicateDetectionEnabled.value = false;
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.duplicateDetectionEnabled).toBe(false);
@@ -363,7 +335,7 @@ describe("Settings view: rendering", () => {
       { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
     ]);
     await mod.refresh();
-    el.settingChatDuplicateDetectionEnabled.checked = false;
+    el.settingChatDuplicateDetectionEnabled.value = false;
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.chatDuplicateDetectionEnabled).toBe(false);

@@ -40,7 +40,13 @@ button.icon-only {
   max-width: 34rem;
 }
 
-/* Each labelled section keeps the two-column label/input grid. */
+/* Each labelled section keeps its grid: a heading row, then one
+   <stylized-field> per row. The fields are <stylized-field> elements
+   (each one a complete field package — label, control, hint — inside
+   its shadow DOM); a field spans the full width and the control keeps
+   the input sizing below, so the section reads as one column of
+   full-width fields. The marker styling lives in the component's own
+   sheet (css/stylized-field.css). */
 .settings-section {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -62,35 +68,11 @@ button.icon-only {
   color: var(--muted);
 }
 
-.settings-form input[type="text"],
-.settings-form input[type="number"] {
+.settings-section stylized-field { grid-column: 1 / -1; }
+
+.settings-section stylized-field::part(control) {
   width: 100%;
   max-width: 20rem;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
-}
-
-.settings-form input[type="text"]:focus,
-.settings-form input[type="number"]:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.settings-form input[type="checkbox"] { justify-self: start; }
-
-/* Modified marker: a small dot next to fields whose value differs from
-   the built-in default (toggled by settings.js). */
-.settings-form .modified {
-  outline: 1px solid var(--warn);
-  outline-offset: 1px;
-}
-
-.settings-form .modified + .hint::after {
-  content: " \2022 modified";
-  color: var(--warn);
 }
 
 /* Skills section: one row per skill (name + origin badge +
@@ -137,29 +119,14 @@ button.icon-only {
   color: var(--muted);
 }
 
-/* One-line orientation hint under each field, spanning the full row. */
+/* One-line orientation hint under the skills list (the only light-DOM
+   hint left in the form; every field hint now lives inside its
+   <stylized-field>), spanning the full row. */
 .settings-section .hint {
   grid-column: 1 / -1;
   font-size: 0.75rem;
   color: var(--muted);
   margin-top: -0.25rem;
-}
-
-.settings-form textarea {
-  width: 100%;
-  max-width: 20rem;
-  resize: vertical;
-  font: inherit;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 0.35rem 0.5rem;
-}
-
-.settings-form textarea:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .goal-name {
