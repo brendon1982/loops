@@ -96,49 +96,42 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
     ``chat_fn`` defaults to ``shared.api_router.chat`` with the
     provider-gated tool list (``tools.chat_registry.tools_for``) and can
-    be replaced in tests. Returns the assistant reply text. Every
-    lifecycle event (``turn_started``, ``message``, ``turn_completed``,
-    ``turn_cancelled``, ``turn_error``, plus the duplicate-ladder
-    events) goes out through ``emit``; ``should_cancel()`` is checked
-    at the loop top and between tool calls — a True there stops the
-    turn and raises :class:`TurnCancelled` (a ``cancel_check`` callable
-    is passed to tool execution too, killing in-flight subprocesses).
-    A cancel that lands mid tool batch persists an interruption
-    placeholder result for every announced call the batch never
-    answered, so the stored transcript stays well-formed the moment
-    the turn ends (the turn-start orphan guard remains the repair net
-    for other leak paths).
+    be replaced in tests. Every lifecycle event (``turn_started``,
+    ``message``, ``turn_completed``, ``turn_cancelled``, ``turn_error``,
+    plus the duplicate-ladder events) goes out through ``emit``;
+    ``should_cancel()`` is checked at the loop top and between tool
+    calls — a True there stops the turn and raises
+    :class:`TurnCancelled` (a ``cancel_check`` callable is passed to
+    tool execution too, killing in-flight subprocesses). A cancel that
+    lands mid tool batch persists an interruption placeholder result
+    for every announced call the batch never answered, so the stored
+    transcript stays well-formed the moment the turn ends.
 
     Before the first model call the turn-start orphan guard runs
     (:func:`chat_engine.repair.repair_orphan_tool_calls`): dangling
     non-watch tool calls left by a cancelled or crashed batch are
     answered with placeholder results so the API view stays
     well-formed. Watch calls are the parking signal and are never
-    repaired here.
-
-    Repeated identical tool calls within one turn are detected by the
-    duplicate ladder (warn at 2, block at 3, stop at
-    ``duplicate_stop_at``, default 8); the state is per-turn only.
-    ``duplicate_detection_enabled`` is the kill switch: when False the
-    ladder never trips.
+    repaired here. Repeated identical tool calls within one turn are
+    detected by the duplicate ladder (warn at 2, block at 3, stop at
+    ``duplicate_stop_at``, default 8); the state is per-turn only and
+    ``duplicate_detection_enabled`` is the kill switch.
 
     ``user_messages`` is the batch-delivery seam: a list of
     ``{"text": str, "attachments": list|None}`` dicts persisted as
-    distinct user messages in order before the model loop runs (the
-    queue dispatcher drains the whole queue into one turn through it).
-    It replaces ``user_text``/``user_attachments`` when given; neither
-    of those may also be set (a ``ValueError`` guards the misuse).
+    distinct user messages in order before the model loop runs. It
+    replaces ``user_text``/``user_attachments`` when given; neither of
+    those may also be set (a ``ValueError`` guards the misuse).
 
     ``drain_queued()`` is the mid-turn injection seam: called at the
     loop top and after every complete tool-batch loop (the only
     well-formed points — a user message must never land between an
     assistant message with pending tool calls and its results). Each
     returned record is persisted as its own user message and publishes
-    a ``queue_removed`` event (per row id) so the strip row the earlier
-    ``queued`` event appended is dropped in place. Default None —
-    nothing is ever injected mid-turn. ``clear_stop_flag()`` runs once
-    before any injected message is persisted (the injection counts as
-    "the user has spoken"); default None — the stop flag is left alone.
+    a ``queue_removed`` event (per row id). ``clear_stop_flag()`` runs
+    once before any injected message is persisted; default None for
+    both — nothing is injected mid-turn and the stop flag is left
+    alone.
     """
     from functools import partial
 
@@ -246,16 +239,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         """Persist interrupted tool results when a turn is stopped.
 
         The cancel context on :class:`TurnCancelled` names the calls
-        that never got a result (announced but not executed before the
-        cancel landed): each is persisted with the interruption
-        placeholder via ``store.add_message`` — NOT through ``_add`` —
-        so no extra ``message`` events go out: the cancel event already
-        told subscribers the turn ended, and the placeholders are
-        bookkeeping for the next turn (the turn-start repair in
-        :mod:`chat_engine.repair` persists its placeholders the same
-        quiet way). Watch calls are the parking signal and are never
-        touched (``interrupted_ids`` excludes them by design: watch
-        calls in a batch park the turn, which never cancels).
+        that never got a result: each is persisted with the
+        interruption placeholder via ``store.add_message`` — NOT
+        through ``_add`` — so no extra ``message`` events go out: the
+        cancel event already told subscribers the turn ended, and the
+        placeholders are bookkeeping for the next turn. Watch calls are
+        the parking signal and are never touched (``interrupted_ids``
+        excludes them by design: watch calls in a batch park the turn,
+        which never cancels).
         """
         interrupted = getattr(exc, "interrupted_ids", None) or []
         for call_id in interrupted:
@@ -274,8 +265,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         every record persisted as its own user message in insertion
         order. Each drained row also publishes ``queue_removed`` (its
         id) so the strip row the earlier ``queued`` event appended is
-        dropped in place — the injection pops the row, so the strip
-        must not keep it.
+        dropped in place.
         """
         items = drain_queued() or []
         if not items:

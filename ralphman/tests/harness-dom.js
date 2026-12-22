@@ -466,43 +466,16 @@ class FakeElement extends FakeNode {
   get shadowRoot() { return this._shadowRoot || null; }
 }
 
-// Minimal stand-in for the browser's HTMLOptionElement: writing the
-// `value` property also reflects into the `value` attribute (a real
-// <option> submits the value attribute when present, else its label as
-// the text). Only the property write reflects; a direct write to the
-// attributes map stays an attributes-only change, so this cannot mask a
-// component that sets the attribute directly.
-class FakeOption extends FakeElement {
-  constructor() {
-    super("option");
-  }
-  set value(value) {
-    this.attributes.value = String(value);
-    this._optionValue = String(value);
-  }
-  get value() {
-    if (this._optionValue !== undefined) return this._optionValue;
-    if (this.attributes.value !== undefined) return this.attributes.value;
-    return this.textContent;
-  }
-}
-
-// Routes createElement("option") to the option subclass. Defined here
-// (after FakeElement) because the document factory in harness-doc.js
-// calls this hook through the shared module cache.
-function createElementWithOption(tag) {
-  return String(tag).toLowerCase() === "option"
-    ? new FakeOption()
-    : new FakeElement(tag);
-}
-
 module.exports = {
-  FakeElement, FakeNode, FakeOption, createElementWithOption,
+  FakeElement, FakeNode,
 };
 
 // Attaches the query/event helper methods (keydown, click,
 // dispatchEvent, querySelector*, find/findAll, text, hasClass) to
-// FakeElement.prototype. Required after module.exports because this
-// module pulls harness-events in lazily and it needs FakeElement
-// already exported (two-way lazy require breaks the cycle).
+// FakeElement.prototype, and re-exports the <option> half
+// (FakeOption, createElementWithOption) from harness-dom-option.js so
+// consumers keep requiring this module. Both are required after
+// module.exports because they pull this module in at load time and need
+// FakeElement already exported (two-way lazy require breaks the cycle).
+Object.assign(module.exports, require("./harness-dom-option.js"));
 require("./harness-events.js");
