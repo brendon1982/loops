@@ -81,6 +81,18 @@ class SubagentSettings:
         "The following files contain project conventions. Follow them "
         "when writing or editing code."
     )
+    #: The raw ``skills`` settings value (the per-consumer enable
+    #: maps, ``shared/skills.py``) projected from the user's settings:
+    #: the runner's ``read_skill`` wiring reads it through its own
+    #: ``subagent`` consumer map (everything off by default). ``None``
+    #: keeps the resolver's defaults; the resolver is tolerant of
+    #: malformed values, so the stored value is passed through without
+    #: cleaning here (the loop's ``skills`` field pattern).
+    skills: dict | None = None
+    #: Workspace-relative folder holding workspace skills (the
+    #: ``skillsDir`` key). ``None`` falls back to the resolver's
+    #: default (``shared.skills.WORKSPACE_DIR_NAME``).
+    skills_dir: str | None = None
     #: Character cap for the compact tool's summary.
     compact_summary_max_chars: int = 8000
     #: Size of the model's context window in tokens (the loop's
@@ -98,6 +110,16 @@ class SubagentSettings:
             self.search_skip_dirs = sorted(SKIP_DIRS)
         if self.prompt_files is None:
             self.prompt_files = ["AGENTS.md"]
+
+    def skills_resolver_settings(self) -> dict:
+        """The ``{"skills": ..., "skillsDir": ...}`` view for the resolver.
+
+        The loop's ``_RunState.skills_resolver_settings()`` pattern:
+        the resolver reads the per-consumer maps and the workspace
+        skills folder from this projection, never from the whole
+        settings object.
+        """
+        return {"skills": self.skills, "skillsDir": self.skills_dir}
 
     @classmethod
     def from_user_settings(cls, settings: dict) -> SubagentSettings:
@@ -157,6 +179,9 @@ class SubagentSettings:
                 "codeToolsWorkspaceLanguages"),
             prompt_files=list(settings.get("promptFiles") or ["AGENTS.md"]),
             prompt_file_limit=int(settings.get("promptFileLimit", 8000)),
+            skills=settings.get("skills"),
+            skills_dir=(str(settings["skillsDir"])
+                        if settings.get("skillsDir") else None),
             project_guidance_hint=str(settings.get(
                 "projectGuidanceHint") or cls.project_guidance_hint),
             compact_summary_max_chars=int(settings.get(

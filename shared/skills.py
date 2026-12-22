@@ -21,19 +21,28 @@ labelled so an override is visible); level 2 is the full ``SKILL.md``
 read on demand through the ``read_skill`` tool
 (:func:`read_skill_text`).
 
-Settings seam — enable maps are PER CONSUMER (``"chat"`` or
-``"loop"``; the consumer argument defaults to ``"chat"`` so existing
-call sites keep working): ``settings["skills"]["chat"]`` and
-``settings["skills"]["loop"]`` each map skill names to enable flags.
-Defaults when absent: chat enables everything; the loop enables
-everything except :data:`LOOP_DEFAULT_DISABLED` (board-orchestration
-skills that are not loop work skills). A legacy FLAT map (name ->
-bool entries at the top level of the ``skills`` key) carries no
-per-consumer preference and is IGNORED entirely — the per-consumer
-defaults apply. Missing, malformed, or absent keys mean "the defaults
-for that consumer"; the helpers never break a caller over a settings
-value. A future enable/disable UI can write the same keys without
-rework.
+Settings seam — enable maps are PER CONSUMER (``"chat"``, ``"loop"``,
+or ``"subagent"``; the consumer argument defaults to ``"chat"`` so
+existing call sites keep working):
+``settings["skills"][<consumer>]`` maps skill names to enable flags.
+The default state per consumer lives in
+:data:`DEFAULT_DISABLED_BY_CONSUMER`, keyed explicitly:
+
+* chat enables everything;
+* the loop enables everything except :data:`LOOP_DEFAULT_DISABLED`
+  (board-orchestration skills that are not loop work skills);
+* the subagent enables NOTHING by default
+  (:data:`SUBAGENT_DEFAULT_DISABLED`): it has no board and no parent
+  context, so a skill reaches it only through an explicit opt-in
+  (the inverse of chat's default, encoded in the mapping, never
+  emergent from a boolean expression).
+
+A legacy FLAT map (name -> bool entries at the top level of the
+``skills`` key) carries no per-consumer preference and is IGNORED
+entirely — the per-consumer defaults apply. Missing, malformed, or
+absent keys mean "the defaults for that consumer"; the helpers never
+break a caller over a settings value. A future enable/disable UI can
+write the same keys without rework.
 """
 
 from __future__ import annotations
@@ -56,9 +65,26 @@ WORKSPACE_DIR_NAME = ".skills"
 
 #: Skills that are OFF for the loop consumer when its enable map does
 #: not mention them: board-orchestration playbooks, not loop work
-#: skills. Chat never disables anything by default.
+#: skills.
 LOOP_DEFAULT_DISABLED = frozenset(
     ("goal-drafting", "working-with-the-board"))
+
+#: Skills that are OFF for the subagent consumer by default: every
+#: built-in skill ships disabled for the subagent, so a brief hands a
+#: subagent a playbook only through an explicit opt-in (an explicit
+#: ``true`` re-enables). The board-orchestration skills are
+#: parent-side playbooks and a subagent has no board write tools, so
+#: none of the built-ins apply here.
+SUBAGENT_DEFAULT_DISABLED = frozenset(
+    ("goal-drafting", "working-with-the-board", "subagent-delegation"))
+
+#: The per-consumer default-disabled mapping: the single source of
+#: truth for "what does an absent name mean for this consumer".
+#: Chat has no entry (everything enabled by default).
+DEFAULT_DISABLED_BY_CONSUMER = {
+    "loop": LOOP_DEFAULT_DISABLED,
+    "subagent": SUBAGENT_DEFAULT_DISABLED,
+}
 
 #: Origin labels used by the level-1 listing.
 ORIGIN_BUILT_IN = "built-in"
@@ -137,8 +163,8 @@ def _consumer_enabled(settings: dict, consumer: str, name: str) -> bool:
 
     Reads the per-consumer map (``settings["skills"][consumer]``);
     a name absent from the map (or an unreadable map) falls back to
-    the consumer's default — chat enables everything, the loop
-    disables :data:`LOOP_DEFAULT_DISABLED`. A legacy flat map is
+    the consumer's default-disabled set
+    (:data:`DEFAULT_DISABLED_BY_CONSUMER`). A legacy flat map is
     never consulted (see the module docstring).
     """
     raw = (settings or {}).get("skills")
@@ -149,22 +175,22 @@ def _consumer_enabled(settings: dict, consumer: str, name: str) -> bool:
             return not (flag is False
                         or (isinstance(flag, str)
                             and flag.strip().lower() == "false"))
-    return consumer != "loop" or name not in LOOP_DEFAULT_DISABLED
+    return name not in DEFAULT_DISABLED_BY_CONSUMER.get(consumer, frozenset())
 
 
 def _disabled_names(settings: dict, consumer: str = "chat") -> set:
     """The set of skill names DISABLED for ``consumer``.
 
-    Union of the discoverable disabled names (the per-consumer map's
-    ``False`` entries — unknown-but-safe names included) and the
-    consumer's default-disabled set (empty for chat; the loop
-    board-orchestration skills). A name listed ``True`` overrides the
-    default back on. Tolerant by contract: a missing, non-dict, or
-    malformed value never raises — it just falls back to the defaults.
+    Union of the consumer's default-disabled set
+    (:data:`DEFAULT_DISABLED_BY_CONSUMER`) and the discoverable
+    disabled names (the per-consumer map's ``False`` entries —
+    unknown-but-safe names included). A name listed ``True``
+    overrides the default back on. Tolerant by contract: a missing,
+    non-dict, or malformed value never raises — it just falls back
+    to the defaults.
     """
-    disabled: set = set()
-    if consumer == "loop":
-        disabled.update(LOOP_DEFAULT_DISABLED)
+    disabled: set = set(
+        DEFAULT_DISABLED_BY_CONSUMER.get(consumer, frozenset()))
     raw = (settings or {}).get("skills")
     if isinstance(raw, dict):
         per_consumer = raw.get(consumer)
@@ -315,7 +341,9 @@ def build_skill_listing(settings: dict = None, workspace=None,
     a two-line preamble naming the ``read_skill`` tool. Level 1 is
     deliberately cheap: name + description only, no bodies. ``None``
     when every skill is disabled for ``consumer`` (the caller then
-    omits the block entirely) or when nothing resolves.
+    omits the block entirely) or when nothing resolves — so a
+    restrictive consumer (subagent: everything off by default) pays no
+    prompt cost until the user enables something.
     """
     entries = discover_skills(workspace, settings=settings,
                               consumer=consumer)

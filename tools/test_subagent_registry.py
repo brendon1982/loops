@@ -1,8 +1,10 @@
 """Membership and gating tests for the subagent tool registry.
 
 The subagent registry composes the core/code/browser tools, the
-read-only board subset, the board insight/query/search read tools, and
-the subagent's own ``subagent_report`` — and nothing else. These tests
+read-only board subset, the board insight/query/search read tools,
+the subagent's own ``subagent_report``, and ``read_skill`` (the
+subagent consumer resolves only skills the user explicitly enabled) —
+and nothing else. These tests
 pin the membership in both directions: the exact intended list, and
 the ABSENCE of every board write tool, watch tool, the ``subagent``
 spawn tool itself, ``progress_update``, ``compact``, and the chat-only
@@ -38,7 +40,8 @@ EXPECTED_NAMES = (
     + ["goal_list", "goal_read",
        "board_history", "goal_events", "board_stats",
        "board_query", "board_search",
-       "subagent_report"]
+       "subagent_report",
+       "read_skill"]
 )
 
 #: Every board write tool, watch tool, spawn tool, and chat-only tool
@@ -60,7 +63,7 @@ FORBIDDEN_NAMES = [
     "compact",
     # chat-only tools (the transcript reader belongs to the parent
     # that spawned a run, not to sibling runs)
-    "chat_rename", "set_workspace_scope", "read_skill",
+    "chat_rename", "set_workspace_scope",
     "subagent_transcript",
 ]
 

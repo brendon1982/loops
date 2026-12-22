@@ -25,7 +25,10 @@ from shared.prompts import workspace_note  # noqa: E402
 from shared.prompt_files import guidance_sections  # noqa: E402
 from shared.skills import build_skill_listing  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
-from tools.core.registry_names import has_board_tool  # noqa: E402
+from tools.core.registry_names import (  # noqa: E402
+    has_board_tool,
+    has_subagent_tool,
+)
 from tools.nudge import tool_precedence_nudge  # noqa: E402
 
 # The prompt constants live in :mod:`ralphman.chat_engine.prompt_constants`
@@ -43,6 +46,7 @@ from ralphman.chat_engine.prompt_constants import (  # noqa: F401
     COMPACT_NUDGE_TEXT,
     COMPACT_TOOL_NOTE,
     STOPPED_DUPLICATE_REPLY,
+    SUBAGENT_NOTE,
 )
 
 
@@ -199,8 +203,9 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     ``chatSystemPrompt`` is user-configured. Callers that do not pass
     it (the classifier's trimmed-history path) get no nudge. When the
     specs include a board tool, :data:`BOARD_GUIDANCE_NOTE` is also
-    appended here (between the nudge and the guidance section), along
-    with the level-1 skills listing (``shared.skills``);
+    appended here (between the nudge and the guidance section), and
+    when they include the subagent tool, :data:`SUBAGENT_NOTE` too,
+    along with the level-1 skills listing (``shared.skills``);
     the same caller rules apply - no specs, no board note, no
     listing.
 
@@ -270,18 +275,25 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         # The board-usage guidance rides along only when the offered
         # tool set actually includes a board tool (same append
         # pattern). The board tools are chat-registry-only today;
-        # registries without them and the classifier path get none.
+        # registries without them (and the classifier path) get none.
         if has_board_tool(tool_specs):
             system = system + "\n\n" + BOARD_GUIDANCE_NOTE
-            # The level-1 skills listing rides the same board gate:
-            # skills are board-context knowledge, so a registry
-            # without board tools (and the classifier path) gets no
-            # listing. Re-read every turn (freshness like the
-            # guidance section); ``None`` means nothing to show.
-            skills_listing = build_skill_listing(
-                settings, workspace=workspace)
-            if skills_listing:
-                system = system + "\n\n" + skills_listing
+        # The subagent note rides along only when the offered tool set
+        # includes the subagent spawn tool (same append pattern and
+        # gate rationale as the board note): loops and the classifier
+        # path get none.
+        if has_subagent_tool(tool_specs):
+            system = system + "\n\n" + SUBAGENT_NOTE
+        # The level-1 skills listing rides on its own condition: it
+        # appears whenever there are skills to show, regardless of
+        # the offered tool set (skills are not board knowledge). The
+        # classifier's trimmed-history path passes no tool specs and
+        # gets no listing. Re-read every turn (freshness like the
+        # guidance section); ``None`` means nothing to show.
+        skills_listing = build_skill_listing(
+            settings, workspace=workspace)
+        if skills_listing:
+            system = system + "\n\n" + skills_listing
     # The project-guidance section rides on every system
     # message, even a user-configured prompt, and is re-read every turn
     # (same freshness as the compact note). Omitted when empty.

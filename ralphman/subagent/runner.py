@@ -50,6 +50,7 @@ from shared.duplicates import (
     evaluate_call,
 )
 from shared.context_pressure import NudgeDecision, nudge_text
+from shared.skills import build_skill_listing
 from shared.normalization import normalize_tool_calls, normalize_tool_result
 from shared.token_usage import accumulate
 from tools.compact import TOOL_SPEC as COMPACT_SPEC
@@ -203,9 +204,16 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
     mid-run compaction or a resumed run rebuilds the same API view.
     """
     run = store.get_subagent_run(run_id)
+    # The level-1 skills listing for the ``subagent`` consumer
+    # (everything off by default): ``None`` until the user enables a
+    # skill, so the block costs nothing in the common case.
+    skills_listing = build_skill_listing(
+        context.settings.skills_resolver_settings(),
+        workspace=context.workspace, consumer="subagent")
     system_prompt = build_subagent_prompt(
         run["brief"], workspace=context.workspace,
-        settings=context.settings, iteration=context.iterations)
+        settings=context.settings, iteration=context.iterations,
+        skills_listing=skills_listing)
     transcript = store.list_subagent_messages(run_id)
     compactions = store.list_subagent_compactions(run_id)
     api_messages = build_run_api_view(transcript, compactions,

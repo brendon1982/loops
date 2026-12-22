@@ -196,21 +196,36 @@ class SkillsApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertFalse(by_name["goal-drafting"]["enabled_loop"])
         self.assertTrue(by_name["deploy-checklist"]["enabled_chat"])
         self.assertTrue(by_name["deploy-checklist"]["enabled_loop"])
-        # Every entry carries both flags (no stale chat-only shape).
+        # Every entry carries all three flags (no stale two-column shape).
         for entry in listing:
             self.assertIn("enabled_chat", entry)
             self.assertIn("enabled_loop", entry)
+            self.assertIn("enabled_subagent", entry)
+
+    def test_builtin_skills_are_disabled_by_default_for_subagent(self):
+        # The subagent consumer starts with every built-in skill OFF;
+        # they stay listed so the user can re-enable them.
+        listing = self._skills_listing()
+        by_name = {entry["name"]: entry for entry in listing}
+        self.assertIn("goal-drafting", by_name)
+        self.assertFalse(by_name["goal-drafting"]["enabled_subagent"])
+        # A workspace skill is not a built-in, so it is on by default
+        # for the subagent like every other consumer.
+        self.assertTrue(by_name["deploy-checklist"]["enabled_subagent"])
 
     def test_response_carries_the_effective_per_consumer_maps(self):
         # ``maps`` mirrors the listing: every skill name, effective
         # per consumer, so a client never recomputes the defaults.
         response = self._skills_response()
         maps = response["maps"]
-        self.assertEqual(set(maps), {"chat", "loop"})
+        self.assertEqual(set(maps), {"chat", "loop", "subagent"})
         for entry in response["skills"]:
             self.assertTrue(maps["chat"][entry["name"]])
             self.assertEqual(
                 maps["loop"][entry["name"]], entry["enabled_loop"])
+            self.assertEqual(
+                maps["subagent"][entry["name"]],
+                entry["enabled_subagent"])
 
     def test_disabled_skill_is_listed_but_disabled(self):
         self._post_settings({"skills": {"chat": {
@@ -220,9 +235,11 @@ class SkillsApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertIn("goal-drafting", by_name)
         self.assertFalse(by_name["goal-drafting"]["enabled_chat"])
         self.assertTrue(by_name["deploy-checklist"]["enabled_chat"])
-        # The loop column is unaffected by a chat-only disable.
+        # The loop and subagent columns are unaffected by a chat-only
+        # disable.
         self.assertFalse(by_name["goal-drafting"]["enabled_loop"])
         self.assertTrue(by_name["deploy-checklist"]["enabled_loop"])
+        self.assertFalse(by_name["goal-drafting"]["enabled_subagent"])
 
     def test_skills_map_round_trips_through_settings_api(self):
         saved = self._post_settings({"skills": {
@@ -231,16 +248,19 @@ class SkillsApiTest(PathsTemplateMixin, unittest.TestCase):
                 "gone-skill": False,        # unknown-but-safe is kept
             },
             "loop": {},
+            "subagent": {"goal-drafting": True},
         }})
         self.assertEqual(saved["settings"]["skills"], {
             "chat": {"goal-drafting": False, "gone-skill": False},
             "loop": {},
+            "subagent": {"goal-drafting": True},
         })
         # Re-read through the load path: the map survives the file.
         reloaded = self._get_json("/api/settings")["settings"]
         self.assertEqual(reloaded["skills"], {
             "chat": {"goal-drafting": False, "gone-skill": False},
             "loop": {},
+            "subagent": {"goal-drafting": True},
         })
 
     def test_unsafe_skill_name_is_rejected_with_400(self):

@@ -35,7 +35,8 @@ class ValidateSettingsTest(unittest.TestCase):
 
     def test_skills_defaults_to_empty_per_consumer_maps(self):
         result = loop_settings.validate_settings({"maxSteps": 5})
-        self.assertEqual(result["skills"], {"chat": {}, "loop": {}})
+        self.assertEqual(result["skills"],
+                         {"chat": {}, "loop": {}, "subagent": {}})
 
     def test_skills_map_round_trips_with_bool_coercion(self):
         # Resolver semantics: False (or the string "false", trimmed and
@@ -58,7 +59,7 @@ class ValidateSettingsTest(unittest.TestCase):
             "e-skill": True,
             # Matched case-insensitively, per the resolver's filter.
             "f-skill": False,
-        }, "loop": {}})
+        }, "loop": {}, "subagent": {}})
 
     def test_skills_keeps_unknown_but_safe_names(self):
         # A disabled entry may reference a skill that is not currently
@@ -67,7 +68,8 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings(
             {"skills": {"loop": {"renamed-away": False}}})
         self.assertEqual(result["skills"],
-                         {"chat": {}, "loop": {"renamed-away": False}})
+                         {"chat": {}, "loop": {"renamed-away": False},
+                          "subagent": {}})
 
     def test_skills_rejects_unsafe_names(self):
         for name in ["../escape", "nested/name", "C:\\evil", "", " pad "]:
@@ -94,6 +96,16 @@ class ValidateSettingsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             loop_settings.validate_settings(
                 {"skills": {"chat": {}, "unknown": {}}})
+
+    def test_skills_accepts_subagent_map(self):
+        # The third consumer round-trips like the other two, including
+        # the "everything off by default" entries.
+        result = loop_settings.validate_settings(
+            {"skills": {"subagent": {"goal-drafting": True,
+                                     "team-style": False}}})
+        self.assertEqual(result["skills"], {
+            "chat": {}, "loop": {},
+            "subagent": {"goal-drafting": True, "team-style": False}})
 
     # -- skillsDir (workspace skills folder) --------------------------
 

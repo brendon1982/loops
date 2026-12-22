@@ -15,7 +15,9 @@ other), no board write tools
 (``goal_create``/``goal_update``/... /``feature_*``), no watch tools, no
 ``progress_update``, no ``compact`` (the runner picks the compaction
 strategy), and no chat-only tools (``chat_rename``/
-``set_workspace_scope``).
+``set_workspace_scope``). ``read_skill`` IS registered: the runner
+wires it with the ``subagent`` consumer's enable map (everything off
+by default — the user opts a skill in).
 
 One tool is gated on provider capabilities: ``read_image`` appears in
 ``tools_for(capabilities)`` only when the provider accepts images in
@@ -46,6 +48,7 @@ from tools.core import (
     make_tool_metadata,
 )
 from tools.goal_specs import GOAL_READ_ONLY_TOOL_SPECS
+from tools.read_skill import TOOL_SPEC as READ_SKILL_TOOL_SPEC
 from tools.subagent import SUBAGENT_OWN_TOOL_SPECS
 
 
@@ -57,7 +60,8 @@ def _base_specs() -> list:
             + list(BOARD_INSIGHT_TOOL_SPECS)
             + list(BOARD_QUERY_TOOL_SPECS)
             + list(BOARD_SEARCH_TOOL_SPECS)
-            + list(SUBAGENT_OWN_TOOL_SPECS))
+            + list(SUBAGENT_OWN_TOOL_SPECS)
+            + [READ_SKILL_TOOL_SPEC])
 
 
 def tools_for(capabilities: ProviderCapabilities) -> list:

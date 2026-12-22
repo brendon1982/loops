@@ -64,14 +64,17 @@ const SETTINGS = {
 
 // The default /api/skills listing used by the test routes: one skill
 // enabled for every consumer, and one built-in that is on for chat but
-// off for the loop (the loop default-off board-orchestration skill).
-// The per-consumer ``enabled_chat`` / ``enabled_loop`` flags seed the
-// row checkboxes (see settings-skills.test.js).
+// off for the loop (the loop default-off board-orchestration skill)
+// and off for the subagent (every built-in ships off there). The
+// per-consumer ``enabled_chat`` / ``enabled_loop`` / ``enabled_subagent``
+// flags seed the row checkboxes (see settings-skills.test.js).
 const SKILL_ENTRIES = [
   { name: "deploy-checklist", description: "Steps before a deploy.",
-    origin: "workspace", enabled_chat: true, enabled_loop: true },
+    origin: "workspace", enabled_chat: true, enabled_loop: true,
+    enabled_subagent: true },
   { name: "goal-drafting", description: "How to draft a goal.",
-    origin: "built-in", enabled_chat: true, enabled_loop: false },
+    origin: "built-in", enabled_chat: true, enabled_loop: false,
+    enabled_subagent: false },
 ];
 let ctx, dom, el, mod, fetchMock;
 

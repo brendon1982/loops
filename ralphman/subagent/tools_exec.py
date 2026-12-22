@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 
+from shared.skills import read_skill_text
+
 
 def parse_arguments(raw_arguments: str) -> dict:
     """Parse tool arguments; ``ValueError`` when not a JSON object."""
@@ -25,6 +27,33 @@ def parse_arguments(raw_arguments: str) -> dict:
     return arguments
 
 
+def make_read_skill_fn(context):
+    """Build the subagent run's ``read_skill(name) -> str`` dispatch
+    callable.
+
+    Resolves a skill name against the run's workspace through the
+    shared resolver (:mod:`shared.skills`) with the ``subagent``
+    consumer's enable map, so the subagent default applies (every
+    built-in skill off until the user opts one in). Resolution errors
+    (``ValueError``) are converted to the dispatcher's ``error:``
+    string convention here. Mirrors the loop side's
+    :func:`ralphman.loop.tool_seams.make_read_skill_fn`.
+    """
+    workspace = context.workspace
+    resolver_settings = context.settings.skills_resolver_settings()
+
+    def read_skill_fn(name: str) -> str:
+        try:
+            content, origin = read_skill_text(name, workspace,
+                                              settings=resolver_settings,
+                                              consumer="subagent")
+        except ValueError as exc:
+            return "error: %s" % exc
+        return "[%s skill: %s]\n\n%s" % (origin, name, content)
+
+    return read_skill_fn
+
+
 def registry_kwargs(context) -> dict:
     """The registry ``execute_tool`` keyword surface, from settings.
 
@@ -32,6 +61,9 @@ def registry_kwargs(context) -> dict:
     call passes the same list from its own settings): process/timeout,
     output caps, write guards, and the code-tool surface. The compact
     callable is the run-scoped one (:func:`.compaction.make_run_compact_fn`).
+    ``read_skill_fn`` is built from the run's settings with the
+    ``subagent`` consumer (the loop gates it per-turn; the subagent
+    kwargs surface passes it with the rest).
     """
     settings = context.settings
     return dict(
@@ -63,4 +95,5 @@ def registry_kwargs(context) -> dict:
         code_workspace_languages=settings.code_workspace_languages,
         compact_fn=context.compact_fn,
         compact_summary_max_chars=settings.compact_summary_max_chars,
+        read_skill_fn=make_read_skill_fn(context),
     )

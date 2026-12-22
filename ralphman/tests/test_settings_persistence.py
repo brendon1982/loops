@@ -67,13 +67,16 @@ class SettingsStoreTest(unittest.TestCase):
         round-trip."""
         store = loop_settings.SettingsStore(path=self.path)
         saved = store.save({"skills": {"chat": {"a-skill": False},
-                                       "loop": {"b-skill": True}}})
+                                       "loop": {"b-skill": True},
+                                       "subagent": {"c-skill": True}}})
         self.assertEqual(saved["skills"],
                          {"chat": {"a-skill": False},
-                          "loop": {"b-skill": True}})
+                          "loop": {"b-skill": True},
+                          "subagent": {"c-skill": True}})
         self.assertEqual(store.load()["skills"],
                          {"chat": {"a-skill": False},
-                          "loop": {"b-skill": True}})
+                          "loop": {"b-skill": True},
+                          "subagent": {"c-skill": True}})
 
     def test_skills_dir_roundtrip(self):
         """skillsDir survives a save/load round-trip."""

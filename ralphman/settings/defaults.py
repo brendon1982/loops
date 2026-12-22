@@ -166,17 +166,19 @@ DEFAULTS = {
     # file sections.
     "promptFiles": ["AGENTS.md"],
     # Per-consumer skill enable maps for the skills mechanism
-    # (``shared/skills.py``): ``skills.chat`` / ``skills.loop`` each map
-    # skill names to booleans; a ``false`` value disables that name for
-    # that consumer (listing + ``read_skill``). The per-consumer maps
-    # default to empty because absent names already mean the consumer's
-    # default state (chat: everything enabled; loop: everything enabled
-    # except the board-orchestration skills). Unknown names are kept
-    # (a disabled entry may reference a skill not currently
-    # resolvable, e.g. a built-in renamed in a future release). A
-    # legacy flat map (name -> bool at the top level) is ignored by the
-    # resolver — no user data to migrate.
-    "skills": {"chat": {}, "loop": {}},
+    # (``shared/skills.py``): ``skills.chat`` / ``skills.loop`` /
+    # ``skills.subagent`` each map skill names to booleans; a ``false``
+    # value disables that name for that consumer (listing +
+    # ``read_skill``). The per-consumer maps default to empty because
+    # absent names already mean the consumer's default state (chat:
+    # everything enabled; loop: everything enabled except the
+    # board-orchestration skills; subagent: everything DISABLED — a
+    # skill reaches a subagent only through an explicit opt-in).
+    # Unknown names are kept (a disabled entry may reference a skill
+    # not currently resolvable, e.g. a built-in renamed in a future
+    # release). A legacy flat map (name -> bool at the top level) is
+    # ignored by the resolver — no user data to migrate.
+    "skills": {"chat": {}, "loop": {}, "subagent": {}},
     # Workspace-relative folder holding workspace skills (joined under
     # the workspace root by ``shared/skills.py``). The default matches
     # the resolver's ``WORKSPACE_DIR_NAME``; a non-string or blank
