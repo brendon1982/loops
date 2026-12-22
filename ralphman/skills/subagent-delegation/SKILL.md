@@ -11,8 +11,9 @@ It works the task in its own run and files its outcome with the
 that ends without filing is treated as failed. The spawn call parks
 the conversation: the run starts in the background, and when it
 finishes a digest of its outcome is appended against the call. One
-call per independent task; batch several calls in one message to run
-them concurrently.
+call per independent task; batch several calls in one message — each
+run gets its own digest, and the conversation resumes once the whole
+batch has settled.
 
 ## Routing: inline, subagent, or board
 
