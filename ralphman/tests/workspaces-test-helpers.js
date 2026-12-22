@@ -65,9 +65,12 @@ function statusFixture(overrides) {
 // The control plane's script set, mirrored from control_foot.html.
 // tool-bubble.js rides along: the shared exports block references its
 // ToolBubbleElement unconditionally, and customElements.define is
-// harmless without a <tool-bubble> element in the page.
+// harmless without a <tool-bubble> element in the page. toast.js rides
+// along for the same reason: the shared exports block references the
+// toast function unconditionally, and the control page mounts a
+// <toast-host> tag that upgrades only when the class is registered.
 const CONTROL_SCRIPTS = ["api.js", "dom.js", "stylized-field.js", "icons.js", "format.js",
-  "registry.js", "tool-bubble.js", "confirm.js", "nav.js",
+  "registry.js", "tool-bubble.js", "confirm.js", "toast.js", "nav.js",
   "workspaces-form.js", "workspaces.js"];
 
 function setup(options) {
