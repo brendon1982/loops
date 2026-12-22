@@ -19,8 +19,8 @@ What is different from the loop:
   top of the registry list with its description selected by the
   settings' ``compactMode`` — see :mod:`ralphman.subagent.compaction`);
   the record goes through ``record_subagent_compaction`` and reshapes
-  the API view (strip or placeholder, per ``compactMode``), never the
-  stored transcript.
+  the API view (strip, placeholder, or truncate, per ``compactMode``),
+  never the stored transcript.
 * **The run ends when the model files ``subagent_report``** (or fails,
   or is cancelled). The report's arguments persist on the run record
   (the ``report`` column) and decide the run status: ``complete`` and

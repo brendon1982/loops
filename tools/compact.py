@@ -172,6 +172,31 @@ TOOL_SPEC_PLACEHOLDER_DESCRIPTION = (
     "sooner you do it, the less context you lose."
 )
 
+#: The chat's compact tool description in TRUNCATE mode (the
+#: ``compactMode`` setting selects it; see
+#: :data:`TOOL_SPEC_DESCRIPTIONS`). It must describe EXACTLY the
+#: truncate view's real rules (``build_chat_messages``' truncate
+#: branch in ``ralphman/chat_engine/context.py``): everything before
+#: the compact tool call is dropped from the model context — user
+#: turns, assistant turns, images, and prior summaries — while the
+#: call, its summary result, and everything after them survive
+#: verbatim, and a new summary supersedes any prior summaries the
+#: compact drops.
+TOOL_SPEC_TRUNCATE_DESCRIPTION = (
+    "Compact the conversation context. Nothing is deleted from "
+    "storage: the user still sees the full transcript in the UI. In "
+    "every future model call, EVERYTHING before this compact tool "
+    "call is dropped from the context — user messages, assistant "
+    "messages, images, and any prior summaries — while this call, "
+    "its summary result, and everything after them survive. Your "
+    "summary supersedes any prior summaries this compact drops, so "
+    "it must be self-contained: write into it anything you may still "
+    "need later — file paths, decisions, test results, the current "
+    "state of the work, errors — because everything before the call "
+    "is gone from context. Compact early rather than late: the "
+    "sooner you do it, the less context you lose."
+)
+
 #: The chat compact spec's descriptions, keyed by mode. Exactly ONE
 #: description ships per settings selection: the engine's view builder
 #: and the registry share this mapping so the description the model
@@ -179,6 +204,7 @@ TOOL_SPEC_PLACEHOLDER_DESCRIPTION = (
 TOOL_SPEC_DESCRIPTIONS = {
     "strip": TOOL_SPEC["function"]["description"],
     "placeholder": TOOL_SPEC_PLACEHOLDER_DESCRIPTION,
+    "truncate": TOOL_SPEC_TRUNCATE_DESCRIPTION,
 }
 
 #: The compact tool's mode-independent registry name (the module-level
@@ -189,7 +215,7 @@ _COMPACT_TOOL_NAME = TOOL_NAME
 def compact_spec_for(mode: str) -> dict:
     """The chat compact spec carrying ONLY ``mode``'s description.
 
-    The tool NAME stays ``compact`` in both modes (one entry ships per
+    The tool NAME stays ``compact`` in every mode (one entry ships per
     settings selection); the description is selected from
     :data:`TOOL_SPEC_DESCRIPTIONS` so the model sees exactly the rules
     the engine's view builder applies. The registry's spec dict is

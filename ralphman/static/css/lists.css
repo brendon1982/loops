@@ -1,4 +1,5 @@
-/* lists.css — selectable item lists, meta/empty states, run & iteration detail grids */
+/* lists.css — selectable item lists, the shared two-line item stack,
+   meta/empty states, run & iteration detail grids */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
 
@@ -50,6 +51,20 @@
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
 }
+
+/* The shared two-line item stack (chat-list pattern): a column wrapper
+   inside the item button carrying line 1 (the main text) and line 2
+   (right-aligned muted subtext). Consumers stack it inside their own
+   item button; the shared row rule above is untouched. */
+.item-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item-stack > .meta { align-self: flex-end; margin-left: auto; }
 /* Drag-and-drop reordering: draggable items show a grab
    cursor (board.css's .board-card[draggable] is the precedent), and the
    hovered drop slot carries a 2px accent indicator line above or below
@@ -58,11 +73,12 @@
 .item-list li.chat-drop-above { box-shadow: inset 0 2px 0 0 var(--accent); }
 .item-list li.chat-drop-below { box-shadow: inset 0 -2px 0 0 var(--accent); }
 
-/* The run list's run_id suffix: the folder name carries the engine
-   run's identity after a "--" separator (see runs.js
-   splitRunFolderName); it renders as a muted monospace tail after the
-   formatted timestamp. Legacy folders have no suffix and render an
-   empty span (invisible). */
+/* The run list's run_id part inside the item's second line (runs.js
+   buildRunItem): the folder name carries the engine run's identity
+   after a "--" separator (see splitRunFolderName); it renders muted
+   monospace, joined to the iteration count by the shared .item-stack
+   subtext line. Legacy folders carry no run id; the span stays empty
+   (invisible, and the separator is omitted with it). */
 .item-list .run-suffix {
   color: var(--muted);
   font-size: 0.75rem;
@@ -167,17 +183,28 @@
    The cards sit inside the shared .container-well (components.css);
    the health-row rule below adds only the row's own sizing. */
 
-/* The cards wrap horizontally: as many cards per row as fit the
-   container width, wrapping to new rows when there is not enough
-   horizontal space. Each card takes a fixed share of the row so the
-   grid stays even; the list uses the full container width and
-   scrolls vertically when the cards overflow. */
+/* The default well-list layout: a wrapping grid — as many cards per
+   row as fit the container width, wrapping to new rows when there is
+   not enough horizontal space. Each card takes a fixed share of the
+   row so the grid stays even; the list uses the full container width
+   and scrolls vertically when the cards overflow. This is the layout
+   for well lists whose rows do not override it (the health grid);
+   the events lists override to a vertical stack below. */
 .container-well .item-list {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
   gap: 0.5rem;
   overflow-y: auto;
+}
+
+/* The events screen overrides the wrapping grid: the queue and
+   dead-letter cards stack one per row, each at the full well width
+   (block layout keeps .interact-card's margin-bottom rhythm — the
+   flex gap does not apply to a block container). Scoped to
+   .events-view so the workspaces and health grids keep wrapping. */
+.events-view .container-well .item-list {
+  display: block;
 }
 
 .container-well .item-list li.health-row {

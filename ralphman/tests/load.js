@@ -150,7 +150,7 @@ function loadClientModules(files) {
                       "board-feature-dialog.js", "instance-indicator.js",
                       "board-cards.js", "board-system.js", "board-stream.js",
                       "board.js",
-                      "runs.js", "events-view.js", "health-view.js",
+                      "runs-list-items.js", "runs.js", "events-view.js", "health-view.js",
                       "settings-validation.js", "settings-skills.js", "settings.js"];
   for (const file of MODULES) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");

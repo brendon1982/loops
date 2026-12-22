@@ -204,6 +204,105 @@ class ChatCatalogueEndpointsTest(ChatEndpointsTest):
         self.assertNotIn("compacted", stored[0])
         self.assertEqual(stored[0]["attachments"], [attachment])
 
+    def _set_compact_mode(self, mode):
+        """Write ``compactMode`` into this test's settings file."""
+        settings = paths.get_settings_store().load()
+        settings["compactMode"] = mode
+        paths.get_settings_store().save(settings)
+
+    def test_get_chat_marks_compacted_assistant_tool_call_messages(self):
+        # Strip mode: an assistant message whose tool_calls entries were
+        # ALL edited out of the API view carries the ``compacted`` flag
+        # (the bubble renders the marker instead of vanishing), even
+        # when its content survives; an assistant whose calls survive is
+        # untouched.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        paths.chat_store.add_message(chat_id, "user", "do the thing")
+        paths.chat_store.add_message(
+            chat_id, "assistant", "",
+            tool_calls=[{"id": "call_1", "type": "function",
+                         "function": {"name": "read_file",
+                                      "arguments": '{"path": "a.txt"}'}}])
+        paths.chat_store.add_message(chat_id, "tool", "result one",
+                                     tool_call_id="call_1")
+        paths.chat_store.add_message(
+            chat_id, "assistant", "surviving content",
+            tool_calls=[{"id": "call_2", "type": "function",
+                         "function": {"name": "read_file",
+                                      "arguments": '{"path": "b.txt"}'}}])
+        paths.chat_store.record_compaction(chat_id, ["call_1"], "summary")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["compactMode"], "strip")
+        flags = {m["seq"]: m.get("compacted", False)
+                 for m in body["messages"]}
+        # seq 2 (empty content, every call dropped) and seq 3 (the
+        # stripped tool row) are flagged; seq 1 (plain user) and seq 4
+        # (call_2 survives the strip) are not.
+        self.assertEqual(flags, {1: False, 2: True, 3: True, 4: False})
+        # The stored transcript stays whole.
+        stored = paths.chat_store.list_messages(chat_id)
+        self.assertNotIn("compacted", stored[1])
+
+    def test_get_chat_placeholder_mode_flags_tool_rows_not_assistants(self):
+        # Placeholder mode: the tool row is placeholdered (flagged) but
+        # the assistant's tool_calls entries survive intact in the view,
+        # so its bubble is NOT marked.
+        self._set_compact_mode("placeholder")
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        paths.chat_store.add_message(chat_id, "user", "do the thing")
+        paths.chat_store.add_message(
+            chat_id, "assistant", "",
+            tool_calls=[{"id": "call_1", "type": "function",
+                         "function": {"name": "read_file",
+                                      "arguments": '{"path": "a.txt"}'}}])
+        paths.chat_store.add_message(chat_id, "tool", "result one",
+                                     tool_call_id="call_1")
+        paths.chat_store.record_compaction(chat_id, ["call_1"], "summary")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["compactMode"], "placeholder")
+        flags = {m["seq"]: m.get("compacted", False)
+                 for m in body["messages"]}
+        self.assertEqual(flags, {1: False, 2: False, 3: True})
+
+    def test_get_chat_truncate_mode_flags_every_pre_cutoff_message(self):
+        # Truncate mode: the cutoff is the assistant carrying the latest
+        # compact call; every message before it (user, assistant, tool,
+        # images included) carries the flag, the cutoff message and
+        # everything after it do not.
+        self._set_compact_mode("truncate")
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        attachment = {"name": "a.png", "mime": "image/png",
+                      "data": "aaaa"}
+        paths.chat_store.add_message(chat_id, "user", "old stuff",
+                                     attachments=[attachment])
+        paths.chat_store.add_message(
+            chat_id, "assistant", "",
+            tool_calls=[{"id": "compactc1", "type": "function",
+                         "function": {"name": "compact",
+                                      "arguments": '{"summary": "s"}'}}])
+        paths.chat_store.add_message(chat_id, "tool", "ok",
+                                     tool_call_id="compactc1")
+        paths.chat_store.add_message(chat_id, "user", "new stuff")
+        paths.chat_store.add_message(chat_id, "assistant", "done")
+        paths.chat_store.record_compaction(chat_id, [], "s")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["compactMode"], "truncate")
+        flags = {m["seq"]: m.get("compacted", False)
+                 for m in body["messages"]}
+        # Cutoff = seq 2 (the compact call's assistant): only seq 1 is
+        # flagged; the cutoff message and everything after survive.
+        self.assertEqual(flags, {1: True, 2: False, 3: False, 4: False,
+                                 5: False})
+
     def test_get_unknown_chat_is_404(self):
         status, body = _request(self.base + "/api/chats/nope")
         self.assertEqual(status, 404)

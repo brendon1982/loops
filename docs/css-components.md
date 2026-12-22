@@ -184,6 +184,15 @@ dead-letter lists, and the health cards. Cards that are not the click
 target themselves (health rows act through their buttons) carry
 `.cursor-default` instead of `.interact-card`.
 
+Well lists default to a wrapping card grid (`.container-well
+.item-list` in lists.css): as many cards per row as fit, wrapping to
+new rows. The events screen overrides this to a vertical stack — one
+full-width card per row (`.events-view .container-well .item-list {
+display: block; }`, scoped so the workspaces and health grids keep
+wrapping); the stack spacing comes from `.interact-card`'s
+`margin-bottom`, since the flex `gap` does not apply to a block
+container.
+
 ### `.focus-outline`
 
 The focus affordance for borderless controls (a dismiss button, a

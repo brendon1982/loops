@@ -146,9 +146,6 @@ function createChatMessagesModule(deps) {
       if (message.tool_call_id !== undefined) {
         div.dataset.toolCallId = message.tool_call_id;
       }
-      if (message.compacted) {
-        markCompacted(div);
-      }
     } else {
       div = h("div", { class: "chat-message chat-message-" + message.role },
         buildRoleLine(message, message.role),
@@ -160,12 +157,19 @@ function createChatMessagesModule(deps) {
           && message.attachments.length > 0) {
         div.appendChild(buildAttachmentThumbs(message.attachments));
       }
-      // A user message whose image parts were stripped from the API
-      // view (the server's authoritative ``compacted`` flag) gets the
-      // same compacted treatment as a stripped tool result.
-      if (message.compacted) {
-        markCompacted(div);
-      }
+    }
+    // The wrapper carries the seq so the compaction_recorded handler
+    // can find this bubble in place (the dropped-set flagging marks by
+    // seq across every role).
+    if (message.seq !== undefined) {
+      div.dataset.messageSeq = message.seq;
+    }
+    // The server's authoritative ``compacted`` flag (set on every row
+    // the API view stripped — tool results, fully-dropped assistant
+    // bubbles, image-stripped user messages, truncate-mode pre-cutoff
+    // rows) gets the same compacted treatment on every wrapper.
+    if (message.compacted) {
+      markCompacted(div);
     }
     return div;
   }
@@ -195,11 +199,15 @@ function createChatMessagesModule(deps) {
   // at the end and renderedFrom stays valid.
   function appendMessage(message) {
     if (!state.seqTracker.shouldProcess(message)) return;
-    // A compaction recorded before this tool bubble rendered
-    // is remembered in pendingCompactedIds; flag the message now so
-    // buildMessageNode renders the marker with the bubble.
+    // A compaction recorded before this bubble rendered is remembered
+    // in pendingCompactedIds / pendingCompactedSeqs; flag the message
+    // now so buildMessageNode renders the marker with the bubble.
     if (message.role === "tool" && message.tool_call_id !== undefined
         && pendingCompactedIds.has(message.tool_call_id)) {
+      message.compacted = true;
+    }
+    if (message.seq !== undefined
+        && pendingCompactedSeqs.has(message.seq)) {
       message.compacted = true;
     }
     state.allMessages.push(message);
@@ -228,8 +236,9 @@ function createChatMessagesModule(deps) {
     // array — mutating the caller's array would corrupt it.
     state.allMessages = messages.slice();
     // The fetched record carries the authoritative ``compacted``
-    // flags, so the pre-render pending set is no longer needed.
+    // flags, so the pre-render pending sets are no longer needed.
     pendingCompactedIds.clear();
+    pendingCompactedSeqs.clear();
     const start = Math.max(0, messages.length - CHAT_WINDOW_SIZE);
     state.renderedFrom = start;
     // Render the window directly instead of via appendMessage: the
@@ -252,33 +261,59 @@ function createChatMessagesModule(deps) {
     windowModule.attach();
   }
 
-  // Tool results compacted while their bubble had not rendered yet
+  // Rows compacted while their bubble had not rendered yet
   // (compaction-before-render): the compaction_recorded event can
-  // arrive before the
-  // tool message is appended (the message event is still in flight).
-  // The ids are remembered here so appendMessage can flag the message
-  // before it builds the node; the marker then renders with the bubble.
-  // Cleared on every full render / chat switch (the server's
-  // ``compacted`` flag is authoritative from then on).
+  // arrive before the message is appended (the message event is still
+  // in flight). The ids / seqs are remembered here so appendMessage
+  // can flag the message before it builds the node; the marker then
+  // renders with the bubble. Cleared on every full render / chat
+  // switch (the server's ``compacted`` flag is authoritative from then
+  // on).
   const pendingCompactedIds = new Set();
+  const pendingCompactedSeqs = new Set();
 
-  // Mark the tool results of one compaction in place: flag
-  // the matching messages in the retained transcript (state.allMessages)
-  // so a later full re-render (reconnect / reconcile / chat open) stays
+  // Mark one compaction's dropped rows in place: flag the matching
+  // messages in the retained transcript (state.allMessages) so a later
+  // full re-render (reconnect / reconcile / chat open) stays
   // consistent, and apply the marker DOM treatment to the rendered
-  // bubbles via their data-tool-call-id attribute. No re-render: the
-  // bubbles update where they are. Idempotent on both paths.
-  function markCompactedToolCalls(toolCallIds) {
-    const ids = new Set(toolCallIds || []);
-    if (ids.size === 0) return;
+  // bubbles via their data-tool-call-id / data-message-seq attributes.
+  // No re-render: the bubbles update where they are. Idempotent on
+  // both paths.
+  //
+  // ``payload`` is the server's ``compaction_recorded`` event: the
+  // legacy ``toolCallIds`` (the recorded tool-result ids — drives the
+  // tool-row marking and the compaction-before-render pending set)
+  // plus the additive dropped-set keys from the server's shared
+  // derivation: ``droppedSeqs`` (EVERY row the next refetch flags, by
+  // seq — mode-aware, so live marking equals the refetch flag set)
+  // and ``droppedToolCallIds`` (assistant entries included; the server
+  // flags fully-dropped assistants by seq, already covered by
+  // ``droppedSeqs``). Old payloads without the new keys degrade to
+  // the legacy tool-result marking only.
+  function markCompactedSet(payload) {
+    payload = payload || {};
+    const ids = new Set(payload.toolCallIds || []);
+    const seqs = new Set((payload.droppedSeqs || []).map(Number));
+    if (ids.size === 0 && seqs.size === 0) return;
     for (const id of ids) pendingCompactedIds.add(id);
+    for (const seq of seqs) pendingCompactedSeqs.add(seq);
     for (const message of state.allMessages) {
-      if (message.role === "tool" && ids.has(message.tool_call_id)) {
+      if (message.role === "tool" && message.tool_call_id !== undefined
+          && ids.has(message.tool_call_id)) {
+        message.compacted = true;
+      }
+      if (message.seq !== undefined && seqs.has(message.seq)) {
         message.compacted = true;
       }
     }
     for (const child of el.chatMessages.children) {
-      if (child.dataset && ids.has(child.dataset.toolCallId)) {
+      if (!child.dataset) continue;
+      if (child.dataset.toolCallId !== undefined
+          && ids.has(child.dataset.toolCallId)) {
+        markCompacted(child);
+      }
+      if (child.dataset.messageSeq !== undefined
+          && seqs.has(Number(child.dataset.messageSeq))) {
         markCompacted(child);
       }
     }
@@ -296,5 +331,5 @@ function createChatMessagesModule(deps) {
   const scrollGuard = createScrollBottomGuard(el.chatMessages, deps.scheduleScroll);
 
   return { appendMessage, renderMessages, buildMessageNode,
-    markCompactedToolCalls, startScrollGuard: scrollGuard.start };
+    markCompactedSet, startScrollGuard: scrollGuard.start };
 }

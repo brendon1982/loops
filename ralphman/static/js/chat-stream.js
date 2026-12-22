@@ -25,7 +25,7 @@
 //               hideThinking (the thinking-placeholder API from
 //               chat-thinking.js), renderContextMeter (the parameterised global from
 //               chat-helpers.js), renderMessages, renderList, refresh,
-//               markCompactedToolCalls (chat-messages.js: in-place
+//               markCompactedSet (chat-messages.js: in-place
 //               compacted markers), appendQueueRow / removeQueueRow /
 //               clearQueue (chat-queue.js: in-place queue-strip row
 //               operations for the `queued` / `queue_removed` /
@@ -43,8 +43,8 @@ function createChatStreamModule(deps) {
   const { el, state, api, stream, callbacks, subagents } = deps;
   const { appendMessage, setTurnRunning, showThinking, hideThinking,
           renderContextMeter, renderMessages, renderList, refresh,
-          updateListItemTitle,
-          markCompactedToolCalls, setStopFlagged, refreshQueue,
+          updateListItemTitle, markCompactedSet, setStopFlagged,
+          refreshQueue,
           dropSelectedChat, applyChatRecord, appendQueueRow,
           removeQueueRow, clearQueue } = callbacks;
 
@@ -253,14 +253,16 @@ function createChatStreamModule(deps) {
       }
     });
     // Compaction propagation: the compact tool recorded a
-    // compaction and the server published the recorded tool_call_ids.
-    // Flag the matching tool-result bubbles in place (marker class +
-    // label, idempotent) and the retained transcript, so the marker
-    // shows the moment the event arrives — no full re-render, no
-    // clear-and-rebuild churn.
+    // compaction and the server published the recorded tool_call_ids
+    // plus the mode-aware dropped set (additive keys; old payloads
+    // carry only the ids). Flag the matching bubbles in place (marker
+    // class + label, idempotent) and the retained transcript, so the
+    // marker shows the moment the event arrives — no full re-render,
+    // no clear-and-rebuild churn. The dropped set marks the SAME rows
+    // the next refetch flags.
     stream.subscribe("compaction_recorded", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      markCompactedToolCalls(payload.toolCallIds || []);
+      markCompactedSet(payload);
     });
     // Reconnect reconciliation: the stream refetched the chat after an
     // SSE (re)connect. Re-render the messages (deduped by seq) and

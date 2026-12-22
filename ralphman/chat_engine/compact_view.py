@@ -23,10 +23,14 @@ from __future__ import annotations
 #: keeps every message in place and swaps each stripped tool result's
 #: content for a pointer placeholder (the summary is NOT copied into
 #: the rows — it survives once in the compact tool call's own
-#: arguments and result). Resolved from the ``compactMode`` setting;
-#: missing/malformed values resolve to :data:`COMPACT_MODE_STRIP`.
+#: arguments and result); ``"truncate"`` drops every message before
+#: the latest compact tool call from the API view (the call, its
+#: summary result, and everything after them survive verbatim —
+#: images included in the drop). Resolved from the ``compactMode``
+#: setting; missing/malformed values resolve to :data:`COMPACT_MODE_STRIP`.
 COMPACT_MODE_STRIP = "strip"
 COMPACT_MODE_PLACEHOLDER = "placeholder"
+COMPACT_MODE_TRUNCATE = "truncate"
 
 #: The pointer content a placeholder-mode tool result carries. A
 #: pointer, not a carrier: it deliberately does NOT embed the summary
@@ -39,18 +43,60 @@ PLACEHOLDER_CONTENT = (
 
 
 def resolve_compact_mode(settings) -> str:
-    """Return the ``compactMode`` value: ``"strip"`` or ``"placeholder"``.
+    """Return the resolved ``compactMode``: ``"strip"``, ``"placeholder"``,
+    or ``"truncate"``.
 
-    Only the exact string ``"placeholder"`` selects the placeholder
-    view; missing, malformed, or any other value resolves to
+    Only the exact strings ``"placeholder"`` and ``"truncate"`` select
+    their views; missing, malformed, or any other value resolves to
     :data:`COMPACT_MODE_STRIP` so behavior with an unset or broken
     setting is exactly today's strip mode. The engine must never break
     a turn over a settings value.
     """
     value = (settings or {}).get("compactMode")
-    if isinstance(value, str) and value.strip() == COMPACT_MODE_PLACEHOLDER:
-        return COMPACT_MODE_PLACEHOLDER
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped == COMPACT_MODE_PLACEHOLDER:
+            return COMPACT_MODE_PLACEHOLDER
+        if stripped == COMPACT_MODE_TRUNCATE:
+            return COMPACT_MODE_TRUNCATE
     return COMPACT_MODE_STRIP
+
+
+def truncate_cutoff_seq(history: list, compactions) -> int:
+    """The ``seq`` of the assistant message carrying the latest compact call.
+
+    Truncate mode's cutoff: the API view drops every message with a
+    smaller ``seq`` (user messages, assistant text, tool results,
+    image parts ALL included) and keeps the compact call's assistant
+    message, its result, and everything after them verbatim.
+
+    The latest compact call is the one carried by the assistant
+    message with the highest ``seq`` among the messages whose
+    ``tool_calls`` include a call named ``compact`` — the tool name in
+    the stored call is the durable marker (the summary rides in the
+    call's arguments; the compact call's own id is never in a
+    compaction's stripped set, which holds tool RESULT ids). Returns
+    ``None`` when no compact call is identifiable: the caller then
+    keeps the plain view (nothing is dropped on a guess).
+    """
+    cutoff = None
+    for message in history or []:
+        if message.get("role") != "assistant":
+            continue
+        tool_calls = message.get("tool_calls") or []
+        if not tool_calls:
+            continue
+        compact_call = False
+        for call in tool_calls:
+            name = (call.get("function") or {}).get("name")
+            if name == "compact":
+                compact_call = True
+                break
+        if compact_call:
+            seq = message.get("seq")
+            if seq is not None and (cutoff is None or seq > cutoff):
+                cutoff = seq
+    return cutoff
 
 
 def _api_content(message: dict):

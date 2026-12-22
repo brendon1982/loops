@@ -206,6 +206,25 @@ describe("components.css shared pattern classes", () => {
     expect(body).toContain("flex-direction: column");
   });
 
+  it("stacks the events lists vertically and keeps the shared wrap grid", () => {
+    // The shared well-list rule stays a wrapping flex grid (health
+    // and workspaces rely on it); the events screen overrides to a
+    // vertical full-width stack, scoped on .events-view so the
+    // override cannot leak to other well lists. The stack spacing
+    // comes from .interact-card's margin-bottom: the flex gap does
+    // not apply to a block container, so no double-spacing.
+    const lists = readCss("lists.css");
+    const shared = ruleBody(lists, ".container-well .item-list");
+    expect(shared).toBeTruthy();
+    expect(shared).toContain("display: flex");
+    expect(shared).toContain("flex-wrap: wrap");
+    expect(shared).toContain("gap: 0.5rem");
+    expect(shared).toContain("overflow-y: auto");
+    const events = ruleBody(lists, ".events-view .container-well .item-list");
+    expect(events).toBeTruthy();
+    expect(events).toContain("display: block");
+  });
+
   it("defines .interact-card with the interactable card-row chrome", () => {
     // The clickable card row: light-on-dark chrome resting on a
     // .container-well, hover signalled by the inset accent ring. Like
