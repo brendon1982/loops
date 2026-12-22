@@ -84,6 +84,12 @@ function setup(options) {
   // deferred field build now that its attributes and the document
   // are both available.
   state.ctx = loadClientModules(CONTROL_SCRIPTS);
+  state.toastTimers = makeToastTimerShim();
+  // Install the toast timer shim BEFORE buildDom so the <toast-host>
+  // upgrade picks it up; the hook is resolved per toast anyway, so the
+  // ordering is safe either way (chat-test-helpers.js pattern).
+  state.ctx.window._toastScheduler = state.toastTimers.schedule;
+  state.ctx.window._toastCanceller = state.toastTimers.cancel;
   state.dom = buildDom(CONTROL_HTML);
   state.ctx.document = state.dom;
   for (const field of state.dom.querySelectorAll("stylized-field")) {
@@ -144,6 +150,26 @@ function setup(options) {
         .dispatchEvent({ type: "submit", preventDefault() {} });
     });
   return state.mod;
+}
+
+// A queue-based toast timer shim: schedule() records a closure,
+// fire() drains it (like a timer elapsing) — the toast.test.js /
+// chat-test-helpers.js pattern. Installed per boot BEFORE buildDom so
+// no toast ever waits on a real timer.
+function makeToastTimerShim() {
+  const queue = [];
+  return {
+    schedule(fn) { queue.push(fn); },
+    cancel(fn) {
+      const i = queue.indexOf(fn);
+      if (i !== -1) queue.splice(i, 1);
+    },
+    fire() {
+      const batch = queue.splice(0);
+      for (const fn of batch) fn();
+    },
+    pending() { return queue.length; },
+  };
 }
 
 // Per-boot shared state: setup() fills these in; the getters below
@@ -230,4 +256,15 @@ module.exports = {
   get mod() { return state.mod; },
   get fetchMock() { return state.fetchMock; },
   get deps() { return state.deps; },
+  get toastTimers() { return state.toastTimers; },
+  // The toast cards in the host's shadow stack (oldest first) and
+  // their texts — the assertion surface for migrated outcome messages.
+  get toastCards() {
+    const host = state.dom && state.dom.querySelector("toast-host");
+    return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+  },
+  get toastTexts() {
+    return Array.prototype.map.call(module.exports.toastCards, (card) =>
+      card.querySelector(".toast-text").textContent);
+  },
 };

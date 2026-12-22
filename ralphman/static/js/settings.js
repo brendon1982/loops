@@ -90,6 +90,9 @@ function createSettingsModule(deps) {
       + elKey.slice("setting".length + 1);
   }
 
+  // The inline status line carries validation problems and load
+  // failures; action outcomes (saved, defaults loaded) surface as
+  // toasts (toast.js).
   function setMessage(text, isError) {
     domSetMessage(el.settingsMessage, text, isError ? "error" : undefined);
   }
@@ -286,10 +289,13 @@ function createSettingsModule(deps) {
     try {
       const result = await api.saveSettings(data);
       render(result.settings);
-      setMessage("Settings saved. They apply to the next loop.", false);
+      // Clear the inline line: a previous validation problem must not
+      // linger next to the success toast (the outcome itself is the toast).
+      setMessage("");
+      toast("Settings saved. They apply to the next loop.", "success");
       return true;
     } catch (err) {
-      setMessage(err.message, true);
+      toast(err.message, "error");
       return false;
     }
   }
@@ -297,7 +303,8 @@ function createSettingsModule(deps) {
   function reset() {
     if (state.defaults) {
       render(state.defaults);
-      setMessage("Defaults loaded. Press Save to apply them.", false);
+      setMessage("");
+      toast("Defaults loaded. Press Save to apply them.", "info");
     }
   }
 

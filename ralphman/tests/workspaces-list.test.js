@@ -253,7 +253,9 @@ it("start surfaces the failure message from the server", async () => {
     .find((b) => (b.attributes.title || "").startsWith("Start"));
   startBtn.click();
   await flush(); await flush();
-  expect(message().textContent).toContain("already running");
+  // A supervision failure is an outcome, not form validation: it toasts.
+  expect(acc.toastTexts[0]).toContain("already running");
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
 });
 
 it("stop confirms before acting and posts to the stop endpoint", async () => {
@@ -350,10 +352,27 @@ it("surfaces the control plane's delete refusal while the instance runs", async 
     .find((b) => (b.attributes.title || "").startsWith("Forget"));
   deleteBtn.click();
   await flush(); await flush(); await flush();
-  expect(message().textContent).toContain("Stop it first");
-  expect(message().hasClass("error")).toBeTruthy();
+  // The refusal is a supervision outcome: it toasts as an error.
+  expect(acc.toastTexts[0]).toContain("Stop it first");
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
   // The row survives the refused delete.
   expect(rows().map((li) => li.dataset.id)).toEqual(["w1", "w2"]);
+});
+
+it("stop surfaces the failure message from the server as a toast", async () => {
+  const confirm = confirmStub(true);
+  setup({ confirm: confirm.fn, extraRoutes: [
+    { method: "POST", url: /\/api\/workspaces\/w1\/stop$/,
+      status: 500, body: { error: "stop hook timed out" } }] });
+  await mod.refresh();
+  await flush();
+  const alpha = rows().find((li) => li.dataset.id === "w1");
+  const stopBtn = [...alpha.querySelectorAll("button")]
+    .find((b) => (b.attributes.title || "").startsWith("Stop"));
+  stopBtn.click();
+  await flush(); await flush();
+  expect(acc.toastTexts[0]).toContain("stop hook timed out");
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
 });
 
 it("delete cancels without posting when the confirmation is declined", async () => {
