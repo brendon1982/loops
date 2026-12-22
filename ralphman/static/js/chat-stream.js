@@ -265,13 +265,16 @@ function createChatStreamModule(deps) {
       markCompactedSet(payload);
     });
     // Reconnect reconciliation: the stream refetched the chat after an
-    // SSE (re)connect. Re-render the messages (deduped by seq) and
-    // reconcile the turn UI against the server's authoritative state, so
-    // a terminal event missed while the connection was down cannot wedge
-    // the "Thinking..." indicator forever.
+    // SSE (re)connect. Re-render the messages (deduped by seq, scroll-
+    // neutral: { follow: false } keeps a user who scrolled up to read
+    // history exactly where they were; a bottom-pinned view stays
+    // pinned) and reconcile the turn UI against the server's
+    // authoritative state, so a terminal event missed while the
+    // connection was down cannot wedge the "Thinking..." indicator
+    // forever.
     stream.subscribe("reconnect", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
-      renderMessages(payload.messages || []);
+      renderMessages(payload.messages || [], { follow: false });
       // Subagent state is recovery-backed too: a run event missed
       // while the connection was down has no other delivery, so the
       // run list (and with it the header button's visibility) refetches.
@@ -342,7 +345,9 @@ function createChatStreamModule(deps) {
   // running but the UI thinks one is (a terminal event was missed, e.g.
   // dropped by the server's event bus), clear the thinking indicator and
   // re-enable Send. The refetch doubles as a message reconciliation, so
-  // it reuses the "reconnect" path (renderMessages dedupes by seq).
+  // it reuses the "reconnect" path (renderMessages dedupes by seq) —
+  // scroll-neutral ({ follow: false }), so a user who scrolled up to
+  // read history mid-turn is never yanked to the bottom by the poll.
   async function reconcile() {
     if (!state.selected || !state.turnRunning) return;
     const id = state.selected;
@@ -356,8 +361,9 @@ function createChatStreamModule(deps) {
     // request was in flight.
     if (state.selected !== id) return;
     // The refetch doubles as message reconciliation either way
-    // (renderMessages dedupes by seq).
-    renderMessages(chat.messages || []);
+    // (renderMessages dedupes by seq); scroll-neutral so a scrolled-up
+    // view keeps its position.
+    renderMessages(chat.messages || [], { follow: false });
     if (chat.turnRunning) return;
     // The missed terminal state may have dispatched the queued batch
     // (its `queue_drained` event was missed too — that is why the

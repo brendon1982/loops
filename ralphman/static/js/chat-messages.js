@@ -18,9 +18,9 @@
 //               bubbles, keyed by message seq. The fields are NOT
 //               duplicated here — syncPanels/open in chat.js reset and
 //               clear them on the shared object.
-//   callbacks — none needed: isAtBottom/scrollBottom are dom.js globals
-//               (stick-to-bottom, 40px threshold) and are called
-//               directly.
+//   callbacks — none needed: isAtBottom/scrollBottom/SCROLL_BOTTOM_THRESHOLD
+//               are dom.js globals (stick-to-bottom, 40px threshold)
+//               and are called directly.
 //
 // Lazy windowing: renderMessages keeps the full transcript in
 // state.allMessages but renders only the last CHAT_WINDOW_SIZE messages
@@ -226,13 +226,31 @@ function createChatMessagesModule(deps) {
     if (deps.thinking) deps.thinking.reanchor();
   }
 
-  // Full re-render (open a chat, reconnect refetch): retain the whole
-  // transcript in state.allMessages, render only the LAST
-  // CHAT_WINDOW_SIZE messages (oldest-to-newest within the window), and
-  // always land at the bottom, regardless of where the scroll position
-  // was before. Resets the seen-seq set so the re-render starts fresh.
-  // Older chunks are prepended on scroll-up by the chat-window module.
-  function renderMessages(messages) {
+  // Full re-render (open a chat, reconnect / reconcile refetch,
+  // cancelWatch): retain the whole transcript in state.allMessages and
+  // render only the LAST CHAT_WINDOW_SIZE messages (oldest-to-newest
+  // within the window). Resets the seen-seq set so the re-render starts
+  // fresh. Older chunks are prepended on scroll-up by the chat-window
+  // module.
+  //
+  // Scroll outcome is driven by ``opts.follow`` (default true):
+  //   - follow (chat open, cancelWatch): always land at the bottom,
+  //     regardless of where the scroll position was before.
+  //   - { follow: false } (the reconcile net and reconnect refetch,
+  //     which fire while the user may be reading history): a view
+  //     that was at the bottom before the rebuild (within the 40px
+  //     threshold) lands pinned at the bottom; a scrolled-up view
+  //     keeps the same distance from the bottom, clamped to the new
+  //     scroll extent.
+  function renderMessages(messages, opts) {
+    const follow = !opts || opts.follow !== false;
+    // Scroll-neutral mode: sample the distance from the bottom
+    // BEFORE the clear shrinks the content (clear / append are both
+    // scroll-height-changing in the real DOM), so the same content
+    // stays visible across the rebuild.
+    const distanceBefore = follow ? 0
+      : el.chatMessages.scrollHeight - el.chatMessages.scrollTop
+        - el.chatMessages.clientHeight;
     clear(el.chatMessages);
     state.seqTracker.reset();
     // Copy: the caller may hand over a cached record (the reconnect
@@ -258,9 +276,25 @@ function createChatMessagesModule(deps) {
     // A running turn's placeholder re-attaches after the clear: the
     // indicator is ephemeral UI (never transcript data), so the
     // re-render must restore it at the tail of the rebuilt window
-    // whenever a turn is running.
+    // whenever a turn is running (both modes).
     if (deps.thinking) deps.thinking.render();
-    scrollBottom(el.chatMessages);
+    if (follow) {
+      scrollBottom(el.chatMessages);
+    } else if (distanceBefore > SCROLL_BOTTOM_THRESHOLD) {
+      // Scroll-neutral rebuild: restore the pre-rebuild distance from
+      // the bottom, clamped to the new scroll extent like a browser's
+      // scrollBottom (scrollTop cannot exceed scrollHeight -
+      // clientHeight). Same content stays in view.
+      el.chatMessages.scrollTop = Math.max(0, el.chatMessages.scrollHeight
+        - el.chatMessages.clientHeight - distanceBefore);
+    } else {
+      // Was at the bottom (or the geometry is not scrollable yet):
+      // land pinned, same as the follow mode. Clamped like the guard's
+      // re-pin: scrollTop cannot exceed scrollHeight - clientHeight in
+      // a real browser, so pinning blind to scrollHeight would overshoot.
+      el.chatMessages.scrollTop = Math.max(0, el.chatMessages.scrollHeight
+        - el.chatMessages.clientHeight);
+    }
     // Re-arm the scroll-up prepend listener (it detaches itself once the
     // history is exhausted; addEventListener is idempotent anyway).
     windowModule.attach();
