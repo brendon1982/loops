@@ -133,22 +133,17 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     loop top and after every complete tool-batch loop (the only
     well-formed points — a user message must never land between an
     assistant message with pending tool calls and its results). Each
-    returned record is persisted as its own user message through the
-    same ``_add`` path. Default None — nothing is ever injected
-    mid-turn. ``clear_stop_flag()`` runs once before any injected
-    message is persisted (the injection counts as "the user has
-    spoken"); default None — the stop flag is left alone.
-
-    Every injected record also publishes a ``queue_removed`` event
-    (per row id) through ``emit``, on the chat's own channel: the
-    strip row the earlier ``queued`` event appended is dropped in
-    place, so a message injected mid-turn never leaves a stale row
-    after the turn ends (the end-of-turn dispatch only publishes
-    ``queue_drained`` when IT drains a batch).
+    returned record is persisted as its own user message and publishes
+    a ``queue_removed`` event (per row id) so the strip row the earlier
+    ``queued`` event appended is dropped in place. Default None —
+    nothing is ever injected mid-turn. ``clear_stop_flag()`` runs once
+    before any injected message is persisted (the injection counts as
+    "the user has spoken"); default None — the stop flag is left alone.
     """
     from functools import partial
 
     from shared import api_router
+    from shared.duplicates import DuplicateThresholds
     # The turn's effective workspace: the chat's ``scoped_root`` when
     # set and still existing, else the caller-passed server default.
     # Re-read every turn (see ``_resolve_turn_workspace``); everything
@@ -157,7 +152,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     workspace = _resolve_turn_workspace(store, chat_id, workspace)
     from tools.chat_registry import tools_for
     from tools.shell_aware_tools import shell_aware_specs
-    from shared.duplicates import DuplicateThresholds
     from shared.provider_capabilities import capabilities_for
     from shared.prompts import chat_reflection_message
 
@@ -217,8 +211,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                                        shell_label)
     # The compact tool's description must describe EXACTLY the
     # compaction view mode this turn applies: swap the registry's
-    # strip-mode spec for the mode-selected copy (the tool name is
-    # shared; the registry list is never mutated).
+    # strip-mode spec for the mode-selected copy (the registry list
+    # is never mutated).
     compact_mode = resolve_compact_mode(settings)
     chat_tools = [_compact_spec_for(compact_mode)
                   if spec.get("function", {}).get("name") == "compact"
@@ -234,10 +228,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         should_cancel = lambda: False  # noqa: E731
 
     def _add(role, content, **kwargs):
-        """Persist one message and emit it as a ``message`` event.
-
-        The event payload wraps the stored message with its ``chatId`` so
-        subscribers of the shared stream can tell which chat it belongs to.
+        """Persist one message and emit it as a ``message`` event
+        (the payload wraps the stored message with its ``chatId``).
         """
         message = store.add_message(chat_id, role, content, **kwargs)
         emit("message", dict(message, chatId=chat_id))
@@ -250,16 +242,11 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         that never got a result (announced but not executed before the
         cancel landed): each is persisted with the interruption
         placeholder via ``store.add_message`` — NOT through ``_add`` —
-        so the stored transcript is well-formed the moment the turn
-        ends without emitting extra ``message`` events: the cancel
-        event already told subscribers the turn ended, and the
-        placeholders are bookkeeping for the next turn, not user-
-        visible chat messages (the turn-start repair in
+        so no extra ``message`` events go out: the cancel event already
+        told subscribers the turn ended, and the placeholders are
+        bookkeeping for the next turn (the turn-start repair in
         :mod:`chat_engine.repair` persists its placeholders the same
-        quiet way). The cancel path itself is the deterministic producer
-        (a user Stop between the announce and the batch); the
-        turn-start orphan guard stays as the repair net for any other
-        leak path. Watch calls are the parking signal and are never
+        quiet way). Watch calls are the parking signal and are never
         touched (``interrupted_ids`` excludes them by design: watch
         calls in a batch park the turn, which never cancels).
         """
@@ -278,11 +265,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         cancel check, after a complete tool batch): the queue is
         drained, the stop flag cleared once for the whole batch, and
         every record persisted as its own user message in insertion
-        order — reaching the bus and the live transcript through the
-        engine's ``_add`` path. Each drained row also publishes
-        ``queue_removed`` (its id) so the strip row the earlier
-        ``queued`` event appended is dropped in place — the injection
-        pops the row, so the strip must not keep it.
+        order. Each drained row also publishes ``queue_removed`` (its
+        id) so the strip row the earlier ``queued`` event appended is
+        dropped in place — the injection pops the row, so the strip
+        must not keep it.
         """
         items = drain_queued() or []
         if not items:
@@ -298,8 +284,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
 
     base_url = str(settings.get("baseUrl", "")).rstrip("/")
     # An empty model is fine: ``shared.api_client.chat`` resolves the
-    # endpoint's first model (cached per base_url) and raises
-    # ``ModelResolutionError`` when none is available.
+    # endpoint's first model and raises ``ModelResolutionError`` when
+    # none is available.
     model = str(settings.get("model") or "")
 
     emit("turn_started", {"chatId": chat_id})
@@ -466,8 +452,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 return {"reply": outcome["reply"]}
             if outcome.get("parked"):
                 # Parking: the turn parked on a parkable call — end it
-                # without another model call. The waiting state is
-                # detectable from the history shape; the delivery (watch
+                # without another model call; the delivery (watch
                 # dispatcher or subagent batch delivery) resumes the
                 # chat when the wait ends. The parked events go out on
                 # the chat's channel so the client shows the waiting
@@ -476,10 +461,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                 # a missed event is a DELIBERATELY accepted gap — the
                 # banner returns on the next chat open / reconnect
                 # refetch, and a send attempt still gets the server's
-                # 409. Do not "fix" it with a backstop refetch without a
-                # deliberate decision. A failed publish must never break
-                # the turn: the reconnect/open refetch is the recovery
-                # path, so the park continues regardless.
+                # 409. A failed publish must never break the turn.
                 for event_name, payload in _parked_events(chat_id, history):
                     try:
                         emit(event_name, payload)
