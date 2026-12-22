@@ -31,6 +31,12 @@ from .defaults import LOOP_PROMPT_MAX, default_settings
 #: ``shared/api_router.py``), not just the first option.
 PROVIDER_CHOICES = ("openai-compatible", "anthropic", "openai-responses")
 
+#: Allowed values for the ``compactMode`` setting (the compaction
+#: API-view mode; see ``ralphman/chat_engine/context.py``).
+#: ``strip`` stays first: it is the default and the fallback the engine
+#: applies to any missing/malformed value.
+COMPACT_MODE_CHOICES = ("strip", "placeholder")
+
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
@@ -45,6 +51,96 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "codeSearchNodeMaxResults", "codeEditNodeMaxReplacements")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
+
+#: Minimum-value range checks for numeric settings, in the order the
+#: original inline checks ran. Each entry is ``(field, minimum,
+#: positive)``: reject ``value < minimum``, and for ``positive`` fields
+#: reject ``value <= 0`` with the "must be positive" wording (minimum
+#: is 0 for those). Extracted from ``validate_settings`` to keep its
+#: complexity budget for structure, not bookkeeping.
+_MIN_FIELD_LIMITS = (
+    ("maxIterations", 1, False),
+    ("maxSteps", 1, False),
+    ("progressSteps", 1, False),
+    ("commandTimeout", 0, True),
+    ("maxOutput", 500, False),
+    ("maxTokens", 1, False),
+    ("contextWindow", 1, False),
+    ("pollInterval", 0, True),
+    ("killGraceTimeout", 0, True),
+    ("taskkillTimeout", 0, True),
+    ("maxWriteSize", 1, False),
+    ("maxEditHunks", 1, False),
+    ("readImageMaxSizeMB", 1, False),
+    ("progressPromptLimit", 1000, False),
+    ("promptFileLimit", 1000, False),
+    ("interval", 0, False),
+    ("chatDuplicateStopAt", 1, False),
+    ("chatImageMaxSizeMB", 1, False),
+    ("boardQueryLimit", 1, False),
+    ("boardSearchLimit", 1, False),
+    ("searchContextLines", 0, False),
+    ("searchMaxMatches", 1, False),
+    ("searchLineMaxChars", 50, False),
+    ("codeToolsMaxFileSize", 1, False),
+    ("codeOutlineMaxEntries", 1, False),
+    ("codeSearchDefMaxResults", 1, False),
+    ("codeSearchDefMaxBytes", 500, False),
+    ("codeSearchNodeMaxResults", 1, False),
+    ("codeEditNodeMaxReplacements", 1, False),
+)
+
+#: Human-facing label per min-limit field, used in the rejection message.
+_MIN_FIELD_LABELS = {
+    "maxIterations": "Max iterations",
+    "maxSteps": "Max steps",
+    "progressSteps": "Progress steps",
+    "commandTimeout": "Command timeout",
+    "maxOutput": "Max output",
+    "maxTokens": "Max tokens",
+    "contextWindow": "Context window",
+    "pollInterval": "Poll interval",
+    "killGraceTimeout": "Kill grace timeout",
+    "taskkillTimeout": "Taskkill timeout",
+    "maxWriteSize": "Max write size",
+    "maxEditHunks": "Max edit hunks",
+    "readImageMaxSizeMB": "Read image max size",
+    "progressPromptLimit": "Progress prompt limit",
+    "promptFileLimit": "Prompt file limit",
+    "interval": "Interval",
+    "chatDuplicateStopAt": "Chat duplicate stop threshold",
+    "chatImageMaxSizeMB": "Chat image max size",
+    "boardQueryLimit": "Board query limit",
+    "boardSearchLimit": "Board search limit",
+    "searchContextLines": "Search context lines",
+    "searchMaxMatches": "Search max matches",
+    "searchLineMaxChars": "Search line max chars",
+    "codeToolsMaxFileSize": "Code tools max file size",
+    "codeOutlineMaxEntries": "Code outline max entries",
+    "codeSearchDefMaxResults": "Code find-def max results",
+    "codeSearchDefMaxBytes": "Code find-def max bytes",
+    "codeSearchNodeMaxResults": "Code find-node max results",
+    "codeEditNodeMaxReplacements": "Code edit-node max replacements",
+}
+
+
+def _check_min_limits(result) -> None:
+    """Enforce the per-field minimums from ``_MIN_FIELD_LIMITS``.
+
+    Positive-contract fields reject ``value <= 0`` with "must be
+    positive"; everything else rejects ``value < minimum`` with "must
+    be at least N". Two fields carry an " MB" unit in the message.
+    """
+    for field, minimum, positive in _MIN_FIELD_LIMITS:
+        value = result[field]
+        if positive:
+            if value <= 0:
+                raise ValueError("%s must be positive."
+                                 % _MIN_FIELD_LABELS[field])
+        elif value < minimum:
+            unit = " MB" if field.endswith("SizeMB") else ""
+            raise ValueError("%s must be at least %d%s."
+                             % (_MIN_FIELD_LABELS[field], minimum, unit))
 
 
 def _clean_skills_map(raw, consumer) -> dict:
@@ -143,6 +239,13 @@ def validate_settings(data) -> dict:
                          % ", ".join(PROVIDER_CHOICES))
     result["provider"] = provider.strip()
 
+    compact_mode = data.get("compactMode", result["compactMode"])
+    if (not isinstance(compact_mode, str)
+            or compact_mode.strip() not in COMPACT_MODE_CHOICES):
+        raise ValueError("Compact mode must be one of: %s."
+                         % ", ".join(COMPACT_MODE_CHOICES))
+    result["compactMode"] = compact_mode.strip()
+
     for field in _INT_FIELDS:
         value = data.get(field, result[field])
         if isinstance(value, bool) or not isinstance(value, int):
@@ -230,67 +333,12 @@ def validate_settings(data) -> dict:
                          % LOOP_PROMPT_MAX)
     result["loopPrompt"] = loop_prompt
 
-    # Range checks (same rules as ralph.py's parse_args()).
-    if result["maxIterations"] < 1:
-        raise ValueError("Max iterations must be at least 1.")
-    if result["maxSteps"] < 1:
-        raise ValueError("Max steps must be at least 1.")
-    if result["progressSteps"] < 1:
-        raise ValueError("Progress steps must be at least 1.")
-    if result["commandTimeout"] <= 0:
-        raise ValueError("Command timeout must be positive.")
-    if result["maxOutput"] < 500:
-        raise ValueError("Max output must be at least 500.")
-    if result["maxTokens"] < 1:
-        raise ValueError("Max tokens must be at least 1.")
-    if result["contextWindow"] < 1:
-        raise ValueError("Context window must be at least 1.")
-    if result["pollInterval"] <= 0:
-        raise ValueError("Poll interval must be positive.")
-    if result["killGraceTimeout"] <= 0:
-        raise ValueError("Kill grace timeout must be positive.")
-    if result["taskkillTimeout"] <= 0:
-        raise ValueError("Taskkill timeout must be positive.")
-    if result["maxWriteSize"] < 1:
-        raise ValueError("Max write size must be at least 1.")
-    if result["maxEditHunks"] < 1:
-        raise ValueError("Max edit hunks must be at least 1.")
-    if result["readImageMaxSizeMB"] < 1:
-        raise ValueError("Read image max size must be at least 1 MB.")
-    if result["progressPromptLimit"] < 1000:
-        raise ValueError("Progress prompt limit must be at least 1000.")
-    if result["promptFileLimit"] < 1000:
-        raise ValueError("Prompt file limit must be at least 1000.")
-    if result["interval"] < 0:
-        raise ValueError("Interval must be at least 0.")
-    if result["chatDuplicateStopAt"] < 1:
-        raise ValueError("Chat duplicate stop threshold must be at least 1.")
-    if result["chatImageMaxSizeMB"] < 1:
-        raise ValueError("Chat image max size must be at least 1 MB.")
+    # Range checks (same rules as ralph.py's parse_args()): per-field
+    # minimums live in ``_MIN_FIELD_LIMITS``; the ranged percentages
+    # stay inline.
+    _check_min_limits(result)
     if result["compactAtPercent"] < 1 or result["compactAtPercent"] > 100:
         raise ValueError("Compact at percent must be between 1 and 100.")
     if result["compactSummaryMaxChars"] < 1000:
         raise ValueError("Compact summary max chars must be at least 1000.")
-    if result["boardQueryLimit"] < 1:
-        raise ValueError("Board query limit must be at least 1.")
-    if result["boardSearchLimit"] < 1:
-        raise ValueError("Board search limit must be at least 1.")
-    if result["searchContextLines"] < 0:
-        raise ValueError("Search context lines must be at least 0.")
-    if result["searchMaxMatches"] < 1:
-        raise ValueError("Search max matches must be at least 1.")
-    if result["searchLineMaxChars"] < 50:
-        raise ValueError("Search line max chars must be at least 50.")
-    if result["codeToolsMaxFileSize"] < 1:
-        raise ValueError("Code tools max file size must be at least 1.")
-    if result["codeOutlineMaxEntries"] < 1:
-        raise ValueError("Code outline max entries must be at least 1.")
-    if result["codeSearchDefMaxResults"] < 1:
-        raise ValueError("Code find-def max results must be at least 1.")
-    if result["codeSearchDefMaxBytes"] < 500:
-        raise ValueError("Code find-def max bytes must be at least 500.")
-    if result["codeSearchNodeMaxResults"] < 1:
-        raise ValueError("Code find-node max results must be at least 1.")
-    if result["codeEditNodeMaxReplacements"] < 1:
-        raise ValueError("Code edit-node max replacements must be at least 1.")
     return result

@@ -45,9 +45,44 @@ from ralphman.chat_engine.prompt_constants import (  # noqa: F401
     COMPACT_AT_PERCENT_DEFAULT,
     COMPACT_NUDGE_TEXT,
     COMPACT_TOOL_NOTE,
+    COMPACT_TOOL_NOTE_PLACEHOLDER,
     STOPPED_DUPLICATE_REPLY,
     SUBAGENT_NOTE,
 )
+
+#: The compaction API-view modes: ``"strip"`` omits the compacted
+#: tool results and the assistant groups that issued them; ``"placeholder"``
+#: keeps every message in place and swaps each stripped tool result's
+#: content for a pointer placeholder (the summary is NOT copied into
+#: the rows — it survives once in the compact tool call's own
+#: arguments and result). Resolved from the ``compactMode`` setting;
+#: missing/malformed values resolve to :data:`COMPACT_MODE_STRIP`.
+COMPACT_MODE_STRIP = "strip"
+COMPACT_MODE_PLACEHOLDER = "placeholder"
+
+#: The pointer content a placeholder-mode tool result carries. A
+#: pointer, not a carrier: it deliberately does NOT embed the summary
+#: (the summary already survives once in the compact tool call's own
+#: arguments and result, which are never placeholdered).
+PLACEHOLDER_CONTENT = (
+    "[Earlier tool result replaced by compaction. "
+    "See the compact tool call's summary.]"
+)
+
+
+def resolve_compact_mode(settings) -> str:
+    """Return the ``compactMode`` value: ``"strip"`` or ``"placeholder"``.
+
+    Only the exact string ``"placeholder"`` selects the placeholder
+    view; missing, malformed, or any other value resolves to
+    :data:`COMPACT_MODE_STRIP` so behavior with an unset or broken
+    setting is exactly today's strip mode. The engine must never break
+    a turn over a settings value.
+    """
+    value = (settings or {}).get("compactMode")
+    if isinstance(value, str) and value.strip() == COMPACT_MODE_PLACEHOLDER:
+        return COMPACT_MODE_PLACEHOLDER
+    return COMPACT_MODE_STRIP
 
 
 def _api_content(message: dict):
@@ -92,6 +127,18 @@ def chat_system_prompt(settings: dict) -> str:
 def api_key_from_env() -> str:
     """Same environment lookup the Ralph loop uses."""
     return os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
+
+
+def _is_compacted_tool(message, compacted: set) -> bool:
+    """True when this stored message is a tool result in ``compacted``.
+
+    Shared by both API-view modes: strip mode omits the row (rule 1),
+    placeholder mode swaps its content for the pointer placeholder.
+    """
+    tool_call_id = message.get("tool_call_id")
+    return (message.get("role") == "tool"
+            and tool_call_id is not None
+            and str(tool_call_id) in compacted)
 
 
 def stripped_tool_call_ids(compactions) -> set:
@@ -185,7 +232,8 @@ def build_guidance_section(settings: dict = None,
 def build_chat_messages(history: list[dict], settings: dict = None,
                         chat_context: str = None, compactions=None,
                         strip_compacted: bool = True,
-                        workspace=None, tool_specs=None) -> list[dict]:
+                        workspace=None, tool_specs=None,
+                        compact_mode: str = None) -> list[dict]:
     """Convert stored chat messages into API messages (system first).
 
     The system prompt is taken from the ``chatSystemPrompt`` setting (via
@@ -227,7 +275,20 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     the whole message is omitted from the API list. The stored rows are
     never touched - only the API view.
 
-    Group rules:
+    ``compact_mode`` selects the view for the compacted ids (see
+    :func:`resolve_compact_mode` for the setting): ``COMPACT_MODE_STRIP``
+    (the default, resolved from the ``compactMode`` setting when the
+    parameter is ``None``) applies the strip/group rules below; ``
+    COMPACT_MODE_PLACEHOLDER`` keeps EVERY message in place instead —
+    each compacted tool result's content is swapped for the pointer
+    placeholder (:data:`PLACEHOLDER_CONTENT`, never the summary text),
+    the assistant messages keep their ``tool_calls`` entries intact
+    (pairing is preserved by construction, so the group rules never
+    run), and the image-strip rule is unchanged (images ride user
+    messages, not tool rows). With no compactions both modes produce
+    the plain unstripped view.
+
+    Group rules (strip mode only):
 
     1. A stripped tool result's message is omitted from the API list.
     2. An assistant message whose ``tool_calls`` entries all point at
@@ -248,11 +309,22 @@ def build_chat_messages(history: list[dict], settings: dict = None,
        set (the compact tool never records its own group), so it keeps
        its assistant message intact by construction.
     """
+    # The view mode for the compacted ids: resolved from the
+    # ``compactMode`` setting when the caller did not pin it (the
+    # turn plumbing passes the same resolution).
+    if compact_mode is None:
+        compact_mode = resolve_compact_mode(settings)
     system = chat_system_prompt(settings)
     # The compact-tool note rides on every system message, even
     # a user-configured prompt, so the model always knows the tool
     # exists (the user-initiated "compact this conversation" path).
-    system = system + "\n\n" + COMPACT_TOOL_NOTE
+    # The wording matches the mode actually in force: placeholder mode
+    # keeps every message in place and carries a pointer in the stripped
+    # rows, so its note must not claim the results are dropped.
+    if compact_mode == COMPACT_MODE_PLACEHOLDER:
+        system = system + "\n\n" + COMPACT_TOOL_NOTE_PLACEHOLDER
+    else:
+        system = system + "\n\n" + COMPACT_TOOL_NOTE
     # The bulk-kill rule rides on every system message too (same
     # append pattern): process cleanup is PID-scoped regardless of
     # what chatSystemPrompt says, because a name-pattern kill takes
@@ -318,12 +390,44 @@ def build_chat_messages(history: list[dict], settings: dict = None,
             messages.append(entry)
         return messages
 
+    if compact_mode == COMPACT_MODE_PLACEHOLDER:
+        # Placeholder mode: every message keeps its place. A compacted
+        # tool result's content becomes the pointer placeholder (never
+        # the summary text — the summary survives once in the compact
+        # tool call's own arguments and result), and assistant messages
+        # keep their ``tool_calls`` entries untouched, so pairing is
+        # preserved by construction and no group rule applies.
+        keep_seq = newest_attachment_seq(history)
+        for message in history:
+            if _is_compacted_tool(message, compacted):
+                # The row is placeholdered: its content (and any image
+                # attachments it carried) is gone from the API view,
+                # same as strip mode dropping the row entirely.
+                messages.append({"role": "tool",
+                                 "content": PLACEHOLDER_CONTENT,
+                                 "tool_call_id": message["tool_call_id"]})
+                continue
+            if (message.get("role") == "user"
+                    and message.get("attachments")
+                    and message.get("seq") != keep_seq):
+                # The image strip rule, unchanged in placeholder mode.
+                text = message.get("content") or ""
+                if not text.strip():
+                    continue
+                messages.append({"role": "user", "content": text})
+                continue
+            entry = {"role": message["role"],
+                     "content": _api_content(message)}
+            if message.get("tool_calls"):
+                entry["tool_calls"] = message["tool_calls"]
+            if message.get("tool_call_id"):
+                entry["tool_call_id"] = message["tool_call_id"]
+            messages.append(entry)
+        return messages
+
     def _is_stripped(message) -> bool:
         """True when this stored tool result was compacted away."""
-        tool_call_id = message.get("tool_call_id")
-        return (message.get("role") == "tool"
-                and tool_call_id is not None
-                and str(tool_call_id) in compacted)
+        return _is_compacted_tool(message, compacted)
 
     def _surviving_calls(message) -> list:
         """The assistant message's tool_calls minus the stripped ones."""

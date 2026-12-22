@@ -112,6 +112,12 @@ DEFAULTS = {
     # The summary replaces the stripped tool results, so it must stay
     # small; the cap mirrors the tool module's default (8000).
     "compactSummaryMaxChars": 8000,
+    # The compaction API-view mode the chat engine builds (see
+    # ``ralphman/chat_engine/context.py``): "strip" (default — compacted
+    # tool results are omitted from the model's view) or "placeholder"
+    # (every message keeps its place and the stripped rows carry a
+    # pointer placeholder). Missing/malformed values behave as "strip".
+    "compactMode": "strip",
     "pollInterval": 0.25,
     "killGraceTimeout": 5.0,
     "taskkillTimeout": 10.0,

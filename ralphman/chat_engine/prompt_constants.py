@@ -52,6 +52,23 @@ COMPACT_TOOL_NOTE = (
     "tool results and replaces them with your summary."
 )
 
+#: The placeholder-mode compact-tool note (the ``compactMode`` setting
+#: selects it instead of :data:`COMPACT_TOOL_NOTE`): same trigger
+#: wording, but it describes the placeholder view exactly — every
+#: message keeps its place, stripped tool results carry a pointer
+#: placeholder, and the summary survives once in the compact call's
+#: own arguments and result. Appended by ``build_chat_messages`` on
+#: every system message in placeholder mode (same append pattern).
+COMPACT_TOOL_NOTE_PLACEHOLDER = (
+    "A compact tool is available for managing context: when the user "
+    "asks to compact the conversation, or when a context-pressure "
+    "nudge arrives, call it with a short summary. It replaces every "
+    "prior tool result with a pointer placeholder in place — your "
+    "summary is NOT copied into those rows; it survives exactly once "
+    "in this tool call's own arguments and result, and the assistant "
+    "messages that issued the calls stay intact."
+)
+
 #: The board-usage guidance for the chat turn. This text is appended
 #: to the system prompt (like :data:`COMPACT_TOOL_NOTE`) instead of
 #: living in the default ``chatSystemPrompt``: the board tools are

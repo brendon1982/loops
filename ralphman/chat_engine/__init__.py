@@ -35,6 +35,8 @@ from .context import (
     BULK_KILL_NOTE,
     COMPACT_NUDGE_TEXT,
     COMPACT_TOOL_NOTE,
+    COMPACT_TOOL_NOTE_PLACEHOLDER,
+    PLACEHOLDER_CONTENT,
     STOPPED_DUPLICATE_REPLY,
     SUBAGENT_NOTE,
     TurnCancelled,
@@ -43,6 +45,7 @@ from .context import (
     build_workspace_note,
     chat_system_prompt,
     resolve_chat_context,
+    resolve_compact_mode,
     build_guidance_section,
     stripped_tool_call_ids,
 )
@@ -70,6 +73,8 @@ __all__ = [
     "COMPACT_AT_PERCENT_DEFAULT",
     "COMPACT_NUDGE_TEXT",
     "COMPACT_TOOL_NOTE",
+    "COMPACT_TOOL_NOTE_PLACEHOLDER",
+    "PLACEHOLDER_CONTENT",
     "STOPPED_DUPLICATE_REPLY",
     "SUBAGENT_NOTE",
     "TurnCancelled",
@@ -89,6 +94,7 @@ __all__ = [
     "build_workspace_note",
     "chat_system_prompt",
     "resolve_chat_context",
+    "resolve_compact_mode",
     "run_chat_turn",
     "stripped_tool_call_ids",
 ]

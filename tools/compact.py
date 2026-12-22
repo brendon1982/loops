@@ -146,6 +146,65 @@ TOOL_SPEC = {
     },
 }
 
+#: The chat's compact tool description in PLACEHOLDER mode (the
+#: ``compactMode`` setting selects it; see
+#: :func:`TOOL_SPEC_DESCRIPTIONS`). It must describe EXACTLY the
+#: placeholder view's real rules (``build_chat_messages``' placeholder
+#: branch in ``ralphman/chat_engine/context.py``): every message keeps
+#: its place, the stripped rows carry a pointer that does NOT embed the
+#: summary, and the summary survives exactly once in this tool call's
+#: own arguments and result — so the model must not expect the summary
+#: to reach the stripped rows, and compacting early is still safer.
+TOOL_SPEC_PLACEHOLDER_DESCRIPTION = (
+    "Compact the conversation context. Nothing is deleted from "
+    "storage: the user still sees the full transcript in the UI. In "
+    "every future model call, ALL prior tool results (all-or-nothing; "
+    "there is no keep-recent) stay in place as pointer placeholders — "
+    "the assistant messages that issued those calls keep their tool "
+    "calls intact — and image parts of older user messages are "
+    "stripped (only the newest message with images keeps its images). "
+    "Your summary is NOT copied into the placeholder rows: it survives "
+    "exactly once, in this tool call's own arguments and result, so "
+    "make it self-contained — write into it anything you may still "
+    "need later: file paths, decisions, test results, the current "
+    "state of the work, errors — because the dropped results are "
+    "otherwise gone from context. Compact early rather than late: the "
+    "sooner you do it, the less context you lose."
+)
+
+#: The chat compact spec's descriptions, keyed by mode. Exactly ONE
+#: description ships per settings selection: the engine's view builder
+#: and the registry share this mapping so the description the model
+#: sees always matches the rules the engine actually applies.
+TOOL_SPEC_DESCRIPTIONS = {
+    "strip": TOOL_SPEC["function"]["description"],
+    "placeholder": TOOL_SPEC_PLACEHOLDER_DESCRIPTION,
+}
+
+#: The compact tool's mode-independent registry name (the module-level
+#: constant lives above; aliased so this helper reads symmetrically).
+_COMPACT_TOOL_NAME = TOOL_NAME
+
+
+def compact_spec_for(mode: str) -> dict:
+    """The chat compact spec carrying ONLY ``mode``'s description.
+
+    The tool NAME stays ``compact`` in both modes (one entry ships per
+    settings selection); the description is selected from
+    :data:`TOOL_SPEC_DESCRIPTIONS` so the model sees exactly the rules
+    the engine's view builder applies. The registry's spec dict is
+    never mutated: the returned dict is a copy.
+    """
+    description = TOOL_SPEC_DESCRIPTIONS[mode]
+    return {
+        "type": TOOL_SPEC["type"],
+        "function": {
+            "name": _COMPACT_TOOL_NAME,
+            "description": description,
+            "parameters": TOOL_SPEC["function"]["parameters"],
+        },
+    }
+
 #: The v2 loop's compact tool spec, derived from :data:`TOOL_SPEC` with
 #: the description adapted to the loop context: the loop has no chat
 #: store, so the tool collapses the iteration's in-memory tool results

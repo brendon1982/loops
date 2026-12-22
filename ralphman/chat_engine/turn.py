@@ -33,6 +33,7 @@ from .context import (
     api_key_from_env,
     build_chat_messages,
     resolve_chat_context,
+    resolve_compact_mode,
 )
 from .park import dangling_parkable_calls
 from .repair import (
@@ -54,6 +55,7 @@ from .tools_fn import (  # noqa: F401 - re-exported via this module
 from shared.context_pressure import NudgeDecision
 
 from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
+from tools.compact import compact_spec_for as _compact_spec_for
 
 # _resolve_turn_workspace (the per-turn scope resolution) lives in
 # :mod:`ralphman.chat_engine.scope`; re-exported here so the existing
@@ -213,6 +215,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     if shell_label:
         chat_tools = shell_aware_specs(chat_tools, shell, shell_kind,
                                        shell_label)
+    # The compact tool's description must describe EXACTLY the
+    # compaction view mode this turn applies: swap the registry's
+    # strip-mode spec for the mode-selected copy (the tool name is
+    # shared; the registry list is never mutated).
+    compact_mode = resolve_compact_mode(settings)
+    chat_tools = [_compact_spec_for(compact_mode)
+                  if spec.get("function", {}).get("name") == "compact"
+                  else spec
+                  for spec in chat_tools]
 
     duplicate_states: dict = {}
     if api_key is None:
@@ -330,10 +341,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # start and refreshed after every successful compact tool call so a
     # mid-turn compaction takes effect on the next model call.
     compactions = _load_compactions(store, chat_id)
+    # ``compact_mode`` was resolved once near the tool list (the
+    # spec-description swap above); every view rebuild below reuses it
+    # so the system-prompt note and the view rules never disagree.
     messages = build_chat_messages(
         history, settings, chat_context=chat_context,
         compactions=compactions, strip_compacted=True,
-        workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
+        workspace=workspace, tool_specs=_CHAT_TOOL_SPECS,
+        compact_mode=compact_mode)
 
     # The shared nudge-decision helper tracks the last known percent
     # (from the most recent model call carrying usable usage) and the
@@ -355,7 +370,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         return build_chat_messages(
             history, settings, chat_context=chat_context,
             compactions=state_box["compactions"], strip_compacted=True,
-            workspace=workspace, tool_specs=_CHAT_TOOL_SPECS)
+            workspace=workspace, tool_specs=_CHAT_TOOL_SPECS,
+            compact_mode=compact_mode)
 
     def _rebind_api_view():
         """Re-read history and rebuild the API view IN PLACE (the
