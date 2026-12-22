@@ -209,10 +209,32 @@ class CollapseToolResultsTests(unittest.TestCase):
         ]
         result = collapse_tool_results(messages, "did stuff", keep_recent=2)
         # Only the oldest (a) is collapsed; b and c stay verbatim.
+        # The placeholder is a pointer: it says the result was dropped
+        # and points at the compact tool call's summary.
         self.assertIn("dropped", result[0]["content"])
-        self.assertIn("did stuff", result[0]["content"])
+        self.assertIn("compact tool call's summary", result[0]["content"])
+        # The placeholder must not embed the summary itself.
+        self.assertNotIn("did stuff", result[0]["content"])
         self.assertEqual(result[1]["content"], "second result")
         self.assertEqual(result[2]["content"], "third result")
+
+    def test_summary_not_duplicated_into_collapsed_rows(self):
+        # The anti-duplication guarantee: with several rows collapsed,
+        # no collapsed row may carry the summary text — the summary
+        # reaches later context only via the compact tool call itself.
+        messages = [
+            _tool_message("a", "first result"),
+            _tool_message("b", "second result"),
+            _tool_message("c", "third result"),
+            _tool_message("d", "fourth result"),
+        ]
+        result = collapse_tool_results(messages, "UNIQUE-SUMMARY-MARKER",
+                                       keep_recent=1)
+        collapsed = [m for i, m in enumerate(result) if i < 3]
+        self.assertEqual(len(collapsed), 3)
+        for m in collapsed:
+            self.assertIn("dropped", m["content"])
+            self.assertNotIn("UNIQUE-SUMMARY-MARKER", m["content"])
 
     def test_ids_and_order_preserved(self):
         messages = [
@@ -253,10 +275,14 @@ class CollapseToolResultsTests(unittest.TestCase):
         result = collapse_tool_results(messages, "s", keep_recent=1)
         self.assertEqual(result[0]["attachments"], ["img"])
 
-    def test_empty_summary_still_produces_placeholder(self):
+    def test_placeholder_is_summary_independent(self):
+        # The placeholder carries no summary at all (pointer-only), so
+        # an empty summary and no summary produce the same row.
         messages = [_tool_message("a", "one"), _tool_message("b", "two")]
-        result = collapse_tool_results(messages, "", keep_recent=1)
-        self.assertIn("dropped", result[0]["content"])
+        empty = collapse_tool_results(messages, "", keep_recent=1)
+        none = collapse_tool_results(messages, None, keep_recent=1)
+        self.assertIn("dropped", empty[0]["content"])
+        self.assertEqual(empty[0]["content"], none[0]["content"])
 
 
 if __name__ == "__main__":

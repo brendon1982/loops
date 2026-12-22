@@ -150,16 +150,25 @@ TOOL_SPEC = {
 #: the description adapted to the loop context: the loop has no chat
 #: store, so the tool collapses the iteration's in-memory tool results
 #: (keep-recent) instead of hiding stored messages.
+#: The description must match the loop engine's real collapse rules
+#: exactly (see ``shared.context_pressure.collapse_tool_results``):
+#: keep-recent collapse, and the dropped rows carry a pointer that
+#: does NOT embed the summary — the summary reaches later context only
+#: through this tool call's own argument and confirmation result.
 LOOP_COMPACT_TOOL_SPEC = {
     "type": "function",
     "function": {
         "name": LOOP_TOOL_NAME,
         "description": (
-            "Compact this iteration's context: replace older tool "
-            "results in the current message list with your summary "
-            "while keeping the most recent ones verbatim. Later model "
-            "calls in this iteration see the summary instead of the "
-            "dropped results."
+            "Compact this iteration's context: drop older tool "
+            "results from the current message list while keeping the "
+            "most recent ones verbatim. The dropped rows are replaced "
+            "by a pointer to your summary, not by the summary itself — "
+            "later model calls in this iteration see the summary "
+            "through this tool call (its argument and result stay in "
+            "context), exactly once. So write a self-contained "
+            "summary: anything you may need later must be in it, "
+            "because the dropped results are otherwise gone."
         ),
         "parameters": {
             "type": "object",
@@ -168,8 +177,9 @@ LOOP_COMPACT_TOOL_SPEC = {
                     "type": "string",
                     "description": (
                         "A short summary (a few KB max) of what the "
-                        "dropped tool results contained; it replaces "
-                        "them in later context."
+                        "dropped tool results contained. It stays in "
+                        "context via this tool call; it is not copied "
+                        "into the dropped rows."
                     ),
                 },
             },

@@ -19,8 +19,12 @@ the shared concepts:
 - :func:`nudge_text` — the nudge wording (generalised from the chat's
   ``COMPACT_NUDGE_TEXT``).
 - :func:`collapse_tool_results` — the within-run compaction primitive:
-  replace older tool results with a placeholder summary while keeping
-  the most recent ones verbatim, without touching the input list.
+  replace older tool results with a pointer-style placeholder while
+  keeping the most recent ones verbatim, without touching the input
+  list. The pointer does NOT embed the summary: the summary already
+  reaches later context once via the compact tool call that triggered
+  the collapse (its argument/result survive in the conversation), so
+  repeating it into every collapsed row would duplicate it.
 
 Design notes
 ------------
@@ -55,11 +59,15 @@ COMPACT_NUDGE_TEXT = (
     "summarized and dropped before continuing."
 )
 
-#: The placeholder content a collapsed tool result carries. ``{summary}``
-#: is filled with the caller's summary (or an empty summary when none
-#: was given, in which case the result simply says it was dropped).
+#: The placeholder content a collapsed tool result carries. It is a
+#: pointer, not a carrier: it deliberately does NOT embed the summary —
+#: the summary already survives in the compact tool call the model made
+#: (its argument and confirmation result are never collapsed), so
+#: duplicating it into every collapsed row would put it into context
+#: once per row.
 COLLAPSED_PLACEHOLDER = (
-    "[Earlier tool result dropped to save context. Summary: {summary}]"
+    "[Earlier tool result dropped to save context. "
+    "See the compact tool call's summary.]"
 )
 
 
@@ -179,14 +187,19 @@ class NudgeDecision:
         return True
 
 
-def collapse_tool_results(messages, summary, keep_recent=DEFAULT_KEEP_RECENT):
+def collapse_tool_results(messages, summary=None,
+                          keep_recent=DEFAULT_KEEP_RECENT):
     """Collapse older tool results in ``messages``, returning a new list.
 
     The within-run compaction primitive for loops and the agent — the
     analogue of the chat's store-based stripping. Every tool-result
     message except the most recent ``keep_recent`` has its ``content``
-    replaced by a placeholder carrying ``summary``; the most recent
-    ones are kept verbatim. Non-tool messages pass through unchanged.
+    replaced by the pointer placeholder (:data:`COLLAPSED_PLACEHOLDER`);
+    the most recent ones are kept verbatim. Non-tool messages pass
+    through unchanged. ``summary`` is accepted for call compatibility
+    but intentionally unused: the placeholder is a pointer, and the
+    summary itself survives in the compact tool call that triggered
+    the collapse.
 
     Invariants:
 
@@ -208,8 +221,7 @@ def collapse_tool_results(messages, summary, keep_recent=DEFAULT_KEEP_RECENT):
     )
     if total <= keep_recent:
         return messages
-    summary = (summary or "").strip()
-    placeholder = COLLAPSED_PLACEHOLDER.format(summary=summary)
+    placeholder = COLLAPSED_PLACEHOLDER
     drop_until_index = total - keep_recent
     seen = 0
     result = []

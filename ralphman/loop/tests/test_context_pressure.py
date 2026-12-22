@@ -191,18 +191,33 @@ class CompactToolTests(EngineTestBase):
             self.assertNotIn("Earlier tool result dropped", content)
         # What call 5 saw (snapshotted at call time, immune to the
         # later in-place swap): the three reads are still there — the
-        # oldest collapsed to a placeholder carrying the summary, the
-        # two most recent verbatim and byte-identical to what call 4
-        # saw — plus the compact tool's own confirmation result.
+        # oldest collapsed to the pointer placeholder (which does NOT
+        # embed the summary), the two most recent verbatim and
+        # byte-identical to what call 4 saw — plus the compact tool's
+        # own confirmation result. The summary stays recoverable from
+        # the compact call the model itself made: its argument sits in
+        # the assistant message's tool_calls, which are never collapsed.
         after = _tool_contents(chat.conversation_snapshots[4])
         self.assertEqual(len(after), 4)
         self.assertIn("Earlier tool result dropped", after[0])
-        self.assertIn("read three lines of GOAL.md", after[0])
+        self.assertIn("compact tool call's summary", after[0])
+        self.assertNotIn("read three lines of GOAL.md", after[0])
         for recent in after[1:3]:
             self.assertNotIn("Earlier tool result dropped", recent)
         self.assertEqual(after[1], before[1])
         self.assertEqual(after[2], before[2])
         self.assertIn("compacted 1 tool result(s)", after[3])
+        # The summary survives exactly once, in the compact call's
+        # arguments on the assistant message that issued it.
+        assistant_args = [
+            call["function"]["arguments"]
+            for m in chat.conversation_snapshots[4]
+            if m.get("role") == "assistant" and m.get("tool_calls")
+            for call in m["tool_calls"]
+            if call["function"]["name"] == "compact"
+        ]
+        self.assertTrue(any("read three lines of GOAL.md" in a
+                            for a in assistant_args))
 
     def test_compact_resets_nudge_so_a_later_crossing_nudges_again(self):
         # Hot usage + a nudge, then a compaction (which relieves the
