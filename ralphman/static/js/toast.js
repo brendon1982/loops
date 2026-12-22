@@ -52,6 +52,13 @@ function toastIsTransient(severity) {
   return severity === "info" || severity === "success";
 }
 
+// The cap on PERSISTENT (warning/error) toasts in the stack. A new
+// persistent toast beyond the cap drops the OLDEST persistent card
+// immediately — no fade for the dropped one: it exists to keep the
+// stack bounded, and a fading placeholder would keep occupying the
+// corner it is supposed to free.
+const PERSISTENT_TOAST_MAX = 4;
+
 const TOAST_HOST_TEMPLATE = `
 <style>
   /* The host is a plain zero-size box; the stack inside it is fixed to
@@ -176,7 +183,25 @@ class ToastHostElement extends HTMLElement {
       timer = seam.schedule(() => this._fade(card), TOAST_LIFETIME_MS);
     }
     this._stack.appendChild(card);
+    if (!toastIsTransient(sev)) this._enforcePersistentCap();
     return card;
+  }
+
+  // Drops the oldest persistent card while the stack holds more than
+  // PERSISTENT_TOAST_MAX of them (called after appending a persistent
+  // toast). Transient cards are skipped: they self-clear, so the cap
+  // counts only the ones that would otherwise pile up. The dropped
+  // card is removed immediately (no fade) — see the constant's comment.
+  _enforcePersistentCap() {
+    const persistent = [];
+    for (const child of this._stack.children) {
+      if (child.hasClass("warning") || child.hasClass("error")) {
+        persistent.push(child);
+      }
+    }
+    while (persistent.length > PERSISTENT_TOAST_MAX) {
+      this._remove(persistent.shift(), null);
+    }
   }
 
   // Marks a transient toast for fade-out; the actual removal lands one

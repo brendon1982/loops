@@ -104,7 +104,7 @@ it("turn lifecycle events drive the Stop button and message line", async () => {
   streamStub.emit("turn_error", { chatId: "c1", error: "boom" });
   await flush();
   expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
-  expect(acc.toastTexts).toEqual(["Turn stopped.", "boom"]);
+  expect(acc.toastTexts).toEqual(["Turn stopped.", "First: boom"]);
   expect(acc.toastCards[1].hasClass("error")).toBeTruthy();
   expect(acc.thinkingNodes).toHaveLength(0);
   expect(chat.state.turnRunning).toBeFalsy();
@@ -134,7 +134,7 @@ it("clears the thinking indicator when the turn completes", async () => {
   expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
 });
 
-it("routes turn_error to a toast until it is dismissed", async () => {
+it("routes turn_error to a persistent toast dismissed via its close button", async () => {
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
     { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
@@ -150,11 +150,17 @@ it("routes turn_error to a toast until it is dismissed", async () => {
   await flush();
   streamStub.emit("turn_error", { chatId: "c1", error: "boom" });
   await flush();
-  expect(acc.toastTexts).toEqual(["boom"]);
-  // An error toast persists (no auto-fade timer): it stays after the
-  // old cancellation-line delay window with no timer fired.
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  expect(acc.toastTexts).toEqual(["boom"]);
+  // The toast names the chat it failed in (the failure surfaces even
+  // when the user is not watching this chat).
+  expect(acc.toastTexts).toEqual(["First: boom"]);
+  // An error toast persists: it schedules NO auto-dismiss timer, so
+  // firing the shim drains nothing and the card stays.
+  expect(acc.toastTimers.pending()).toBe(0);
+  acc.toastTimers.fire();
+  expect(acc.toastTexts).toEqual(["First: boom"]);
+  // Dismissal is via the close button only.
+  acc.toastCards[0].querySelector(".toast-close").click();
+  expect(acc.toastTexts).toEqual([]);
   // Sending a new message starts a new turn: the placeholder is back
   // in the thread (the toast stack is untouched by the send).
   dom.getElementById("chat-input").value = "again";
@@ -162,7 +168,6 @@ it("routes turn_error to a toast until it is dismissed", async () => {
   await flush();
   await flush();
   expect(acc.thinkingNodes).toHaveLength(1);
-  expect(acc.toastTexts).toEqual(["boom"]);
 });
 
 it("restores the thinking indicator when opening a chat with a running turn", async () => {

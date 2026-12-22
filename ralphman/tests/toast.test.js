@@ -201,6 +201,43 @@ describe("Toast host", () => {
     expect(cards()).toHaveLength(0);
   });
 
+  it("the 5th persistent toast drops the oldest persistent card", () => {
+    setup();
+    host.show("one", "error");
+    host.show("two", "warning");
+    host.show("three", "error");
+    host.show("four", "warning");
+    host.show("five", "error");
+    // The cap holds at four persistent cards; the OLDEST is dropped
+    // immediately (no fade) so the corner never buries under them.
+    expect(texts()).toEqual(["two", "three", "four", "five"]);
+    // A burst past the cap keeps the stack bounded, not growing.
+    host.show("six", "error");
+    expect(cards()).toHaveLength(4);
+    expect(texts()).toEqual(["three", "four", "five", "six"]);
+  });
+
+  it("transient toasts are not capped and survive the persistent cap", () => {
+    setup();
+    // A transient flood: no cap applies to self-clearing toasts.
+    for (let i = 0; i < 8; i++) host.show("hi " + i, "info");
+    expect(cards()).toHaveLength(8);
+    // Persistent toasts beyond the cap are among THEMSELVES: the
+    // transient cards are neither counted by the cap nor dropped for
+    // it. Overflow drops the oldest persistent ("warn") only.
+    host.show("warn", "warning");
+    host.show("err", "error");
+    host.show("w2", "warning");
+    host.show("e2", "error");
+    // The 5th persistent toast overflows the cap: only "warn" (the
+    // oldest persistent) is dropped; every transient card stays.
+    host.show("e3", "error");
+    expect(texts()).toEqual([
+      "hi 0", "hi 1", "hi 2", "hi 3", "hi 4", "hi 5", "hi 6", "hi 7",
+      "err", "w2", "e2", "e3",
+    ]);
+  });
+
   it("the global toast() shows a toast on the mounted host", () => {
     setup();
     const returned = ctx.toast("via global", "info");

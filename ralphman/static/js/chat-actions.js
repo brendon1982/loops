@@ -29,7 +29,8 @@ function createChatActionsModule(deps) {
 
   // Open one chat: fetch it, then apply the record (dom.js loadGuarded).
   // The stale guard covers the user switching chats while the request is
-  // in flight; on failure the error goes to the message line via onError.
+  // in flight; on failure the error surfaces as an error toast via the
+  // onError callback (the caller owns the error display).
   // Stale means "the selection *changed* to some other chat while the
   // request was in flight": the selection at open time is captured as
   // `prev`, so a plain switch away from the chat being opened (prev is
@@ -194,7 +195,7 @@ function createChatActionsModule(deps) {
   // appends the synthetic tool result against each dangling call (the
   // history closes) and clears the stop flag; the returned record is
   // re-rendered so the waiting indicator and the composer reset
-  // immediately. The status line names the terminated family.
+  // immediately. An info toast names the terminated family.
   async function cancelWatch() {
     if (!state.selected || !state.watchPending) return;
     const terminated = danglingTerminatedNames();
@@ -217,7 +218,7 @@ function createChatActionsModule(deps) {
 
   // The names of the currently dangling parkable calls, read from the
   // rendered transcript state (chat.js keeps every message in
-  // state.allMessages). Used only to phrase the cancel status line;
+  // state.allMessages). Used only to phrase the cancel toast;
   // an empty list falls back to the generic wording.
   function danglingTerminatedNames() {
     const names = [];

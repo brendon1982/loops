@@ -196,6 +196,10 @@ module.exports = {
   get confirmDialog() { return state.confirmDialog; },
   get fetchMock() { return state.fetchMock; },
   get streamStub() { return state.streamStub; },
+  // The queue-based toast timer shim installed for this boot (see
+  // makeToastTimerShim): tests use pending() to assert that a toast
+  // scheduled no auto-dismiss timer and fire() to drive one.
+  get toastTimers() { return state.toastTimers; },
   get toastHost() { return state.dom.querySelector("toast-host"); },
   get toastCards() {
     const host = state.dom.querySelector("toast-host");

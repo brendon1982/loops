@@ -197,8 +197,8 @@ function createChatModule(deps) {
 
   // Single source of truth for panel visibility: derive it from
   // state.selected so the panels can never drift out of sync. When no chat
-  // is selected, clear any stale thread content (title, messages, message
-  // line) so a deleted chat leaves no ghost behind.
+  // is selected, clear any stale thread content (title, messages) so a
+  // deleted chat leaves no ghost behind.
   function syncPanels() {
     // The Delete Chat button is only meaningful with a chat open; mirror
     // the Send button's disabled-when-inapplicable pattern.

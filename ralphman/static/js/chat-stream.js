@@ -148,16 +148,12 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       toast("Duplicate tool call blocked: " + (payload.command || "unknown"), "error");
     });
-    for (const type of ["turn_completed", "turn_cancelled", "turn_error"]) {
+    for (const type of ["turn_completed", "turn_cancelled"]) {
       stream.subscribe(type, (payload) => {
         if (!state.selected || payload.chatId !== state.selected) return;
         setTurnRunning(false);
         hideThinking();
-        if (type === "turn_error") {
-          // The failure is a toast notice (auto-fading); the placeholder
-          // clears above so no ghost indicator survives a failed turn.
-          toast(payload.error || "The turn failed.", "error");
-        } else if (type === "turn_cancelled") {
+        if (type === "turn_cancelled") {
           toast("Turn stopped.", "info");
         }
         // No queue refresh here: the terminal state ends the turn and
@@ -168,6 +164,24 @@ function createChatStreamModule(deps) {
         refresh();
       });
     }
+    // Turn failures are deliberately NOT selection-guarded: an error
+    // that must be seen persists, so a turn dying in a chat the user is
+    // NOT watching (on the board, or another chat) still surfaces — the
+    // toast names the chat via the local catalogue's title (generic
+    // prefix when the chat is unknown to this tab). The severity is
+    // "error": the card persists until dismissed. The placeholder / Stop
+    // button for the selected chat are only cleared when the failing
+    // turn is the one being watched (guarded, like every other turn
+    // event).
+    stream.subscribe("turn_error", (payload) => {
+      toast(chatTitlePrefix(payload.chatId)
+        + (payload.error || "The turn failed."), "error");
+      if (state.selected && payload.chatId === state.selected) {
+        setTurnRunning(false);
+        hideThinking();
+        refresh();
+      }
+    });
     // Context meter: the engine publishes the token usage of
     // every model call as `context_usage`. Update the header meter in
     // place (same discipline as the chat_updated rename handling: no
@@ -306,6 +320,15 @@ function createChatStreamModule(deps) {
       if (document.visibilityState === "visible") reconcile();
     });
     setInterval(reconcile, RECONCILE_INTERVAL_MS);
+  }
+
+  // The "<title>: " prefix for an unguarded turn_error toast: names
+  // the chat the failure belongs to. Resolved from the local catalogue
+  // (state.chats); an unknown chat falls back to a generic prefix so
+  // the user still knows a chat's turn died.
+  function chatTitlePrefix(chatId) {
+    const chat = state.chats.find((c) => c.id === chatId);
+    return (chat && chat.title ? chat.title : "A chat") + ": ";
   }
 
   // How often the turnRunning safety net polls the server while a turn

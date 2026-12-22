@@ -403,6 +403,78 @@ it("shows toast notices for duplicate ladder events", async () => {
   expect(acc.toastTexts).toHaveLength(2);
 });
 
+// -- turn_error delivery: unguarded, names the chat -------------------------
+// A turn failure must be seen even when the user is not watching that
+// chat: the toast fires regardless of the selection and prefixes the
+// message with the chat's title. All OTHER terminal events stay
+// selection-guarded (they drive the watched chat's UI state).
+
+it("turn_error for a non-selected chat still toasts, naming the chat", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  // c1 is mid-turn (watched); c2's turn fails in the background.
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  streamStub.emit("turn_error", { chatId: "c2", error: "boom" });
+  await flush();
+  expect(acc.toastTexts).toEqual(["Second: boom"]);
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
+  // The watched chat's turn UI is untouched by another chat's failure.
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(acc.thinkingNodes).toHaveLength(1);
+});
+
+it("turn_error for an unknown chat falls back to a generic prefix", async () => {
+  await setup();
+  await chat.refresh();
+  streamStub.emit("turn_error", { chatId: "nope", error: "boom" });
+  await flush();
+  expect(acc.toastTexts).toEqual(["A chat: boom"]);
+});
+
+it("turn_error for the selected chat clears the turn UI as before", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  expect(chat.state.turnRunning).toBeTruthy();
+  streamStub.emit("turn_error", { chatId: "c1", error: "boom" });
+  await flush();
+  expect(acc.toastTexts).toEqual(["First: boom"]);
+  expect(chat.state.turnRunning).toBeFalsy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+});
+
+it("turn_completed / turn_cancelled for a non-selected chat fire nothing", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  // Guards intact: another chat's completion/cancellation drives no
+  // toast and no UI state for the watched chat.
+  streamStub.emit("turn_completed", { chatId: "c2" });
+  streamStub.emit("turn_cancelled", { chatId: "c2" });
+  await flush();
+  expect(acc.toastTexts).toEqual([]);
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(acc.thinkingNodes).toHaveLength(1);
+});
+
 // -- turn_started placeholder delivery -------------------------------------
 
 it("turn_started shows the placeholder for a remotely-started turn", async () => {
