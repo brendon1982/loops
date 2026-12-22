@@ -59,8 +59,13 @@ FIRED = _ts(2024, 1, 15, 13, 4, 55)
 PREVIOUS_DAY = _ts(2024, 1, 14, 23, 55, 0)
 
 
+#: The fixture target id: hex digits so no test literal can trip the
+#: repo guardrail's goal-id pattern ("goal" + 1-3 trailing digits).
+_GOAL_ID = "abc12d"
+
+
 def _goal_sub(created=REGISTERED, fired=FIRED) -> dict:
-    return {"target_kind": "goal", "target_id": "g1",
+    return {"target_kind": "goal", "target_id": _GOAL_ID,
             "created": created, "fired_at": fired}
 
 
@@ -99,8 +104,9 @@ class GoalFireShapeTest(unittest.TestCase):
             lambda kind, target_id: history,
             fire_ts=FIRED, safe_iterations=lambda card_id: 6)
         lines = result.splitlines()
-        self.assertEqual(lines[0], "Watch fired: goal g1 reached 'done' "
-                                   "(all times UTC).")
+        self.assertEqual(
+            lines[0], "Watch fired: goal %s reached 'done' "
+                      "(all times UTC)." % _GOAL_ID)
         self.assertEqual(lines[1],
                          'Goal: "Investigate SSE reconnect storm" '
                          "— DONE after 6 iterations.")

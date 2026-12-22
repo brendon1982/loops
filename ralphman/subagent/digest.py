@@ -6,15 +6,26 @@ When a parked chat's subagent batch finishes, the delivery layer
 dangling subagent call. The result text is a digest of the run: the
 terminal status, the ``subagent_report`` payload fields, the
 iteration count, the run id (the transcript dialog's lookup key),
-and a SHORT tail of the transcript.
+the brief anchor and waited lines, and a SHORT tail of the
+transcript.
+
+The two header lines let each digest self-identify when N digests
+arrive in one resumed turn: ``Brief:`` quotes the first task line
+(the batch anchor — the model does not have to correlate invisible
+tool_call_ids against scrollback), ``Waited:`` states how long the
+batch ran (the shared :mod:`shared.duration` helper). Both derive
+from the run record; neither is ever fabricated.
 
 Bounding discipline mirrors ``watch_dispatcher.message_text``: the
 tail is character-capped and tail-first (the end of a run — the
-final iteration's output — is what the parent needs), and every
-optional section degrades to nothing rather than raising.
+final iteration's output — is what the parent needs), the brief
+anchor is line-capped, and every optional section degrades to
+nothing rather than raising.
 """
 
 from __future__ import annotations
+
+from shared.duration import format_waited_line
 
 #: Character cap for the transcript tail in one digest.
 TAIL_MAX_CHARS = 1200
@@ -23,22 +34,92 @@ TAIL_MAX_CHARS = 1200
 #: rows included are never reached — the scan walks backwards).
 TAIL_MAX_ROWS = 20
 
+#: Character cap for the quoted brief anchor line (an identity hint,
+#: not the brief: longer text is truncated with an ellipsis).
+BRIEF_MAX_CHARS = 120
+
+#: The brief's task-section heading (same convention
+#: :func:`ralphman.subagent.prompt.split_brief` splits on).
+_TASK_HEADING = "## Task"
+
+
+def _brief_anchor(run: dict) -> str:
+    """The quoted first task line of the run's brief ("" when none).
+
+    Mirrors :func:`ralphman.subagent.prompt.split_brief`'s
+    convention: with a ``## Task`` heading the task section is the
+    text below it, without one the whole brief is the task. The
+    anchor is the first non-empty line of that section with its
+    markdown list/bullet prefix stripped, quoted and capped at
+    :data:`BRIEF_MAX_CHARS` (ellipsis when truncated). An empty or
+    absent brief degrades to ``""`` — never raises.
+    """
+    text = str(run.get("brief") or "")
+    index = text.find(_TASK_HEADING)
+    task = text if index < 0 else text[index + len(_TASK_HEADING):]
+    for line in task.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Trivial list/bullet prefixes: numbered, "-"/"*" bullets,
+        # and a bold lead-in ("**Do X:** rest").
+        for prefix in ("- ", "* "):
+            if stripped.startswith(prefix):
+                stripped = stripped[len(prefix):].strip()
+                break
+        else:
+            parts = stripped.split(".", 1)
+            if (len(parts) == 2 and parts[0].strip().isdigit()
+                    and parts[0].strip()):
+                stripped = parts[1].strip()
+        if stripped.startswith("**"):
+            end = stripped.find("**", 2)
+            if end > 0:
+                stripped = stripped[end + 2:].strip()
+        if stripped:
+            if len(stripped) > BRIEF_MAX_CHARS:
+                stripped = stripped[:BRIEF_MAX_CHARS - 1].rstrip() + "\u2026"
+            return '"%s"' % stripped
+    return ""
+
+
+def _waited_line(run: dict) -> str:
+    """The shared waited line for the run ("" when no anchors).
+
+    Anchors are the run record's ``started``/``finished`` stamps;
+    a missing finish (an interrupted/cancelled run) omits the line —
+    the formatter never fabricates an end anchor.
+    """
+    return format_waited_line(run.get("started"), run.get("finished"),
+                              run.get("finished"),
+                              start_label="spawned", end_label="finished")
+
 
 def format_digest(run: dict, tail: str = "", *,
                   tail_max_chars: int = TAIL_MAX_CHARS) -> str:
     """Format one run's digest text. Pure; never raises.
 
     ``run`` is a run record (the store's dict shape: ``id``,
-    ``status``, ``report``, ``error``, ``iterations``). ``tail`` is
-    the pre-formatted transcript tail text (see :func:`format_tail`;
-    the delivery layer fetches it best-effort). The digest leads
-    with the status and the run id so the parent (and the future
-    transcript dialog) can key on them.
+    ``status``, ``report``, ``error``, ``iterations``, ``brief``,
+    ``started``, ``finished``). ``tail`` is the pre-formatted
+    transcript tail text (see :func:`format_tail`; the delivery
+    layer fetches it best-effort). The digest leads with the status
+    and the run id so the parent (and the future transcript dialog)
+    can key on them, then the brief anchor and waited lines (either
+    may be absent — the record may lack a brief or a finish stamp).
     """
     run_id = str(run.get("id") or "")
     lines = ["Subagent run %s finished: status '%s' (run id: %s)."
              % (run.get("label") or "run", run.get("status") or "?",
                 run_id)]
+    brief = _brief_anchor(run)
+    waited = _waited_line(run)
+    if brief or waited:
+        lines.append("")
+        if brief:
+            lines.append("Brief: %s" % brief)
+        if waited:
+            lines.append(waited)
     iterations = run.get("iterations")
     if iterations:
         lines.append("Iterations: %d" % int(iterations))

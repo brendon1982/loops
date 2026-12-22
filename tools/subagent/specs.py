@@ -34,7 +34,8 @@ TOOL_SPEC_SUBAGENT = {
             "against its call and the conversation resumes — "
             "park PAUSES the turn, it does not end it, so "
             "expect a result from the subagent following "
-            "the call."
+            "the call. Each digest identifies the task it answers "
+            "and states how long the batch ran."
         ),
         "parameters": {
             "type": "object",
