@@ -221,3 +221,12 @@ module.exports = {
     return out;
   },
 };
+
+// The message-thread children (live HTMLCollection), for tests that
+// assert on the thread's order or last child. Mirrors the local
+// messageDivs() helper each split test file keeps for its own tests.
+function messageDivs() {
+  return state.dom.getElementById("chat-messages").children;
+}
+
+module.exports.messageDivs = messageDivs;

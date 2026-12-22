@@ -262,6 +262,63 @@ it("a bottom-pinned view stays pinned across the first message of a running turn
   expect(area.scrollTop).toBe(420);
 });
 
+it("a re-anchor moves the placeholder without forcing a scroll-up view back", async () => {
+  // The scroll-stick contract must survive tail anchoring: a user
+  // scrolled up to read history during a running turn gets the
+  // placeholder moved to the thread's tail by the append path, but
+  // their scroll position is untouched (no forced scrollBottom), and
+  // a bottom-pinned view stays pinned.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "POST", url: /\/api\/chats\/c1\/messages$/,
+      status: 202, body: { ok: true } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  const area = dom.getElementById("chat-messages");
+  // Simulate a scrollable thread: each bubble is 60px tall.
+  area._childHeight = 60;
+  area.clientHeight = 100;
+  area.scrollHeight = 300;
+  // The user scrolled up: far from the bottom (40px threshold).
+  area.scrollTop = 50;
+  // The user scrolled up to read history DURING a running turn: the
+  // placeholder already shows (a send or turn_started before the
+  // scroll-up), and scrolling up never touches it.
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(1);
+  area.scrollTop = 50;
+  const topBefore = area.scrollTop;
+  // A turn message arrives while the user reads history.
+  streamStub.emit("message", { chatId: "c1", seq: 3, role: "assistant",
+    content: "streaming" });
+  // The placeholder was moved to the tail (the node is retained: the
+  // same object, now last) ...
+  const kids = area.children;
+  expect(kids[kids.length - 1].hasClass("chat-message-thinking")).toBeTruthy();
+  // ... but the scroll position is untouched: no forced scrollBottom.
+  // (The re-anchor is scroll-neutral: the node leaves and re-enters
+  // the same container, and the append's stick decision did not fire
+  // because the view was not at the bottom.)
+  expect(area.scrollTop).toBe(topBefore);
+  // The same for a bottom-pinned view: the move changes nothing about
+  // the pin (the append's stick decision already pinned the new
+  // message; the re-anchor adds no scroll of its own).
+  area.scrollTop = area.scrollHeight;
+  streamStub.emit("message", { chatId: "c1", seq: 4, role: "assistant",
+    content: "still streaming" });
+  const after = area.children;
+  expect(after[after.length - 1].hasClass("chat-message-thinking")).toBeTruthy();
+  // The view stays pinned THROUGH the exchange: the append's stick
+  // decision pins it to the NEW bottom (the re-anchor is
+  // scroll-height-neutral, so that bottom is the appended message's
+  // position), and the re-anchor adds no scroll of its own.
+  expect(area.scrollTop).toBe(area.scrollHeight);
+});
+
 it("the reconciliation net does nothing when no turn is running", async () => {
   await setup();
   await chat.refresh();
