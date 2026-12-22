@@ -205,6 +205,37 @@ describe("<stylized-field>", () => {
       expect(el.value).toBe("typed");
     });
 
+    // The ::part(control) CSS rules (css/stylized-field.css) target the
+    // part name, so the built control must carry part="control" — for
+    // every kind the component builds.
+    it("exposes part=\"control\" on every control kind", () => {
+      const kinds = ["text", "number", "checkbox", "select", "textarea"];
+      for (const kind of kinds) {
+        const el = makeField(`kind="${kind}" options='["a", "b"]' baseline=""`);
+        expect(el.control.getAttribute("part")).toBe("control");
+      }
+    });
+
+    // The template positions <slot name="control"> between the label and
+    // the hint; the built control must sit at that position in the shadow
+    // children (order: label -> control -> hint -> example), not be
+    // appended after the hint/example spans.
+    it("places the control between the label and the hint", () => {
+      const el = makeField('label="Base URL" hint="The API endpoint." '
+        + 'example="https://api.example.com" baseline=""');
+      const root = el.shadowRoot;
+      const order = [...root.children].map((c) => c.tagName.toLowerCase());
+      const labelIdx = order.indexOf("label");
+      const hintIdx = order.indexOf("span"); // first span is the hint
+      const control = el.control;
+      const controlIdx = [...root.children].indexOf(control);
+      expect(labelIdx !== -1).toBeTruthy();
+      expect(hintIdx !== -1).toBeTruthy();
+      expect(controlIdx !== -1).toBeTruthy();
+      expect(controlIdx > labelIdx).toBeTruthy();
+      expect(controlIdx < hintIdx).toBeTruthy();
+    });
+
     it("passes control attributes through to the inner control", () => {
       const el = makeField(
         'kind="number" min="1" max="10" step="2" autocomplete="off" '
