@@ -223,10 +223,10 @@ function createChatSubagentsModule(deps) {
 
   // One entry per run (the partial's #subagents-tabs), styled after
   // the goal dialog's iteration rail (components.css .rail-pill) but laid out
-  // like the chat list's two-line items (chat.css .chat-item-stack):
-  // line 1 is the run's label (or its 1-based ordinal), line 2 the
-  // dimmer status right-aligned (chat-subagents.css). Dynamic — the
-  // entry set changes per open.
+  // like the shared two-line item stack (lists.css .item-stack, used by the
+  // chat list and runs list): line 1 is the run's label (or its 1-based
+  // ordinal), line 2 the dimmer status right-aligned (chat-subagents.css).
+  // Dynamic — the entry set changes per open.
   function renderTabs() {
     clear(el.tabs);
     mod.runs.forEach((run, index) => {
