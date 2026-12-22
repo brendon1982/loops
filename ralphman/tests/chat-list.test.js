@@ -10,6 +10,7 @@ const { describe, it, expect, flush, run } =
   require("./harness.js");
 const { CHAT_C1, CHATS, chatsFixture, messageDivs } =
   require("./chat-test-helpers.js");
+const runsHelpers = require("./runs-test-helpers.js");
 
 describe("Chat list: rendering, selection, empty states, delete/new", () => {
   let setup = require("./chat-test-helpers.js").setup;
@@ -59,10 +60,13 @@ it("renders the title and the date as separate lines in the item", async () => {
   const button = li.children[0];
   // The item button is the row's only child: deletion lives in the
   // chat header, not in the list row.
-  // The name and the date stack in a column container inside the item
-  // button: the title on the first line, the date on the second.
+  // The name and the date stack in the shared two-line column inside the
+  // item button: the title on the first line, the date on the second.
+  // `chat-item-stack` is the chat-scope hook alongside the shared class;
+  // the shared `.item-stack` (lists.css) supplies the column layout.
   const stack = button.find((c) => c.hasClass("chat-item-stack"));
   expect(stack).toBeTruthy();
+  expect(stack.hasClass("item-stack")).toBeTruthy();
   const title = stack.find((c) => c.hasClass("chat-item-title"));
   const meta = stack.find((c) => c.hasClass("meta"));
   expect(title).toBeTruthy();
@@ -403,6 +407,36 @@ it("deleting the open chat clears the chat panel", async () => {
   // The optimistic delete closes the deleted chat's stream so no
   // EventSource lingers.
   expect(streamStub.closedKeys).toContain("chat:c1");
+});
+
+// The chat list and the runs list share the same two-line stack class
+// (lists.css .item-stack); a structural lock so a future extraction or
+// rename cannot silently drop the shared layout from one surface.
+describe("Shared item-stack class: chat list and runs list", () => {
+  it("both the chat list item and the runs list item carry item-stack", async () => {
+    // The chat list item's stack span carries the shared .item-stack
+    // class alongside the chat-scope hook (chat-item-stack).
+    await require("./chat-test-helpers.js").setup();
+    await acc.chat.refresh();
+    const chatButton = dom.getElementById("chat-list")
+      .children[0].children[0];
+    const chatStack = chatButton.find((c) => c.hasClass("item-stack"));
+    expect(chatStack).toBeTruthy();
+
+    // The runs list item's stack span carries the same shared class.
+    const runsHandles = runsHelpers.setup([{
+      method: "GET", url: "/api/runs",
+      body: { runs: [{
+        id: "20261207-180000-000000--abc123def456", iterations: [1],
+        modified: 1,
+      }] },
+    }]);
+    await runsHandles.runs.refresh();
+    const runButton = runsHelpers.runRows()[0].children[0];
+    const runStack = runButton.find((c) => c.hasClass("item-stack"));
+    expect(runStack).toBeTruthy();
+    runsHelpers.afterEachHook();
+  });
 });
 
 function messageDivs() {

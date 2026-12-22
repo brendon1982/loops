@@ -26,11 +26,11 @@
 
 /* The run rail's two-line entries: the shared .rail-pill paints the
    chrome (border, radius, hover/selected), while the column layout
-   mirrors the chat list's two-line items (chat.css .chat-item-stack):
-   line 1 is the run's label, line 2 the dimmer status right-aligned
-   (the chat list's .meta treatment). A long label wraps inside the
-   entry instead of forcing a one-line nowrap width — the rail itself
-   wraps (.rail). */
+   mirrors the shared two-line item stack (lists.css .item-stack, used by
+   the chat list and runs list): line 1 is the run's label, line 2 the
+   dimmer status right-aligned. A long label wraps inside the entry
+   instead of forcing a one-line nowrap width — the rail itself wraps
+   (.rail). */
 #subagents-dialog .subagent-rail-entry {
   display: flex;
   flex-direction: column;

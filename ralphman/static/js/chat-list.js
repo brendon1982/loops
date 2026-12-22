@@ -183,7 +183,7 @@ function createChatListModule(deps) {
       type: "button",
       class: "item-button",
       on: { click: () => open(li.dataset.chatId) },
-    }, h("span", { class: "chat-item-stack" }, title, meta, queueBadge));
+    }, h("span", { class: "item-stack chat-item-stack" }, title, meta, queueBadge));
     // Every chat item is draggable; the dragstart handler
     // reads the id from the node's dataset, so a reused item keeps
     // working across keyed re-renders.
