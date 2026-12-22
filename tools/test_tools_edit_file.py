@@ -61,6 +61,11 @@ class EditFileTests(unittest.TestCase):
         result = edit_file("nope.txt", [{"find": "a", "replace": "b"}], self.workspace)
         self.assertIn("error: no such file", result)
 
+    def test_path_escape_rejected(self):
+        result = edit_file("../evil.txt", [{"find": "a", "replace": "b"}],
+                           self.workspace)
+        self.assertIn("error: path escapes the workspace", result)
+
     def test_empty_edits(self):
         result = edit_file("f.txt", [], self.workspace)
         self.assertIn("error", result)

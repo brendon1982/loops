@@ -195,6 +195,13 @@ class ValidationTestCase(WrapNodeTestCase):
         self.assertTrue(result.startswith("error:"))
         self.assertIn("no such file", result)
 
+    def test_path_escape_rejected(self):
+        result = code_wrap_node(
+            "../outside.py", "function", "x", "try_except", self.root
+        )
+        self.assertTrue(result.startswith("error:"))
+        self.assertIn("escapes the workspace", result)
+
 
 class DryRunTestCase(WrapNodeTestCase):
     """Dry-run mode reports without writing."""
