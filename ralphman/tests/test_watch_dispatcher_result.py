@@ -89,8 +89,12 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         # Recent history rows: the status move is recorded.
         self.assertIn("Recent history", result)
         self.assertIn("- running -> complete", result)
-        # The watch registration time renders.
-        self.assertIn("Watch registered:", result)
+        # The registration time renders inside the Waited line.
+        self.assertIn("Waited:", result)
+        self.assertIn("registered ", result)
+        self.assertIn("fired ", result)
+        # The goals summary renders: the feature has no goals.
+        self.assertNotIn("Goals:", result)
         # No pipeline-run summary section on the delivered path.
         self.assertNotIn("Pipeline runs", result)
         self.assertNotIn("run id=", result)

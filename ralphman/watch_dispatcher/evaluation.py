@@ -100,18 +100,25 @@ class EvaluationMixin:
 
         One conditional UPDATE (``WHERE status = 'pending'``): a
         duplicate event for an already-fired subscription fires
-        nothing (the goal's idempotency rule).
+        nothing (the goal's idempotency rule). The fire moment is
+        also stamped on the in-memory ``sub`` dict (the DB row's
+        ``fired_at`` alone would not reach the delivery path, which
+        renders the ``Waited:`` line from this dict).
         """
+        now = time.time()
         try:
             with self.store._board() as conn:  # noqa: SLF001 - store seam
                 cur = conn.execute(
                     "UPDATE watch_subscriptions SET status = ?, "
                     "fired_at = ? WHERE id = ? AND status = ?",
-                    (watch_support.STATUS_FIRED, time.time(), sub["id"],
+                    (watch_support.STATUS_FIRED, now, sub["id"],
                      watch_support.STATUS_PENDING))
-                return cur.rowcount == 1
+                if cur.rowcount != 1:
+                    return False
         except Exception:  # noqa: BLE001 - a broken fire is not fatal
             return False
+        sub["fired_at"] = now
+        return True
 
     def _expire(self, sub_id: int) -> None:
         """Mark one pending subscription ``expired`` (best-effort)."""

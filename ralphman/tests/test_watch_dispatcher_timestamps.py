@@ -12,8 +12,11 @@ start/finish stamps, the feature record's created/updated, and the
 per-transition history times.
 
 Determinism: every asserted timestamp is a stored-row value set
-explicitly by the fixtures (via direct SQL on the store connection) —
-the formatter never reads the wall clock, so no clock seam is needed.
+explicitly by the fixtures (via direct SQL on the store connection).
+The ``Waited:`` line's anchors are fixed the same way (the fixture
+stamps the subscription's ``fired_at`` right after the fire, before
+any consumer pass), so the formatter never reads the wall clock and
+no clock seam is needed.
 
 Run with:  python -m unittest ralphman.tests.test_watch_dispatcher_timestamps -v
 """
@@ -95,12 +98,30 @@ class WatchDispatcherTimestampsTest(WatchDispatcherFixtureMixin, unittest.TestCa
 
         messages = self.chat_store.list_messages(chat_id)
         result = messages[-1]["content"]
-        # The header states UTC once for the whole result; the
-        # registration time renders unlabelled — not the (wall-clock)
-        # delivery time.
+        self.store.move_card(card["id"], "done", reason="scheduler")
+        # Stamp the transition history row deterministically.
+        with self.store._board() as conn:  # noqa: SLF001
+            conn.execute(
+                "UPDATE card_history SET created = ? "
+                "WHERE card_id = ? AND to_column = 'done' "
+                "AND reason = 'scheduler'",
+                (fixed_moved, card["id"]))
+        events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
+                                      {"cardId": card["id"]})
+        self.assertEqual(self.consume(), 1)
+
+        messages = self.chat_store.list_messages(chat_id)
+        result = messages[-1]["content"]
+        # The header states UTC once for the whole result.
         self.assertIn("(all times UTC)", result)
-        self.assertIn("Watch registered: %s" % _utc(fixed_sub_created),
-                      result)
+        # The registration time renders inside the Waited line's
+        # parentheses (the standalone registration line is gone) —
+        # the stored registration time, not the (wall-clock) delivery
+        # time. The line's fire anchor is stamped by the fire itself
+        # (wall clock), so only the registration anchor is asserted.
+        self.assertIn("Waited:", result)
+        self.assertIn("registered %s" % _utc(fixed_sub_created), result)
+        self.assertNotIn("Watch registered:", result)
         self.assertNotIn("(UTC)", result)
         # The work start/finish stamps render from the target record.
         self.assertIn("Started: %s" % _utc(fixed_started), result)

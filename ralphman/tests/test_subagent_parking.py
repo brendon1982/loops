@@ -109,6 +109,12 @@ class SubagentDeliveryTests(ChatTemplateMixin, unittest.TestCase):
         self.assertIn("a.py", digest_a)
         self.assertIn("3 passed", digest_a)
         self.assertIn("ship it?", digest_a)
+        # The digest self-identifies: the brief anchor quotes the
+        # task's first line; the waited line carries both anchors.
+        self.assertIn('Brief: "brief A"', digest_a)
+        self.assertIn("Waited: ", digest_a)
+        self.assertIn("spawned ", digest_a)
+        self.assertIn("finished ", digest_a)
         # ONE resume for the batch (not one per run) ...
         self.assertEqual(len(self.resumes()), 1)
         self.assertEqual(self.resumes()[0][1], self.chat_id)
@@ -184,6 +190,22 @@ class SubagentDeliveryTests(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual([m["content"] for m in stored],
                          ["earlier result"])
         self.assertEqual(self.resumes(), [])
+
+    def test_unfinished_run_digest_omits_the_waited_line(self):
+        """A run with no finish stamp never fabricates an end anchor."""
+        run = self.store.create_subagent_run(
+            self.chat_id, "brief", tool_call_id="call-a")
+        self.store.add_message(self.chat_id, "assistant", "",
+                               tool_calls=[_assistant_call("call-a")])
+        # The record's ``finished`` is NULL until a terminal write.
+        self.assertIsNone(run["finished"])
+        self.store.update_subagent_run_status(
+            run["id"], "cancelled")  # terminal status, no finish stamp
+        self.assertTrue(self.deliver())
+        digest = self.tool_results()[0]["content"]
+        self.assertNotIn("Waited:", digest)
+        # The brief anchor still identifies the task.
+        self.assertIn('Brief: "brief"', digest)
 
     def test_vanished_chat_is_a_quiet_noop(self):
         self.store.delete_chat(self.chat_id)

@@ -72,8 +72,9 @@ TOOL_SPEC_WATCH = {
             "pauses the turn: the watch registers and the conversation "
             "waits — when the condition fires, the dispatcher appends "
             "the result against this call and the conversation "
-            "continues, and you respond then. Never poll a watched "
-            "condition; the watch is the mechanism. The watch survives "
+            "continues, and you respond then. The fired result states "
+            "how long the wait took and the goal's outcome. Never "
+            "poll a watched condition; the watch is the mechanism. The watch survives "
             "restarts and never blocks. If the goal is deleted before "
             "the condition is met, the watch expires silently."
         ),
