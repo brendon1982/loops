@@ -14,7 +14,8 @@ from urllib.parse import unquote
 
 import chat_classifier
 import chat_engine
-from chat_engine.context import newest_attachment_seq
+from chat_engine.compaction_flags import compacted_dropped_view
+from chat_engine.context import resolve_compact_mode
 from chat_engine.park import dangling_parkable_calls
 import ask_agent_templates
 import chats
@@ -147,6 +148,12 @@ def get_chat(chat_id: str) -> dict:
 def _decorate_chat_state(chat_id: str, chat: dict) -> None:
     """Attach the live-state fields to a chat record (in place).
 
+    ``compactMode``: the resolved compact mode for this record's
+    ``compacted`` flags (``"strip"``, ``"placeholder"`` or
+    ``"truncate"``), so a client that received the flags on a live
+    ``compaction_recorded`` event can tell which mode produced them
+    without a settings fetch.
+
     ``watchPending``: True while the chat's history carries a dangling
     parkable call (a watch subscription or a subagent run — the parked
     turn) — the UI shows the waiting indicator from the server-provided
@@ -160,35 +167,37 @@ def _decorate_chat_state(chat_id: str, chat: dict) -> None:
     running, a watch is pending, or the stop flag is set) — the flag is
     the durable half of that state and survives a restart.
 
-    ``compacted`` flags on tool messages: the API view drops
-    compacted tool results, but the UI must still show them — flagged
-    instead of vanished. The stored transcript stays whole.
+    ``compacted`` flags on messages the API view stripped: the UI
+    must still show them — flagged instead of vanished. The stored
+    transcript stays whole.
     """
     store = paths.get_chat_store()
     chat["watchPending"] = bool(dangling_parkable_calls(chat["messages"]))
-    _mark_compacted_messages(store, chat_id, chat["messages"])
+    settings = get_settings()
+    chat["compactMode"] = resolve_compact_mode(settings)
+    _mark_compacted_messages(store, chat_id, chat["messages"], settings)
     chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
     chat["stopFlagged"] = turn_manager_module.manager.is_stop_set(chat_id)
 
 
-def _mark_compacted_messages(store, chat_id: str,
-                             messages: list[dict]) -> None:
+def _mark_compacted_messages(store, chat_id: str, messages: list[dict],
+                             settings: dict = None) -> None:
     """Set ``compacted=True`` on messages the API view stripped.
 
-    Two rules, both derived from the chat's recorded compactions
-    (the compaction store API); when the lookup fails (unreadable table) no
-    message is flagged rather than breaking the chat view:
+    The flag set is derived from ONE source of truth:
+    :func:`~ralphman.chat_engine.compaction_flags.compacted_dropped_view`,
+    the same dropped-row/entry derivation the view builder and the live
+    ``compaction_recorded`` payload consume, so the refetch flags
+    exactly what the live event flags. Per mode: strip flags the
+    dropped tool rows, the fully-dropped assistant bubbles (empty
+    content, all calls compacted) and the image-stripped user
+    messages; placeholder flags the placeholdered tool rows and the
+    image-stripped user messages (never assistant bubbles — their
+    entries survive); truncate flags every message before the cutoff.
+    When the compaction lookup fails (unreadable table) no message is
+    flagged rather than breaking the chat view.
 
-    1. Tool messages whose ``tool_call_id`` is in the compacted set:
-       the API view drops compacted tool results, but the UI
-       must still show them - flagged instead of vanished.
-    2. User messages whose image parts were stripped from the API view
-       (the image strip rule in ``build_chat_messages``): every user
-       message carrying attachments except the newest one. This rule
-       runs even when no tool results were compacted (a compaction can
-       record zero tool ids).
-
-    The stored transcript stays whole in both cases.
+    The stored transcript stays whole in every case.
     """
     try:
         compactions = store.list_compactions(chat_id)
@@ -198,27 +207,19 @@ def _mark_compacted_messages(store, chat_id: str,
         logger.debug("chat view: compaction lookup failed for chat %s",
                      chat_id, exc_info=True)
         return
-    compacted_ids = set()
-    for compaction in compactions or []:
-        try:
-            tool_call_ids = compaction.get("tool_call_ids") or []
-        except AttributeError:
-            continue
-        compacted_ids.update(str(t) for t in tool_call_ids)
+    mode = resolve_compact_mode(settings)
+    dropped = compacted_dropped_view(messages, compactions, mode)
+    by_seq = {}
     for message in messages:
-        if (message.get("role") == "tool"
-                and message.get("tool_call_id") is not None
-                and str(message["tool_call_id"]) in compacted_ids):
-            message["compacted"] = True
-    # Image strip rule: flag the user messages whose images the API
-    # view stripped (all user messages with attachments except the
-    # newest one). Runs regardless of whether any tool ids were
-    # compacted.
-    keep_seq = newest_attachment_seq(messages)
-    for message in messages:
-        if (message.get("role") == "user"
-                and message.get("attachments")
-                and message.get("seq") != keep_seq):
+        seq = message.get("seq")
+        if seq is not None and seq not in by_seq:
+            by_seq[seq] = message
+    # ``seqs`` is the complete flag set (the shared derivation folds in
+    # the strip-mode fully-dropped assistant bubbles, whose wrapper
+    # markers the client renders from this flag alone).
+    for seq in dropped["seqs"]:
+        message = by_seq.get(seq)
+        if message is not None:
             message["compacted"] = True
 
 

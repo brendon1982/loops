@@ -150,6 +150,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # downstream (workspace note, batch executor, dispatch) flows from
     # this single parameter — no second workspace channel exists.
     workspace = _resolve_turn_workspace(store, chat_id, workspace)
+    # The turn's compact mode, resolved once here: the tool spec swap
+    # (below) and the per-call tool kwargs' compact payload (both view
+    # and live-event parity) all describe this same mode.
+    compact_mode = resolve_compact_mode(settings)
     from tools.chat_registry import tools_for
     from tools.shell_aware_tools import shell_aware_specs
     from shared.provider_capabilities import capabilities_for
@@ -163,6 +167,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         _make_tool_kwargs,
         store=store, chat_id=chat_id, settings=settings,
         workspace=workspace,
+        # The compact payload describes the view this turn's mode
+        # builds (the live-event parity contract), so the turn's
+        # resolved mode rides into the per-call kwargs.
+        compact_mode=compact_mode,
         compact_summary_max_chars=compact_summary_max_chars,
         poll_interval=poll_interval,
         kill_grace_timeout=kill_grace_timeout,
@@ -213,7 +221,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # compaction view mode this turn applies: swap the registry's
     # strip-mode spec for the mode-selected copy (the registry list
     # is never mutated).
-    compact_mode = resolve_compact_mode(settings)
     chat_tools = [_compact_spec_for(compact_mode)
                   if spec.get("function", {}).get("name") == "compact"
                   else spec

@@ -276,6 +276,49 @@ it("a prepended tool bubble restores its expansion state", async () => {
   expect(rebuilt.expanded).toBeTruthy();
 });
 
+it("a prepended message flagged compacted renders its marker", async () => {
+  // Pre-cutoff (truncate-mode) rows land outside the initial window:
+  // they render through the PREPEND path, which shares buildMessageNode
+  // with the append path — so the server's authoritative ``compacted``
+  // flag must produce the same marker there too.
+  const messages = [];
+  for (let i = 1; i <= 150; i++) {
+    messages.push({ seq: i, role: i % 2 === 1 ? "user" : "assistant",
+      content: "message " + i });
+  }
+  messages[0].compacted = true;
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: {
+      id: "c1", title: "First", created: 100, updated: 200, messages,
+    } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  // Seq 1 is outside the initial window (151..150 render); the
+  // retained transcript carries the flag.
+  expect(messageDivs()).toHaveLength(100);
+  expect(chat.state.allMessages[0].compacted).toBe(true);
+  const area = dom.getElementById("chat-messages");
+  area._childHeight = 60;
+  area.clientHeight = 100;
+  // Prepend the previous chunk (seqs 1..50 land in the DOM).
+  area.scrollTop = 100;
+  await scrollArea(area);
+  expect(messageDivs()).toHaveLength(150);
+  // The prepended seq-1 bubble renders marked, exactly like an
+  // appended one; its neighbor (unflagged) carries no marker.
+  const first = messageDivs()[0];
+  expect(first.hasClass("chat-message-compacted")).toBeTruthy();
+  const marker = first.find(
+    (c) => c.hasClass("chat-message-compacted-marker"));
+  expect(marker).toBeTruthy();
+  expect(marker.textContent).toBe("compacted");
+  expect(messageDivs()[1].hasClass("chat-message-compacted"))
+    .toBeFalsy();
+});
+
 function messageDivs() {
   return dom.getElementById("chat-messages").children;
 }
