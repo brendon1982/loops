@@ -52,12 +52,15 @@ MAX_LINES = 500
 # Directories that are never walked. ``dist`` is build output copied by
 # build_dist.py, so source files exist twice; the guardrail does not own
 # the copies. ``.worktrees`` is the board system's scratch space for
-# feature worktrees (gitignored, untracked): walking it would re-scan
-# every worktree's copy of the tree, so an unrelated in-flight feature's
-# oversized file would fail the guardrail for everyone running the suite
-# from the main checkout. The guardrail owns the *branch's* tree, not
-# each worktree's copy of it. Exclusion matches by path *part*, so nested
-# third-party dirs (e.g. static/js/vendor) are covered too.
+# feature worktrees (gitignored, untracked): when the scan root is the
+# main checkout, descending into it would re-scan every worktree's copy
+# of the tree, so an unrelated in-flight feature's oversized file would
+# fail the guardrail for everyone running the suite from the main
+# checkout. The guardrail owns the *scan root's* tree, not each
+# worktree's copy of it. Exclusion matches by path part RELATIVE TO THE
+# SCAN ROOT, so nested third-party dirs (e.g. static/js/vendor) are
+# covered while the root's own ancestors are never matched — that is
+# what lets the scan root itself live under a ``.worktrees`` path.
 EXCLUDED_DIRS = {
     "__pycache__",
     ".venv",
@@ -89,10 +92,21 @@ ALLOWLIST = set()
 JS_CSS_ALLOWLIST = set()
 
 
+def is_excluded(path, root):
+    """True when *path* sits under an excluded directory BELOW *root*.
+
+    Only the root-relative parts are matched: the root's own ancestors
+    are irrelevant, so a scan root that lives under a ``.worktrees``
+    directory still gets scanned.
+    """
+    rel_parts = path.resolve().relative_to(root.resolve()).parts
+    return any(part in EXCLUDED_DIRS for part in rel_parts)
+
+
 def iter_python_files(root):
     """Yield every Python file under *root*, skipping excluded dirs."""
     for path in root.rglob("*.py"):
-        if any(part in EXCLUDED_DIRS for part in path.parts):
+        if is_excluded(path, root):
             continue
         yield path
 
@@ -106,7 +120,7 @@ def iter_client_files(root):
             continue
         for pattern in ("*.js", "*.css"):
             for path in base.rglob(pattern):
-                if any(part in EXCLUDED_DIRS for part in path.parts):
+                if is_excluded(path, root):
                     continue
                 yield path
 

@@ -240,6 +240,46 @@ class GuardrailScanRootTests(unittest.TestCase):
                            for p in fsg.iter_python_files(tree))
             self.assertEqual(names, ["pkg/__init__.py", "pkg/a.py"])
 
+    def test_worktree_root_scans_its_own_files(self):
+        # Pins the worktree-root case: when the scan root itself lives
+        # under a ``.worktrees`` directory (the real layout for feature
+        # worktrees), the exclusion must NOT drop the whole tree. The
+        # iterators match excluded parts relative to the scan root, so
+        # the root's own ``.worktrees`` ancestor is not an exclusion.
+        # This test fails against the pre-fix logic, which matched any
+        # path part including the root's ancestors (a silent no-op).
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / ".worktrees" / "feature" / "wt"
+            (tree / "pkg").mkdir(parents=True)
+            (tree / "pkg" / "a.py").write_text("x = 1\n", encoding="utf8")
+            (tree / "pkg" / "__init__.py").write_text("", encoding="utf8")
+            py = sorted(p.relative_to(tree).as_posix()
+                        for p in fsg.iter_python_files(tree))
+            self.assertEqual(py, ["pkg/__init__.py", "pkg/a.py"])
+            # Client-side scan root too: JS under the worktree's client
+            # root must be found when the worktree is the scan root.
+            (tree / "ralphman" / "static" / "js").mkdir(parents=True)
+            (tree / "ralphman" / "static" / "js" / "app.js").write_text(
+                "// app\n", encoding="utf8")
+            js = sorted(p.relative_to(tree).as_posix()
+                        for p in fsg.iter_client_files(tree))
+            self.assertEqual(js, ["ralphman/static/js/app.js"])
+
+    def test_checkout_side_exclusion_of_nested_worktrees(self):
+        # The checkout-side intent still holds: scanning a checkout
+        # root must not descend into a ``.worktrees/`` subdirectory
+        # (every in-flight feature's copy lives there).
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "checkout"
+            (tree / "pkg").mkdir(parents=True)
+            (tree / "pkg" / "a.py").write_text("x = 1\n", encoding="utf8")
+            nested = tree / ".worktrees" / "other" / "tree"
+            nested.mkdir(parents=True)
+            (nested / "x.py").write_text("x = 1\n", encoding="utf8")
+            names = sorted(p.relative_to(tree).as_posix()
+                           for p in fsg.iter_python_files(tree))
+            self.assertEqual(names, ["pkg/a.py"])
+
 
 class SemgrepWrapperScanRootTests(unittest.TestCase):
     """The semgrep wrapper targets the env tree; rules stay in checkout."""
