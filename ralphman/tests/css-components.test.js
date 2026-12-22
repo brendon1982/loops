@@ -62,9 +62,6 @@ describe("base.css design tokens", () => {
     expect(root).toContain("--overlay-bg: rgba(0, 0, 0, 0.55)");
     expect(root).toContain("--shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45)");
     expect(root).toContain("--shadow-dialog: 0 8px 30px rgba(0, 0, 0, 0.4)");
-    // The brighter hover shade: surfaces whose resting background is
-    // --hover-bg (the events-row cards) step up to this on hover.
-    expect(root).toContain("--hover-bg-bright: #2f3641");
   });
 
   it("keeps the existing palette tokens unchanged", () => {
@@ -166,12 +163,17 @@ describe("components.css shared pattern classes", () => {
   });
 
   it("defines the severity left-border modifiers with the shared 3px width", () => {
+    // Defined in lists.css, after the row-chrome rules: a card row's
+    // chrome carries a full border shorthand that would otherwise
+    // repaint the edge, and lists.css loads after this sheet so it
+    // wins the equal-specificity tie.
+    const lists = readCss("lists.css");
     for (const [selector, token] of [
-      [".severity-left-warning", "--warn"],
-      [".severity-left-error", "--danger"],
-      [".severity-left-ok", "--ok"],
+      [".item-list li.severity-left-warning", "--warn"],
+      [".item-list li.severity-left-error", "--danger"],
+      [".item-list li.severity-left-ok", "--ok"],
     ]) {
-      const body = ruleBody(css, selector);
+      const body = ruleBody(lists, selector);
       expect(body).toBeTruthy();
       expect(body).toContain("border-left: 3px solid var(" + token + ")");
     }
@@ -186,6 +188,39 @@ describe("components.css shared pattern classes", () => {
     expect(body).toContain("display: block");
     expect(ruleBody(css, ".item-list li.card-row.cursor-default"))
       .toContain("cursor: default");
+  });
+
+  it("defines .container-well as the dark list container", () => {
+    // The well chrome plus the flex-column sizing live here once, so
+    // a list of cards sits in a distinct dark scroll area instead of
+    // scrolling bare on the panel.
+    const body = ruleBody(css, ".container-well");
+    expect(body).toBeTruthy();
+    expect(body).toContain("background: var(--bg)");
+    expect(body).toContain("border: 1px solid var(--border)");
+    expect(body).toContain("border-radius: 8px");
+    expect(body).toContain("padding: 0.5rem");
+    expect(body).toContain("flex: 1");
+    expect(body).toContain("min-height: 0");
+    expect(body).toContain("display: flex");
+    expect(body).toContain("flex-direction: column");
+  });
+
+  it("defines .interact-card with the interactable card-row chrome", () => {
+    // The clickable card row: light-on-dark chrome resting on a
+    // .container-well, hover signalled by the inset accent ring. Like
+    // .card-row, the selector out-specifies .item-list li (0,1,1) — a
+    // bare class loses the cascade.
+    const body = ruleBody(css, ".item-list li.interact-card");
+    expect(body).toBeTruthy();
+    expect(body).toContain("background: var(--panel)");
+    expect(body).toContain("border: 1px solid var(--border)");
+    expect(body).toContain("border-radius: 8px");
+    expect(body).toContain("padding: 0.6rem 0.75rem");
+    expect(body).toContain("margin-bottom: 0.5rem");
+    const hover = ruleBody(css, ".item-list li.interact-card:hover");
+    expect(hover).toBeTruthy();
+    expect(hover).toContain("box-shadow: inset 0 0 0 1px var(--accent)");
   });
 
   it("defines .focus-outline as the borderless-control focus idiom", () => {

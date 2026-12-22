@@ -137,6 +137,43 @@
    builder or type class opts the row back to the default cursor. */
 .item-list li.card-row.cursor-default { cursor: default; }
 
+/* .container-well — the dark list container: a darker (--bg) box
+   chrome inside the panel so a list of cards sits in a distinct
+   scroll area instead of scrolling bare on the panel. The class
+   owns the well chrome and the flex-column sizing (fill the
+   remaining height); card lists scroll inside it, the caller owns
+   nothing structural (a well is a well). */
+.container-well {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* .interact-card — the interactable card-row chrome: a clickable
+   card row (interactable, not persistently selectable — no .selected
+   treatment) resting light-on-dark inside a .container-well, its
+   hover signalled by an inset accent ring because the shared
+   .item-list li:hover background matches the card's. Like
+   .card-row, this selector exists ONCE to out-specify
+   `.item-list li`; display and the cursor come from .card-row
+   (the caller adds both). */
+.item-list li.interact-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.item-list li.interact-card:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 /* -- keyboard focus outline ---------------------------------------------------------- */
 
 /* .focus-outline — the focus affordance for borderless controls (a
@@ -165,14 +202,7 @@
 .status-line.error { color: var(--danger); }
 .status-line.warning { color: var(--warn); }
 
-/* -- severity left edge ------------------------------------------------------------ */
-
-/* The 3px coloured left-border idiom marking a row as needing
-   attention (warning/error/ok log events, dead-letter rows, stale
-   health rows). The invariant: attention severity is signalled by
-   one shared left-edge width, with per-surface colour modifiers —
-   a row carries the modifier for its own severity (.severity-left
-   alone paints no colour). */
-.severity-left-warning { border-left: 3px solid var(--warn); }
-.severity-left-error { border-left: 3px solid var(--danger); }
-.severity-left-ok { border-left: 3px solid var(--ok); }
+/* The 3px coloured left-edge severity modifiers (.severity-left-
+   warning/error/ok) are defined in lists.css, after the row-chrome
+   rules they must beat: a card row's border shorthand repaints the
+   edge, and lists.css loads after this sheet so it wins the tie. */

@@ -463,16 +463,32 @@ it("the action cluster holds the grouped actions and keeps the danger styling", 
   expect(open.hasClass("danger")).toBe(false);
 });
 
-it("a running row's card carries the clickable marker class", async () => {
+it("a stopped row opts back to the default cursor via the shared marker", async () => {
   setup();
   await mod.refresh();
   await flush();
   const alpha = rows().find((li) => li.dataset.id === "w1");
   const beta = rows().find((li) => li.dataset.id === "w2");
-  // The marker drives the pointer-cursor affordance in CSS; w1 is
-  // running (the whole card navigates), w2 stopped (inert).
-  expect(alpha.hasClass("workspace-row-clickable")).toBe(true);
-  expect(beta.hasClass("workspace-row-clickable")).toBe(false);
+  // The shared .card-row class carries cursor: pointer by default;
+  // .cursor-default (components.css) flips it back. w1 is running
+  // (the whole card navigates, pointer stays); w2 stopped (inert).
+  expect(alpha.hasClass("card-row")).toBe(true);
+  expect(alpha.hasClass("cursor-default")).toBe(false);
+  expect(beta.hasClass("card-row")).toBe(true);
+  expect(beta.hasClass("cursor-default")).toBe(true);
+});
+
+it("each row carries the shared interactable-card classes", async () => {
+  setup();
+  await mod.refresh();
+  await flush();
+  // The row treatment is the shared concept (components.css): the
+  // .card-row display flip plus the .interact-card chrome, not a
+  // workspace-specific row class.
+  for (const row of rows()) {
+    expect(row.hasClass("card-row")).toBe(true);
+    expect(row.hasClass("interact-card")).toBe(true);
+  }
 });
 
 it("the page loads workspace.css for the switcher's card styling", () => {

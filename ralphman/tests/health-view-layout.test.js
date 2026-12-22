@@ -97,10 +97,13 @@ describe("Health screen: layout contract and no-polling", () => {
   });
   it("the stale accent is a warning-colored left edge", () => {
     // The left-edge accent is the shared .severity-left-warning
-    // helper (components.css), painted by the row builder via its
-    // class list — the per-type override is gone.
-    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "components.css"), "utf-8");
-    const body = /^\.severity-left-warning\s*\{([^}]*)\}/m.exec(css);
+    // helper (lists.css severity section), painted by the row builder
+    // via its class list — the per-type override is gone. The rules
+    // sit after the row-chrome rules in lists.css (which loads after
+    // components.css), so the card's border shorthand never repaints
+    // the edge.
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
+    const body = /^\.item-list li\.severity-left-warning\s*\{([^}]*)\}/m.exec(css);
     expect(body).toBeTruthy();
     expect(body[1]).toContain("border-left: 3px solid var(--warn)");
   });
@@ -125,18 +128,25 @@ describe("Health screen: layout contract and no-polling", () => {
     expect(body[1]).toContain("display: flex");
     expect(body[1]).toContain("flex-direction: column");
   });
-  it("the cards sit inside a darker container well", () => {
-    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    const body = /\.health-container\s*\{([^}]*)\}/.exec(css);
+  it("the cards sit inside the shared darker container well", () => {
+    // The well is the shared .container-well class (components.css),
+    // the same one the events and workspaces screens use; the health
+    // view's per-type .health-container rule is gone.
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "components.css"), "utf-8");
+    const body = /\.container-well\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
-    // The container carries the darker page background so the lighter
+    // The well carries the darker page background so the lighter
     // card chrome reads as a distinct layer (the board-column idiom).
     expect(body[1]).toContain("background: var(--bg)");
     expect(body[1]).toContain("border-radius");
+    const partial = fs.readFileSync(
+      path.join(STATIC_DIR, "partials", "view-health.html"), "utf-8");
+    expect(partial).toContain("container-well");
+    expect(partial).not.toContain("health-container");
   });
   it("the cards wrap horizontally across the full width", () => {
     const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    const body = /\.health-container \.item-list\s*\{([^}]*)\}/.exec(css);
+    const body = /\.container-well \.item-list\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
     // A wrapping flex row: cards sit side by side and wrap to new
     // rows when there is not enough horizontal space. No width cap:
@@ -145,15 +155,15 @@ describe("Health screen: layout contract and no-polling", () => {
     expect(body[1]).toContain("flex-wrap: wrap");
     expect(body[1]).not.toContain("max-width");
     expect(body[1]).toContain("overflow-y: auto");
-    const card = /\.health-container \.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
+    const card = /\.container-well \.item-list li\.health-row\s*\{([^}]*)\}/.exec(css);
     expect(card).toBeTruthy();
     // Each card takes a share of the row within a min/max width band.
     expect(card[1]).toContain("flex: 1 1 18rem");
     expect(card[1]).toContain("max-width");
   });
   it("the container fills the panel height and the list scrolls", () => {
-    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "lists.css"), "utf-8");
-    const body = /\.health-container\s*\{([^}]*)\}/.exec(css);
+    const css = fs.readFileSync(path.join(STATIC_DIR, "css", "components.css"), "utf-8");
+    const body = /\.container-well\s*\{([^}]*)\}/.exec(css);
     expect(body).toBeTruthy();
     // The chat-thread idiom: flex: 1 + min-height: 0 so the container
     // takes all the panel's remaining height.

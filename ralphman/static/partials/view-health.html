@@ -17,7 +17,10 @@
                         aria-label="Refresh the health snapshot"></button>
             </div>
           </div>
-          <div class="health-container">
+          <!-- The list sits inside the shared container well
+               (components.css .container-well), the same well the
+               events and workspaces screens use. -->
+          <div class="container-well">
             <ul id="health-list" class="item-list"></ul>
           </div>
         </div>

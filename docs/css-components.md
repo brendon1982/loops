@@ -44,7 +44,6 @@ these instead of inventing a red/amber/green.
 | Token | Role |
 | --- | --- |
 | `--hover-bg` | The standard hover shade for rows and controls. |
-| `--hover-bg-bright` | One shade brighter, for surfaces whose *resting* background is already `--hover-bg` (the events list rows): a standard hover would be invisible, so those hover with this. |
 | `--selected-bg` / `--selected-border` | The selected pair: selected rail pill background, user chat bubbles (border). |
 
 ### Chrome and specialty
@@ -149,19 +148,41 @@ width, with per-surface colour modifiers.
   severity). `.severity-left-*` alone paints no colour — the width is
   the shared part.
 
-### `.card-row` (+ `.cursor-default`)
+### The interactable card: `.container-well` + `.card-row` + `.interact-card`
 
-A selectable list row that reads as a card (vertical stack) instead of
-the shared `.item-list li` horizontal flex row. This selector exists
-ONCE, as `.item-list li.card-row`, to out-specify `.item-list li`
-(0,1,1) for the display flip — a bare `.card-row` (0,1,0) loses the
-cascade and the row collapses back into a flex line.
+The interactable-card idiom: clickable card rows that do **not**
+persist a selected state (the rows are *interactable*, not
+*selectable* — no `.selected` treatment). Three classes compose; each
+owns one layer.
 
-- **Owns**: the display flip and the pointer cursor (the
-  `.cursor-default` opt-out for rows whose buttons are the click
-  targets).
-- **Caller owns**: the card chrome (background, border, padding)
-  beside its type class.
+- **`.container-well`** — the dark list container. Owns the well
+  chrome (`--bg` background, border, radius, padding) *and* the
+  flex-column sizing that fills the remaining height, so card lists
+  scroll inside a distinct dark area instead of bare on the panel.
+  The caller owns nothing structural — a well is a well.
+- **`.card-row`** — the display flip and cursor. This selector exists
+  ONCE, as `.item-list li.card-row`, to out-specify `.item-list li`
+  (0,1,1) for the flip from the shared horizontal flex row to a
+  vertical card stack — a bare `.card-row` (0,1,0) loses the cascade
+  and the row collapses back into a flex line. Owns the display flip
+  and the pointer cursor; the `.cursor-default` opt-out is for rows
+  that are not click targets (their buttons are). The caller owns the
+  card chrome beside its type class — unless it composes
+  `.interact-card`, which already carries the chrome.
+- **`.interact-card`** — the interactable card chrome. Rests
+  light-on-dark (`--panel`) inside the well and signals hover with an
+  inset accent ring, because the shared `.item-list li:hover`
+  background would match the card's own. Like `.card-row`, it exists
+  ONCE (`.item-list li.interact-card`) to out-specify `.item-list li`;
+  display and cursor still come from `.card-row`, so the caller adds
+  both classes. Owns the chrome (background, border, radius,
+  padding, row gap) and the ring hover. The caller owns the row
+  content and any per-row severity edge (`.severity-left-*`).
+
+Used by the workspaces screen (workspace cards), the events queue and
+dead-letter lists, and the health cards. Cards that are not the click
+target themselves (health rows act through their buttons) carry
+`.cursor-default` instead of `.interact-card`.
 
 ### `.focus-outline`
 
@@ -185,13 +206,15 @@ Does it switch the content shown below
 Is it one quiet message under a control?  -> .status-line
 Does a row need attention?                -> .severity-left-<sev>
 Is it a list row that should read as a
-  card rather than a row?                 -> .card-row (+ type class
-                                           for its card chrome)
+  card?                                   -> .card-row (+ .interact-
+                                           card's chrome inside a
+                                           .container-well, or a type
+                                           class for its own chrome)
 Is it a borderless control that needs a
   visible focus state?                    -> .focus-outline
 ```
 
-Three surfaces that are easy to confuse:
+Surfaces that are easy to confuse:
 
 - **`.inset-card` vs a dialog panel vs a `.popover`** — depth ladder:
   the page is `--bg`; an inset card sits *on* the page (inset surfaces
@@ -205,6 +228,13 @@ Three surfaces that are easy to confuse:
 - **`.card-row` vs `.rail`** — a card row is a vertical list item
   (`.item-list` context, own chrome per type); a rail is a compact
   horizontal selector strip.
+- **Interactable card vs a bare `.item-list` row vs `.inset-card`** —
+  the interactable-card trio is for clickable card rows inside a dark
+  well (workspaces, events, health): the row itself is the click
+  target and hover is the only state. A bare selectable `.item-list`
+  row keeps the horizontal row idiom (side nav, chat list, run list)
+  — no card chrome, no well. An `.inset-card` is a large scrollable
+  surface (a transcript pane, a log output), not a clickable row.
 
 ## Deliberate scoped exceptions
 
@@ -216,11 +246,6 @@ without re-reading the rationale.
   `--overlay-bg` (0.55): the lightbox shows one image at original size
   and needs a darker scrim so the image itself is the bright point.
   The dimness is the point, so it stays a scoped literal.
-- **`--hover-bg-bright` hover** — a kept brighter hover rather than
-  folding back into the single hover shade: the events rows rest on
-  `--hover-bg`, so they need a distinct step-up shade (see the token
-  table). It is a token, not a hardcoded value — the exception is the
-  existence of two hover shades, justified by the resting-shade clash.
 - **Legacy `#fff` literals** — `forms.css` (form button text) and
   `chat.css` (queued badge) still hold white text-on-accent literals;
   they are listed in `tests/css-components.test.js`'s exemption set so

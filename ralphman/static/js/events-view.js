@@ -268,7 +268,8 @@ function createEventsViewModule(deps) {
       h("span", { class: "meta", text: formatDate(row.created) }));
     const detail = h("pre", { class: "events-row-detail", hidden: true },
       prettyPayload(row.payload));
-    const li = h("li", { class: "events-row card-row" }, summary, detail);
+    const li = h("li",
+      { class: "events-row card-row interact-card" }, summary, detail);
     li.addEventListener("click", () => { detail.hidden = !detail.hidden; });
     return li;
   }
@@ -315,7 +316,8 @@ function createEventsViewModule(deps) {
     const detail = h("pre", { class: "events-row-detail", hidden: true },
       prettyPayload(row.payload));
     const li = h("li",
-      { class: "events-row card-row severity-left-error" }, summary, error, detail);
+      { class: "events-row card-row interact-card severity-left-error" },
+      summary, error, detail);
     li.addEventListener("click", () => { detail.hidden = !detail.hidden; });
     return li;
   }
