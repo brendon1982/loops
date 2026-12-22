@@ -8,6 +8,10 @@
    part="label", part="control", part="hint", part="example") and
    styles the host directly. Every colour is a palette token — the
    marker adapts to the active palette without restating hex values.
+   The label/hint/example typography (sizes, muted colour, monospace
+   example at reduced opacity) reproduces the original unified form
+   look from before the component existed, so every surface that uses
+   the field renders the same text appearance.
 
    The modified marker: a warn-coloured outline on the control and a
    "• modified" suffix on the field's hint. The element toggles the
@@ -21,7 +25,8 @@ stylized-field {
 
 stylized-field::part(label) {
   display: block;
-  color: var(--text);
+  font-size: 0.85rem;
+  color: var(--muted);
   margin-bottom: 0.2rem;
 }
 
@@ -43,15 +48,18 @@ stylized-field::part(control):focus {
 
 stylized-field::part(hint) {
   display: block;
+  font-size: 0.75rem;
   color: var(--muted);
-  margin: 0.2rem 0 0;
+  margin: -0.25rem 0 0;
 }
 
 stylized-field::part(example) {
   display: block;
+  font-size: 0.72rem;
   color: var(--muted);
-  font-family: ui-monospace, Consolas, monospace;
-  margin: 0.1rem 0 0;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  opacity: 0.85;
+  margin: -0.2rem 0 0;
 }
 
 /* -- the modified marker ---------------------------------------------------
