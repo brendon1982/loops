@@ -129,9 +129,10 @@ function createWorkspacesModule(deps) {
   // a right-aligned action cluster (open, start/stop, edit, delete). On
   // a running instance the whole card is the navigation target (minus
   // the buttons); built once per entry id, later renders call update()
-  // to mutate the node in place.
+  // to mutate the node in place. The shared card treatment lives in
+  // components.css (.card-row display flip + .interact-card chrome).
   function buildRow(entry) {
-    const node = h("li", { class: "workspace-row card-row", dataset: { id: entry.id } });
+    const node = h("li", { class: "interact-card card-row", dataset: { id: entry.id } });
     updateRow(node, entry);
     return node;
   }
@@ -149,10 +150,12 @@ function createWorkspacesModule(deps) {
     node.textContent = "";
     const status = state.statuses[entry.id] || {};
     const running = status.status === "running";
-    // The pointer-cursor affordance for the whole-card navigation
-    // target (set here, not at build time: status is not known yet when
-    // the row is first built, and updateRow reruns on every refresh).
-    node.className = "workspace-row card-row" + (running ? " workspace-row-clickable" : "");
+    // The shared .card-row class carries cursor: pointer by default;
+    // .cursor-default opts a stopped (inert) row back to the default
+    // cursor. The marker class is set here, not at build time:
+    // status is not known yet when the row is first built, and
+    // updateRow reruns on every refresh.
+    node.className = "interact-card card-row" + (running ? "" : " cursor-default");
     // The status badge: running shows the pid; stopped/unknown do not.
     const statusText = running && status.pid
       ? "running (pid " + status.pid + ")"

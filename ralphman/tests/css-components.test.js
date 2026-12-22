@@ -188,6 +188,39 @@ describe("components.css shared pattern classes", () => {
       .toContain("cursor: default");
   });
 
+  it("defines .container-well as the dark list container", () => {
+    // The well chrome plus the flex-column sizing live here once, so
+    // a list of cards sits in a distinct dark scroll area instead of
+    // scrolling bare on the panel.
+    const body = ruleBody(css, ".container-well");
+    expect(body).toBeTruthy();
+    expect(body).toContain("background: var(--bg)");
+    expect(body).toContain("border: 1px solid var(--border)");
+    expect(body).toContain("border-radius: 8px");
+    expect(body).toContain("padding: 0.5rem");
+    expect(body).toContain("flex: 1");
+    expect(body).toContain("min-height: 0");
+    expect(body).toContain("display: flex");
+    expect(body).toContain("flex-direction: column");
+  });
+
+  it("defines .interact-card with the interactable card-row chrome", () => {
+    // The clickable card row: light-on-dark chrome resting on a
+    // .container-well, hover signalled by the inset accent ring. Like
+    // .card-row, the selector out-specifies .item-list li (0,1,1) — a
+    // bare class loses the cascade.
+    const body = ruleBody(css, ".item-list li.interact-card");
+    expect(body).toBeTruthy();
+    expect(body).toContain("background: var(--panel)");
+    expect(body).toContain("border: 1px solid var(--border)");
+    expect(body).toContain("border-radius: 8px");
+    expect(body).toContain("padding: 0.6rem 0.75rem");
+    expect(body).toContain("margin-bottom: 0.5rem");
+    const hover = ruleBody(css, ".item-list li.interact-card:hover");
+    expect(hover).toBeTruthy();
+    expect(hover).toContain("box-shadow: inset 0 0 0 1px var(--accent)");
+  });
+
   it("defines .focus-outline as the borderless-control focus idiom", () => {
     // Controls without a border have nothing for the .input-field
     // focus treatment to recolour, so they carry a small accent

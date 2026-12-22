@@ -1,45 +1,9 @@
-/* workspace.css — the control plane's switcher rows as cards: a header
-   row (name + status badge), a labelled identity block of key/value
-   field rows, and a right-aligned action cluster. Plus the list
-   screen's container well, the empty state, and the message area.
-   Colors come from base.css's palette variables only. */
-
-/* The list screen's card container: the same well the health view's
-   .health-container paints (lists.css) — a darker surface filling the
-   panel's remaining height so the row cards sit inside a distinct
-   layer instead of scrolling bare on the panel. The header stays
-   outside the card. */
-.workspace-list-container {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.5rem;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Card chrome on top of the shared .card-row flip
-   (components.css — display lives there, once). The cursor stays
-   default: a running row's card is the navigation target
-   (`.workspace-row-clickable`, set by the row builder), and the
-   explicit buttons carry their own pointer. */
-.item-list li.workspace-row {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.6rem 0.75rem;
-  margin-bottom: 0.5rem;
-}
-
-/* The hover affordance: the shared .item-list li:hover background
-   matches the card background, so the scoped rule carries an accent
-   ring instead — matching the shared .selected treatment's inset
-   box-shadow. */
-.item-list li.workspace-row:hover {
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
+/* workspace.css — the control plane's switcher rows as interactable
+   cards (components.css .interact-card on top of .card-row, inside
+   the shared .container-well): a header row (name + status badge), a
+   labelled identity block of key/value field rows, and a right-aligned
+   action cluster. Plus the empty state and the message area. Colors
+   come from base.css's palette variables only. */
 
 /* The header row: name pinned left, badge pushed to the right edge.
    flex-wrap keeps the layout usable on narrow screens. */
@@ -63,11 +27,6 @@
   gap: 0.15rem;
   font-size: 0.75rem;
 }
-
-/* A running row's whole card is the navigation target (minus the
-   buttons), so the card itself carries the pointer cursor; a stopped
-   row stays default. The marker class is set by the row builder. */
-.item-list li.workspace-row-clickable { cursor: pointer; }
 
 /* One field as a horizontal row: the muted label left, the value
    filling the rest so the long paths wrap instead of overflowing. */
