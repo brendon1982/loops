@@ -28,6 +28,7 @@ import goals_api
 import health_api
 import index_render
 import paths
+import settings as settings_pkg
 import scheduler_service
 import static_files
 import status_api
@@ -226,7 +227,12 @@ class RalphManHandler(BaseHTTPRequestHandler):
         path = parsed.path
         if path == "/api/settings":
             try:
-                return self._send_json({"settings": get_settings()})
+                # ``defaults`` is the built-in default settings dict (what
+                # a fresh install would have), additive next to the
+                # current ``settings``; the client uses it to drive the
+                # modified-marker baselines on the Settings screen.
+                return self._send_json({"settings": get_settings(),
+                                        "defaults": settings_pkg.default_settings()})
             except ValueError as exc:
                 return self._send_error_json(str(exc), 500)
         if path == "/api/skills":
