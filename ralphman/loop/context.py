@@ -25,6 +25,7 @@ from shared.prompts import (  # noqa: E402
     worktree_note,
     workspace_note,
 )
+from shared.prompt_composer import PromptComposer  # noqa: E402
 from shared.prompt_files import guidance_sections
 from shared.skills import build_skill_listing
 from tools.code.descriptions import supported_languages_text
@@ -129,7 +130,20 @@ def build_system_prompt(
     worktree: bool = False,
     skills: dict | None = None,
     skills_dir: str | None = None,
-) -> str:
+    collect_sections: bool = False,
+):
+    """Compose the loop system prompt (and optionally its sections).
+
+    The prompt is accumulated as a list of named sections through
+    :class:`shared.prompt_composer.PromptComposer` (base instructions,
+    workspace note, worktree clause, tool-precedence nudge, compact-tool
+    note, skills listing, guidance section, run-context block, user
+    comments - each conditional on the run's configuration). With
+    ``collect_sections`` True the return value is ``(prompt, sections)``
+    instead of just the prompt string; joining every section's text
+    with ``"\n\n"`` reproduces the composed prompt byte-identically.
+    Existing callers keep the plain string return.
+    """
     base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)
     # Goal C: with a progress store the engine passes the record text
@@ -150,38 +164,56 @@ def build_system_prompt(
     nudge = tool_precedence_nudge(LOOP_TOOL_SPECS,
                                   supported_languages_text())
 
-    parts = [base.strip()]
+    composer = PromptComposer()
+    composer.append(
+        "base", base.strip(),
+        provenance="instructions argument (DEFAULT_PROMPT fallback)",
+        condition="always")
     # The workspace-directory note rides on every system prompt (same
     # append pattern as the compact note): the run always executes
     # against this workspace directory, and the model must know its
     # absolute location without a ``pwd`` probe.
-    parts.append(workspace_note(workspace))
+    composer.append(
+        "workspace_note", workspace_note(workspace),
+        provenance="shared.prompts.workspace_note", condition="always")
     # The worktree clause rides on top of the base instruction text when
     # the loop runs in a feature worktree (the scheduler decides from the
     # card's feature row): commit locally, never merge or push. It is
     # appended, not folded into the base, so a stale or customised base
     # prompt still carries the rule.
     if worktree:
-        parts.append(worktree_note())
-    if nudge:
-        parts.append(nudge)
+        composer.append(
+            "worktree_note", worktree_note(),
+            provenance="shared.prompts.WORKTREE_CLAUSE",
+            condition="only when the loop runs in a feature worktree")
+    composer.append(
+        "tool_precedence_nudge", nudge,
+        provenance="tools.nudge.tool_precedence_nudge",
+        condition="when the nudge is non-empty")
     # The compact-tool note rides on every system prompt too (same
     # append pattern as the chat engine's note), so the model always
     # knows the loop's compact tool exists.
-    parts.append(COMPACT_TOOL_NOTE)
+    composer.append(
+        "compact_tool_note", COMPACT_TOOL_NOTE,
+        provenance="ralphman.loop.context (loop constant)",
+        condition="always")
     # The level-1 skills listing rides on every system prompt too,
     # resolved against the run's workspace (the worktree when the loop
     # runs in one) with the ``loop`` consumer's enable map — the loop
     # defaults (board-orchestration skills off) apply automatically.
     # Omitted entirely when nothing is resolvable/enabled (the
     # builder returns ``None``).
-    skills_listing = build_skill_listing(
-        {"skills": skills, "skillsDir": skills_dir},
-        workspace=workspace, consumer="loop")
-    if skills_listing:
-        parts.append(skills_listing)
-    if guidance is not None:
-        parts.append(guidance)
+    composer.append(
+        "skills_listing",
+        build_skill_listing(
+            {"skills": skills, "skillsDir": skills_dir},
+            workspace=workspace, consumer="loop"),
+        provenance="shared.skills.build_skill_listing (loop consumer)",
+        condition="when skills resolve and are enabled for the loop")
+    composer.append(
+        "project_guidance", guidance,
+        provenance="prompt_files / project_guidance_hint arguments",
+        condition="when the configured prompt files resolve")
     # The shell the commands actually run in is described in the
     # ``run_command`` tool description (see
     # ``tools.shell_aware_tools``), not as a run-context line.
@@ -203,8 +235,14 @@ def build_system_prompt(
         "## Progress record",
         (progress or "(progress record is empty)").strip(),
     ])
-    parts.append("\n".join(run_context))
-    comments_section = build_comments_section(comments)
-    if comments_section is not None:
-        parts.append(comments_section)
-    return "\n\n".join(parts)
+    composer.append(
+        "run_context", "\n".join(run_context),
+        provenance="goal/progress text and run metadata",
+        condition="always")
+    composer.append(
+        "user_comments", build_comments_section(comments),
+        provenance="comments argument (build_comments_section)",
+        condition="when the run carries user comments")
+    if collect_sections:
+        return composer.render(), composer.sections()
+    return composer.render()
