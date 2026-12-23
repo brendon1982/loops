@@ -1,4 +1,4 @@
-"""Tool implementations for the ten browser tools.
+"""Tool implementations for the eleven browser tools.
 
 The contracts live in :mod:`ralphman.browser.types`; this module turns
 them into behavior on top of the session layer
@@ -31,6 +31,7 @@ from ralphman.browser.module_tools import (
     browser_navigate,
     browser_press_key,
     browser_release,
+    browser_scroll,
     browser_screenshot,
     browser_status,
     browser_type,
@@ -53,8 +54,10 @@ from ralphman.browser.session import (
 )
 from ralphman.browser.summary import page_state_summary
 from ralphman.browser.tool_helpers import (
+    action_envelope as _action_envelope,
     default_clock as _default_clock,
     default_page_factory as _default_page_factory,
+    ensure_page as _ensure_page,
     expired_result as _expired_result,
     serialize_result as _serialize_result,
     timeout_ms as _timeout_ms,
@@ -78,6 +81,7 @@ __all__ = [
     "browser_navigate",
     "browser_press_key",
     "browser_release",
+    "browser_scroll",
     "browser_screenshot",
     "browser_status",
     "browser_type",
@@ -91,7 +95,7 @@ RELEASE_REMINDER = "Session lease active. Call browser_release when done, or let
 
 
 class BrowserTools:
-    """The ten browser tools, wired to an injectable session layer.
+    """The eleven browser tools, wired to an injectable session layer.
 
     Parameters
     ----------
@@ -100,19 +104,18 @@ class BrowserTools:
         hands out chat-owned leases. Required -- the tools have no
         meaning without the session layer.
     chat_id:
-        The chat identity every call in this instance acts for. The
-        session manager keys leases by chat, so ownership is
-        structural.
+        The chat identity every call acts for; the session manager
+        keys leases by chat, so ownership is structural.
     artifact_base:
-        Root directory for per-lease artifact directories (screenshots
-        and future exports). Defaults to the sandboxed data-dir
-        location from :mod:`ralphman.browser.artifacts`.
+        Root directory for per-lease artifact directories. Defaults to
+        the sandboxed data-dir location from
+        :mod:`ralphman.browser.artifacts`.
     page_factory:
-        ``factory(context) -> page``; injectable seam used when a lease
-        has no page yet (navigate creates one).
+        ``factory(context) -> page``; injectable seam for leases with
+        no page yet (navigate creates one).
     clock:
-        Shared clock (``shared/clock.py`` protocol) for TTL math in
-        envelopes; defaults to the real clock.
+        Shared clock (``shared/clock.py`` protocol) for TTL math;
+        defaults to the real clock.
     """
 
     def __init__(
@@ -135,7 +138,7 @@ class BrowserTools:
     # -- lease resolution ---------------------------------------------------
 
     def _resolve_live(self) -> Any:
-        """Resolve the chat's live lease, or the prescribed failure envelope."""
+        """The chat's live lease, or the prescribed failure envelope."""
         try:
             lease = self._session.get(self._chat_id)
         except LeaseExpiredError as exc:
@@ -144,7 +147,7 @@ class BrowserTools:
             return _expired_result(None)
         return lease
 
-    # -- the ten tools -----------------------------------------------------
+    # -- the tools ---------------------------------------------------------
 
     def navigate(self, url: str) -> ToolResult:
         """Acquire (or reuse) the chat's lease and load ``url`` in it."""
@@ -153,9 +156,8 @@ class BrowserTools:
         except PoolExhausted as exc:
             return pool_exhausted_error(exc.active_leases)
         except LeaseOwnershipError as exc:
-            # acquire keys by chat, so this only fires if the session
-            # layer surfaces ownership trouble; report it as a failure
-            # envelope rather than raising across the tool boundary.
+            # acquire keys by chat; report ownership trouble as a
+            # failure envelope, never a raise across the tool boundary.
             logger.warning(
                 "lease ownership conflict for chat %s", self._chat_id,
                 exc_info=True,
@@ -167,15 +169,14 @@ class BrowserTools:
                 retryable=False,
             )
         try:
-            page = self._ensure_page(lease)
+            page = _ensure_page(lease, self._page_factory)
             page.goto(url)
             title = page.title()
         except Exception as exc:
             if is_connection_dead_error(exc):
-                # The pooled process (or the shared driver) died under
-                # the call: report the prescribed retryable envelope
-                # instead of a raw Playwright traceback. The pool
-                # heals on the next acquire; control flow is unchanged.
+                # The pooled process (or driver) died under the call:
+                # report the retryable envelope, never a raw Playwright
+                # traceback; the pool heals on the next acquire.
                 logger.warning(
                     "browser connection died during navigation to %s "
                     "for chat %s", url, self._chat_id, exc_info=True,
@@ -230,10 +231,9 @@ class BrowserTools:
     ) -> ToolResult:
         """Click at viewport ``x``/``y`` CSS pixels and report the state.
 
-        For canvas-style UIs with no meaningful sub-element selectors:
-        the agent computes the coordinates itself. Coordinates are
-        viewport CSS pixels (the Playwright mouse API's unit); the
-        optional timeout is a bounded wait passed to the click.
+        The agent computes the coordinates itself (canvas-style UIs
+        with no meaningful sub-element selectors); the optional timeout
+        is a bounded wait passed to the click.
         """
         lease = self._resolve_live()
         if isinstance(lease, ToolResult):
@@ -243,6 +243,32 @@ class BrowserTools:
             lambda page: page.mouse.click(
                 x, y, timeout=_timeout_ms(timeout_seconds)),
         )
+
+    def scroll(
+        self,
+        delta_x: float,
+        delta_y: float,
+        *,
+        x: float | None = None,
+        y: float | None = None,
+    ) -> ToolResult:
+        """Scroll by ``delta_x``/``delta_y`` pixels via a real wheel event.
+
+        Inner scrollable regions are position-sensitive: with ``x``/``y``
+        given, the pointer moves there first so the wheel lands over
+        the intended region. Like the mouse API this wraps, the call is
+        non-waiting and takes no timeout.
+        """
+        lease = self._resolve_live()
+        if isinstance(lease, ToolResult):
+            return lease
+
+        def _scroll(page: Any) -> None:
+            if x is not None and y is not None:
+                page.mouse.move(x, y)
+            page.mouse.wheel(delta_x, delta_y)
+
+        return self._act(lease, _scroll)
 
     def drag(
         self,
@@ -255,10 +281,10 @@ class BrowserTools:
     ) -> ToolResult:
         """Drag from (``x1``, ``y1``) to (``x2``, ``y2``) in CSS pixels.
 
-        The gesture is move-to-start, press, stepped move to the end,
-        release: the interpolated pointermove events are what canvas
-        apps tracking drag deltas need. Like the Playwright mouse API
-        this wraps, the calls are non-waiting and take no timeout.
+        Move-to-start, press, stepped move, release: the interpolated
+        pointermove events are what canvas apps tracking drag deltas
+        need. Like the mouse API this wraps, the calls are non-waiting
+        and take no timeout.
         """
         lease = self._resolve_live()
         if isinstance(lease, ToolResult):
@@ -415,21 +441,6 @@ class BrowserTools:
 
     # -- internals -----------------------------------------------------------
 
-    def _ensure_page(self, lease: BrowserLease) -> Any:
-        """Return the lease's page, opening one through the factory."""
-        page = getattr(lease, "page", None)
-        if page is not None:
-            return page
-        context = lease.context
-        if context is None:
-            # A lease whose context died is, for tool purposes, gone.
-            raise LeaseExpiredError(
-                lease.lease_id, lease_expired_error(lease.lease_id)
-            )
-        page = self._page_factory(context)
-        lease.page = page
-        return page
-
     def _act(
         self,
         lease: BrowserLease,
@@ -439,15 +450,14 @@ class BrowserTools:
     ) -> ToolResult:
         """Run ``action`` on the lease's page under a refreshed TTL.
 
-        The shared action skeleton: slide the TTL, resolve the page, run
-        the action, optionally append the state summary, and wrap
-        everything in the envelope. Failures become ``ok=False``
-        envelopes (expired leases keep their prescribed remedy text);
-        nothing raises across the tool boundary.
+        Slide the TTL, resolve the page, run the action, optionally
+        append the state summary, wrap in the envelope. Failures become
+        ``ok=False`` envelopes (expired leases keep their prescribed
+        remedy text); nothing raises across the tool boundary.
         """
         try:
             self._session.touch(self._chat_id)
-            page = self._ensure_page(lease)
+            page = _ensure_page(lease, self._page_factory)
             value = action(page)
         except LeaseExpiredError as exc:
             return _expired_result(exc)
@@ -459,25 +469,7 @@ class BrowserTools:
                 retryable=False,
             )
         except Exception as exc:
-            if is_connection_dead_error(exc):
-                # Connection-dead family: the prescribed retryable
-                # envelope, never a raw Playwright traceback.
-                logger.warning(
-                    "browser connection died during action on lease %s",
-                    lease.lease_id, exc_info=True,
-                )
-                return _unhealthy_result(lease.lease_id)
-            logger.warning(
-                "browser action failed for lease %s", lease.lease_id,
-                exc_info=True,
-            )
-            return ToolResult(
-                ok=False,
-                content="browser action failed: %s" % exc,
-                lease_id=lease.lease_id,
-                ttl_remaining_seconds=self._session.ttl_remaining(self._chat_id),
-                error="browser action failed: %s" % exc,
-            )
+            return _action_envelope(self._session, self._chat_id, lease, exc)
         lines = []
         if summarize:
             lines.append(page_state_summary(page))

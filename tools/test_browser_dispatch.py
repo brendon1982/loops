@@ -66,6 +66,10 @@ class _FakeInstance:
         return self._record("drag", x1=x1, y1=y1, x2=x2, y2=y2,
                             steps=steps)
 
+    def scroll(self, delta_x, delta_y, x=None, y=None):
+        return self._record("scroll", delta_x=delta_x, delta_y=delta_y,
+                            x=x, y=y)
+
     def type_text(self, selector, text, clear_first=False):
         return self._record("type", selector=selector, text=text,
                             clear_first=clear_first)
@@ -214,6 +218,27 @@ class TestChatSessionMapping(_BrowserDispatchTestBase):
                   {"x1": 0, "y1": 0, "x2": 1, "y2": 1},
                   chat_id="chat-7")
         self.assertEqual(self.last_call()[2]["steps"], 10)
+
+    def test_scroll_routes_deltas_and_coords_to_the_tool_layer(self):
+        out = self.call("browser_scroll",
+                        {"delta_x": 5, "delta_y": -120, "x": 300,
+                         "y": 400},
+                        chat_id="chat-7")
+        self.assertEqual(out.result, "fake ok")
+        session, method, kwargs = self.last_call()
+        self.assertEqual(session, "chat-7")
+        self.assertEqual(method, "scroll")
+        self.assertEqual(kwargs["delta_x"], 5.0)
+        self.assertEqual(kwargs["delta_y"], -120.0)
+        self.assertEqual(kwargs["x"], 300)
+        self.assertEqual(kwargs["y"], 400)
+
+    def test_scroll_omits_pointer_coords_when_absent(self):
+        self.call("browser_scroll",
+                  {"delta_x": 0, "delta_y": 100},
+                  chat_id="chat-7")
+        self.assertEqual(self.last_call()[2]["x"], None)
+        self.assertEqual(self.last_call()[2]["y"], None)
 
 
 class TestLoopSessionMapping(_BrowserDispatchTestBase):

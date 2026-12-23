@@ -21,6 +21,7 @@ __all__ = [
     "browser_navigate",
     "browser_press_key",
     "browser_release",
+    "browser_scroll",
     "browser_screenshot",
     "browser_status",
     "browser_type",
@@ -55,6 +56,16 @@ def browser_drag(
 ) -> ToolResult:
     """Drag between two viewport coordinate pairs on the active page."""
     return default_tools().drag(x1, y1, x2, y2, steps=steps)
+
+
+def browser_scroll(
+    delta_x: float,
+    delta_y: float,
+    x: float | None = None,
+    y: float | None = None,
+) -> ToolResult:
+    """Scroll the active page by a wheel-event delta."""
+    return default_tools().scroll(delta_x, delta_y, x=x, y=y)
 
 
 def browser_type(selector: str, text: str, clear_first: bool = False) -> ToolResult:

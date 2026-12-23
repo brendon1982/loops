@@ -33,6 +33,7 @@ from ralphman.browser import (  # noqa: E402
     browser_drag,
     browser_navigate,
     browser_release,
+    browser_scroll,
     browser_status,
     lease_expired_error,
     pool_exhausted_error,
@@ -172,6 +173,10 @@ class ReleaseWithoutLeaseTests(unittest.TestCase):
         drag = browser_drag(10, 20, 30, 40)
         self.assertFalse(drag.ok)
         self.assertIn("browser_navigate", drag.error)
+        # So does the wheel-scroll action tool.
+        scroll = browser_scroll(0, 100)
+        self.assertFalse(scroll.ok)
+        self.assertIn("browser_navigate", scroll.error)
 
 
 class BrowserLeaseTests(unittest.TestCase):
@@ -211,6 +216,7 @@ class PackageSurfaceTests(unittest.TestCase):
             "browser_click",
             "browser_click_at",
             "browser_drag",
+            "browser_scroll",
             "browser_type",
             "browser_press_key",
             "browser_evaluate",

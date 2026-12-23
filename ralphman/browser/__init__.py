@@ -10,7 +10,7 @@ Module layout
 * :mod:`ralphman.browser.types` — the data contracts: :class:`BrowserLease`,
   the uniform :class:`ToolResult` envelope, and the prescribed expired-lease
   and pool-exhaustion error constructors;
-* :mod:`ralphman.browser.tools` — the ten tool implementations:
+* :mod:`ralphman.browser.tools` — the eleven tool implementations:
   :class:`~ralphman.browser.tools.BrowserTools` wired to the session
   layer, plus the module-level wrappers behind the stable names;
 * :mod:`ralphman.browser.pool` — a bounded pool of warm headless
@@ -58,6 +58,7 @@ from ralphman.browser.tools import (
     browser_navigate,
     browser_press_key,
     browser_release,
+    browser_scroll,
     browser_screenshot,
     browser_status,
     browser_type,
@@ -103,6 +104,7 @@ __all__ = [
     "browser_screenshot",
     "browser_release",
     "browser_status",
+    "browser_scroll",
     # state summary + artifacts
     "page_state_summary",
     "capture_screenshot",

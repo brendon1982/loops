@@ -2,10 +2,9 @@
 
 Extracted from ``ralphman/browser/tools.py`` (mechanical split to keep
 the modules within the file-size limit): the defaults ``BrowserTools``
-falls back to (page factory, clock) plus the result-building helpers
-every tool method uses. Behavior is identical to the pre-split code;
-the helpers are re-exported through ``tools.py`` so existing imports
-keep working.
+falls back to (page factory, clock), the result-building helpers every
+tool method uses, and the page-state resolution the lease-resolving
+and action tools share.
 """
 
 from __future__ import annotations
@@ -13,8 +12,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from ralphman.browser.connhealth import is_connection_dead_error
 from ralphman.browser.session import LeaseExpiredError
 from ralphman.browser.types import (
+    BrowserLease,
     ToolResult,
     browser_unhealthy_error,
     lease_expired_error,
@@ -68,9 +69,61 @@ def timeout_ms(timeout_seconds: float | None) -> float | None:
     return max(timeout_seconds, 0.0) * 1000.0
 
 
+def ensure_page(lease: BrowserLease, page_factory: Any) -> Any:
+    """Return the lease's page, opening one through the factory.
+
+    A lease whose context died is, for tool purposes, gone.
+    """
+    page = getattr(lease, "page", None)
+    if page is not None:
+        return page
+    context = lease.context
+    if context is None:
+        raise LeaseExpiredError(
+            lease.lease_id, lease_expired_error(lease.lease_id)
+        )
+    page = page_factory(context)
+    lease.page = page
+    return page
+
+
+def action_envelope(
+    session: Any,
+    chat_id: str,
+    lease: BrowserLease,
+    exc: Exception,
+) -> ToolResult:
+    """The failure envelope for one failed action on ``lease``.
+
+    Connection-dead errors get the prescribed retryable envelope;
+    everything else becomes ``ok=False`` with the exception text.
+    """
+    if is_connection_dead_error(exc):
+        # Connection-dead family: the retryable envelope,
+        # never a raw Playwright traceback.
+        logger.warning(
+            "browser connection died during action on lease %s",
+            lease.lease_id, exc_info=True,
+        )
+        return unhealthy_result(lease.lease_id)
+    logger.warning(
+        "browser action failed for lease %s", lease.lease_id,
+        exc_info=True,
+    )
+    return ToolResult(
+        ok=False,
+        content="browser action failed: %s" % exc,
+        lease_id=lease.lease_id,
+        ttl_remaining_seconds=session.ttl_remaining(chat_id),
+        error="browser action failed: %s" % exc,
+    )
+
+
 __all__ = [
+    "action_envelope",
     "default_clock",
     "default_page_factory",
+    "ensure_page",
     "expired_result",
     "serialize_result",
     "timeout_ms",

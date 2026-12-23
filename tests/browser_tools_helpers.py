@@ -125,6 +125,11 @@ class _FakeMouse:
             raise self._page.click_raises
         self._page.actions.append(("mouse_up",))
 
+    def wheel(self, delta_x: float, delta_y: float) -> None:
+        if self._page.click_raises is not None:
+            raise self._page.click_raises
+        self._page.actions.append(("wheel", delta_x, delta_y))
+
 
 class _FakeLocator:
     def __init__(self, page: FakePage, selector: str) -> None:

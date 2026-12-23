@@ -1,4 +1,4 @@
-"""The ten browser tool specs and their dispatch/label helpers.
+"""The eleven browser tool specs and their dispatch/label helpers.
 
 Registered in every agent registry (chat, v2 loop). The
 browser package stays registry-agnostic: it receives an opaque
@@ -102,6 +102,42 @@ DRAG_SPEC = _fn(
      },
      "required": ["x1", "y1", "x2", "y2"]})
 
+SCROLL_SPEC = _fn(
+    "browser_scroll",
+    "Scroll the session's active page by dispatching a real wheel "
+    "event via ``page.mouse.wheel``. Wheel listeners drive standard "
+    "scrollable regions (the main page and inner scrollable panels); "
+    "a drag gesture (``browser_drag``) emits pointer events those "
+    "regions ignore, so this is the only way to scroll. Sign "
+    "convention (Playwright's): positive ``delta_y`` scrolls content "
+    "down/forward (as if the wheel were turned toward you); positive "
+    "``delta_x`` scrolls right. Coordinates are viewport-relative "
+    "CSS pixels (matching ``browser_click_at``): optional ``x``/``y`` "
+    "position the pointer first so the wheel lands over the intended "
+    "inner scrollable region; default is the current pointer "
+    "position. The wheel call is non-waiting (it takes no timeout). "
+    "After scrolling, previously computed coordinates shift — "
+    "recompute rects with ``browser_evaluate`` before clicking. "
+    "Requires a live lease (navigate first).",
+    {"type": "object",
+     "properties": {
+         "delta_x": {"type": "number",
+                     "description": "Pixels to scroll horizontally "
+                     "(positive scrolls right)."},
+         "delta_y": {"type": "number",
+                     "description": "Pixels to scroll vertically "
+                     "(positive scrolls content down/forward)."},
+         "x": {"type": "number",
+               "description": "Optional viewport-relative X to move "
+               "the pointer to before the wheel event, in CSS "
+               "pixels; default is the current pointer position."},
+         "y": {"type": "number",
+               "description": "Optional viewport-relative Y to move "
+               "the pointer to before the wheel event, in CSS "
+               "pixels; default is the current pointer position."},
+     },
+     "required": ["delta_x", "delta_y"]})
+
 TYPE_SPEC = _fn(
     "browser_type",
     "Type ``text`` into the first element matching ``selector`` on the "
@@ -181,7 +217,7 @@ STATUS_SPEC = _fn(
 
 #: The browser tool specs, in the order the registries append them.
 BROWSER_TOOL_SPECS = [NAVIGATE_SPEC, CLICK_SPEC, CLICK_AT_SPEC, DRAG_SPEC,
-                      TYPE_SPEC, PRESS_KEY_SPEC, EVALUATE_SPEC,
+                      SCROLL_SPEC, TYPE_SPEC, PRESS_KEY_SPEC, EVALUATE_SPEC,
                       SCREENSHOT_SPEC, RELEASE_SPEC, STATUS_SPEC]
 
 #: The browser tool names, for dispatch/metadata routing.
@@ -260,6 +296,10 @@ def _invoke(instance, name: str, arguments: dict):
             float(arguments["x1"]), float(arguments["y1"]),
             float(arguments["x2"]), float(arguments["y2"]),
             steps=int(arguments.get("steps", 10)))
+    if name == "browser_scroll":
+        return instance.scroll(
+            float(arguments["delta_x"]), float(arguments["delta_y"]),
+            x=arguments.get("x"), y=arguments.get("y"))
     if name == "browser_type":
         return instance.type_text(
             str(arguments.get("selector", "")),
@@ -294,6 +334,9 @@ def browser_label(name: str, arguments: dict) -> str:
         return "browser_drag (%s, %s) -> (%s, %s)" % (
             arguments.get("x1", "?"), arguments.get("y1", "?"),
             arguments.get("x2", "?"), arguments.get("y2", "?"))
+    if name == "browser_scroll":
+        return "browser_scroll (%s, %s)" % (arguments.get("delta_x", "?"),
+                                            arguments.get("delta_y", "?"))
     if name == "browser_press_key":
         return "browser_press_key %s" % (arguments.get("key", ""))
     if name == "browser_evaluate":

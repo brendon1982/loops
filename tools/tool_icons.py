@@ -86,6 +86,7 @@ TOOL_ICONS = {
     "browser_click": "\U0001f446\ufe0f",  # index pointing up
     "browser_click_at": "\U0001f3af",      # bullseye (aim at coordinates)
     "browser_drag": "\U0001f91a",          # backhand index pointing left
+    "browser_scroll": "\u2b07\ufe0f",      # downwards arrow (wheel down)
     "browser_type": "\u2328\ufe0f",      # keyboard
     "browser_press_key": "\U0001f53c",   # input latin letters
     "browser_evaluate": "\U0001f9ea",    # test tube
