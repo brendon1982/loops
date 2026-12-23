@@ -12,6 +12,14 @@
             <button id="btn-toggle-archive" class="icon-only"
             title="Show archived chats" aria-label="Show archived chats"></button>
           </div>
+          <!-- Title search for the archive view only (chat-archive-list.js
+               debounces input and refetches page 1); hidden unless the
+               sidebar is in archive mode. -->
+          <div id="chat-archive-search" class="chat-archive-search" hidden>
+            <label for="chat-archive-search-input" class="sr-only">Search archived chats</label>
+            <input id="chat-archive-search-input" class="input-field"
+                   type="search" placeholder="Search archived chats...">
+          </div>
           <ul id="chat-list" class="item-list"></ul>
         </div>
         <div class="panel chat-panel">

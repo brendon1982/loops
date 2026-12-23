@@ -1,9 +1,11 @@
 "use strict";
 
 // Chat view-mode machinery (archive view): the header's archive toggle,
-// the archive-mode list fetch/render, the row flyout menu (one action:
-// "Archive"), and the local-apply archive/unarchive logic — extracted
-// from chat.js so the orchestrator stays under the file-size guardrail.
+// the row flyout menu (one action: "Archive"), and the local-apply
+// archive logic — extracted from chat.js so the orchestrator stays
+// under the file-size guardrail. The archive list's server-side paging,
+// the infinite-scroll append and the title search live in
+// chat-archive-list.js; this module delegates the mode flip to it.
 // Factory style (like the other chat group modules):
 // createChatArchiveModule(deps) returns the module's functions; chat.js
 // constructs it once, drives toggle()/wire()/wireOutside() from its own
@@ -29,7 +31,8 @@
 //            into the live catalogue, keep the selection.
 
 function createChatArchiveModule(deps) {
-  const { el, state, api, render, onArchivedChat, onUnarchivedChat } = deps;
+  const { el, state, api, render, onArchivedChat, onUnarchivedChat,
+          schedule } = deps;
 
   // The sidebar panel: the flyout's positioned ancestor (position:
   // relative in chat.css) and append target, and the scope the
@@ -45,8 +48,9 @@ function createChatArchiveModule(deps) {
 
   // Mirror the view mode into the header: the New Chat button and the
   // heading belong to the live list; in archive mode the toggle flips
-  // to its back state (aria-label + title + glyph) and the heading
-  // names the archive.
+  // to its back state (aria-label + title + glyph), the heading names
+  // the archive, and the title-search row appears (it belongs to the
+  // archive view only).
   function paintHeader() {
     const archiveMode = Boolean(state.archiveMode);
     if (el.btnNewChat) setHidden(el.btnNewChat, archiveMode);
@@ -57,46 +61,20 @@ function createChatArchiveModule(deps) {
       el.btnToggleArchive.innerHTML = icon(archiveMode
         ? "arrow-left" : "archive-box");
     }
+    if (el.archiveSearchRow) {
+      setHidden(el.archiveSearchRow, !archiveMode);
+    }
     setHeading(archiveMode ? "Archived chats" : "Chats");
   }
 
   // -- archive list ---------------------------------------------------------
 
-  // The live catalogue's array reference, stashed while archive mode is
-  // on. The archive fetch REPLACES state.chats (the shared field the
-  // list renders through); toggling back must restore the live list
-  // first, or the archive rows would render under "Chats". A
-  // refresh() during archive mode reassigns state.chats to a fresh
-  // live array this module never sees, leaving the stash one refresh
-  // stale — the same accepted gap as refresh rendering live records
-  // under the archive heading while the mode is on.
-  let liveChats = null;
-
-  // Leave archive mode: restore the live catalogue and repaint the
-  // header. Callers re-render as needed.
-  function exitArchiveMode() {
-    state.archiveMode = false;
-    if (liveChats !== null) {
-      state.chats = liveChats;
-      liveChats = null;
-    }
-    paintHeader();
-  }
-
-  // One page of archived chats (no infinite scroll yet — a later goal
-  // adds paging): the records land in state.chats and the shared keyed
-  // render draws them (chat-list.js renders rows without the flyout and
-  // without drag in archive mode).
-  async function loadArchive() {
-    try {
-      const data = await api.listArchivedChats({});
-      state.chats = data.chats || [];
-    } catch (err) {
-      state.chats = [];
-      toast(err.message, "error");
-    }
-    render();
-  }
+  // The paging/list machinery (first page on enter, scroll append,
+  // sentinel row, title search, unarchive local apply) lives in
+  // chat-archive-list.js. This module owns the mode flip only.
+  const list = createChatArchiveListModule({
+    el, state, api, render, onUnarchivedChat, schedule,
+  });
 
   // Flip the view mode and re-render the sidebar. The selection is
   // untouched: opening an archived chat is the same open path as the
@@ -105,10 +83,9 @@ function createChatArchiveModule(deps) {
     state.archiveMode = !state.archiveMode;
     closeRowMenu();
     if (state.archiveMode) {
-      if (liveChats === null) liveChats = state.chats;
-      await loadArchive();
+      await list.enter();
     } else {
-      exitArchiveMode();
+      list.exit();
       render();
     }
     paintHeader();
@@ -170,8 +147,6 @@ function createChatArchiveModule(deps) {
     panel.appendChild(menu);
   }
 
-  // -- archive / unarchive local applies --------------------------------------
-
   // Archive one chat: POST, then the optimistic in-place drop (same
   // discipline as the delete path — the server's `chat_archived` event
   // is idempotent against this local apply, and the single-EventSource
@@ -193,46 +168,13 @@ function createChatArchiveModule(deps) {
     onArchivedChat(chatId);
   }
 
-  // The shared unarchive apply, used by BOTH delivery paths — the
-  // `chat_unarchived` stream event (another tab unarchived) and the
-  // send-on-archived-chat path (the server unarchives on send, but this
-  // tab must not depend on event delivery while its stream is attached
-  // to the chat's own channel): when the chat is the open one, leave
-  // archive mode, insert the record into the live catalogue (idempotent
-  // by id), and keep it selected; otherwise just drop any archive-view
-  // row. Idempotent: a duplicate apply is a no-op beyond the re-render.
-  // `message` overrides the toast (the send path names the send);
-  // `record` is the chat record to insert into the live catalogue when
-  // this tab does not already know the chat (the send path has it from
-  // the server's unarchive-on-send response; a bare stream event from
-  // another tab may not — the row then joins on the next catalogue
-  // refresh, the accepted gap for an event-only delivery).
-  function applyUnarchive(chatId, record, message) {
-    const selected = state.selected === chatId;
-    if (selected && state.archiveMode) {
-      exitArchiveMode();
-      render();
-    }
-    if (!state.archiveMode) {
-      const known = state.chats.some((c) => c.id === chatId);
-      if (!known) {
-        onUnarchivedChat(chatId, record || null);
-      }
-    } else {
-      // The chat is not open here: drop its row from the archive view.
-      const index = state.chats.findIndex((c) => c.id === chatId);
-      if (index !== -1) state.chats.splice(index, 1);
-      render();
-    }
-    toast(message || "Chat unarchived", "info");
-  }
-
   // -- wiring -----------------------------------------------------------------
 
   function wire() {
     if (el.btnToggleArchive) {
       el.btnToggleArchive.addEventListener("click", toggle);
     }
+    list.wireSearch();
     paintHeader();
   }
 
@@ -249,6 +191,15 @@ function createChatArchiveModule(deps) {
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") closeRowMenu();
     });
+  }
+
+  // The unarchive local apply exits archive mode when the open chat
+  // is unarchived (send path / another tab), so the wrapper repaints
+  // the header — paintHeader is a mode mirror and safe to call any
+  // time (the row flyout path never runs it in archive mode).
+  function applyUnarchive(chatId, record, message) {
+    list.applyUnarchive(chatId, record, message);
+    paintHeader();
   }
 
   return { toggle, paintHeader, openRowMenu, closeRowMenu,

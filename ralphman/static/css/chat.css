@@ -14,6 +14,22 @@
    ancestor. */
 .chat-list-panel { position: relative; }
 
+/* The archive view's title-search row (chat-archive-search in the
+   partial): a slim strip under the panel header, shown only in
+   archive mode (chat-archive.js toggles the hidden attribute). */
+.chat-archive-search { padding: 8px 8px 0; }
+
+/* The search box's label is screen-reader-only: the input's
+   placeholder plus aria-label carry the visible affordance. */
+.chat-archive-search label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* The three-dots row-menu button: subtle by default, revealed on row
    hover or keyboard focus (the usual row-menu affordance). */
 .chat-row-menu-button {

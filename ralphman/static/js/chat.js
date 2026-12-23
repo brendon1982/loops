@@ -22,6 +22,8 @@ function createChatModule(deps) {
     btnCancelWatch: byId("btn-cancel-watch"),
     btnNewChat: byId("btn-new-chat"),
     btnToggleArchive: byId("btn-toggle-archive"),
+    archiveSearchRow: byId("chat-archive-search"),
+    archiveSearch: byId("chat-archive-search-input"),
     btnSendChat: byId("btn-send-chat"),
     btnDeleteChat: byId("btn-delete-chat"),
     btnStopChat: byId("btn-stop-chat"),
@@ -292,7 +294,7 @@ function createChatModule(deps) {
   // The view-mode machinery (archive toggle, archive list fetch, row
   // flyout, archive/unarchive local applies) lives in chat-archive.js.
   const archive = createChatArchiveModule({
-    el, state, api, render: renderList,
+    el, state, api, render: renderList, schedule: scheduleScroll,
     onArchivedChat: dropLocalChat,
     onUnarchivedChat: (chatId, record) => {
       if (record) applyChatRecord(record);
