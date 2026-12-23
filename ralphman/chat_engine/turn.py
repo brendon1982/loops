@@ -399,7 +399,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # The advisory compact nudge (:func:`tools_fn.
         # _maybe_nudge_compact`): the model decides — no force-compact.
         _maybe_nudge_compact(messages, history, compactions,
-                             nudge_decision, settings, _add)
+                             nudge_decision, settings, emit, chat_id)
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens

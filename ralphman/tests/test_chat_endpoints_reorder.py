@@ -115,6 +115,24 @@ class ChatReorderEndpointsTest(ChatEndpointsTest):
         self.assertEqual(status, 400)
         self.assertIn("error", body)
 
+    def test_reorder_archived_chat_is_400_and_position_unchanged(self):
+        # The UI blocks dragging an archived chat, but the endpoint is
+        # the enforcement point: reordering one is rejected and the
+        # stored position is left untouched.
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        original = created["position"]
+        _request(self.base + "/api/chats/%s/archive" % created["id"],
+                 "POST", {})
+        status, body = _request(
+            self.base + "/api/chats/%s/position" % created["id"], "POST",
+            {"position": original + 10.0})
+        self.assertEqual(status, 400)
+        self.assertIn("error", body)
+        # The position is unchanged: get_chat carries it directly.
+        record = chat_api.paths.get_chat_store().get_chat(created["id"])
+        self.assertEqual(record["position"], original)
+
     def test_reorder_unknown_chat_is_404(self):
         status, body = _request(self.base + "/api/chats/nope/position",
                                 "POST", {"position": 1.0})

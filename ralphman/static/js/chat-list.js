@@ -32,6 +32,13 @@
 // sortChats, dropPosition and setItemTitle live in chat-helpers.js;
 // h, renderEmptyItem and the keyed renderList live in dom.js;
 // formatDate lives in format.js (all loaded before this file).
+//
+// View mode: state.archiveMode (owned by chat-archive.js, same shared
+// state object) switches the sidebar between the live catalogue and the
+// archive list. In archive mode the rows carry NO flyout menu and are
+// not draggable — the DnD handlers no-op and the rows render without
+// the three-dots button; the archive list itself is fetched by
+// chat-archive.js and rendered through the same keyed path.
 
 // dom.js's keyed renderList, captured at top level: the `renderList`
 // dep (chat.js's sidebar-list entry point) shadows the global inside
@@ -39,7 +46,11 @@
 const domRenderList = renderList;
 
 function createChatListModule(deps) {
-  const { el, state, api, refresh, renderList, open } = deps;
+  const { el, state, api, refresh, renderList, open, openRowMenu } = deps;
+
+  // The flyout's icon markup: built once (a trusted constant string),
+  // shared by every row's three-dots button.
+  const rowMenuIcon = icon("ellipsis-horizontal");
 
   // -- drag and drop -------------------------------------------------------
   // Native HTML5 DnD, mirroring board.js's patterns: draggable items,
@@ -48,7 +59,11 @@ function createChatListModule(deps) {
 
   // sortChats lives in chat-helpers.js (loaded before this file).
 
+  // Archive mode has no reorder: every drag handler no-ops (the rows
+  // are also rendered non-draggable, but the guards keep a stray
+  // dragstart from opening a drag record).
   function onChatDragStart(event, chatId) {
+    if (state.archiveMode) return;
     state.dragging = { id: chatId };
     if (event.dataTransfer) {
       try {
@@ -75,7 +90,7 @@ function createChatListModule(deps) {
   }
 
   function onChatDragOver(event) {
-    if (!state.dragging) return;
+    if (state.archiveMode || !state.dragging) return;
     if (event.preventDefault) event.preventDefault();
     if (event.dataTransfer) {
       try { event.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
@@ -110,7 +125,7 @@ function createChatListModule(deps) {
   // dropPosition lives in chat-helpers.js (loaded before this file).
 
   function onChatDrop(event) {
-    if (!state.dragging) return;
+    if (state.archiveMode || !state.dragging) return;
     if (event.preventDefault) event.preventDefault();
     const drag = state.dragging;
     const li = chatItemFromEvent(event);
@@ -154,17 +169,22 @@ function createChatListModule(deps) {
   // items in place instead of rebuilding them.
   function renderListItems() {
     if (state.chats.length === 0) {
+      // The archive view's empty wording differs from the live list's
+      // (the "New Chat" hint belongs to live mode — New Chat is hidden
+      // there).
       renderEmptyItem(el.chatList, "empty",
-        "No chats yet. Click 'New Chat' to start one.");
+        state.archiveMode
+          ? "No archived chats."
+          : "No chats yet. Click 'New Chat' to start one.");
       return;
     }
     domRenderList(el.chatList, state.chats, (chat) => chat.id,
       (chat) => buildChatItem(chat));
   }
 
-  // One chat list item: the two-line item button. Deleting a chat
-  // happens from the chat header's Delete control, not the row.
-  // Built once per chat id; later renders call `update` to mutate the
+  // One chat list item: the two-line item button plus the three-dots
+  // flyout trigger (live mode only). Built once per chat id; later
+  // renders call `update` to mutate the
   // node in place (the click handlers read the id from the node's
   // dataset, so a reused item keeps working).
   function buildChatItem(chat) {
@@ -184,9 +204,10 @@ function createChatListModule(deps) {
       class: "item-button",
       on: { click: () => open(li.dataset.chatId) },
     }, h("span", { class: "item-stack chat-item-stack" }, title, meta, queueBadge));
-    // Every chat item is draggable; the dragstart handler
-    // reads the id from the node's dataset, so a reused item keeps
-    // working across keyed re-renders.
+    // Live-mode rows are draggable; archive-mode rows are not (the
+    // dragstart handler reads the id from the node's dataset, so a
+    // reused item keeps working across keyed re-renders — the mode is
+    // read at event time, never baked into the node).
     const li = h("li", {
       dataset: { chatId: chat.id },
       draggable: true,
@@ -195,6 +216,25 @@ function createChatListModule(deps) {
         dragend: onChatDragEnd,
       },
     }, button);
+    // The row's three-dots flyout trigger: a SECOND child of the li
+    // (the item button stays children[0]), subtle until hover/focus
+    // (chat.css), and it must not swallow the row's open click — its
+    // handler stops propagation. Live mode only: archive-mode rows
+    // carry no flyout (no unarchive-from-row in this view).
+    const rowMenu = h("button", {
+      type: "button",
+      class: "chat-row-menu-button icon-only",
+      title: "Chat actions",
+      html: rowMenuIcon,
+      on: { click: (event) => {
+        if (event.stopPropagation) event.stopPropagation();
+        openRowMenu(li.dataset.chatId, rowMenu);
+      } },
+    });
+    // h()'s plain-property path cannot set aria-label (the hyphenated
+    // key would land as an own property, not an attribute); set it the
+    // way the partial does.
+    rowMenu.setAttribute("aria-label", "Chat actions");
 
     function update(next) {
       li.classList.toggle("selected", next.id === state.selected);
@@ -203,6 +243,15 @@ function createChatListModule(deps) {
       const queued = next.queuedCount || 0;
       queueBadge.textContent = String(queued);
       queueBadge.hidden = queued <= 0;
+      // The flyout button and the drag affordance follow the view
+      // mode: archive-mode rows are plain (no menu, not draggable).
+      const archive = Boolean(state.archiveMode);
+      if (archive && rowMenu.parentNode) {
+        rowMenu.parentNode.removeChild(rowMenu);
+      } else if (!archive && !rowMenu.parentNode) {
+        li.appendChild(rowMenu);
+      }
+      li.draggable = !archive;
     }
 
     update(chat);
