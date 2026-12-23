@@ -102,6 +102,15 @@ describe("chat sidebar: archive search width (CSS audit)", () => {
     expect(width).toMatch(/width: 100%/);
   });
 
+  it("the search strip separates itself from the list below", () => {
+    // Uniform padding on every side: a zero bottom padding left the
+    // first list row flush against the input.
+    const strip = ruleBody(css, ".chat-archive-search");
+    expect(strip).toBeTruthy();
+    expect(strip).toMatch(/padding: 8px/);
+    expect(strip).not.toMatch(/padding:[^;]*\b0\b/);
+  });
+
   it("the partial keeps the search input inside #chat-archive-search", () => {
     const html = fs.readFileSync(
       path.join(STATIC_DIR, "partials", "view-chat.html"), "utf-8");

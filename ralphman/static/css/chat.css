@@ -19,7 +19,7 @@
    archive mode (chat-archive.js toggles the hidden attribute). The
    input stretches to the panel's full inner width: the shared
    .input-field owns the resting box only, the sizing stays here. */
-.chat-archive-search { padding: 8px 8px 0; }
+.chat-archive-search { padding: 8px; }
 
 .chat-archive-search input { width: 100%; }
 
