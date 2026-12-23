@@ -84,15 +84,18 @@ GOAL_OPTIONS: dict[str, list[dict]] = {
 
 FEATURE_OPTIONS: dict[str, list[dict]] = {
     "draft": [
-        {"id": "start-feature", "label": "Start feature and merge when done",
-         "template": "Start work on feature {title} ({id}): move the "
-                     "feature to running, merging the feature branch into "
-                     "main when done."},
+        {"id": "start-feature", "label": "Start and manage feature",
+         "template": "Start and manage feature {title} ({id}): move the "
+                     "feature to running and manage its full life cycle — "
+                     "including sub-agent code reviews of the work — and "
+                     "follow the merge choreography to get the work back "
+                     "onto trunk when done."},
         {"id": "start-feature-no-merge",
-         "label": "Start feature (do not merge)",
+         "label": "Start feature, do not manage",
          "template": "Start work on feature {title} ({id}): move the "
-                     "feature to running, but do NOT merge the feature "
-                     "branch into main."},
+                     "feature to running and no more — just kick it off. "
+                     "Do NOT manage its life cycle, do NOT run reviews, "
+                     "and do NOT merge the feature branch into main."},
         {"id": "delete", "label": "Delete",
          "template": "Delete feature {title} ({id}) from the board."},
         {"id": "ask-question", "label": "Ask a custom question",

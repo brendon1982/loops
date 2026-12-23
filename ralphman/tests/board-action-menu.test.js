@@ -27,8 +27,8 @@ const OPTION_MAPS = {
   },
   feature: {
     draft: [
-      { id: "start-feature", label: "Start feature and merge when done" },
-      { id: "start-feature-no-merge", label: "Start feature (do not merge)" },
+      { id: "start-feature", label: "Start and manage feature" },
+      { id: "start-feature-no-merge", label: "Start feature, do not manage" },
       { id: "delete", label: "Delete" },
       { id: "ask-question", label: "Ask a custom question" },
     ],
