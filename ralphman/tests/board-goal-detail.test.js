@@ -223,6 +223,10 @@ it("backlog cards get editable tag chips; other columns are read-only", async ()
   const input = Array.from(tags.children[1].children)
     .find((c) => c.hasClass("board-goal-tag-input"));
   expect(input).toBeTruthy();
+  // The tag input also carries the shared .input-field class: the
+  // board-events.css delta rule assumes it is composed with the
+  // shared resting box (background, border, focus treatment).
+  expect(input.hasClass("input-field")).toBe(true);
   // The Add control is an icon-only plus button: no text, an svg
   // glyph, and a title + aria-label carrying the accessible name.
   const addButton = Array.from(tags.children[1].children)
@@ -354,6 +358,10 @@ it("adding a comment posts to the comments endpoint and refreshes the thread", a
   const comments = dom.getElementById("goal-detail-comments");
   const box = comments.children[comments.children.length - 1];
   const textarea = box.children[0];
+  // The textarea carries the shared .input-field class (composed
+  // with the board-events.css padding/resize deltas); a refactor
+  // must not silently strip it back to browser-default styling.
+  expect(textarea.hasClass("input-field")).toBe(true);
   // The submit control: a small icon-only plus button, no full-width
   // text button.
   const submit = box.children[1];
