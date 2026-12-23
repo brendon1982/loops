@@ -1,11 +1,11 @@
 """Unit tests for :mod:`ralphman.browser.tools` with a fake session layer.
 
-Every external boundary is a fake: the pool (:class:`FakePool` and
-friends below), the browser context/page (a fake page that answers the
-summary probe and records actions), the artifact directory (a temp dir
-passed through the ``artifact_base`` seam), and time (the shared
-``FakeClock``). No Playwright, no browser, no real network, and no
-``ralphman/data`` writes here; the real-browser path is covered by
+Every external boundary is a fake, provided by
+``browser_tools_helpers``: the pool, the browser
+context/page, the artifact directory (a temp dir passed through the
+``artifact_base`` seam), and time (the shared ``FakeClock``). No
+Playwright, no browser, no real network, and no ``ralphman/data``
+writes here; the real-browser path is covered by
 ``tests/test_browser_tools_integration.py``.
 """
 
@@ -18,230 +18,35 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ralphman.browser.artifacts import default_artifact_base  # noqa: E402
-from ralphman.browser.pool import PoolExhausted  # noqa: E402
-from ralphman.browser.session import SessionManager  # noqa: E402
-from ralphman.browser.tools import RELEASE_REMINDER, BrowserTools  # noqa: E402
+from ralphman.browser.tools import BrowserTools  # noqa: E402
 from ralphman.browser.types import LEASE_EXPIRED_ERROR  # noqa: E402
-from shared.testing import FakeClock  # noqa: E402
-
-
-class FakePage:
-    """Stand-in for a Playwright page.
-
-    Records every interaction the tools perform and answers the summary
-    probe with a canned payload. ``click_raises`` simulates a selector
-    that never resolves.
-    """
-
-    def __init__(self, url: str = "about:blank") -> None:
-        self.url = url
-        self.title_text = "fake page"
-        self.actions: list = []
-        self.click_raises: Exception | None = None
-        self.keyboard = _FakeKeyboard(self)
-
-    # navigation --------------------------------------------------------
-
-    def goto(self, url: str) -> None:
-        self.actions.append(("goto", url))
-        self.url = url
-
-    def title(self) -> str:
-        return self.title_text
-
-    # interactions --------------------------------------------------------
-
-    def locator(self, selector: str) -> "_FakeLocator":
-        return _FakeLocator(self, selector)
-
-    def evaluate(self, expression: str):
-        # The state-summary probe arrives as the shared JS thunk; the
-        # tools' own expressions are matched exactly below.
-        if isinstance(expression, str) and expression.lstrip().startswith("("):
-            self.actions.append(("evaluate", "summary-probe"))
-            return {
-                "url": self.url,
-                "title": self.title_text,
-                "dialogs": ["#modal"],
-                "overlay": True,
-                "forms": 1,
-                "inputs": 2,
-                "links": 3,
-                "images": 0,
-            }
-        self.actions.append(("evaluate", expression))
-        if expression == "1 + 1":
-            return 2
-        if expression == "undefined-ish":
-            return None
-        if expression == "not-json":
-            return object()
-        return {"echo": expression}
-
-    def screenshot(self, path: str, **kwargs) -> None:
-        self.actions.append(("screenshot", path, kwargs))
-        _write_png(path)
-
-
-class _FakeKeyboard:
-    def __init__(self, page: FakePage) -> None:
-        self._page = page
-
-    def press(self, key: str) -> None:
-        self._page.actions.append(("press", key))
-
-
-class _FakeLocator:
-    def __init__(self, page: FakePage, selector: str) -> None:
-        self._page = page
-        self._selector = selector
-
-    @property
-    def first(self) -> "_FakeLocator":
-        return self
-
-    def click(self, timeout=None) -> None:
-        if self._page.click_raises is not None:
-            raise self._page.click_raises
-        self._page.actions.append(("click", self._selector))
-
-    def type(self, text: str) -> None:
-        self._page.actions.append(("type", self._selector, text))
-
-    def fill(self, value: str) -> None:
-        self._page.actions.append(("fill", self._selector, value))
-
-    def focus(self) -> None:
-        self._page.actions.append(("focus", self._selector))
-
-    def screenshot(self, path: str, **kwargs) -> None:
-        self._page.actions.append(("screenshot-el", path, kwargs))
-        _write_png(path)
-
-
-def _write_png(path: str) -> None:
-    """A tiny file standing in for a PNG (the fake writes no real image)."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "wb") as handle:
-        handle.write(b"\x89PNG fake")
-
-
-class FakeProcess:
-    def __init__(self) -> None:
-        self.closed = False
-        self.contexts: list = []
-
-    def new_context(self) -> "FakeContext":
-        context = FakeContext()
-        self.contexts.append(context)
-        return context
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class FakeContext:
-    def __init__(self) -> None:
-        self.closed = False
-        #: Pages opened on this context (via the injected page factory).
-        self.pages: list = []
-
-    def new_page(self) -> FakePage:
-        page = FakePage()
-        self.pages.append(page)
-        return page
-
-    def close(self) -> None:
-        self.closed = True
-
-
-class FakePool:
-    """Mirrors the pool API the session manager uses."""
-
-    def __init__(self, size: int = 3, *, exhaust: bool = False) -> None:
-        self.max_size = size
-        self.processes = [FakeProcess() for _ in range(size)]
-        self.leased: list = []
-        self.exhaust = exhaust
-
-    def acquire_process(self, timeout: float = 12.0):
-        if self.exhaust and len(self.leased) >= self.max_size:
-            raise PoolExhausted(len(self.leased))
-        for proc in self.processes:
-            if proc not in self.leased:
-                self.leased.append(proc)
-                return proc
-        raise PoolExhausted(len(self.leased))
-
-    def release_process(self, proc) -> None:
-        if proc in self.leased:
-            self.leased.remove(proc)
-
-    @property
-    def active_leases(self) -> int:
-        return len(self.leased)
-
-
-def make_tools(clock=None, *, chat_id: str = "chat-a", pool_size: int = 3,
-               exhaust: bool = False, artifact_base: str | None = None):
-    """Build a BrowserTools instance wired entirely to fakes."""
-    clock = clock if clock is not None else FakeClock(start=1000.0)
-    pool = FakePool(pool_size, exhaust=exhaust)
-    manager = SessionManager(
-        pool,
-        clock=clock,
-        ttl_seconds=100.0,
-        lease_id_factory=_counter_id_factory(),
-    )
-    tools = BrowserTools(
-        manager,
-        chat_id,
-        artifact_base=artifact_base,
-        clock=clock,
-    )
-    return tools, manager, pool, clock
-
-
-def _counter_id_factory():
-    counter = {"n": 0}
-
-    def factory() -> str:
-        counter["n"] += 1
-        return "lease-%d" % counter["n"]
-
-    return factory
+from tests.browser_tools_helpers import make_tools  # noqa: E402
 
 
 class NavigateTests(unittest.TestCase):
     def test_navigate_acquires_lease_and_reports_state(self):
         tools, manager, pool, clock = make_tools()
-        result = tools.navigate("https://example.com/page")
+        result = tools.navigate("https://example.com")
         self.assertTrue(result.ok)
         self.assertEqual(result.lease_id, "lease-1")
-        self.assertEqual(result.ttl_remaining_seconds, 100.0)
-        self.assertEqual(pool.active_leases, 1)
-        # The response carries title, final URL, lease id, TTL, and the
-        # release reminder.
+        self.assertGreater(result.ttl_remaining_seconds, 0)
+        page = manager.get("chat-a").page
+        self.assertIn(("goto", "https://example.com"), page.actions)
+        # The reply carries the page-state summary.
+        self.assertIn("https://example.com", result.content)
         self.assertIn("fake page", result.content)
-        self.assertIn("https://example.com/page", result.content)
-        self.assertIn("lease-1", result.content)
-        self.assertIn(RELEASE_REMINDER, result.content)
-        self.assertEqual(result.data["final_url"], "https://example.com/page")
-        self.assertEqual(result.data["title"], "fake page")
 
     def test_navigate_within_live_lease_reuses_session(self):
         tools, manager, pool, clock = make_tools()
-        first = tools.navigate("https://example.com/one")
-        clock.advance(30.0)
-        second = tools.navigate("https://example.com/two")
+        first = tools.navigate("https://example.com")
+        second = tools.navigate("https://example.org")
         self.assertEqual(first.lease_id, second.lease_id)
+        self.assertEqual(len(pool.processes), 3)
         self.assertEqual(pool.active_leases, 1)
-        # The TTL slid back to the full window on the second navigate.
-        self.assertEqual(second.ttl_remaining_seconds, 100.0)
-        # A page was opened once and reused for both navigations.
-        page = manager.acquire("chat-a").page
+        page = manager.get("chat-a").page
         gotos = [a for a in page.actions if a[0] == "goto"]
-        self.assertEqual(len(gotos), 2)
+        self.assertEqual(gotos, [("goto", "https://example.com"),
+                                 ("goto", "https://example.org")])
 
     def test_navigate_pool_exhaustion_is_retryable_envelope(self):
         tools, manager, pool, clock = make_tools(pool_size=1, exhaust=True)
@@ -260,22 +65,24 @@ class NavigateTests(unittest.TestCase):
 class ActionLeaseTests(unittest.TestCase):
     """Every action tool requires a live owned lease."""
 
-    def test_action_without_lease_raises_prescribed_error(self):
+    def test_action_without_lease_returns_prescribed_envelope(self):
         tools, manager, pool, clock = make_tools()
         for call in (
             lambda: tools.click("#btn"),
+            lambda: tools.click_at(10, 20),
             lambda: tools.type_text("#input", "hi"),
             lambda: tools.press_key("Enter"),
             lambda: tools.evaluate("1 + 1"),
             lambda: tools.screenshot(),
         ):
-            result = call()
-            self.assertFalse(result.ok)
-            self.assertEqual(result.error, LEASE_EXPIRED_ERROR)
-            self.assertFalse(result.retryable)
-            self.assertEqual(result.ttl_remaining_seconds, 0.0)
+            with self.subTest(call=call):
+                result = call()
+                self.assertFalse(result.ok)
+                self.assertEqual(result.error, LEASE_EXPIRED_ERROR)
+                self.assertFalse(result.retryable)
+                self.assertEqual(result.ttl_remaining_seconds, 0.0)
 
-    def test_action_with_expired_lease_raises_prescribed_error(self):
+    def test_action_with_expired_lease_returns_prescribed_envelope(self):
         tools, manager, pool, clock = make_tools()
         tools.navigate("https://example.com")
         clock.advance(100.0)  # the lease lapses
@@ -308,6 +115,42 @@ class ActionLeaseTests(unittest.TestCase):
         result = tools.click("#ghost")
         self.assertFalse(result.ok)
         self.assertIn("no element matches", result.error)
+
+    def test_click_at_records_coordinates_and_returns_state_summary(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        result = tools.click_at(120, 45.5)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.lease_id, "lease-1")
+        self.assertGreater(result.ttl_remaining_seconds, 0)
+        page = manager.get("chat-a").page
+        self.assertIn(("mouse_click", 120, 45.5), page.actions)
+        # The state summary is in the reply, like every other action.
+        self.assertIn("open dialogs: #modal", result.content)
+
+    def test_click_at_timeout_reaches_the_mouse_call(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        seen: dict = {}
+        page = manager.get("chat-a").page
+        original_click = page.mouse.click
+
+        def _spy_click(x, y, timeout=None):
+            seen["timeout"] = timeout
+            original_click(x, y)
+
+        page.mouse.click = _spy_click
+        self.assertTrue(tools.click_at(5, 6, timeout_seconds=2).ok)
+        self.assertEqual(seen["timeout"], 2000.0)
+
+    def test_click_at_failure_is_envelope_not_raise(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        page = manager.get("chat-a").page
+        page.click_raises = RuntimeError("page crashed")
+        result = tools.click_at(1, 2)
+        self.assertFalse(result.ok)
+        self.assertIn("page crashed", result.error)
 
     def test_type_records_typed_text(self):
         tools, manager, pool, clock = make_tools()

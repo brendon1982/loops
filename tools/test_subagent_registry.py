@@ -23,9 +23,9 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 from tools.subagent_registry import TOOLS, execute_tool, tool_metadata
 from tools.subagent_registry import tools_for
 
-#: The eight browser tools every host registry exposes.
+#: The nine browser tools every host registry exposes.
 BROWSER_NAMES = [
-    "browser_navigate", "browser_click", "browser_type",
+    "browser_navigate", "browser_click", "browser_click_at", "browser_type",
     "browser_press_key", "browser_evaluate", "browser_screenshot",
     "browser_release", "browser_status",
 ]

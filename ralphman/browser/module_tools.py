@@ -15,6 +15,7 @@ from ralphman.browser.types import ToolResult
 
 __all__ = [
     "browser_click",
+    "browser_click_at",
     "browser_evaluate",
     "browser_navigate",
     "browser_press_key",
@@ -33,6 +34,15 @@ def browser_navigate(url: str) -> ToolResult:
 def browser_click(selector: str) -> ToolResult:
     """Click ``selector`` on the active page."""
     return default_tools().click(selector)
+
+
+def browser_click_at(
+    x: float,
+    y: float,
+    timeout_seconds: float | None = None,
+) -> ToolResult:
+    """Click at viewport ``x``/``y`` CSS pixels on the active page."""
+    return default_tools().click_at(x, y, timeout_seconds=timeout_seconds)
 
 
 def browser_type(selector: str, text: str, clear_first: bool = False) -> ToolResult:

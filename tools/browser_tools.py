@@ -1,4 +1,4 @@
-"""The eight browser tool specs and their dispatch/label helpers.
+"""The nine browser tool specs and their dispatch/label helpers.
 
 Registered in every agent registry (chat, v2 loop). The
 browser package stays registry-agnostic: it receives an opaque
@@ -49,6 +49,29 @@ CLICK_SPEC = _fn(
                              "fails as a browser-action error."},
      },
      "required": ["selector"]})
+
+CLICK_AT_SPEC = _fn(
+    "browser_click_at",
+    "Click at the given ``x``/``y`` viewport-relative CSS pixel "
+    "coordinates on the session's active page and report the "
+    "resulting page state. The agent computes the coordinates (e.g. "
+    "from ``getBoundingClientRect()`` on the canvas); intended for "
+    "canvas-style UIs with no meaningful sub-element selectors. "
+    "Requires a live lease (navigate first).",
+    {"type": "object",
+     "properties": {
+         "x": {"type": "number",
+               "description": "Viewport-relative X coordinate, in CSS "
+               "pixels."},
+         "y": {"type": "number",
+               "description": "Viewport-relative Y coordinate, in CSS "
+               "pixels."},
+         "timeout_seconds": {"type": "number",
+                             "description": "Optional bounded wait, in "
+                             "seconds, before the call fails as a "
+                             "browser-action error."},
+     },
+     "required": ["x", "y"]})
 
 TYPE_SPEC = _fn(
     "browser_type",
@@ -128,7 +151,7 @@ STATUS_SPEC = _fn(
     {"type": "object", "properties": {}, "required": []})
 
 #: The browser tool specs, in the order the registries append them.
-BROWSER_TOOL_SPECS = [NAVIGATE_SPEC, CLICK_SPEC, TYPE_SPEC,
+BROWSER_TOOL_SPECS = [NAVIGATE_SPEC, CLICK_SPEC, CLICK_AT_SPEC, TYPE_SPEC,
                       PRESS_KEY_SPEC, EVALUATE_SPEC, SCREENSHOT_SPEC,
                       RELEASE_SPEC, STATUS_SPEC]
 
@@ -200,6 +223,9 @@ def _invoke(instance, name: str, arguments: dict):
     if name == "browser_click":
         return instance.click(str(arguments.get("selector", "")),
                               timeout_seconds=arguments.get("timeout_seconds"))
+    if name == "browser_click_at":
+        return instance.click_at(float(arguments["x"]), float(arguments["y"]),
+                                 timeout_seconds=arguments.get("timeout_seconds"))
     if name == "browser_type":
         return instance.type_text(
             str(arguments.get("selector", "")),
@@ -227,6 +253,9 @@ def browser_label(name: str, arguments: dict) -> str:
         return "browser_navigate %s" % (arguments.get("url", ""))
     if name in ("browser_click", "browser_type"):
         return "%s %s" % (name, arguments.get("selector", ""))
+    if name == "browser_click_at":
+        return "browser_click_at (%s, %s)" % (arguments.get("x", "?"),
+                                              arguments.get("y", "?"))
     if name == "browser_press_key":
         return "browser_press_key %s" % (arguments.get("key", ""))
     if name == "browser_evaluate":

@@ -1,8 +1,9 @@
 # Browser Automation — architecture, leases, and the session identity contract
 
-Eight browser tools (`browser_navigate`, `browser_click`, `browser_type`,
-`browser_press_key`, `browser_evaluate`, `browser_screenshot`,
-`browser_release`, `browser_status`) are registered in every agent
+Nine browser tools (`browser_navigate`, `browser_click`, `browser_click_at`,
+`browser_type`, `browser_press_key`, `browser_evaluate`,
+`browser_screenshot`, `browser_release`, `browser_status`) are registered
+in every agent
 registry — chat and loop — so any running agent can drive a headless
 Chromium page. This document describes how the
 system works and why; the code is the source of truth
@@ -19,7 +20,7 @@ imports nor references the chat or loop modules.
 **A session holds one lease.** A *lease* is a bounded claim on one
 dedicated browser context for a window of time, created by
 `browser_navigate` and ended by `browser_release` or by TTL expiry.
-All eight tools act under the caller's lease; the lease id rides along
+All nine tools act under the caller's lease; the lease id rides along
 in every response envelope.
 
 ### Per-host session-id mapping
@@ -67,7 +68,7 @@ same for every host: a chat agent's "turn" and a loop agent's
   pooled process. Enforces ownership (a lease is visible and releasable
   only by the session id that acquired it), the sliding TTL, and
   expiry/reaping of lapsed leases.
-- **`ralphman/browser/tools.py` — `BrowserTools`.** The eight tool
+- **`ralphman/browser/tools.py` — `BrowserTools`.** The nine tool
   implementations, one cached instance per session id.
 - **`ralphman/browser/runtime.py`.** The process-wide lifecycle: one
   shared pool and session manager per process, built lazily on first
@@ -165,8 +166,11 @@ A session's lease persists across the host's work units:
   from earlier work, you'll see where you left off.
 - Start (or resume) browsing with `browser_navigate`; every response
   tells you your lease id and remaining TTL.
-- Typical flow: **navigate → interact (click / type / press_key /
-  evaluate) → screenshot → release**.
+- Typical flow: **navigate → interact (click / click_at / type /
+  press_key / evaluate) → screenshot → release**.
+- `browser_click_at` clicks at viewport CSS-pixel coordinates (the
+  agent computes them, e.g. from `getBoundingClientRect()`) for
+  canvas-style UIs with no meaningful sub-element selectors.
 - Interact, then verify: use `browser_evaluate` or a screenshot to
   confirm the page state changed before moving on.
 - Before ending work with the browser in a meaningful state, screenshot
@@ -180,7 +184,7 @@ A session's lease persists across the host's work units:
 ## Dispatch plumbing (host side)
 
 The registries (`tools/chat_registry.py`, `tools/loop_registry_v2.py`)
-append the eight browser specs from `tools/browser_tools.py`. The
+append the nine browser specs from `tools/browser_tools.py`. The
 dispatcher branch in `tools/core/host_dispatch.py` accepts a
 `session_id` keyword (falling back to `chat_id` for the chat engine's
 historic argument name) and routes to `_browser_outcome`, which calls

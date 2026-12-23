@@ -1,4 +1,4 @@
-"""Tool implementations for the eight browser tools.
+"""Tool implementations for the nine browser tools.
 
 The contracts live in :mod:`ralphman.browser.types`; this module turns
 them into behavior on top of the session layer
@@ -8,8 +8,8 @@ How it fits together
 --------------------
 :class:`BrowserTools` is the injection seam: the session manager, the
 artifact base directory, the page factory, and the clock all come in
-through the constructor. The eight module-level functions below are
-thin wrappers over a lazily built default instance (``default_tools()``).
+through the constructor. The module-level functions below are thin wrappers over a
+lazily built default instance (``default_tools()``).
 
 The lease semantics (navigate as implicit acquire, expired-lease
 remedies, idempotent release, status without a lease) are the contract
@@ -25,6 +25,7 @@ from collections.abc import Callable
 
 from ralphman.browser.module_tools import (
     browser_click,
+    browser_click_at,
     browser_evaluate,
     browser_navigate,
     browser_press_key,
@@ -62,6 +63,7 @@ __all__ = [
     "RELEASE_REMINDER",
     "BrowserTools",
     "browser_click",
+    "browser_click_at",
     "browser_evaluate",
     "browser_navigate",
     "browser_press_key",
@@ -91,7 +93,7 @@ def _default_clock() -> Any:
 
 
 class BrowserTools:
-    """The eight browser tools, wired to an injectable session layer.
+    """The nine browser tools, wired to an injectable session layer.
 
     Parameters
     ----------
@@ -144,7 +146,7 @@ class BrowserTools:
             return _expired_result(None)
         return lease
 
-    # -- the eight tools -----------------------------------------------------
+    # -- the nine tools -----------------------------------------------------
 
     def navigate(self, url: str) -> ToolResult:
         """Acquire (or reuse) the chat's lease and load ``url`` in it."""
@@ -221,6 +223,28 @@ class BrowserTools:
         return self._act(lease, lambda page: page.locator(selector).first.click(
             timeout=_timeout_ms(timeout_seconds)
         ))
+
+    def click_at(
+        self,
+        x: float,
+        y: float,
+        timeout_seconds: float | None = None,
+    ) -> ToolResult:
+        """Click at viewport ``x``/``y`` CSS pixels and report the state.
+
+        For canvas-style UIs with no meaningful sub-element selectors:
+        the agent computes the coordinates itself. Coordinates are
+        viewport CSS pixels (the Playwright mouse API's unit); the
+        optional timeout is a bounded wait passed to the click.
+        """
+        lease = self._resolve_live()
+        if isinstance(lease, ToolResult):
+            return lease
+        return self._act(
+            lease,
+            lambda page: page.mouse.click(
+                x, y, timeout=_timeout_ms(timeout_seconds)),
+        )
 
     def type_text(
         self,

@@ -1,7 +1,7 @@
 """Dispatcher-level tests for the browser tool wiring.
 
 Every registry's ``execute_tool`` (built by ``make_execute_tool``) must
-route the 8 browser tools through the tool-layer seam
+route the 9 browser tools through the tool-layer seam
 (``ralphman.browser.tools.default_tools``) with the host's session
 identity: chat -> ``chat_id``, loop -> the explicit ``session_id``.
 The tool layer itself is faked (a fake module injected at the
@@ -56,6 +56,10 @@ class _FakeInstance:
 
     def click(self, selector, timeout_seconds=None):
         return self._record("click", selector=selector,
+                            timeout_seconds=timeout_seconds)
+
+    def click_at(self, x, y, timeout_seconds=None):
+        return self._record("click_at", x=x, y=y,
                             timeout_seconds=timeout_seconds)
 
     def type_text(self, selector, text, clear_first=False):
@@ -173,6 +177,18 @@ class TestChatSessionMapping(_BrowserDispatchTestBase):
         self.call("browser_status", chat_id="chat-7",
                   session_id="session-9")
         self.assertEqual(self.last_call()[0], "session-9")
+
+    def test_click_at_routes_coordinates_to_the_tool_layer(self):
+        out = self.call("browser_click_at",
+                        {"x": 120, "y": 45.5, "timeout_seconds": 2},
+                        chat_id="chat-7")
+        self.assertEqual(out.result, "fake ok")
+        session, method, kwargs = self.last_call()
+        self.assertEqual(session, "chat-7")
+        self.assertEqual(method, "click_at")
+        self.assertEqual(kwargs["x"], 120.0)
+        self.assertEqual(kwargs["y"], 45.5)
+        self.assertEqual(kwargs["timeout_seconds"], 2)
 
 
 class TestLoopSessionMapping(_BrowserDispatchTestBase):

@@ -60,8 +60,8 @@ class RegistryTests(unittest.TestCase):
              "feature_link", "feature_watch", "chat_rename",
              "set_workspace_scope", "compact", "read_skill",
              "subagent", "subagent_transcript",
-             "browser_navigate", "browser_click", "browser_type",
-             "browser_press_key", "browser_evaluate",
+             "browser_navigate", "browser_click", "browser_click_at",
+             "browser_type", "browser_press_key", "browser_evaluate",
              "browser_screenshot", "browser_release",
              "browser_status"],
         )

@@ -29,6 +29,7 @@ from ralphman.browser import (  # noqa: E402
     BrowserLease,
     ToolResult,
     browser_click,
+    browser_click_at,
     browser_navigate,
     browser_release,
     browser_status,
@@ -162,6 +163,10 @@ class ReleaseWithoutLeaseTests(unittest.TestCase):
         click = browser_click("#nope")
         self.assertFalse(click.ok)
         self.assertIn("browser_navigate", click.error)
+        # The coordinate-click action tool follows the same remedy.
+        click_at = browser_click_at(10, 20)
+        self.assertFalse(click_at.ok)
+        self.assertIn("browser_navigate", click_at.error)
 
 
 class BrowserLeaseTests(unittest.TestCase):
@@ -199,6 +204,7 @@ class PackageSurfaceTests(unittest.TestCase):
             "pool_exhausted_error",
             "browser_navigate",
             "browser_click",
+            "browser_click_at",
             "browser_type",
             "browser_press_key",
             "browser_evaluate",
