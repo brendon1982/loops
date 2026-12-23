@@ -47,6 +47,7 @@ from ralphman.chat_engine.prompt_constants import (  # noqa: F401
     COMPACT_TOOL_NOTE,
     COMPACT_TOOL_NOTE_PLACEHOLDER,
     COMPACT_TOOL_NOTE_TRUNCATE,
+    POST_COMPACT_NUDGE_TEXT,
     STOPPED_DUPLICATE_REPLY,
     SUBAGENT_NOTE,
 )

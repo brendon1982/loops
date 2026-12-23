@@ -187,6 +187,16 @@ COMPACT_NUDGE_TEXT = (
     "summarize and drop old tool results before continuing."
 )
 
+#: The post-compact nudge (strip mode only). Appended to the in-memory
+#: API view — never persisted, never emitted as a stored ``message``
+#: event — right after a successful strip-mode compact: the stripped
+#: transcript the model reads is full of action-less narration, and this
+#: reminder pattern-breaks it into continuing with tool calls.
+POST_COMPACT_NUDGE_TEXT = (
+    "Context was compacted. Continue the work by calling the tool for "
+    "the next step directly — describing the step is not performing it."
+)
+
 #: Fallback threshold when the ``compactAtPercent`` setting is missing or
 #: invalid (the engine reads settings dicts that tests build by hand).
 COMPACT_AT_PERCENT_DEFAULT = 80

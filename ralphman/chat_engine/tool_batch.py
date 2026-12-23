@@ -40,7 +40,10 @@ from shared.duplicates import (
 )
 from shared.normalization import normalize_tool_result
 
+from .compact_view import resolve_compact_mode
 from .context import (
+    COMPACT_MODE_STRIP,
+    POST_COMPACT_NUDGE_TEXT,
     STOPPED_DUPLICATE_REPLY,
     TurnCancelled as _TurnCancelled,
 )
@@ -121,6 +124,10 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
         # cancel path persists a placeholder for each so the stored
         # transcript never keeps a dangling announcement.
         executed_ids: set = set()
+        # The compact mode this batch runs under (resolved once per
+        # batch from the turn's settings): strip mode appends the
+        # post-compact nudge after a successful compact (see below).
+        compact_mode = resolve_compact_mode(settings)
 
         def _cancel(exc=None):
             """Raise TurnCancelled carrying this batch's cancel context.
@@ -301,6 +308,23 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 state_box["compactions"] = _load_compactions(store, chat_id)
                 history = store.list_messages(chat_id)
                 messages[:] = rebuild_messages(history)
+                # Strip mode is the only mode that surgically drops the
+                # assistant's own tool_calls entries from the API view:
+                # the rebuilt transcript reads as action-less narration,
+                # and a small model pattern-completes that register
+                # instead of acting. One ephemeral user-role nudge —
+                # in-memory only, never persisted, never a stored
+                # ``message`` event (a synthetic "continue" message next
+                # to a stripped turn would itself be a corrupting
+                # exemplar) — nudges the next model call to keep working
+                # with tool calls. Placeholder/truncate keep the rows in
+                # place, so their register is not corrupted.
+                if compact_mode == COMPACT_MODE_STRIP:
+                    messages.append({
+                        "role": "user",
+                        "content": POST_COMPACT_NUDGE_TEXT,
+                    })
+                    emit("post_compact_nudge", {"chatId": chat_id})
                 # The compact result is already persisted and in the
                 # rebuilt view; skip the generic append/persist/refresh
                 # below for this call.
