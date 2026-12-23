@@ -3,14 +3,17 @@
         <div class="panel chat-list-panel">
           <div class="panel-header">
             <h2 id="chat-list-heading">Chats</h2>
-            <button id="btn-new-chat" class="icon-only"
-            title="Create a new chat" aria-label="Create a new chat"></button>
-            <!-- Archive toggle: swaps the sidebar between the live list
-                 and the archive view (chat-archive.js owns the flip: the
-                 heading text, this button's glyph + labels, and the New
-                 Chat button's visibility all follow state.archiveMode). -->
-            <button id="btn-toggle-archive" class="icon-only"
-            title="Show archived chats" aria-label="Show archived chats"></button>
+            <!-- Both header buttons live in a cluster at the header's
+                 right: the archive toggle first, New Chat last (the
+                 right-most control). chat-archive.js owns the flip: the
+                 heading text, the toggle's glyph + labels, and the New
+                 Chat button's visibility all follow state.archiveMode. -->
+            <div class="btn-cluster">
+              <button id="btn-toggle-archive" class="icon-only"
+              title="Show archived chats" aria-label="Show archived chats"></button>
+              <button id="btn-new-chat" class="icon-only"
+              title="Create a new chat" aria-label="Create a new chat"></button>
+            </div>
           </div>
           <!-- Title search for the archive view only (chat-archive-list.js
                debounces input and refetches page 1); hidden unless the
