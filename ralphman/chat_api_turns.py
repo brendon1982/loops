@@ -331,6 +331,10 @@ def stop_chat_turn(chat_id: str) -> bool:
     Returns True whenever the chat is in a stoppable state: a turn is
     running, a watch is pending (the dangling watch call), or the stop
     flag is already set (a repeat stop is a no-op success, not a 409).
+
+    A stop during a turn gap or while parked emits no terminal event
+    (`turn_cancelled` only fires for a cancelled running turn); clients
+    reconcile their composer state from the chat record instead.
     """
     manager = turn_manager_module.manager
     stopped = manager.stop_turn(chat_id)

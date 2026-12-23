@@ -385,6 +385,10 @@ it("the Stop button asks the server to cancel the running turn", async () => {
       status: 202, body: { ok: true } },
     { method: "POST", url: /\/api\/chats\/c1\/stop$/,
       body: { ok: true, stopping: true } },
+    // The one-shot post-stop reconcile refetches the record; the
+    // server says the turn is cancelled and the stop flag is set.
+    { method: "GET", url: "/api/chats/c1",
+      body: { ...CHAT_C1, turnRunning: false, stopFlagged: true } },
   ]);
   await chat.refresh();
   dom.getElementById("chat-list").children[0].children[0].click();
@@ -393,11 +397,59 @@ it("the Stop button asks the server to cancel the running turn", async () => {
   dom.getElementById("btn-send-chat").click();
   await flush();
   await flush();
+  // The turn is running: the placeholder shows and Send is disabled.
+  expect(acc.thinkingNodes).toHaveLength(1);
+  expect(dom.getElementById("btn-send-chat").disabled).toBeTruthy();
   dom.getElementById("btn-stop-chat").click();
+  await flush();
   await flush();
   const stops = fetchMock.calls.filter((c) => c.method === "POST"
     && /\/api\/chats\/c1\/stop$/.test(c.url));
   expect(stops).toHaveLength(1);
+  // The one-shot reconcile refetched the record after the stop POST
+  // (the initial open fetch is the first GET of the chat).
+  const refetches = fetchMock.calls.filter((c) => c.method === "GET"
+    && /\/api\/chats\/c1$/.test(c.url));
+  expect(refetches.length >= 2).toBeTruthy();
+  // The UI settled without waiting for any SSE event: the placeholder
+  // is gone, the turn flag is cleared, Send is enabled again, and the
+  // Stop button stays visible while the durable stop flag is set.
+  expect(chat.state.turnRunning).toBeFalsy();
+  expect(chat.state.stopFlagged).toBeTruthy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+});
+
+it("stop during a turn gap settles the composer without an SSE event", async () => {
+  // The user stops a parked chat (watch pending, no turn running): the
+  // server cancels nothing and emits NO terminal event, so the one-shot
+  // post-stop reconcile must settle the UI from the chat record alone.
+  const chatC1Pending = { ...CHAT_C1, watchPending: true };
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: chatC1Pending },
+    { method: "POST", url: /\/api\/chats\/c1\/stop$/,
+      body: { ok: true, stopping: true } },
+    // The reconcile refetch: no turn running, the flag is set.
+    { method: "GET", url: "/api/chats/c1",
+      body: { ...chatC1Pending, turnRunning: false,
+              stopFlagged: true } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  expect(chat.state.turnRunning).toBeFalsy();
+  dom.getElementById("btn-stop-chat").click();
+  await flush();
+  await flush();
+  // No wedge: no placeholder ever attached (no turn ran), the stop
+  // flag mirrored, and Send stays enabled — the server accepts and
+  // enqueues sends on a flagged chat.
+  expect(acc.thinkingNodes).toHaveLength(0);
+  expect(chat.state.stopFlagged).toBeTruthy();
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
 });
 
 function messageDivs() {
