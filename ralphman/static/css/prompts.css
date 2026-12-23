@@ -30,7 +30,7 @@
 /* -- right pane: cascade strip --------------------------------------------- */
 
 /* The base-resolution cascade: one row per layer; the winning layer
-   gets the accent edge, a dropped layer renders muted. */
+   gets the accent edge. */
 .prompts-cascade {
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -52,8 +52,6 @@
   padding-left: 0.5rem;
   font-weight: 600;
 }
-
-.prompts-cascade-dropped { color: var(--muted); text-decoration: line-through; }
 
 .prompts-cascade-win {
   color: var(--ok);
