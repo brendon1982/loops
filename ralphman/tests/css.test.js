@@ -187,9 +187,9 @@ describe("page load state", () => {
         expect(tag).toContain("hidden");
       }
     }
-    // Six views: the workspaces switcher view is control-plane-only
+    // Seven views: the workspaces switcher view is control-plane-only
     // and no longer ships in the workspace UI's index HTML.
-    expect(count).toBe(6);
+    expect(count).toBe(7);
   });
 });
 
@@ -211,10 +211,11 @@ describe("button cluster styling", () => {
     // feature dialog header, goal dialog header); the chat view
     // contributes two (header context meter + subagents + Delete Chat,
     // and the subagents dialog header); the health view header
-    // contributes one (verdict badge + Refresh). The workspaces view's
-    // two clusters are control-plane-only and no longer ship in the
-    // workspace UI's index HTML.
-    expect(matches.length).toBe(7);
+    // contributes one (verdict badge + Refresh); the prompts view
+    // header contributes one (generated-at meta + Refresh). The
+    // workspaces view's two clusters are control-plane-only and no
+    // longer ship in the workspace UI's index HTML.
+    expect(matches.length).toBe(8);
     expect(html.includes('<div id="settings-controls" class="btn-cluster">')).toBeTruthy();
   });
 });

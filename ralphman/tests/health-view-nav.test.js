@@ -38,12 +38,13 @@ describe("Health screen: nav", () => {
 
   // -- nav ------------------------------------------------------------------
 
-  it("the side menu has a Health button underneath Events", () => {
+  it("the side menu has a Health button after the Events and Prompts buttons", () => {
     setup();
     const buttons = dom.querySelectorAll("nav.side-nav button");
     const views = buttons.map((b) => b.dataset.view);
     expect(views).toContain("health");
-    expect(views.indexOf("health")).toBe(views.indexOf("events") + 1);
+    expect(views.indexOf("health")).toBe(views.indexOf("prompts") + 1);
+    expect(views.indexOf("prompts")).toBe(views.indexOf("events") + 1);
   });
   it("the nav registry includes the health view with its container id", () => {
     setup();

@@ -1,0 +1,195 @@
+/* prompts.css — the Prompts screen: kind-list chips, the cascade
+   strip, the tab cluster, the Structure rows, the rendered-text tab,
+   and the word-level diff colors. Shared chrome (panels, container
+   wells, item lists, status badges) comes from components.css /
+   layout.css / status.css; this file owns only the screen's own
+   pieces. */
+
+/* -- left column: kind rows and base-status chips ------------------------- */
+
+/* The chip cluster sits at the row's right edge; each chip is a
+   .status badge (status.css palette) with a prompts modifier for the
+   base-status colors: default = neutral, custom = amber, stale =
+   red. */
+.prompts-kind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.prompts-kind-name { font-weight: 600; }
+
+.prompts-kind-chips {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.prompts-chip { font-size: 0.8em; }
+
+.prompts-chip-custom { color: var(--warn); border-color: var(--warn); }
+
+.prompts-chip-stale { color: var(--danger); border-color: var(--danger); }
+
+/* -- right pane: cascade strip --------------------------------------------- */
+
+/* The base-resolution cascade: one row per layer; the winning layer
+   gets the accent edge, a dropped layer renders muted. */
+.prompts-cascade {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.5rem;
+  background: var(--bg);
+}
+
+.prompts-cascade-layer {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.15rem 0;
+}
+
+.prompts-cascade-winning {
+  border-left: 3px solid var(--accent);
+  padding-left: 0.5rem;
+  font-weight: 600;
+}
+
+.prompts-cascade-dropped { color: var(--muted); text-decoration: line-through; }
+
+.prompts-cascade-win {
+  color: var(--ok);
+  font-weight: 600;
+  font-size: 0.85em;
+}
+
+.prompts-cascade-stale {
+  color: var(--danger);
+  font-size: 0.85em;
+  margin-top: 0.25rem;
+}
+
+/* -- right pane: tab cluster ------------------------------------------------ */
+
+.prompts-tabs {
+  display: flex;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.prompts-tab {
+  background: none;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.25rem 0.6rem;
+  cursor: pointer;
+}
+
+.prompts-tab:hover { background: var(--hover-bg); }
+
+.prompts-tab.active {
+  border-color: var(--accent);
+  background: var(--panel);
+  font-weight: 600;
+}
+
+/* The tab body scrolls inside the shared container well. */
+.prompts-tab-body {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 0.25rem;
+}
+
+/* -- Structure tab ------------------------------------------------------------ */
+
+.prompts-section-row {
+  border-bottom: 1px solid var(--border);
+  padding: 0.25rem 0;
+}
+
+.prompts-section-head {
+  background: none;
+  color: var(--text);
+  border: none;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.15rem 0;
+}
+
+.prompts-section-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.prompts-badge {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  font-size: 0.78em;
+  white-space: nowrap;
+}
+
+.prompts-condition-met { color: var(--ok); border-color: var(--ok); }
+
+.prompts-condition-unmet { color: var(--warn); border-color: var(--warn); }
+
+.prompts-section-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.prompts-section-body {
+  margin: 0.25rem 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem;
+}
+
+/* -- Current / Default tabs ---------------------------------------------------- */
+
+.prompts-message { margin-bottom: 0.75rem; }
+
+.prompts-message-head { margin-bottom: 0.25rem; }
+
+.prompts-message-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* -- Diff tab ------------------------------------------------------------------- */
+
+.prompts-diff-section { border-bottom: 1px solid var(--border); }
+
+.prompts-diff-unchanged { color: var(--muted); }
+
+.prompts-diff-body {
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 0.25rem 0 0.5rem;
+}
+
+.prompts-diff-del {
+  background: var(--danger);
+  color: var(--text);
+  text-decoration: line-through;
+  border-radius: 3px;
+}
+
+.prompts-diff-ins {
+  background: var(--ok);
+  color: var(--text);
+  border-radius: 3px;
+}

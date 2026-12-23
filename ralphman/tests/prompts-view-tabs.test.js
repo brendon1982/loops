@@ -1,0 +1,242 @@
+"use strict";
+
+// Tests for the Prompts screen's right pane: the tab cluster and its
+// four bodies (Structure, Current, Default, Diff) and the loop kind's
+// base-resolution cascade strip. Shared boot/fixtures live in
+// prompts-view-test-helpers.js.
+
+const { describe, it, expect, run } = require("./harness.js");
+const H = require("./prompts-view-test-helpers.js");
+
+describe("Prompts screen: tabs", () => {
+  let dom, ctx, mod, fetchCalls, settle;
+
+  async function boot(opts) {
+    const h = H.setup(null, opts);
+    dom = h.dom; ctx = h.ctx; mod = h.mod; fetchCalls = h.fetchCalls;
+    settle = h.settle;
+    await settle();
+  }
+
+  const body = () => dom.getElementById("prompts-tab-body");
+
+  // -- tab cluster ----------------------------------------------------------
+
+  it("shows the four tabs with Structure active by default", async () => {
+    await boot();
+    expect(H.tabButtons().map((b) => b.textContent))
+      .toEqual(["Structure", "Current", "Default", "Diff"]);
+    expect(H.activeTab().textContent).toBe("Structure");
+    // Every tab button carries the tab role.
+    expect(H.tabButtons().every((b) => b.getAttribute("role") === "tab"))
+      .toBeTruthy();
+  });
+
+  it("clicking a tab swaps the active state and the body", async () => {
+    await boot();
+    H.tabButtons().find((b) => b.textContent === "Current").click();
+    await settle();
+    // renderDetail rebuilt the tab cluster: query the fresh buttons.
+    const fresh = H.tabButtons();
+    expect(H.activeTab().textContent).toBe("Current");
+    const current = fresh.find((b) => b.textContent === "Current");
+    expect(current.hasClass("active")).toBeTruthy();
+    const structure = fresh.find((b) => b.textContent === "Structure");
+    expect(structure.hasClass("active")).toBeFalsy();
+    expect(structure.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("switching kind keeps the selected tab", async () => {
+    await boot();
+    H.tabButtons().find((b) => b.textContent === "Default").click();
+    await settle();
+    // Click the Loop iteration row.
+    const loopRow = H.kindRows().find((row) =>
+      row.querySelector(".prompts-kind-name").textContent
+        === "Loop iteration");
+    loopRow.click();
+    await settle();
+    expect(H.activeTab().textContent).toBe("Default");
+    // The loop default render is shown.
+    expect(body().querySelector(".prompts-message-text").textContent)
+      .toBe(H.loopRender("default").messages[0].text);
+  });
+
+  // -- Current / Default bodies ----------------------------------------------
+
+  it("Current renders the composed system prompt", async () => {
+    await boot();
+    H.tabButtons().find((b) => b.textContent === "Current").click();
+    await settle();
+    const messages = body().querySelectorAll(".prompts-message");
+    expect(messages).toHaveLength(1);
+    const head = messages[0].querySelector(".prompts-message-head");
+    expect(head.textContent).toBe(
+      "system_prompt  (" + H.chatRender("current").messages[0].text.length
+      + " chars)");
+    expect(messages[0].querySelector(".prompts-message-text").textContent)
+      .toBe(H.chatRender("current").messages[0].text);
+    const calls = fetchCalls.calls
+      .filter((c) => /^\/api\/prompts\/chat\?variant=current/.test(c.url));
+    expect(calls.length > 0).toBeTruthy();
+  });
+
+  it("Default renders the default-variant text and caches per variant",
+    async () => {
+      await boot();
+      H.tabButtons().find((b) => b.textContent === "Default").click();
+      await settle();
+      expect(body().querySelector(".prompts-message-text").textContent)
+        .toBe(H.chatRender("default").messages[0].text);
+      const defaultCalls = fetchCalls.calls.filter((c) =>
+        /^\/api\/prompts\/chat\?variant=default/.test(c.url));
+      // Back and forth: the second Default visit is served from cache.
+      H.tabButtons().find((b) => b.textContent === "Current").click();
+      await settle();
+      H.tabButtons().find((b) => b.textContent === "Default").click();
+      await settle();
+      expect(fetchCalls.calls.filter((c) =>
+        /^\/api\/prompts\/chat\?variant=default/.test(c.url)))
+        .toHaveLength(defaultCalls.length);
+    });
+
+  // -- Structure body ---------------------------------------------------------
+
+  it("Structure shows one row per section with badge, condition, chars",
+    async () => {
+      await boot();
+      const rows = body().querySelectorAll(".prompts-section-row");
+      expect(rows).toHaveLength(3);
+      const heads = rows.map((row) =>
+        row.querySelector(".prompts-section-head").textContent);
+      // Render-sourced sections carry no catalog-only fields, so the
+      // char count reads from the section's full text. The expand
+      // marker (▸/▾) prefix is not part of the label assertion.
+      expect(heads.map((t) => t.replace(/^[\u25b8\u25be] /, "")))
+        .toEqual([
+          "identity  (" + H.chatSectionTexts()[0].length + " chars)",
+          "workspace  (" + H.chatSectionTexts()[1].length + " chars)",
+          "tool_specs  (" + H.chatSectionTexts()[2].length + " chars)",
+        ]);
+      // Provenance badges: settings key kept, others shortened.
+      const badges = rows.map((row) =>
+        row.querySelector(".prompts-provenance").textContent);
+      expect(badges[1]).toBe("settings:chatSystemPrompt");
+      expect(rows[0].querySelector(".prompts-provenance").getAttribute("title"))
+        .toBe("ralphman.chat_prompts core identity text");
+      // Condition markers: satisfied vs unsatisfied.
+      const workspaceBadge = rows[1].querySelector(".prompts-condition");
+      expect(workspaceBadge.hasClass("prompts-condition-unmet")).toBeTruthy();
+      expect(workspaceBadge.textContent)
+        .toBe("conditional: when a workspace context is configured");
+      expect(rows[0].querySelector(".prompts-condition")
+        .hasClass("prompts-condition-met")).toBeTruthy();
+      // The preview line shows the render's section text (the fixture
+      // render carries preview-identical texts).
+      expect(rows[2].querySelector(".prompts-section-preview").textContent)
+        .toBe(H.chatSectionTexts()[2]);
+    });
+
+  it("the first section starts expanded; the second lazy-loads on expand",
+    async () => {
+      await boot();
+      const rows = body().querySelectorAll(".prompts-section-row");
+      // First row: starts expanded with the ▾ marker, and its lazy
+      // body load has already landed the full section text.
+      const firstBody = rows[0].querySelector(".prompts-section-body");
+      expect(firstBody.hidden).toBeFalsy();
+      expect(firstBody.textContent).toBe(H.chatSectionTexts()[0]);
+      expect(rows[0].querySelector(".prompts-section-head").textContent)
+        .toMatch(/^▾/);
+      // Collapsing and reopening the first row keeps the loaded text.
+      rows[0].querySelector(".prompts-section-head").click();
+      await settle();
+      expect(firstBody.hidden).toBeTruthy();
+      rows[0].querySelector(".prompts-section-head").click();
+      await settle();
+      expect(firstBody.hidden).toBeFalsy();
+      expect(firstBody.textContent).toBe(H.chatSectionTexts()[0]);
+      expect(rows[0].querySelector(".prompts-section-head").textContent)
+        .toMatch(/^▾/);
+      // Second row: collapsed, showing only the section's preview
+      // text (the fixture render carries preview-identical texts).
+      const secondBody = rows[1].querySelector(".prompts-section-body");
+      expect(secondBody.hidden).toBeTruthy();
+      expect(secondBody.textContent).toBe(
+        H.chatSections()[1].preview);
+      // Expanding the second row lazy-fetches the current render (if
+      // not already cached) and fills the full section text.
+      const before = fetchCalls.calls.length;
+      rows[1].querySelector(".prompts-section-head").click();
+      await settle();
+      expect(secondBody.hidden).toBeFalsy();
+      expect(secondBody.textContent).toBe(H.chatSectionTexts()[1]);
+      expect(fetchCalls.calls.length - before <= 1).toBeTruthy();
+    });
+
+  it("collapsing and reopening a section keeps the loaded body",
+    async () => {
+      await boot();
+      const rows = body().querySelectorAll(".prompts-section-row");
+      const head = rows[1].querySelector(".prompts-section-head");
+      head.click();
+      await settle();
+      const bodyEl = rows[1].querySelector(".prompts-section-body");
+      const loaded = bodyEl.textContent;
+      expect(loaded).toBe(H.chatSectionTexts()[1]);
+      head.click(); // collapse
+      await settle();
+      expect(bodyEl.hidden).toBeTruthy();
+      head.click(); // reopen: no reload, body kept
+      await settle();
+      expect(bodyEl.hidden).toBeFalsy();
+      expect(bodyEl.textContent).toBe(loaded);
+    });
+
+  // -- cascade strip ----------------------------------------------------------
+
+  it("the loop kind shows the cascade strip with the winning layer",
+    async () => {
+      await boot();
+      const loopRow = H.kindRows().find((row) =>
+        row.querySelector(".prompts-kind-name").textContent
+          === "Loop iteration");
+      loopRow.click();
+      await settle();
+      const strip = dom.getElementById("prompts-cascade");
+      expect(strip.hidden).toBeFalsy();
+      const layers = strip.querySelectorAll(".prompts-cascade-layer");
+      expect(layers).toHaveLength(3);
+      const names = layers.map((layer) =>
+        layer.querySelector(".prompts-cascade-name").textContent);
+      expect(names).toEqual(["board_db", "setting", "default"]);
+      // The winning layer is marked; the dropped one carries its note.
+      const setting = layers.find((l) =>
+        l.querySelector(".prompts-cascade-name").textContent === "setting");
+      expect(setting.hasClass("prompts-cascade-winning")).toBeTruthy();
+      expect(setting.querySelector(".prompts-cascade-win").textContent)
+        .toBe("wins");
+      const dropped = layers.find((l) =>
+        l.hasClass("prompts-cascade-dropped"));
+      expect(dropped.querySelector(".prompts-cascade-note").textContent)
+        .toBe("no loop_config row for this workspace");
+      // A stale cascade adds the stale notice.
+      expect(strip.querySelector(".prompts-cascade-stale")).toBe(null);
+    });
+
+  it("the cascade strip is hidden for kinds without a layered cascade",
+    async () => {
+      await boot();
+      const strip = dom.getElementById("prompts-cascade");
+      // The chat kind has a single-source cascade (chip, not strip).
+      expect(strip.hidden).toBeTruthy();
+      const subagentRow = H.kindRows().find((row) =>
+        row.querySelector(".prompts-kind-name").textContent
+          === "Subagent run");
+      subagentRow.click();
+      await settle();
+      expect(strip.hidden).toBeTruthy();
+    });
+});
+
+run();

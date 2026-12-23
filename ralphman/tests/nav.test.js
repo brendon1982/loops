@@ -23,6 +23,7 @@ describe("Side navigation", () => {
         logs: dom.getElementById("logs-view"),
         events: dom.getElementById("events-view"),
         health: dom.getElementById("health-view"),
+        prompts: dom.getElementById("prompts-view"),
         workspaces: dom.getElementById("workspaces-view"),
       },
       navButtons: dom.querySelectorAll("nav.side-nav button"),

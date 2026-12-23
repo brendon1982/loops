@@ -19,7 +19,8 @@ function createNavModule(deps) {
     current = view;
     if (typeof onShow === "function") onShow(view, previous);
     for (const name of VIEWS) {
-      el.views[name].toggleAttribute("hidden", name !== view);
+      const viewEl = el.views[name];
+      if (viewEl) viewEl.toggleAttribute("hidden", name !== view);
     }
     for (const button of el.navButtons) {
       const isActive = button.dataset.view === view;
@@ -56,6 +57,7 @@ function createNavModule(deps) {
     logs: "document-text",
     events: "bolt",
     health: "heart",
+    prompts: "code-bracket-square",
     settings: "cog-6-tooth",
   };
 
