@@ -73,9 +73,6 @@ function catalogFixture() {
         sections: loopSections(),
         cascade: {
           layers: [
-            { name: "board_db", source: "board DB loop_config",
-              present: false, dropped: true,
-              note: "no loop_config row for this workspace" },
             { name: "setting", source: "loopPrompt setting",
               present: true, chars: 60 },
             { name: "default",

@@ -40,21 +40,14 @@ import paths
 logger = logging.getLogger(__name__)
 
 
-def resolve_loop_instructions(board_path: str = None) -> str:
+def resolve_loop_instructions() -> str:
     """Resolve the loop's instruction text: settings -> default.
-
-    The single resolution point for the loop prompt, so a later
-    workspace-settings layer can slot in as
-    ``workspace value ?? global value ?? default`` without touching the
-    engine:
 
     1. the global ``loopPrompt`` setting (the single source of truth);
     2. ``shared.prompts.DEFAULT_PROMPT`` (the engine default).
 
-    The former board-DB ``loop_config`` shadow layer was dropped;
-    ``board_path`` is kept only for call-signature compatibility and is
-    ignored. A failing settings lookup falls through to the default;
-    the resolution must never fail the loop.
+    A failing settings lookup falls through to the default; the
+    resolution must never fail the loop.
     """
     from shared.prompts import DEFAULT_PROMPT
 
@@ -67,7 +60,6 @@ def resolve_loop_instructions(board_path: str = None) -> str:
         logger.debug("loop settings lookup failed; using the default "
                      "prompt", exc_info=True)
     return DEFAULT_PROMPT
-
 
 
 if TYPE_CHECKING:  # pragma: no cover - import for type checkers only

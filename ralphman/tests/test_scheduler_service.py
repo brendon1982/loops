@@ -3,10 +3,8 @@
 
 The resolution order is the single point where the loop's instruction
 text is decided: global ``loopPrompt`` setting (the single source of
-truth) -> ``shared.prompts.DEFAULT_PROMPT``. The former board-DB
-``loop_config`` shadow layer was dropped, so a later workspace-settings
-layer slots in as ``workspace ?? global ?? default`` without touching
-the engine, and the fallbacks are tested explicitly.
+truth) -> ``shared.prompts.DEFAULT_PROMPT``. The fallbacks are tested
+explicitly.
 
 Run with:  python -m unittest ralphman.tests.test_scheduler_service -v
 """
@@ -81,24 +79,6 @@ class ResolveLoopInstructionsTest(unittest.TestCase):
             self.assertEqual(
                 scheduler_service.resolve_loop_instructions(),
                 DEFAULT_PROMPT)
-        finally:
-            chat_api.get_settings = real_get_settings
-
-    def test_board_path_is_ignored(self):
-        # The former board_path parameter is kept for call-signature
-        # compatibility only; a path (valid or not) never changes the
-        # result now that the DB layer is gone.
-        settings = {"loopPrompt": "Global setting."}
-        import chat_api
-
-        real_get_settings = chat_api.get_settings
-        chat_api.get_settings = lambda: settings
-        try:
-            self.assertEqual(
-                scheduler_service.resolve_loop_instructions(
-                    os.path.join(os.path.dirname(__file__), "nope",
-                                 "board.db")),
-                "Global setting.")
         finally:
             chat_api.get_settings = real_get_settings
 

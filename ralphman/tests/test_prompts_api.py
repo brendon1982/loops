@@ -308,15 +308,14 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
         cascade = entry["cascade"]
         self.assertEqual(cascade["winning"], "default")
         names = [layer["name"] for layer in cascade["layers"]]
-        self.assertEqual(names, ["board_db", "setting", "default"])
-        self.assertTrue(cascade["layers"][0]["dropped"])
-        self.assertFalse(cascade["layers"][1]["present"])
+        self.assertEqual(names, ["setting", "default"])
+        self.assertFalse(cascade["layers"][0]["present"])
         # Customized: the setting layer wins.
         self._write_settings(loopPrompt="Custom cascade prompt.")
         entry = self._get("/api/prompts")["kinds"]["loop"]
         cascade = entry["cascade"]
         self.assertEqual(cascade["winning"], "setting")
-        self.assertTrue(cascade["layers"][1]["present"])
+        self.assertTrue(cascade["layers"][0]["present"])
 
     def test_chat_cascade_reports_setting_vs_default(self):
         entry = self._get("/api/prompts")["kinds"]["chat"]

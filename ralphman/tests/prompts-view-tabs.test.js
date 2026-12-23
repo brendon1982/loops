@@ -256,20 +256,21 @@ describe("Prompts screen: tabs", () => {
       const strip = dom.getElementById("prompts-cascade");
       expect(strip.hidden).toBeFalsy();
       const layers = strip.querySelectorAll(".prompts-cascade-layer");
-      expect(layers).toHaveLength(3);
+      expect(layers).toHaveLength(2);
       const names = layers.map((layer) =>
         layer.querySelector(".prompts-cascade-name").textContent);
-      expect(names).toEqual(["board_db", "setting", "default"]);
-      // The winning layer is marked; the dropped one carries its note.
+      expect(names).toEqual(["setting", "default"]);
+      // The winning layer is marked; the non-winning one is not.
       const setting = layers.find((l) =>
         l.querySelector(".prompts-cascade-name").textContent === "setting");
       expect(setting.hasClass("prompts-cascade-winning")).toBeTruthy();
       expect(setting.querySelector(".prompts-cascade-win").textContent)
         .toBe("wins");
-      const dropped = layers.find((l) =>
-        l.hasClass("prompts-cascade-dropped"));
-      expect(dropped.querySelector(".prompts-cascade-note").textContent)
-        .toBe("no loop_config row for this workspace");
+      const defaultLayer = layers.find((l) =>
+        l.querySelector(".prompts-cascade-name").textContent === "default");
+      expect(defaultLayer.hasClass("prompts-cascade-winning")).toBeFalsy();
+      expect(defaultLayer.querySelector(".prompts-cascade-note"))
+        .toBe(null);
       // A stale cascade adds the stale notice.
       expect(strip.querySelector(".prompts-cascade-stale")).toBe(null);
     });
