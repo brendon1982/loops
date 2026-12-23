@@ -30,6 +30,12 @@
 function createChatActionsModule(deps) {
   const { el, state, api, confirm: confirmFn, stream, callbacks } = deps;
 
+  // Late-wired seam for the stream module's reconcile safety net
+  // (chat-stream.js): chat.js constructs the stream module after this
+  // one, so it assigns the function here. Consumed by stop() only.
+  let reconcile = deps.reconcile || null;
+  function setReconcile(fn) { reconcile = fn; }
+
   // Open one chat: fetch it, then apply the record (dom.js loadGuarded).
   // The stale guard covers the user switching chats while the request is
   // in flight; on failure the error surfaces as an error toast via the
@@ -200,6 +206,17 @@ function createChatActionsModule(deps) {
   // AND set the chat-level stop flag (the flag suppresses
   // future resume turns; the server returns 200 whenever the chat is
   // in a stoppable state, not only while a turn is running).
+  //
+  // After a successful stop, run the stream module's reconcile once so
+  // the composer settles immediately: a stop during a turn gap or
+  // while parked emits no terminal event, and a missed turn_cancelled
+  // would otherwise wedge the "Thinking..." placeholder (the periodic
+  // poll is disarmed while no turn is believed running). Reconcile
+  // reads the chat record: when the server says no turn is running,
+  // it clears the placeholder and re-enables Send. The periodic
+  // reconcile stays disarmed while the chat is merely flagged — the
+  // flag is durable until the user speaks again — so only this
+  // one-shot reconcile covers the stopped-chat case.
   async function stop() {
     if (!state.selected) return;
     if (!state.turnRunning && !state.watchPending && !state.stopFlagged) {
@@ -208,6 +225,7 @@ function createChatActionsModule(deps) {
     try {
       await api.stopChatTurn(state.selected);
       callbacks.setStopFlagged(true);
+      if (reconcile) reconcile();
       toast("Chat stopped. Send a message to resume.", "info");
     } catch (err) {
       toast(err.message, "error");
@@ -266,5 +284,5 @@ function createChatActionsModule(deps) {
     return names;
   }
 
-  return { open, create, remove, send, stop, cancelWatch };
+  return { open, create, remove, send, stop, cancelWatch, setReconcile };
 }

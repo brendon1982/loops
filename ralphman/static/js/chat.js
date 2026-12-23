@@ -81,8 +81,14 @@ function createChatModule(deps) {
     updateComposerEnabled();
   }
 
-  // Only a running turn disables Send: the server enqueues a parked
-  // chat's sends and the queue strip communicates the pending state.
+  // Only a running turn disables Send. When the chat is not running —
+  // idle, parked, or carrying the durable stop flag — Send stays
+  // enabled: the server accepts (and enqueues) sends in every one of
+  // those states, and the Enter key already sends while the button
+  // would be disabled, so the button must match. All composer state
+  // derives here, refreshed by every flag setter (setTurnRunning,
+  // setWatchPending, setStopFlagged) so the Stop button's visibility
+  // (updateStopButton) and the composer can never drift apart.
   function updateComposerEnabled() {
     if (el.btnSendChat) {
       el.btnSendChat.disabled = state.turnRunning;
@@ -110,10 +116,13 @@ function createChatModule(deps) {
   }
 
   // Mirror the server's durable chat-level stop flag into the UI
-  // (chat open + reconnect reconcile).
+  // (chat open + reconnect reconcile). The composer refreshes too:
+  // while the chat is not running, Send stays enabled whether or not
+  // the flag is set (the server accepts and enqueues flagged sends).
   function setStopFlagged(flagged) {
     state.stopFlagged = Boolean(flagged);
     updateStopButton();
+    updateComposerEnabled();
   }
 
   // Lazy windowed rendering (chat-window.js): constructed with the
@@ -299,6 +308,11 @@ function createChatModule(deps) {
       getAttachments: () => attachments.getAttachments(),
       clearAttachments: () => attachments.clearAttachments(),
     },
+    // Late-wired seam: the stream module is constructed further down,
+    // so its reconcile is assigned here once it exists. The stop
+    // command runs a one-shot reconcile after a successful stop
+    // (chat-actions.js stop()).
+    reconcile: null,
   });
   const { open, create, remove, send, stop, cancelWatch } = actions;
 
@@ -360,6 +374,10 @@ function createChatModule(deps) {
       applyUnarchiveEvent: (chatId) => archive.applyUnarchive(chatId, null),
     },
   });
+
+  // The actions module's reconcile seam points at the stream module's
+  // safety net (created above).
+  actions.setReconcile(streamModule.reconcile);
 
   // Keyed rendering (dom.js renderList, implemented in chat-list.js):
   // the list is reconciled by chat id, so re-renders update items in
