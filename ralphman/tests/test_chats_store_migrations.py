@@ -105,10 +105,11 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
                 self.assertEqual(schema.current_version(conn),
                                  schema.latest_version)
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
-                # ALTER TABLE ADD COLUMN appends, so scoped_root sits last.
+                # ALTER TABLE ADD COLUMN appends, so the later chats
+                # columns (scoped_root, then archived) sit last.
                 self.assertEqual(cols, ["id", "title", "created", "updated",
                                         "classified", "position",
-                                        "scoped_root"])
+                                        "scoped_root", "archived"])
                 # Existing rows keep NULL: no backfill, no data loss.
                 raw = conn.execute(
                     "SELECT title, scoped_root FROM chats WHERE id='c1'").fetchone()
@@ -191,11 +192,11 @@ class ChatStoreMigrationTest(ChatTemplateMixin, unittest.TestCase):
                 # Migration 0002 added the classified column and
                 # migration 0003 the position column; the later
                 # migrations add no chats columns besides
-                # ``scoped_root``, which sits last.
+                # ``scoped_root`` and ``archived``, which sit last.
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
                 self.assertEqual(cols, ["id", "title", "created", "updated",
                                         "classified", "position",
-                                        "scoped_root"])
+                                        "scoped_root", "archived"])
                 self.assertNotEqual(ddl_before, _table_ddl(conn, "chats"))
                 row = conn.execute(
                     "SELECT title, classified FROM chats WHERE id='old1'").fetchone()

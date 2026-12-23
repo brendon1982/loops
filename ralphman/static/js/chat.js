@@ -1,13 +1,8 @@
 "use strict";
 
-// Chat view orchestrator (goal CS4): state, UI-state toggles, panel
-// sync and the module wiring. The pure helpers live in chat-helpers.js,
-// the sidebar list + drag-and-drop in chat-list.js, the event-stream
-// wiring + reconcile safety net in chat-stream.js, the message-thread
-// rendering in chat-messages.js, and the commands (open/create/remove/
-// send/stop/cancelWatch) in chat-actions.js, and the turn-running
-// placeholder bubble in chat-thinking.js (all loaded before this
-// file).
+// Chat view orchestrator: state, UI-state toggles, panel sync and the
+// module wiring. The helper, list, archive, stream, message, action and
+// placeholder modules are all loaded before this file.
 
 function createChatModule(deps) {
   const { api, confirm: confirmFn, stream } = deps;
@@ -26,6 +21,9 @@ function createChatModule(deps) {
     chatWatchPending: byId("chat-watch-pending"),
     btnCancelWatch: byId("btn-cancel-watch"),
     btnNewChat: byId("btn-new-chat"),
+    btnToggleArchive: byId("btn-toggle-archive"),
+    archiveSearchRow: byId("chat-archive-search"),
+    archiveSearch: byId("chat-archive-search-input"),
     btnSendChat: byId("btn-send-chat"),
     btnDeleteChat: byId("btn-delete-chat"),
     btnStopChat: byId("btn-stop-chat"),
@@ -35,53 +33,41 @@ function createChatModule(deps) {
     chats: [],
     selected: null,   // id of the currently open chat (null = none)
     turnRunning: false, // a turn is running for the selected chat
-    // Parked state: the open chat has a dangling parkable call (a watch
-    // subscription or a subagent batch — the server-provided
-    // watchPending flag on the chat record). While true the waiting
-    // indicator shows and sends join the queue (the server enqueues
-    // them; the drain is deferred until the delivery answers or the
-    // user cancels).
+    // Parked state: the open chat has a dangling parkable call (a
+    // watch subscription or a subagent batch — server-provided
+    // watchPending flag). While true the waiting indicator shows and
+    // sends join the queue until the delivery answers or is cancelled.
     watchPending: false,
-    // The queued messages of the open chat, oldest first
-    // ({ id, text, created } records — rendered by chat-queue.js in
-    // the queue strip above the attachment tray).
+    // The queued messages of the open chat, oldest first (records
+    // rendered by chat-queue.js).
     queued: [],
-    // The chat-level stop flag (server-provided stopFlagged on
-    // the chat record). While true the Stop button stays visible: the
-    // dispatcher suppresses resume turns for this chat until the user
-    // clears the flag (a new message or cancel-watch).
+    // The chat-level stop flag (server-provided stopFlagged). While
+    // true the Stop button stays visible: the dispatcher suppresses
+    // resume turns until the user clears the flag.
     stopFlagged: false,
     // Seqs already rendered, for dedupe on replay (dom.js).
     seqTracker: createSeqTracker(),
     // Per-chat expansion state for collapsible tool bubbles, keyed by
-    // message seq. A full re-render (reconnect refetch) restores the
-    // bubbles the user had expanded; opening a different chat starts
-    // fresh (all collapsed) because the set is cleared on chat switch.
+    // message seq; cleared on chat switch (opening a chat starts all
+    // collapsed), restored on reconnect refetch.
     expandedSeqs: new Set(),
-    // { id } while a chat-list drag is in flight. The chat
-    // list has no columns, so no `from` field is needed (board.js's
-    // state.dragging carries one because cards move between columns).
+    // { id } while a chat-list drag is in flight (no `from` field:
+    // the chat list has no columns).
     dragging: null,
-    // Lazy windowed rendering: the full transcript of the
-    // open chat, and the index of the oldest currently-rendered
-    // message (0 = everything rendered). renderMessages sets both;
-    // syncPanels/open reset them on chat switch.
+    // Lazy windowed rendering: the full transcript of the open chat,
+    // and the index of the oldest rendered message (0 = everything).
+    // Reset on chat switch.
     allMessages: [],
     renderedFrom: 0,
+    // The sidebar's view mode (chat-archive.js owns the flip): false
+    // renders the live catalogue; true renders the archive listing,
+    // fetched into the same state.chats field.
+    archiveMode: false,
   };
 
-  // -- event-stream wiring ------------------------------------------------
-  // The stream subscriptions and the turn-state safety net (reconcile)
-  // live in chat-stream.js (loaded before this file). The module is
-  // constructed here with the shared state object (state.selected and
-  // state.turnRunning stay in state, not duplicated) and the callbacks
-  // the stream handlers drive. wire() calls streamModule.wireStream().
-
-  // The Stop button is visible whenever the chat is in a
-  // stoppable state — a turn is running, a watch is pending, or the
-  // chat-level stop flag is set — not only while a turn is running
-  // (the gap between resume turns is exactly when the old guard left
-  // the user with no way out).
+  // The Stop button is visible whenever the chat is in a stoppable
+  // state — a turn is running, a watch is pending, or the chat-level
+  // stop flag is set — not only while a turn is running.
   function updateStopButton() {
     if (!el.btnStopChat) return;
     const stoppable = state.turnRunning || state.watchPending
@@ -95,11 +81,8 @@ function createChatModule(deps) {
     updateComposerEnabled();
   }
 
-  // Watch parking: the composer stays usable while the chat is
-  // parked — the server enqueues a parked chat's sends (the same
-  // busy path) and the drain is deferred until the watch fires or is
-  // cancelled. Only a running turn disables Send (the strip already
-  // communicates "your message is queued").
+  // Only a running turn disables Send: the server enqueues a parked
+  // chat's sends and the queue strip communicates the pending state.
   function updateComposerEnabled() {
     if (el.btnSendChat) {
       el.btnSendChat.disabled = state.turnRunning;
@@ -118,38 +101,28 @@ function createChatModule(deps) {
     updateStopButton();
   }
 
-  // Parked state: set the watchPending flag from the server's
-  // authoritative chat record (chat.watchPending) and refresh the
-  // composer UI, the waiting banner, and its cancel affordance. Called
-  // on chat open and on the reconnect reconcile; cleared on chat switch.
+  // Parked state: set the flag from the server's authoritative chat
+  // record and refresh the composer UI. Called on chat open and on the
+  // reconnect reconcile; cleared on chat switch.
   function setWatchPending(pending) {
     state.watchPending = Boolean(pending);
     updateComposerEnabled();
   }
 
-  // Mirror the server's chat-level stop flag into the UI
-  // (chat open + reconnect reconcile). The flag is durable; the Stop
-  // button stays visible while it is set.
+  // Mirror the server's durable chat-level stop flag into the UI
+  // (chat open + reconnect reconcile).
   function setStopFlagged(flagged) {
     state.stopFlagged = Boolean(flagged);
     updateStopButton();
   }
 
-  // Lazy windowed rendering: the scroll-up prepend logic
-  // lives in chat-window.js (loaded before chat-messages.js). It is
-  // constructed here with the shared state object and the node builder
-  // from chat-messages.js, so prepended messages render identically to
-  // appended ones. The two modules are constructed together: the
-  // messages module gets the window module (to re-arm the scroll
-  // listener on each full render) and the window module gets the
-  // messages module's builder.
+  // Lazy windowed rendering (chat-window.js): constructed with the
+  // shared state object and chat-messages.js's node builder, so
+  // prepended messages render identically to appended ones.
   let windowModule;
   // The turn-running placeholder (chat-thinking.js): an ephemeral
-  // bubble inside the message thread. The stream module and the
-  // actions' open/send paths drive show/hide; syncPanels hides it when
-  // the selection is dropped so no ghost survives a chat switch or
-  // deletion. renderMessages re-appends it after its clear whenever it
-  // is showing.
+  // bubble in the message thread. syncPanels hides it when the
+  // selection is dropped so no ghost survives a chat switch.
   const thinking = createChatThinkingModule({ el });
   const messages = createChatMessagesModule({
     el, state, window: { attach: () => windowModule.attach() },
@@ -247,24 +220,19 @@ function createChatModule(deps) {
     thinking.hideThinking();
   }
 
-  // Close the chat stream of `prev` when the selection moves to some
-  // other chat (or away entirely, next falsy). The registry keys each
-  // attachment independently and an attach() never closes another key,
-  // so without this every visited chat keeps an EventSource alive until
-  // the browser's per-origin connection cap (~6 on HTTP/1.x) stalls new
-  // requests. The key being attached is never closed, and only `chat:`
-  // keys are touched: the single "chats" channel stream and the board
-  // channel streams are never closed by a chat switch.
+  // Close `prev`'s chat stream when the selection moves elsewhere (or
+  // away entirely): the registry keys each attachment independently and
+  // an attach() never closes another key, so without this every visited
+  // chat keeps an EventSource alive until the browser's per-origin
+  // connection cap stalls new requests. Only `chat:` keys are touched.
   function closePreviousChatStream(prev, next) {
     if (!stream || !prev || prev === next) return;
     stream.closeKey("chat:" + prev);
   }
 
-  // One initial fetch per page load: the catalogue is fetched once when
-  // the view first shows; later creations and deletions ride the global
-  // "chats" channel events (chat_created / chat_deleted) instead of a
-  // refetch on every show. refresh() stays available as an explicit
-  // entry point for the paths that genuinely mutate the catalogue.
+  // One initial fetch per page load; later catalogue changes ride the
+  // global "chats" channel events. refresh() stays the explicit entry
+  // point for paths that genuinely mutate the catalogue.
   let catalogueLoaded = false;
 
   async function ensureLoaded() {
@@ -274,8 +242,19 @@ function createChatModule(deps) {
 
   async function refresh() {
     const data = await api.listChats();
-    state.chats = data.chats;
     catalogueLoaded = true;
+    // Archive mode owns the sidebar: the archive rows in state.chats
+    // stay on screen and the archive module's live stash is updated IN
+    // PLACE (contents, not reference) so leaving the mode restores the
+    // rows this fetch brought back instead of the ones it replaced.
+    // The selection is likewise untouched — the archive view keeps its
+    // own open chat — and the panels already mirror it, so neither the
+    // render nor the selection-drop logic runs while the mode is on.
+    if (state.archiveMode) {
+      archive.absorbLive(data.chats);
+      return;
+    }
+    state.chats = data.chats;
     const prevSelection = state.selected;
     // The selected chat may have been deleted elsewhere; drop the selection.
     if (state.selected && !state.chats.some((c) => c.id === state.selected)) {
@@ -296,19 +275,9 @@ function createChatModule(deps) {
     }
   }
 
-  // The sidebar list and its drag-and-drop reorder live in
-  // chat-list.js (loaded before this file). The module is constructed
-  // here with the shared state object (state.dragging stays in state,
-  // not duplicated) and the callbacks the list needs: refresh for the
-  // reorder-failure snap-back and renderList itself (the local
-  // function below, which delegates to the list module) so a reorder
-  // re-renders through the same entry point as refresh and open. The
-  // reorder failure surfaces as a toast (the module calls toast() directly).
-  // The commands (open, create, remove, send, stop, cancelWatch) live in
-  // chat-actions.js (loaded before this file). Constructed with the
-  // shared element map and state object and the shell functions the
-  // commands drive; the tray accessors come from the attachments and
-  // queue modules constructed below.
+  // The commands (open, create, remove, send, stop, cancelWatch) live
+  // in chat-actions.js; constructed with the shared element map and
+  // state object and the shell functions the commands drive.
   const actions = createChatActionsModule({
     el, state, api, confirm: confirmFn, stream,
     callbacks: {
@@ -322,6 +291,10 @@ function createChatModule(deps) {
         queue.setQueued([]);
       },
       setQueued: (queued) => queue.setQueued(queued),
+      // The send path's unarchive-on-send local apply (the actions
+      // module only triggers it).
+      applyUnarchive: (chatId, record, message) =>
+        archive.applyUnarchive(chatId, record, message),
       hasAttachments: () => attachments.hasAttachments(),
       getAttachments: () => attachments.getAttachments(),
       clearAttachments: () => attachments.clearAttachments(),
@@ -329,25 +302,31 @@ function createChatModule(deps) {
   });
   const { open, create, remove, send, stop, cancelWatch } = actions;
 
+  // The view-mode machinery (archive toggle, archive list fetch, row
+  // flyout, archive/unarchive local applies) lives in chat-archive.js.
+  const archive = createChatArchiveModule({
+    el, state, api, render: renderList, schedule: scheduleScroll,
+    onArchivedChat: dropLocalChat,
+    onUnarchivedChat: (chatId, record) => {
+      if (record) applyChatRecord(record);
+    },
+  });
+
   const list = createChatListModule({
     el, state, api, refresh, renderList, open, remove,
+    openRowMenu: (chatId, button) => archive.openRowMenu(chatId, button),
   });
 
   // Image attachments (composer side): the pending tray, the attach
   // paths (paperclip, drag-and-drop, paste) and the lightbox live in
-  // chat-attachments.js. Constructed with the shared state object;
-  // failures toast (toast.js). send() reads the pending payload from
-  // it and clears it on success / chat switch.
+  // chat-attachments.js. send() reads the pending payload from it and
+  // clears it on success / chat switch.
   const attachments = createChatAttachmentsModule({
     el, state,
   });
 
-  // The subagents dialog (chat-subagents.js, loaded before this
-  // file): the header button's visibility and the tab-per-run
-  // transcript viewer for the open chat. The module resolves its own
-  // dialog elements; this side only resolves the header button (it
-  // joins the icon table) and drives the open/close lifecycle from
-  // syncPanels()/wire().
+  // The subagents dialog (chat-subagents.js): the header button joins
+  // the icon table below; the module owns the dialog itself.
   const elBtnSubagents = byId("btn-subagents-chat");
   const subagentIconButton =
     [elBtnSubagents, icon("cpu-chip"), "afterbegin"];
@@ -356,21 +335,16 @@ function createChatModule(deps) {
   });
 
   // The queue strip (messages sent while a turn runs): rendered from
-  // the chat record's `queued` list by chat-queue.js (loaded before
-  // this file). Constructed with the shared state object; failures
-  // toast (toast.js). Push-driven maintenance: the stream handlers patch
-  // the strip in place from the `queued` / `queue_removed` /
-  // `queue_drained` events (passed through as appendQueueRow /
-  // removeQueueRow / clearQueue below); refresh() only runs on the
-  // recovery paths.
+  // the chat record's `queued` list by chat-queue.js. The stream
+  // handlers patch the strip in place (appendQueueRow/removeQueueRow/
+  // clearQueue below); refresh() only runs on the recovery paths.
   const queue = createChatQueueModule({
     state, api,
   });
 
-  // Event-stream wiring + reconcile safety net (goal CS3): the module
-  // lives in chat-stream.js. It is constructed after the list module so
-  // the chat_updated handler can patch list items in place via
-  // list.updateListItemTitle (passed through as a callback).
+  // Event-stream wiring + reconcile safety net: the module lives in
+  // chat-stream.js. Constructed after the list module so the
+  // chat_updated handler can patch list items in place.
   const streamModule = createChatStreamModule({
     el, state, api, stream, subagents,
     callbacks: {
@@ -383,23 +357,27 @@ function createChatModule(deps) {
       clearQueue: queue.clear,
       updateListItemTitle: (chatId, title) => list.updateListItemTitle(chatId, title),
       dropSelectedChat: dropLocalChat, applyChatRecord: applyChatRecord,
+      applyUnarchiveEvent: (chatId) => archive.applyUnarchive(chatId, null),
     },
   });
 
-  // Keyed rendering (dom.js renderList): the list is reconciled by chat
-  // id, so a re-render (refresh, opening a chat) updates the existing
-  // items in place instead of rebuilding them. The implementation
-  // lives in chat-list.js.
+  // Keyed rendering (dom.js renderList, implemented in chat-list.js):
+  // the list is reconciled by chat id, so re-renders update items in
+  // place instead of rebuilding them.
   function renderList() {
     list.renderList();
   }
 
-  // Drop a chat from the catalogue in place (no refetch). When the
-  // dropped chat is the selected one, close its stream and reset the
-  // panels — the selected-deleted-elsewhere reconciliation that used to
-  // hide inside refresh()'s fetch, now driven by chat_deleted events and
-  // the delete path. Idempotent: an unknown id is a no-op.
+  // Drop a chat from the catalogue in place (no refetch). When it is
+  // the selected one, close its stream and reset the panels. Idempotent:
+  // an unknown id is a no-op.
   function dropLocalChat(chatId) {
+    // In archive mode state.chats holds the ARCHIVE rows, so dropping
+    // there alone would leave the live catalogue (the stash) carrying a
+    // chat the server has since archived. Drop it from the stash too:
+    // the archive row leaves through the splice below, and the mode
+    // exit restores a catalogue that never contained the chat.
+    if (state.archiveMode) archive.dropStashedLive(chatId);
     const index = state.chats.findIndex((c) => c.id === chatId);
     if (index === -1) return;
     state.chats.splice(index, 1);
@@ -414,10 +392,9 @@ function createChatModule(deps) {
     if (wasSelected) syncPanels();
   }
 
-  // Apply a chat record (id, title, position) to the catalogue in place:
-  // patch the existing entry or insert a new one, then re-sort and
-  // re-render. Idempotent by chat id, so the optimistic local apply and
-  // the server's chat_created event converge without a duplicate row.
+  // Apply a chat record in place: patch the existing entry or insert a
+  // new one, then re-sort and re-render. Idempotent by chat id, so the
+  // optimistic local apply and the server event converge.
   function applyChatRecord(record) {
     const chat = state.chats.find((c) => c.id === record.id);
     if (chat) {
@@ -429,21 +406,14 @@ function createChatModule(deps) {
     renderList();
   }
 
-  // chatTitle lives in chat-helpers.js (loaded before this file).
-
-  // formatDate and truncate live in format.js (loaded before this file).
-
-  // isAtBottom/scrollBottom live in dom.js (stick-to-bottom, 40px
-  // threshold); rare status notices surface as toasts (toast.js).
-
-  // The icon-adorned controls' static markup table lives in
-  // chat-helpers.js (buildIconButtonTable + paintButtonIcons, loaded
-  // before this file); the subagents header button joins the table
-  // through the extra parameter (its own module owns its visibility).
-
   function wire() {
     paintButtonIcons(buildIconButtonTable(el, subagentIconButton));
     el.btnNewChat.addEventListener("click", create);
+    // The archive toggle (its glyph is painted by the module's own
+    // header paint, which re-paints on every mode flip) and the row
+    // flyout's outside-click/Escape dismissal live in chat-archive.js.
+    archive.wire();
+    archive.wireOutside();
     el.btnDeleteChat.addEventListener("click", () => {
       if (state.selected) remove(state.selected);
     });

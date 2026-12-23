@@ -148,6 +148,9 @@ async function setup(routes) {
   state.streamStub = createStreamStub();
   state.chat = state.ctx.createChatModule({
     api: state.ctx.api, el,
+    // The scroll-deferral seam (chat.js scheduleScroll): synchronous in
+    // tests so a scroll burst's throttled check lands within flush().
+    scheduleScroll: scheduleScrollSync,
     confirm: (message, options) => state.confirmDialog.ask(message, options),
     stream: state.streamStub,
     scheduleScroll: scheduleScrollSync,

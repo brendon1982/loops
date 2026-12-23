@@ -22,7 +22,10 @@
 //                renderList, applyChatRecord, dropLocalChat,
 //                closePreviousChatStream, resetWindowing (the
 //                transcript/window bookkeeping reset on chat open),
-//                clearComposerTray (attachments + queued strip).
+//                clearComposerTray (attachments + queued strip),
+//                applyUnarchive (chat-archive.js: the local
+//                unarchive apply the send path drives when it sends
+//                into an archived chat — see send() below).
 
 function createChatActionsModule(deps) {
   const { el, state, api, confirm: confirmFn, stream, callbacks } = deps;
@@ -148,6 +151,7 @@ function createChatActionsModule(deps) {
         // bytes rode this POST.
         await api.sendChatMessage(state.selected, text,
           hasAttachments ? callbacks.getAttachments() : null);
+        maybeUnarchiveOnSend();
         el.chatInput.value = "";
         callbacks.clearAttachments();
         // No queue refresh here: the server's busy-send path publishes
@@ -157,6 +161,7 @@ function createChatActionsModule(deps) {
       }
       await api.sendChatMessage(state.selected, text,
         callbacks.getAttachments());
+      maybeUnarchiveOnSend();
       el.chatInput.value = "";
       // The tray clears together with the textarea: the bytes rode
       // this POST, so they are no longer pending.
@@ -169,6 +174,26 @@ function createChatActionsModule(deps) {
       // attachments so the user can fix and retry.
       toast(err.message, "error");
     }
+  }
+
+  // Unarchive-on-send, local apply: the server unarchives an archived
+  // chat that receives a message and publishes `chat_unarchived` on
+  // the global "chats" channel — but this tab's single EventSource may
+  // be attached to the chat's own channel, so the local tab must not
+  // depend on that event's delivery (same discipline as the optimistic
+  // reorder). When the send landed on an archived chat, apply the
+  // unarchive locally: leave archive mode, insert the chat into the
+  // live catalogue (idempotent by id), keep it selected. The record is
+  // rebuilt from the row this tab rendered (the archive view's
+  // catalogue entry), so the insert carries title and position without
+  // a refetch; the server's event is idempotent against this apply.
+  function maybeUnarchiveOnSend() {
+    const chatId = state.selected;
+    if (!chatId || !state.archiveMode) return;
+    const record = state.chats.find((c) => c.id === chatId);
+    callbacks.applyUnarchive(chatId,
+      record ? { ...record } : null,
+      "Chat unarchived — message sent.");
   }
 
   // Ask the server to stop the chat: cancel the running turn (if any)

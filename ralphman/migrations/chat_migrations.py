@@ -304,6 +304,17 @@ def _add_subagent_label_column(conn):
     migrations.add_column(conn, "subagent_runs", "label", "TEXT")
 
 
+@migrations.migration(15, "add archived flag to chats catalogue")
+def _add_archived_column(conn):
+    # The archive flag: 1 hides a chat from the live list (the live
+    # list contract) and surfaces it only in the archived listing; 0 is
+    # an ordinary chat. Archived chats keep their transcript, position,
+    # and links — archiving hides, it never deletes. Existing rows are
+    # backfilled with 0 (not archived) by the DEFAULT.
+    migrations.add_column(conn, "chats", "archived",
+                          "INTEGER NOT NULL DEFAULT 0")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -316,7 +327,8 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_subagent_error_column,
                                            _add_subagent_interruptions_column,
                                            _add_subagent_tool_call_id_column,
-                                           _add_subagent_label_column])
+                                           _add_subagent_label_column,
+                                           _add_archived_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(
