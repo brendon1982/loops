@@ -313,7 +313,7 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # turn.py passes the raw internal specs; the derivation to the
         # API-bound schema happens inside shared.api_client.chat.
         self.assertEqual(seen[0], TOOLS)
-        self.assertEqual(len(TOOLS), 50)
+        self.assertEqual(len(TOOLS), 52)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("subagent_transcript", names)
         self.assertIn("goal_list", names)
