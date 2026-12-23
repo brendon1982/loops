@@ -101,6 +101,24 @@ const api = {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/position",
       { position });
   },
+  // Archive lifecycle: POST moves the chat into the archive (its rows
+  // leave the live list), unarchive moves it back, and the archived
+  // listing pages {chats, limit, offset} (the sidebar's archive view
+  // renders the first page for now; paging is a later goal).
+  archiveChat(id) {
+    return api.request("POST",
+      "/api/chats/" + encodeURIComponent(id) + "/archive", {});
+  },
+  unarchiveChat(id) {
+    return api.request("POST",
+      "/api/chats/" + encodeURIComponent(id) + "/unarchive", {});
+  },
+  listArchivedChats(params) {
+    const p = params || {};
+    const query = "?limit=" + (p.limit || 50) + "&offset=" + (p.offset || 0);
+    const title = p.title ? "&title=" + encodeURIComponent(p.title) : "";
+    return api.request("GET", "/api/chats/archived" + query + title);
+  },
   listBoard() { return api.request("GET", "/api/board"); },
   listFeatures() { return api.request("GET", "/api/board/features"); },
   getFeature(id) {

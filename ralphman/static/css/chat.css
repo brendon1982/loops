@@ -9,6 +9,54 @@
 /* The chat list panel width is controlled by the .view grid column
    (320px) in layout.css; no max-width is needed here. */
 
+/* The row flyout (.chat-row-menu, chat-archive.js) is positioned
+   absolutely inside the sidebar panel, so the panel is its positioned
+   ancestor. */
+.chat-list-panel { position: relative; }
+
+/* The three-dots row-menu button: subtle by default, revealed on row
+   hover or keyboard focus (the usual row-menu affordance). */
+.chat-row-menu-button {
+  flex: 0 0 auto;
+  opacity: 0;
+  color: var(--muted);
+}
+.chat-list-panel li:hover .chat-row-menu-button,
+.chat-list-panel li:focus-within .chat-row-menu-button,
+.chat-row-menu-button:focus { opacity: 1; }
+.chat-row-menu-button:hover { color: var(--text); }
+
+/* The open flyout: anchored by inline offsets set from the button's
+   measured rect (the .popover class supplies the chrome); the CSS
+   position seats it under the row when no layout engine measures. */
+.chat-row-menu {
+  position: absolute;
+  right: 8px;
+  top: 42px;
+  z-index: 10;
+  min-width: 140px;
+  padding: 4px;
+}
+
+.chat-row-menu-item {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-row-menu-item:hover {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
 /* Two-line chat list item: the name and the date stack in a column —
    the shared .item-stack class (lists.css) provides the flex-column
    layout; `chat-item-stack` is the chat-scope hook carried alongside it,

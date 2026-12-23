@@ -58,8 +58,6 @@ it("renders the title and the date as separate lines in the item", async () => {
   await chat.refresh();
   const li = dom.getElementById("chat-list").children[0];
   const button = li.children[0];
-  // The item button is the row's only child: deletion lives in the
-  // chat header, not in the list row.
   // The name and the date stack in the shared two-line column inside the
   // item button: the title on the first line, the date on the second.
   // `chat-item-stack` is the chat-scope hook alongside the shared class;
@@ -78,8 +76,12 @@ it("renders the title and the date as separate lines in the item", async () => {
   // The date is the formatted updated timestamp, not the raw epoch.
   expect(meta.textContent).toBeTruthy();
   expect(meta.textContent).not.toBe("200");
-  // The item button is the li's only child — no per-row delete.
-  expect(li.children).toHaveLength(1);
+  // The li carries the item button plus the three-dots flyout trigger
+  // (chat-list.js): still no per-row delete control or text.
+  expect(li.children).toHaveLength(2);
+  const rowMenu = li.children[1];
+  expect(rowMenu.hasClass("chat-row-menu-button")).toBeTruthy();
+  expect(li.text()).not.toContain("Delete");
 });
 
 it("sets the full-name tooltip on each chat list item button", async () => {
