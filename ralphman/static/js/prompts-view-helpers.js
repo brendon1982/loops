@@ -41,23 +41,18 @@ function baseChip(base) {
 }
 
 // The loop kind's base-resolution cascade strip: one row per layer
-// (board DB -> setting -> default), each marked with its source,
-// presence, and — on the winning layer — the win marker. Dropped
-// layers render struck through with their note.
+// (setting -> default), each marked with its source, presence, and —
+// on the winning layer — the win marker.
 function buildCascade(cascade) {
   const wrap = h("div", { class: "prompts-cascade-rows" });
   for (const layer of cascade.layers || []) {
-    const winning = !layer.dropped && layer.name === cascade.winning;
+    const winning = layer.name === cascade.winning;
     const classes = ["prompts-cascade-layer"];
-    if (layer.dropped) classes.push("prompts-cascade-dropped");
     if (winning) classes.push("prompts-cascade-winning");
     const row = h("div", { class: classes.join(" ") },
       h("span", { class: "prompts-cascade-name", text: layer.name }),
       h("span", { class: "meta", text: layer.source || "" }));
-    if (layer.dropped) {
-      row.appendChild(h("span",
-        { class: "prompts-cascade-note", text: layer.note || "dropped" }));
-    } else if (winning) {
+    if (winning) {
       row.appendChild(h("span",
         { class: "prompts-cascade-win", text: "wins" }));
       if (layer.name === "setting" && layer.chars !== undefined) {

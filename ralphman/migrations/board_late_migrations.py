@@ -481,19 +481,6 @@ def _backfill_parentless_cards(conn):
 
 @migrations.migration(20, "refresh a stale loop_config prompt")
 def _refresh_stale_loop_prompt(conn):
-    # The loop's instruction text lives in the single-row ``loop_config``
-    # table, seeded from the ``loopPrompt`` default. A row still holding
-    # a shipped default verbatim is not user prose: it is refreshed to
-    # the current default so every database converges without operator
-    # action. Genuinely customised rows never match and are untouched.
-    # The body (stale-text lookup + refresh) lives in the extracted
-    # module below; every failure is a no-op so a board open never fails
-    # over prompt text.
-    try:
-        try:
-            from . import board_config_prompts
-        except ImportError:
-            import board_config_prompts
-        board_config_prompts.refresh_stale_loop_prompt(conn)
-    except Exception:
-        return
+    # Historical refresh, superseded when the loop_config table was
+    # dropped (migration 22); registration kept per the append-only rule.
+    return

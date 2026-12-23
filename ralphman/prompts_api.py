@@ -143,12 +143,11 @@ def _section_view(section: dict) -> dict:
 def _cascade_view(kind: str, settings: dict) -> dict:
     """The kind's base-resolution cascade info.
 
-    Loop: the instruction cascade layers (the former board-DB shadow
-    layer was dropped — surfaced as ``dropped`` so the screen can show
-    the full history), the configured value's presence, which layer
-    wins, and whether the configured text matches a known-stale
-    generation. Chat: whether the base comes from the setting or the
-    built-in default. Other kinds carry no base cascade.
+    Loop: the two-layer instruction cascade (setting -> default),
+    the configured value's presence, which layer wins, and whether
+    the configured text matches a known-stale generation. Chat:
+    whether the base comes from the setting or the built-in default.
+    Other kinds carry no base cascade.
     """
     if kind == "loop":
         from shared.prompts import DEFAULT_PROMPT
@@ -167,11 +166,6 @@ def _cascade_view(kind: str, settings: dict) -> dict:
         stale = configured in {text.strip() for text in STALE_LOOP_PROMPTS}
         return {
             "layers": [
-                {"name": "board_db",
-                 "source": "board database loop_config.prompt",
-                 "present": False, "dropped": True,
-                 "note": "the shadow layer was dropped; the setting "
-                         "is the single source of truth"},
                 {"name": "setting",
                  "source": "loopPrompt setting",
                  "present": wins_setting,
