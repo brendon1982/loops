@@ -13,9 +13,8 @@ const { CHAT_C1, CHATS, chatsFixture, messageDivs } =
 
 describe("Chat watch: pending state, cancel, park/resume events", () => {
   let setup = require("./chat-test-helpers.js").setup;
-  // Per-boot accessors: setup() (chat-test-helpers.js) refills these
-  // getters' backing state on every call; reading them inside each
-  // test (not at import time) is what keeps them in sync with boot.
+  // Per-boot accessors: setup() refills the backing state on every
+  // call, so read these inside each test (not at import time).
   const acc = require("./chat-test-helpers.js");
   let dom = acc.dom, ctx = acc.ctx, chat = acc.chat;
   let confirmDialog = acc.confirmDialog, fetchMock = acc.fetchMock,
@@ -24,9 +23,8 @@ describe("Chat watch: pending state, cancel, park/resume events", () => {
   setup = (routes) => {
     const p = _setup(routes);
     // Refresh synchronously: _setup() reassigns the backing state
-    // before its first await, so callers that do not await setup
-    // still see the new module before touching the DOM (matches
-    // the original single-file semantics).
+    // before its first await, so callers see the new module even
+    // without awaiting setup.
     dom = acc.dom; ctx = acc.ctx; chat = acc.chat;
     confirmDialog = acc.confirmDialog; fetchMock = acc.fetchMock;
     streamStub = acc.streamStub;
@@ -194,6 +192,10 @@ it("the Stop button is visible when the server reports stopFlagged", async () =>
   await flush();
   expect(chat.state.stopFlagged).toBeTruthy();
   expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+  // A flagged chat is NOT busy-locked: Send stays enabled because the
+  // server accepts and enqueues the sends that clear the flag.
+  expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
+  expect(dom.getElementById("chat-input").disabled).toBeFalsy();
 });
 
 it("reconciles the stopFlagged flag on the reconnect event", async () => {
@@ -258,16 +260,15 @@ it("reconciles the watch-pending flag on the reconnect event", async () => {
   expect(dom.getElementById("chat-input").disabled).toBeFalsy();
 });
 
+
 it("watch_parked shows the waiting banner without a refetch", async () => {
   await setup();
   await chat.refresh();
   dom.getElementById("chat-list").children[0].children[0].click();
   await flush();
   const fetchCallsBefore = fetchMock.calls.length;
-  // The engine parked the turn on a watch call and published
-  // `watch_parked` on the chat's channel: the banner and Cancel
-  // watch button follow from setWatchPending — no fetch. The
-  // composer stays usable (a parked send enqueues).
+  // `watch_parked` on the chat's channel drives the banner via
+  // setWatchPending — no fetch; the composer stays usable.
   streamStub.emit("watch_parked", {
     chatId: "c1", name: "goal_watch", target: "g9", until: "done",
   });
@@ -293,10 +294,8 @@ it("watch_resumed clears the waiting banner without a refetch", async () => {
   dom.getElementById("chat-list").children[0].children[0].click();
   await flush();
   const fetchCallsBefore = fetchMock.calls.length;
-  // The engine parks the turn, then delivers the fired subscription
-  // and publishes `watch_resumed` on the chat's channel: the banner
-  // clears the moment the result lands — no chat swap, reconnect, or
-  // refetch needed.
+  // `watch_resumed` on the chat's channel clears the banner the
+  // moment the delivery lands — no swap, reconnect, or refetch.
   streamStub.emit("watch_parked", {
     chatId: "c1", name: "goal_watch", target: "g9", until: "done",
   });
