@@ -29,7 +29,12 @@ except ImportError:  # running with ralphman/ itself on sys.path
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import ChatTemplateMixin  # noqa: E402,F401
-from chats import ChatNotFoundError, ChatStore, chat_db_path  # noqa: E402,F401
+from chats import (  # noqa: E402,F401
+    CHAT_STATUSES,
+    ChatNotFoundError,
+    ChatStore,
+    chat_db_path,
+)
 
 get_schema = migrations.get_schema
 

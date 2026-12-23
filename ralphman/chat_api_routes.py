@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, unquote
 
 import ask_agent_templates
 import chat_api
+import chat_api_status
 import chat_api_subagents
 import paths
 from board import CardNotFoundError, FeatureNotFoundError
@@ -107,6 +108,10 @@ def handle_chats_get(handler, path: str, parsed) -> None:
         # /api/chats/<id> branch below: without this, "archived"
         # would parse as a chat id and 404.
         return _handle_archived_list(handler, parsed)
+    if path == "/api/chats/do-later":
+        # The do-later listing — same pre-emption reason as archived
+        # above: without this branch "do-later" parses as a chat id.
+        return _handle_do_later_list(handler, parsed)
     if path.startswith("/api/chats/") and path.endswith("/queued"):
         chat_id = unquote(path[len("/api/chats/"):-len("/queued")])
         try:
@@ -176,6 +181,31 @@ def _handle_archived_list(handler, parsed) -> None:
         return handler._send_error_json(str(exc), 400)
 
 
+def _handle_do_later_list(handler, parsed) -> None:
+    """Serve GET /api/chats/do-later?limit=&offset=&title=.
+
+    Paging parameters are parsed here (non-int and negative values
+    raise ValueError -> 400); the helper applies the default/cap
+    bounds and returns ``{chats, limit, offset}``. Mirrors
+    :func:`_handle_archived_list` for the ``do_later`` status.
+    """
+    params = parse_qs(parsed.query)
+
+    def _param(name: str):
+        raw = params.get(name, [None])[0]
+        if raw is None or raw == "":
+            return None
+        return int(raw)
+
+    try:
+        result = chat_api_status.list_do_later_chats(
+            limit=_param("limit"), offset=_param("offset"),
+            title_filter=params.get("title", [None])[0])
+        return handler._send_json(result)
+    except ValueError as exc:
+        return handler._send_error_json(str(exc), 400)
+
+
 def _handle_ask_agent(handler) -> None:
     """Serve POST /api/chats/ask-agent: resolve the card's chat, seed it.
 
@@ -229,6 +259,22 @@ def handle_chats_post(handler, path: str, parsed) -> None:
         chat_id = unquote(path[len("/api/chats/"):-len("/unarchive")])
         try:
             return handler._send_json(chat_api.unarchive_chat(chat_id))
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/") and path.endswith("/do-later"):
+        chat_id = unquote(path[len("/api/chats/"):-len("/do-later")])
+        try:
+            return handler._send_json(chat_api_status.do_later_chat(chat_id))
+        except ChatNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/") and path.endswith("/undolater"):
+        chat_id = unquote(path[len("/api/chats/"):-len("/undolater")])
+        try:
+            return handler._send_json(chat_api_status.undo_later_chat(chat_id))
         except ChatNotFoundError as exc:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:

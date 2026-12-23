@@ -209,8 +209,8 @@ describe("button cluster styling", () => {
     const matches = html.match(clusterRe) || [];
     // The board view contributes three clusters (header system controls,
     // feature dialog header, goal dialog header); the chat view
-    // contributes three (the chat-list header's archive toggle + New
-    // Chat, the chat thread header's context meter + subagents +
+    // contributes three (the chat-list header's Do Later toggle +
+    // archive toggle + New Chat, the chat thread header's context meter + subagents +
     // Delete Chat, and the subagents dialog header); the health view header
     // contributes one (verdict badge + Refresh); the prompts view
     // header contributes one (generated-at meta + Refresh). The

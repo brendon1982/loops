@@ -101,10 +101,11 @@ const api = {
     return api.request("POST", "/api/chats/" + encodeURIComponent(id) + "/position",
       { position });
   },
-  // Archive lifecycle: POST moves the chat into the archive (its rows
-  // leave the live list), unarchive moves it back, and the archived
-  // listing pages {chats, limit, offset} (the sidebar's archive view
-  // fetches the first page and appends the next on scroll).
+  // Status lifecycle: a status transition (archive / do later and
+  // their restores) moves the chat between the live list and the
+  // status's listing; each status's listing pages {chats, limit,
+  // offset} (the sidebar's status views fetch the first page and
+  // append the next on scroll).
   archiveChat(id) {
     return api.request("POST",
       "/api/chats/" + encodeURIComponent(id) + "/archive", {});
@@ -114,10 +115,24 @@ const api = {
       "/api/chats/" + encodeURIComponent(id) + "/unarchive", {});
   },
   listArchivedChats(params) {
+    return api.listChatsByStatus("archived", params);
+  },
+  doLaterChat(id) {
+    return api.request("POST",
+      "/api/chats/" + encodeURIComponent(id) + "/do-later", {});
+  },
+  undoLaterChat(id) {
+    return api.request("POST",
+      "/api/chats/" + encodeURIComponent(id) + "/undolater", {});
+  },
+  listDoLaterChats(params) {
+    return api.listChatsByStatus("do-later", params);
+  },
+  listChatsByStatus(segment, params) {
     const p = params || {};
     const query = "?limit=" + (p.limit || 50) + "&offset=" + (p.offset || 0);
     const title = p.title ? "&title=" + encodeURIComponent(p.title) : "";
-    return api.request("GET", "/api/chats/archived" + query + title);
+    return api.request("GET", "/api/chats/" + segment + query + title);
   },
   listBoard() { return api.request("GET", "/api/board"); },
   listFeatures() { return api.request("GET", "/api/board/features"); },

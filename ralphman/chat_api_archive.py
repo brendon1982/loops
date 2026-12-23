@@ -2,10 +2,11 @@
 
 Extracted into a sibling of ``chat_api`` to keep that module under the
 file-size guardrail (same pattern as ``chat_api_subagents`` and
-``chat_api_watch``). Archiving is a durable ``archived`` flag on the
-catalogue row: an archived chat vanishes from the live list and is
-reachable only through the archived listing. ``chat_api`` re-exports
+``chat_api_watch``). Archiving moves the catalogue row to the
+``archived`` status: an archived chat vanishes from the live list and
+is reachable only through the archived listing. ``chat_api`` re-exports
 the public names so the route handlers and tests keep one import path.
+The sibling ``do_later`` status lives in ``chat_api_status``.
 
 Archive/unarchive state changes publish on the global ``chats`` bus
 channel (best-effort, via ``chat_api._publish_catalogue_event``) so

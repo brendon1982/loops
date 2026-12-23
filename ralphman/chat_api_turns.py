@@ -144,14 +144,19 @@ def send_chat_message(chat_id: str, text: str,
     # Validate the chat exists before spawning anything.
     store = paths.get_chat_store()
     record = store.get_chat(chat_id)
-    # An archived chat that receives a message is unarchived first:
-    # the send is an explicit user action on the chat, so it returns
-    # the chat to the live list. The store op and the ``chats``
-    # channel publish ride the shared ``chat_api.archive_chat`` /
-    # ``unarchive_chat`` helpers so the event shape never drifts.
-    if record.get("archived"):
+    # A non-live chat (archived or do_later) that receives a message
+    # is promoted to live first: the send is an explicit user action
+    # on the chat, so it returns the chat to the live list. The store
+    # ops and the ``chats`` channel publishes ride the shared API
+    # helpers (``chat_api.unarchive_chat`` /
+    # ``chat_api_status.undo_later_chat``) so the event shape never
+    # drifts with the status that was left behind.
+    if record["status"] == "archived":
         from chat_api import unarchive_chat
         unarchive_chat(chat_id)
+    elif record["status"] == "do_later":
+        from chat_api_status import undo_later_chat
+        undo_later_chat(chat_id)
     # A running turn means this message joins the chat's queue instead
     # of spawning a second turn. The attachments ride the queue row
     # (stored in the same JSON format as ``messages.attachments``) and
