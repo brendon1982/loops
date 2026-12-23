@@ -203,38 +203,6 @@ def _classifier_messages(settings: dict):
         CLASSIFIER_SAMPLE_HISTORY, settings=settings)
 
 
-def _ask_agent_sections():
-    """The ask-agent construction pattern (declarative recipe).
-
-    The seeded message is one option template filled from the card
-    record; the inventory shows the standing pattern, so it renders
-    the ``ask-question`` option of the first state of each card kind,
-    filled with sample card values through the real ``fill_template``.
-    """
-    from ralphman.ask_agent_templates import (
-        GOAL_OPTIONS, FEATURE_OPTIONS, fill_template)
-    sections = []
-    for kind, options_by_state in (("goal", GOAL_OPTIONS),
-                                   ("feature", FEATURE_OPTIONS)):
-        for state, options in options_by_state.items():
-            ask_option = next(
-                (option for option in options
-                 if option["id"] == "ask-question"), None)
-            if ask_option is None:
-                continue
-            text = fill_template(ask_option["template"],
-                                 title="Sample card title", card_id="42")
-            sections.append({
-                "name": "seeded_message:%s/%s" % (kind, state),
-                "text": text,
-                "provenance": "ralphman.ask_agent_templates option "
-                              "template (fill_template)",
-                "condition": "when a card of this kind is in the %s "
-                             "state" % state,
-            })
-    return sections
-
-
 # ---------------------------------------------------------------------------
 # Public surface
 # ---------------------------------------------------------------------------
@@ -277,8 +245,6 @@ def kind_sections(kind: str, settings: dict) -> list[dict]:
         return [_section_view(section) for section
                 in _subagent_sections(settings,
                                       SUBAGENT_SAMPLE_BRIEF)[1]]
-    if kind == "ask_agent":
-        return _ask_agent_sections()
     raise ValueError("Unknown prompt kind: %s" % kind)
 
 
@@ -349,18 +315,6 @@ def render_kind(kind: str, variant: str) -> dict:
             views[-1]["provenance"] = (
                 "ralphman.chat_classifier.CLASSIFY_PROMPT")
         return {"kind": kind, "variant": variant, "messages": views}
-    if kind == "ask_agent":
-        sections = _ask_agent_sections()
-        return {
-            "kind": kind, "variant": variant,
-            "messages": [{
-                "role": "user", "name": section["name"],
-                "text": section["text"],
-                "provenance": section["provenance"],
-                "condition": section["condition"],
-                "included": section.get("included", True),
-            } for section in sections],
-        }
     raise ValueError("Unknown prompt kind: %s" % kind)
 
 

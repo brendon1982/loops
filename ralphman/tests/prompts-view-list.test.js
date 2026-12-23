@@ -1,8 +1,7 @@
 "use strict";
 
-// Tests for the Prompts screen's left column: the kind list rows,
-// their base-status chips, the filter, and the deep-linkable
-// selection (URL hash). Shared boot/fixtures live in
+// Tests for the Prompts screen's left column: the kind list rows and
+// their base-status chips. Shared boot/fixtures live in
 // prompts-view-test-helpers.js.
 
 const { describe, it, expect, run } = require("./harness.js");
@@ -11,8 +10,8 @@ const H = require("./prompts-view-test-helpers.js");
 describe("Prompts screen: kind list", () => {
   let dom, ctx, mod, fetchCalls, settle;
 
-  async function boot(opts) {
-    const h = H.setup(null, opts);
+  async function boot() {
+    const h = H.setup(null);
     dom = h.dom; ctx = h.ctx; mod = h.mod; fetchCalls = h.fetchCalls;
     settle = h.settle;
     await settle();
@@ -35,8 +34,15 @@ describe("Prompts screen: kind list", () => {
     const names = H.kindRows().map((row) =>
       row.querySelector(".prompts-kind-name").textContent);
     expect(names).toEqual(["Chat turn", "Loop iteration",
-      "Subagent run", "Classifier / title", "Ask-agent message"]);
+      "Subagent run", "Classifier / title"]);
     expect(H.kindRows()[0].hasClass("selected")).toBeTruthy();
+    // The shared selectable-list pattern: each row is an li holding a
+    // real button.item-button with an .item-stack inside.
+    for (const row of H.kindRows()) {
+      const button = row.querySelector("button.item-button");
+      expect(button).toBeTruthy();
+      expect(button.querySelector(".item-stack")).toBeTruthy();
+    }
   });
 
   it("chips configured bases amber and builder-only kinds have none", async () => {
@@ -49,8 +55,7 @@ describe("Prompts screen: kind list", () => {
     expect(loopChip.hasClass("prompts-chip-custom")).toBeTruthy();
     // Kinds whose base is built entirely by their builder render no
     // base chip at all.
-    for (const name of ["Subagent run", "Classifier / title",
-      "Ask-agent message"]) {
+    for (const name of ["Subagent run", "Classifier / title"]) {
       expect(rowFor(name).querySelector(".prompts-chip")).toBe(null);
     }
   });
@@ -82,80 +87,40 @@ describe("Prompts screen: kind list", () => {
     expect(stale.textContent).toBe("stale");
   });
 
-  it("the filter narrows the list and Escape clears it", async () => {
+  it("clicking a kind row's button selects it; the hash stays untouched", async () => {
     await boot();
-    const filter = dom.getElementById("prompts-filter");
-    filter.value = "loop";
-    filter.dispatchEvent({ type: "input" });
-    const names = H.kindRows().map((row) =>
-      row.querySelector(".prompts-kind-name").textContent);
-    expect(names).toEqual(["Loop iteration"]);
-    expect(dom.getElementById("prompts-filter-count").textContent)
-      .toBe("1 of 5 kinds");
-    // No matching kind: the empty placeholder explains the filter.
-    filter.value = "zzz";
-    filter.dispatchEvent({ type: "input" });
-    expect(H.kindRows()).toHaveLength(0);
-    expect(dom.getElementById("prompts-kind-list").children[0]
-      .hasClass("empty")).toBeTruthy();
-    // Escape clears the box and the list again.
-    filter.keydown("Escape");
-    expect(filter.value).toBe("");
-    expect(H.kindRows()).toHaveLength(5);
-  });
-
-  it("clicking a kind row selects it and rewrites the hash", async () => {
-    await boot();
-    rowFor("Loop iteration").click();
+    rowFor("Loop iteration").querySelector("button.item-button").click();
     expect(mod.state.selected).toBe("loop");
-    expect(ctx.location.hash).toBe("#prompts/loop");
+    // Selection is purely in-memory: nothing is written to the URL.
+    expect(ctx.location.hash || "").toBe("");
     expect(dom.getElementById("prompts-detail-title").textContent)
       .toBe("Loop iteration");
     // The selected row carries the selected class.
     expect(rowFor("Loop iteration").hasClass("selected")).toBeTruthy();
     expect(rowFor("Chat turn").hasClass("selected")).toBeFalsy();
-    // The hash mirrors the selection in both directions: switching
-    // back rewrites it to the newly selected kind.
-    rowFor("Chat turn").click();
-    expect(ctx.location.hash).toBe("#prompts/chat");
-  });
-
-  it("Enter and Space on a focused kind row select it", async () => {
-    await boot();
-    const loopRow = rowFor("Loop iteration");
-    // The row is keyboard-focusable.
-    expect(loopRow.getAttribute("tabindex")).toBe("0");
-    loopRow.focus();
-    loopRow.keydown("Enter");
-    await settle();
-    expect(mod.state.selected).toBe("loop");
-    expect(ctx.location.hash).toBe("#prompts/loop");
-    // Focus follows the re-rendered list onto the selected row.
-    // (children is an HTMLCollection — no .find; iterate it instead.)
-    const selectedRow = [...dom.getElementById("prompts-kind-list").children]
-      .find((row) => row.hasClass("selected"));
-    expect(selectedRow).toBeTruthy();
-    expect(selectedRow.focused).toBeTruthy();
-    // Space activates the focused row too (back to chat).
-    const chatRow = rowFor("Chat turn");
-    chatRow.focus();
-    chatRow.keydown(" ");
-    await settle();
+    // Switching back moves the selection again (no hash involved).
+    rowFor("Chat turn").querySelector("button.item-button").click();
     expect(mod.state.selected).toBe("chat");
-    expect(ctx.location.hash).toBe("#prompts/chat");
+    expect(ctx.location.hash || "").toBe("");
   });
 
-  it("a #prompts/<kind> deep link selects that kind on show", async () => {
-    await boot({ hash: "#prompts/loop" });
-    expect(mod.state.selected).toBe("loop");
-    expect(dom.getElementById("prompts-detail-title").textContent)
-      .toBe("Loop iteration");
-    expect(rowFor("Loop iteration").hasClass("selected")).toBeTruthy();
+  it("a stale URL hash is ignored on show", async () => {
+    const h = H.setup(null);
+    dom = h.dom; ctx = h.ctx; mod = h.mod; fetchCalls = h.fetchCalls;
+    settle = h.settle;
+    ctx.location.hash = "#prompts/loop";
+    mod.wire();
+    mod.onShow();
+    await settle();
+    // The first catalog load selects the first kind regardless of the
+    // hash: the view reads nothing from the URL.
+    expect(mod.state.selected).toBe("chat");
+    expect(rowFor("Chat turn").hasClass("selected")).toBeTruthy();
   });
 
   it("Refresh refetches the catalog and keeps the selection", async () => {
     await boot();
-    rowFor("Loop iteration").click();
+    rowFor("Loop iteration").querySelector("button.item-button").click();
     dom.getElementById("btn-refresh-prompts").click();
     await settle();
     const catalogCalls = fetchCalls.calls

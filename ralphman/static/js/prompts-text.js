@@ -49,24 +49,24 @@ function provenanceLabel(provenance) {
     : provenance.slice(0, 24) + "...";
 }
 
-// One Structure row: the section name, provenance badge, condition
-// marker, char count, and a preview line. Expanding the row lazy-loads
-// the section's full body (the catalog carries previews only) via
-// deps.onExpand; collapsing again keeps the loaded body.
+// One Structure row: the head carries the section name, provenance
+// badge, condition marker, and char count — never prompt text — and
+// the collapsible body carries the section's full text exactly once
+// (lazy-loaded via deps.onExpand; the catalog carries previews only).
+// A collapsed row therefore shows zero prompt text.
 function promptsStructureRow(section, index, deps) {
   const onExpand = deps.onExpand || null;
   const open = Boolean(deps.expanded) || index === 0;
-  const preview = section.preview || section.text || "";
-  const body = h("pre", { class: "prompts-section-body" }, preview);
+  const body = h("pre", { class: "prompts-section-body",
+    text: section.text || "" });
   const row = h("div", { class: "prompts-section-row" });
   const head = h("button",
-    { class: "prompts-section-head prompts-expand" });
-  const meta = h("div", { class: "prompts-section-meta" },
-    promptsProvenanceBadge(section),
-    conditionMarker(section),
-    h("span", { class: "meta prompts-section-preview", text: preview }));
+    { class: "prompts-section-head prompts-expand" },
+    h("div", { class: "prompts-section-meta" },
+      h("span", { class: "prompts-section-name", text: headLabel(section) }),
+      promptsProvenanceBadge(section),
+      conditionMarker(section)));
   row.appendChild(head);
-  row.appendChild(meta);
   row.appendChild(body);
   // makeToggle keeps aria-expanded in sync and routes the lazy body
   // load through its onExpand hook (called after the body shows).
@@ -78,12 +78,14 @@ function promptsStructureRow(section, index, deps) {
       if (text) body.textContent = text;
     },
   });
+  // The chevron follows the toggle state.
   const paintHead = () => {
-    head.textContent = (body.hidden ? "\u25b8 " : "\u25be ")
-      + headLabel(section);
+    const nameEl = head.querySelector(".prompts-section-name");
+    if (nameEl) {
+      nameEl.textContent = (body.hidden ? "\u25b8 " : "\u25be ")
+        + headLabel(section);
+    }
   };
-  // The chevron follows the toggle state; wrap the toggle so the head
-  // text stays in sync.
   head.addEventListener("click", paintHead);
   paintHead();
   if (open && onExpand) {

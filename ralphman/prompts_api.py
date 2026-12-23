@@ -4,8 +4,8 @@
 Serves the two GET endpoints the inventory screen consumes:
 
 * ``GET /api/prompts`` — the catalog: one entry per prompt kind
-  (chat turn, loop iteration, subagent run, classifier/title,
-  ask-agent message) with its section structure (name, provenance,
+  (chat turn, loop iteration, subagent run, classifier/title) with
+  its section structure (name, provenance,
   condition, char count, preview) plus per-kind base-resolution
   cascade info (loop layers, chat setting-vs-default, stale flags).
 * ``GET /api/prompts/<kind>?variant=current|default`` — the
@@ -33,7 +33,7 @@ import logging
 logger = logging.getLogger("ralphman.prompts_api")
 
 #: The prompt kinds the catalog serves, in display order.
-KINDS = ("chat", "loop", "subagent", "classifier", "ask_agent")
+KINDS = ("chat", "loop", "subagent", "classifier")
 
 #: The preview snippet length (the catalog stays light: previews
 #: only; full text comes from the per-kind endpoint).

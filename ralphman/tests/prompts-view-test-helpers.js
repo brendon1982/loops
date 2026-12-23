@@ -56,7 +56,7 @@ function chatSectionTexts(variant) {
     .map((s) => s.text);
 }
 
-// The catalog payload: five kinds in order. chat resolves to a
+// The catalog payload: four kinds in order. chat resolves to a
 // configured setting (amber chip), loop to its winning setting layer
 // (amber chip + cascade strip), the rest carry no base cascade (no
 // chip, no strip).
@@ -88,8 +88,6 @@ function catalogFixture() {
       subagent: { sections: [], cascade: { source: "builder" },
         total_chars: 0, joined_chars: 0 },
       classifier: { sections: [], cascade: { source: "builder" },
-        total_chars: 0, joined_chars: 0 },
-      ask_agent: { sections: [], cascade: { source: "builder" },
         total_chars: 0, joined_chars: 0 },
     },
   };
@@ -161,14 +159,13 @@ function defaultRoutes() {
 let dom, ctx, mod, fetchCalls;
 
 // Boot the page and the Prompts view over the given fetch routes.
-// Pass { hash } to simulate a deep link ("#prompts/loop"). Returns
-// { dom, ctx, mod, fetchCalls, settle }; settle() waits for every
-// pending fetch chain (and the DOM updates it schedules) to finish.
-function setup(routes, opts) {
+// Returns { dom, ctx, mod, fetchCalls, settle }; settle() waits for
+// every pending fetch chain (and the DOM updates it schedules) to
+// finish.
+function setup(routes) {
   dom = buildDom(INDEX_HTML);
   ctx = loadClientModules();
   ctx.document = dom;
-  if (opts && opts.hash) ctx.location.hash = opts.hash;
   fetchCalls = installFetch(routes || defaultRoutes());
   mod = ctx.createPromptsViewModule({ api: ctx.api });
   mod.wire();
