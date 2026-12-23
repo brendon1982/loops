@@ -193,8 +193,9 @@ COMPACT_NUDGE_TEXT = (
 #: transcript the model reads is full of action-less narration, and this
 #: reminder pattern-breaks it into continuing with tool calls.
 POST_COMPACT_NUDGE_TEXT = (
-    "Context was compacted. Continue the work by calling the tool for "
-    "the next step directly — describing the step is not performing it."
+    "Context was compacted. If you have work in progress, continue it "
+    "by calling the tool for the next step directly — describing a step "
+    "is not performing it."
 )
 
 #: Fallback threshold when the ``compactAtPercent`` setting is missing or
