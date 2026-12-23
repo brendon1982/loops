@@ -71,3 +71,12 @@ class PromptComposer:
     def render(self) -> str:
         """The composed prompt: every section's text joined in order."""
         return self._joiner.join(section.text for section in self._sections)
+
+    def render_recipe(self, sections) -> str:
+        """Join ``sections`` the same way :meth:`render` would.
+
+        Lets a builder declare recipe metadata (section names, order)
+        separately while proving its rendered output byte-identically
+        matches joining those sections with this composer's joiner.
+        """
+        return self._joiner.join(section.text for section in sections)

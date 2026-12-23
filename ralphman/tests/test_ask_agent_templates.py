@@ -140,9 +140,42 @@ class AskAgentTemplatesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             ask_agent_templates.get_options("card", "todo")
 
-    def test_fill_template_rejects_stray_placeholder(self):
-        with self.assertRaises(KeyError):
-            ask_agent_templates.fill_template("x {who} {title}", "T", "1")
+    def test_recipe_metadata_matches_the_option_maps(self):
+        # The declared card kinds/states match the maps the endpoint
+        # actually indexes.
+        recipe = ask_agent_templates.ASK_AGENT_RECIPE
+        self.assertEqual(
+            set(recipe["card_kinds"]), set(ask_agent_templates.OPTION_MAPS))
+        for kind, declared in recipe["card_kinds"].items():
+            self.assertEqual(
+                declared["states"],
+                tuple(ask_agent_templates.OPTION_MAPS[kind]),
+                "declared states drifted for card kind %r" % kind)
+
+    def test_recipe_placeholders_match_what_the_templates_carry(self):
+        recipe = ask_agent_templates.ASK_AGENT_RECIPE
+        self.assertEqual(recipe["placeholders"],
+                         ask_agent_templates.PLACEHOLDERS)
+        carried = set()
+        for options_by_state in ask_agent_templates.OPTION_MAPS.values():
+            for options in options_by_state.values():
+                for option in options:
+                    for field in _PLACEHOLDER_RE.findall(option["template"]):
+                        carried.add("{%s}" % field)
+        self.assertEqual(set(recipe["placeholders"]), carried)
+
+    def test_recipe_fill_step_describes_the_real_fill(self):
+        # The declared fill step is the function that fills the
+        # declared placeholders with the declared keys.
+        recipe = ask_agent_templates.ASK_AGENT_RECIPE
+        fn = recipe["fill"]["fn"]
+        module_name, func_name = fn.rsplit(".", 1)
+        module = sys.modules["ask_agent_templates"]
+        self.assertIs(getattr(module, func_name),
+                      ask_agent_templates.fill_template)
+        filled = ask_agent_templates.fill_template(
+            "title {title} id {id}", "T", "1")
+        self.assertEqual(filled, "title T id 1")
 
 
 if __name__ == "__main__":

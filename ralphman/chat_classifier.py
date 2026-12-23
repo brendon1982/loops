@@ -89,6 +89,34 @@ def is_default_title(title: str) -> bool:
     return bool(DEFAULT_TITLE_PATTERN.match(title))
 
 
+#: Declarative recipe metadata for the classifier kind (the future
+#: prompt inventory consumes it; nothing in the request path does).
+#: The system portion is NOT duplicated here: it is the chat recipe
+#: (``ralphman.chat_engine.system_prompt.compose_system_prompt``'s
+#: sections — see ``ralphman.tests.test_chat_engine_sections``), which
+#: ``build_classify_messages`` reuses on the trimmed history without
+#: tool specs. The classifier's only own addition is the trailing
+#: one-shot user message below.
+CLASSIFY_RECIPE: dict = {
+    "system": {
+        "recipe": "ralphman.chat_engine.system_prompt.compose_system_prompt",
+        "note": "the chat system-prompt recipe, reused verbatim; the "
+                "classifier passes no tool specs, so the tool-spec-"
+                "gated sections (nudge, board/subagent notes, skills "
+                "listing) are absent",
+    },
+    "trailing_user_messages": [
+        {
+            "name": "classify_instruction",
+            "role": "user",
+            "text": CLASSIFY_PROMPT,
+            "provenance": "ralphman.chat_classifier.CLASSIFY_PROMPT",
+            "condition": "always; appended after the trimmed history",
+        },
+    ],
+}
+
+
 def build_classify_messages(history: list[dict],
                             settings: dict | None = None) -> list[dict]:
     """Build the one-shot classifier message list from stored history.
