@@ -492,3 +492,8 @@ from chat_api_turns import (  # noqa: E402
     send_chat_message,
     stop_chat_turn,
 )
+from chat_api_archive import (  # noqa: E402
+    archive_chat,
+    list_archived_chats,
+    unarchive_chat,
+)

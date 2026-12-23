@@ -143,7 +143,15 @@ def send_chat_message(chat_id: str, text: str,
         raise ValueError("Message must not be empty.")
     # Validate the chat exists before spawning anything.
     store = paths.get_chat_store()
-    store.get_chat(chat_id)
+    record = store.get_chat(chat_id)
+    # An archived chat that receives a message is unarchived first:
+    # the send is an explicit user action on the chat, so it returns
+    # the chat to the live list. The store op and the ``chats``
+    # channel publish ride the shared ``chat_api.archive_chat`` /
+    # ``unarchive_chat`` helpers so the event shape never drifts.
+    if record.get("archived"):
+        from chat_api import unarchive_chat
+        unarchive_chat(chat_id)
     # A running turn means this message joins the chat's queue instead
     # of spawning a second turn. The attachments ride the queue row
     # (stored in the same JSON format as ``messages.attachments``) and

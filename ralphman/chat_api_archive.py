@@ -1,0 +1,83 @@
+"""Chat archive endpoints: archive/unarchive and the archived listing.
+
+Extracted into a sibling of ``chat_api`` to keep that module under the
+file-size guardrail (same pattern as ``chat_api_subagents`` and
+``chat_api_watch``). Archiving is a durable ``archived`` flag on the
+catalogue row: an archived chat vanishes from the live list and is
+reachable only through the archived listing. ``chat_api`` re-exports
+the public names so the route handlers and tests keep one import path.
+
+Archive/unarchive state changes publish on the global ``chats`` bus
+channel (best-effort, via ``chat_api._publish_catalogue_event``) so
+every tab's catalogue can reconcile. The archived rows stay lean —
+no ``queuedCount``: archived chats cannot queue (nothing runs on
+them), so the page carries only id/title/created/updated/position.
+"""
+
+from __future__ import annotations
+
+import paths
+
+#: Default and maximum page sizes for the archived listing. The route
+#: parses the query string; this module enforces the bounds so the
+#: store never receives a runaway limit.
+ARCHIVED_PAGE_DEFAULT = 50
+ARCHIVED_PAGE_MAX = 200
+
+
+def archive_chat(chat_id: str) -> dict:
+    """Archive a chat and publish ``chat_archived`` on ``chats``.
+
+    The store op is idempotent (re-archiving succeeds and rewrites the
+    ``updated`` timestamp), so the event fires unconditionally. The
+    payload mirrors ``chat_deleted`` (just the chat id): the event
+    tells every tab to drop the row from its live catalogue.
+    """
+    chat = paths.get_chat_store().archive_chat(chat_id)
+    import chat_api
+    chat_api._publish_catalogue_event("chat_archived", {
+        "chatId": chat["id"],
+    })
+    return chat
+
+
+def unarchive_chat(chat_id: str) -> dict:
+    """Unarchive a chat and publish ``chat_unarchived`` on ``chats``.
+
+    Idempotent, like the store op. The payload mirrors
+    ``chat_archived``: the event tells every tab to drop the row from
+    its archived listing (the live list picks the chat up on the next
+    fetch — the client reconciles via the refetch).
+    """
+    chat = paths.get_chat_store().unarchive_chat(chat_id)
+    import chat_api
+    chat_api._publish_catalogue_event("chat_unarchived", {
+        "chatId": chat["id"],
+    })
+    return chat
+
+
+def list_archived_chats(limit: int = None, offset: int = None,
+                        title_filter: str = None) -> dict:
+    """Return one page of archived chats plus the paging parameters.
+
+    ``limit`` defaults to :data:`ARCHIVED_PAGE_DEFAULT` and is capped
+    at :data:`ARCHIVED_PAGE_MAX`; ``offset`` defaults to 0. Negative
+    values raise :class:`ValueError` (the route maps it to 400). The
+    response shape carries the echoed parameters so the client can page
+    without tracking them itself.
+    """
+    if limit is None:
+        limit = ARCHIVED_PAGE_DEFAULT
+    if offset is None:
+        offset = 0
+    if limit < 0 or offset < 0:
+        raise ValueError("limit and offset must be non-negative.")
+    limit = min(limit, ARCHIVED_PAGE_MAX)
+    store = paths.get_chat_store()
+    return {
+        "chats": store.list_archived_chats(limit, offset=offset,
+                                           title_filter=title_filter),
+        "limit": limit,
+        "offset": offset,
+    }
