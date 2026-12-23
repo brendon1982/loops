@@ -166,7 +166,7 @@ describe("main.js wiring", () => {
     // workspace UI registers no workspaces entry.
     const names = Array.from(registry, (e) => e.name).sort();
     expect(names).toEqual(["board", "chat", "events", "health",
-      "logs", "settings"]);
+      "logs", "prompts", "settings"]);
     for (const entry of registry) {
       expect(typeof entry.factory).toBe("function");
       expect(typeof entry.meta.viewId).toBe("string");

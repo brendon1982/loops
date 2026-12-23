@@ -1,0 +1,41 @@
+<!-- view-prompts.html — the Prompts view section: the prompt-kind
+     list (left) and the selected kind's four tabs (right).
+     Read-only: load-once + manual Refresh only, no SSE, no polling,
+     no edit controls. -->
+      <section id="prompts-view" class="view prompts-view" hidden>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Prompts</h2>
+          </div>
+          <div class="events-filter-bar">
+            <input id="prompts-filter" class="event-filter input-field" type="search"
+                   placeholder="Filter kinds (contains)">
+            <span id="prompts-filter-count" class="event-filter-count"></span>
+          </div>
+          <!-- The kind list sits inside the shared container well
+               (components.css .container-well), like the events view. -->
+          <div class="container-well">
+            <ul id="prompts-kind-list" class="item-list"></ul>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2 id="prompts-detail-title">Prompt</h2>
+            <div class="btn-cluster">
+              <span id="prompts-generated" class="meta"></span>
+              <!-- The refresh icon is painted by prompts-view.js. -->
+              <button id="btn-refresh-prompts" class="icon-only"
+                        title="Refresh the prompt inventory"
+                        aria-label="Refresh the prompt inventory"></button>
+            </div>
+          </div>
+          <!-- The loop kind's base-resolution cascade strip; rendered
+               and shown by prompts-view.js only for the loop kind. -->
+          <div id="prompts-cascade" class="prompts-cascade" hidden></div>
+          <div id="prompts-tabs" class="prompts-tabs" role="tablist"></div>
+          <div class="container-well">
+            <div id="prompts-tab-body" class="prompts-tab-body"
+                 role="tabpanel"></div>
+          </div>
+        </div>
+      </section>

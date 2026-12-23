@@ -28,6 +28,7 @@ import goals_api
 import health_api
 import index_render
 import paths
+import prompts_api
 import settings as settings_pkg
 import scheduler_service
 import static_files
@@ -254,6 +255,8 @@ class RalphManHandler(BaseHTTPRequestHandler):
                 or path == "/api/board/features" \
                 or path.startswith("/api/board/features/"):
             return board_api.handle_board_get(self, path, parsed)
+        if path == "/api/prompts" or path.startswith("/api/prompts/"):
+            return prompts_api.handle_prompts_get(self, path, parsed)
         if path == "/api/health":
             return health_api.handle_health_get(self, path, parsed)
         if path == "/api/status":

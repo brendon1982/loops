@@ -23,6 +23,7 @@ describe("Side navigation", () => {
         logs: dom.getElementById("logs-view"),
         events: dom.getElementById("events-view"),
         health: dom.getElementById("health-view"),
+        prompts: dom.getElementById("prompts-view"),
         workspaces: dom.getElementById("workspaces-view"),
       },
       navButtons: dom.querySelectorAll("nav.side-nav button"),
@@ -128,6 +129,30 @@ describe("Side navigation", () => {
     expect(nav.active()).toBe("chat");
     expect(dom.getElementById("chat-view").hidden).toBeFalsy();
     expect(ctx.location.hash).toBe("chat");
+  });
+
+  it("a sub-hash deep link selects the view and survives show()", () => {
+    setup();
+    ctx.location.hash = "#prompts/loop";
+    // Only the leading segment selects the view.
+    expect(nav.viewFromHash()).toBe("prompts");
+    nav.show(nav.viewFromHash() || "chat");
+    expect(nav.active()).toBe("prompts");
+    // show() preserves the view's existing sub-hash.
+    expect(ctx.location.hash).toBe("prompts/loop");
+  });
+
+  it("show() from another view drops the previous view's sub-hash", () => {
+    setup();
+    ctx.location.hash = "#prompts/loop";
+    nav.show("prompts");
+    expect(ctx.location.hash).toBe("prompts/loop");
+    nav.show("chat");
+    expect(ctx.location.hash).toBe("chat");
+    // Re-entering prompts writes a bare hash; the kind's own
+    // selection re-mirrors it via the view's writeHash.
+    nav.show("prompts");
+    expect(ctx.location.hash).toBe("prompts");
   });
 
 });

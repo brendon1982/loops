@@ -240,6 +240,14 @@ const api = {
   // UI never reasons about which component is running.
   systemStart() { return api.request("POST", "/api/system/start", {}); },
   systemStop() { return api.request("DELETE", "/api/system/stop", {}); },
+  // Prompts screen: the read-only prompt inventory. The catalog is one
+  // light entry per prompt kind; the per-kind render returns the full
+  // composed texts for one variant ("current" or "default").
+  promptsCatalog() { return api.request("GET", "/api/prompts"); },
+  promptsRender(kind, variant) {
+    return api.request("GET", "/api/prompts/" + encodeURIComponent(kind)
+      + "?variant=" + encodeURIComponent(variant || "current"));
+  },
   // Events screen: the durable queue read API.
   eventsQueue() { return api.request("GET", "/api/events/queue"); },
   eventsDeadLetter() { return api.request("GET", "/api/events/dead-letter"); },
