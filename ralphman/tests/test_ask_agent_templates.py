@@ -112,6 +112,10 @@ class AskAgentTemplatesTest(unittest.TestCase):
                     self.assertIn("abc123", filled)
                     self.assertNotIn("{", filled)
 
+    def test_fill_template_rejects_stray_placeholder(self):
+        with self.assertRaises(KeyError):
+            ask_agent_templates.fill_template("x {who} {title}", "T", "1")
+
     def test_complete_feature_has_review_option(self):
         # A completed feature must offer a review option that asks for
         # code-review-style feedback in chat, explicitly without board
@@ -139,10 +143,6 @@ class AskAgentTemplatesTest(unittest.TestCase):
             ask_agent_templates.get_options("goal", "nope")
         with self.assertRaises(ValueError):
             ask_agent_templates.get_options("card", "todo")
-
-    def test_fill_template_rejects_stray_placeholder(self):
-        with self.assertRaises(KeyError):
-            ask_agent_templates.fill_template("x {who} {title}", "T", "1")
 
 
 if __name__ == "__main__":

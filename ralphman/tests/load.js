@@ -150,7 +150,8 @@ function loadClientModules(files) {
                       "board-feature-dialog.js", "instance-indicator.js",
                       "board-cards.js", "board-system.js", "board-stream.js",
                       "board.js",
-                      "runs-list-items.js", "runs.js", "events-view.js", "health-view.js",
+                      "runs-list-items.js", "runs.js", "events-view.js",
+                      "prompts-view-helpers.js", "prompts-text.js", "prompts-diff.js", "prompts-view.js", "health-view.js",
                       "settings-validation.js", "settings-skills.js", "settings.js"];
   for (const file of MODULES) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
@@ -173,7 +174,10 @@ function loadClientModules(files) {
     "setToolIconCatalog", "toolIconFor",
     "buildLogEventNode", "logNoteText", "logEventLabel", "logEventBody",
     "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatThinkingModule", "createChatAttachmentsModule", "createChatQueueModule",
-    "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createWorkspacesModule", "createSettingsModule", "validateSettings",
+    "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createPromptsViewModule",
+    "wordDiff", "splitWords", "splitSections", "renderPromptsDiff", "renderPromptsStructure",
+    "renderPromptsRendered", "promptsBaseInfo", "buildCascade", "promptsTabLabel", "promptsKindLabel",
+    "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings",
     "createWorkspacesFormModule",
     "createChatActionsModule", "createChatArchiveModule", "createChatArchiveListModule", "createChatSubagentsModule",
     "registerView", "getViewRegistry", "createInstanceIndicatorModule"];

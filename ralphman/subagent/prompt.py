@@ -8,10 +8,16 @@ mechanism the loop gets (``shared/prompt_files.py``), injected under the
 loop's project-guidance preamble. The task portion of the brief travels
 as the first user message, not here; the prompt only carries the
 standing instructions.
+
+The prompt is accumulated as a list of named sections through
+:class:`shared.prompt_composer.PromptComposer` (the same seam the chat
+and loop builders use); joining every section's text with ``"\\n\\n"``
+reproduces the composed prompt byte-identically.
 """
 
 from __future__ import annotations
 
+from shared.prompt_composer import PromptComposer
 from shared.prompt_files import guidance_sections
 
 
@@ -39,8 +45,10 @@ def split_brief(brief: str) -> tuple[str, str]:
 
 def build_subagent_prompt(brief: str, workspace=None, settings=None,
                           iteration: int = 1,
-                          skills_listing: str | None = None) -> str:
-    """Build one subagent run's system prompt.
+                          skills_listing: str | None = None,
+                          collect_sections: bool = False):
+    """Build one subagent run's system prompt (and optionally its
+    sections).
 
     ``brief`` is the parent-authored text; the ``## Task`` portion is
     left out here (it rides as the first user message — see
@@ -52,31 +60,80 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
     runner builds it from the run's settings with the ``subagent``
     consumer so the prompt builder stays pure); ``None`` omits the
     block.
+
+    The sections, in append order (each appended only when its
+    condition holds):
+
+    1. ``brief_context`` - the brief's context half, above the
+       ``## Task`` heading (when the brief carries one).
+    2. ``subagent_intro`` - the standing "You are a subagent..."
+       paragraph (always).
+    3. ``project_guidance_hint`` - the settings' guidance preamble
+       (when the guidance sections are present and the hint is set).
+    4. ``guidance:<file-header>`` - one section per guidance file
+       (when the configured prompt files resolve).
+    5. ``skills_listing`` - the pre-built listing (when supplied).
+    6. ``iteration_line`` - "Current iteration: N." (always).
+
+    ``collect_sections`` False (the default) returns the composed
+    string; True returns ``(string, sections)`` where ``sections`` is
+    the composer's :class:`~shared.prompt_composer.PromptSection` list
+    in append order. Existing callers keep the plain string return.
     """
     settings = settings or _default_settings()
     context, _task = split_brief(brief)
-    sections = [context] if context else []
-    sections.append(
-        "You are a subagent: a scoped worker spawned by a parent chat "
-        "to complete one task. Work autonomously with the tools. When "
-        "you are done — or when you cannot finish — file your outcome "
-        "with the ``subagent_report`` tool. That is the REQUIRED final "
-        "act of the run: a run that ends without filing one is treated "
-        "as failed. Do not stop on intermediate results; keep going "
-        "until the task is done or genuinely blocked, then report."
-    )
+    composer = PromptComposer()
+    composer.append(
+        "brief_context", context,
+        provenance="the brief's context half (split_brief)",
+        condition="when the brief carries context above the "
+                  "``## Task`` heading")
+    composer.append(
+        "subagent_intro", _SUBAGENT_INTRO,
+        provenance="the standing subagent paragraph "
+                   "(ralphman.subagent.prompt)",
+        condition="always")
     guidance = guidance_sections(
         workspace, settings.prompt_files,
         per_file_cap=settings.prompt_file_limit)
     if guidance:
         if settings.project_guidance_hint:
-            sections.append(settings.project_guidance_hint)
+            composer.append(
+                "project_guidance_hint", settings.project_guidance_hint,
+                provenance="SubagentSettings.project_guidance_hint",
+                condition="only when the guidance sections are "
+                          "present and the hint is set")
         for header, content in guidance:
-            sections.append("### %s\n\n%s" % (header, content))
-    if skills_listing:
-        sections.append(skills_listing)
-    sections.append("Current iteration: %d." % iteration)
-    return "\n\n".join(section for section in sections if section)
+            composer.append(
+                "guidance:%s" % header, "### %s\n\n%s" % (header, content),
+                provenance="shared.prompt_files.guidance_sections",
+                condition="when the configured prompt files resolve")
+    composer.append(
+        "skills_listing", skills_listing,
+        provenance="caller-supplied level-1 skills listing (subagent "
+                   "consumer)",
+        condition="when the runner supplies a skills listing")
+    composer.append(
+        "iteration_line", "Current iteration: %d." % iteration,
+        provenance="the run's iteration count (builder argument)",
+        condition="always")
+    if collect_sections:
+        return composer.render(), composer.sections()
+    return composer.render()
+
+
+#: The standing paragraph that tells the model it is a scoped worker
+#: and what its required final act is. A module constant so the recipe
+#: metadata can reference the same text the builder appends.
+_SUBAGENT_INTRO = (
+    "You are a subagent: a scoped worker spawned by a parent chat "
+    "to complete one task. Work autonomously with the tools. When "
+    "you are done — or when you cannot finish — file your outcome "
+    "with the ``subagent_report`` tool. That is the REQUIRED final "
+    "act of the run: a run that ends without filing one is treated "
+    "as failed. Do not stop on intermediate results; keep going "
+    "until the task is done or genuinely blocked, then report."
+)
 
 
 def _default_settings():

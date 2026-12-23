@@ -16,8 +16,12 @@
 
 /* The archive view's title-search row (chat-archive-search in the
    partial): a slim strip under the panel header, shown only in
-   archive mode (chat-archive.js toggles the hidden attribute). */
-.chat-archive-search { padding: 8px 8px 0; }
+   archive mode (chat-archive.js toggles the hidden attribute). The
+   input stretches to the panel's full inner width: the shared
+   .input-field owns the resting box only, the sizing stays here. */
+.chat-archive-search { padding: 8px; }
+
+.chat-archive-search input { width: 100%; }
 
 /* The search box's label is screen-reader-only: the input's
    placeholder plus aria-label carry the visible affordance. */
@@ -30,17 +34,30 @@
   white-space: nowrap;
 }
 
-/* The three-dots row-menu button: subtle by default, revealed on row
-   hover or keyboard focus (the usual row-menu affordance). */
+/* The three-dots row-menu button: a plain vertical-ellipsis icon, no
+   button chrome. It is ALWAYS visible — the affordance does not wait
+   for row hover (an explicit product choice for this sidebar), it
+   reserves its own space in the row layout (never floating over
+   text), and it stays muted until hover lightens it to the normal
+   text color (the .chat-attach-button precedent). */
 .chat-row-menu-button {
   flex: 0 0 auto;
-  opacity: 0;
+  background: none;
+  border: none;
   color: var(--muted);
+  filter: none;
+  /* Vertically centred in the row. The shared .item-list li row is a
+     flex container with no align-items, so a fixed-height child
+     otherwise sits at the row's top with all the slack below it;
+     these two rules centre the box and absorb the remaining space
+     symmetrically. */
+  align-self: center;
+  margin-block: auto;
 }
-.chat-list-panel li:hover .chat-row-menu-button,
-.chat-list-panel li:focus-within .chat-row-menu-button,
-.chat-row-menu-button:focus { opacity: 1; }
-.chat-row-menu-button:hover { color: var(--text); }
+.chat-row-menu-button:hover {
+  color: var(--text);
+  filter: none;
+}
 
 /* The open flyout: anchored by inline offsets set from the button's
    measured rect (the .popover class supplies the chrome); the CSS

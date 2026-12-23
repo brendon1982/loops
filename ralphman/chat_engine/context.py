@@ -2,12 +2,16 @@
 """Chat context: system prompt, message building, and watch resolution.
 
 Holds the prompt constants (:data:`CHAT_SYSTEM_PROMPT`,
-:data:`COMPACT_TOOL_NOTE`, ...), the prompt/settings helpers
-(:func:`chat_system_prompt`, :func:`api_key_from_env`,
-:func:`stripped_tool_call_ids`), the message builder
-(:func:`build_chat_messages`), the :class:`TurnCancelled` exception, and
-the watch-placeholder / chat-context resolution helpers used by
-:mod:`ralphman.chat_engine.turn`.
+:data:`COMPACT_TOOL_NOTE`, ...), the settings/turn helpers
+(:func:`api_key_from_env`, :func:`stripped_tool_call_ids`), the message
+builder (:func:`build_chat_messages`), the :class:`TurnCancelled`
+exception, and the watch-placeholder / chat-context resolution helpers
+used by :mod:`ralphman.chat_engine.turn`.
+
+The system-prompt assembly (the section recipe and the settings/
+workspace helpers behind it) lives in
+:mod:`ralphman.chat_engine.system_prompt` and is re-exported here so
+every existing import path keeps working.
 """
 
 from __future__ import annotations
@@ -21,15 +25,12 @@ _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspat
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
-from shared.prompts import workspace_note  # noqa: E402
-from shared.prompt_files import guidance_sections  # noqa: E402
-from shared.skills import build_skill_listing  # noqa: E402
-from tools.code.descriptions import supported_languages_text  # noqa: E402
-from tools.core.registry_names import (  # noqa: E402
-    has_board_tool,
-    has_subagent_tool,
+from ralphman.chat_engine.system_prompt import (  # noqa: F401,E402
+    build_guidance_section,
+    build_workspace_note,
+    chat_system_prompt,
+    compose_system_prompt,
 )
-from tools.nudge import tool_precedence_nudge  # noqa: E402
 
 # The prompt constants live in :mod:`ralphman.chat_engine.prompt_constants`
 # (extracted so the message builder and the static prompt text are separate,
@@ -71,78 +72,32 @@ from ralphman.chat_engine.compact_view import (  # noqa: F401
 )
 
 
-def chat_system_prompt(settings: dict) -> str:
-    """Return the system prompt for a chat turn.
-
-    The prompt comes from the ``chatSystemPrompt`` setting; when the setting
-    is missing or blank the built-in default is used instead.
-    """
-    prompt = str((settings or {}).get("chatSystemPrompt") or "").strip()
-    return prompt or CHAT_SYSTEM_PROMPT
-
 def api_key_from_env() -> str:
     """Same environment lookup the Ralph loop uses."""
     return os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
-
-
-def build_workspace_note(workspace=None) -> str | None:
-    """Return the workspace-directory note, or ``None`` when unresolved
-    (``workspace`` defaults to ``paths.ROOT_DIR``; no paths module or
-    empty value means no note).
-    """
-    if workspace is None:
-        try:
-            import paths
-            workspace = paths.ROOT_DIR
-        except Exception:  # noqa: BLE001 - no paths module: no note
-            return None
-    return workspace_note(workspace) if workspace else None
-
-
-def build_guidance_section(settings: dict = None,
-                           workspace=None) -> str | None:
-    """Return the ``## Project guidance`` section, or ``None`` when empty.
-
-    Built from the ``promptFiles`` / ``projectGuidanceHint`` settings.
-    The files are re-read on every call so edits between
-    turns take effect immediately. The section is omitted entirely when
-    ``promptFiles`` is empty or no listed file exists/is readable.
-    """
-    settings = settings or {}
-    prompt_files = settings.get("promptFiles") or []
-    if not prompt_files:
-        return None
-    if workspace is None:
-        try:
-            import paths
-            workspace = paths.ROOT_DIR
-        except Exception:  # noqa: BLE001 - no paths module: no injection
-            return None
-    try:
-        limit = int(settings.get("promptFileLimit") or 8000)
-    except (TypeError, ValueError):
-        limit = 8000
-    sections = guidance_sections(workspace, prompt_files, per_file_cap=limit)
-    if not sections:
-        return None
-    parts = ["## Project guidance"]
-    hint = str(settings.get("projectGuidanceHint") or "").strip()
-    if hint:
-        parts.append(hint)
-    for header, content in sections:
-        parts.append("### %s" % header)
-        parts.append(content.strip())
-    return "\n\n".join(parts)
 
 
 def build_chat_messages(history: list[dict], settings: dict = None,
                         chat_context: str = None, compactions=None,
                         strip_compacted: bool = True,
                         workspace=None, tool_specs=None,
-                        compact_mode: str = None) -> list[dict]:
+                        compact_mode: str = None,
+                        collect_sections: bool = False):
     """Convert stored chat messages into API messages (system first).
 
-    The system prompt is taken from the ``chatSystemPrompt`` setting (via
+    The system prompt is composed by
+    :func:`ralphman.chat_engine.system_prompt.compose_system_prompt`,
+    which accumulates the prompt as a list of named sections (base
+    prompt, compact-tool note, bulk-kill note, workspace note,
+    tool-precedence nudge, board/subagent notes, skills listing,
+    guidance section, chat-context line - each conditional on the
+    caller's tool specs / settings / workspace). With
+    ``collect_sections`` True the return value is ``(messages,
+    sections)`` instead of just ``messages``; joining every section's
+    text with ``"\\n\\n"`` reproduces the system message content
+    byte-identically. Existing callers keep the plain list return.
+
+    The prompt base comes from the ``chatSystemPrompt`` setting (via
     :func:`chat_system_prompt`), so every new turn - including the first
     turn of a brand-new chat - flows the configured prompt to the model.
 
@@ -223,73 +178,10 @@ def build_chat_messages(history: list[dict], settings: dict = None,
        set (the compact tool never records its own group), so it keeps
        its assistant message intact by construction.
     """
-    # The view mode for the compacted ids: resolved from the
-    # ``compactMode`` setting when the caller did not pin it (the
-    # turn plumbing passes the same resolution).
-    if compact_mode is None:
-        compact_mode = resolve_compact_mode(settings)
-    system = chat_system_prompt(settings)
-    # The compact-tool note rides on every system message, even
-    # a user-configured prompt, so the model always knows the tool
-    # exists (the user-initiated "compact this conversation" path).
-    # The wording matches the mode actually in force: placeholder mode
-    # keeps every message in place and carries a pointer in the stripped
-    # rows, so its note must not claim the results are dropped.
-    if compact_mode == COMPACT_MODE_PLACEHOLDER:
-        system = system + "\n\n" + COMPACT_TOOL_NOTE_PLACEHOLDER
-    elif compact_mode == COMPACT_MODE_TRUNCATE:
-        system = system + "\n\n" + COMPACT_TOOL_NOTE_TRUNCATE
-    else:
-        system = system + "\n\n" + COMPACT_TOOL_NOTE
-    # The bulk-kill rule rides on every system message too (same
-    # append pattern): process cleanup is PID-scoped regardless of
-    # what chatSystemPrompt says, because a name-pattern kill takes
-    # down the user's processes, the running server, and other
-    # agents' work (the loop prompt carries the same rule inline).
-    system = system + "\n\n" + BULK_KILL_NOTE
-    # The workspace-directory note rides on every system message too
-    # (same append pattern) so the model knows the absolute location.
-    workspace_note_text = build_workspace_note(workspace)
-    if workspace_note_text:
-        system = system + "\n\n" + workspace_note_text
-    # The tool-precedence nudge rides on every system message too,
-    # generated from the registry's actual tool specs (same append
-    # pattern as the compact note).
-    if tool_specs:
-        nudge = tool_precedence_nudge(
-            list(tool_specs), supported_languages_text())
-        if nudge:
-            system = system + "\n\n" + nudge
-        # The board-usage guidance rides along only when the offered
-        # tool set actually includes a board tool (same append
-        # pattern). The board tools are chat-registry-only today;
-        # registries without them (and the classifier path) get none.
-        if has_board_tool(tool_specs):
-            system = system + "\n\n" + BOARD_GUIDANCE_NOTE
-        # The subagent note rides along only when the offered tool set
-        # includes the subagent spawn tool (same append pattern and
-        # gate rationale as the board note): loops and the classifier
-        # path get none.
-        if has_subagent_tool(tool_specs):
-            system = system + "\n\n" + SUBAGENT_NOTE
-        # The level-1 skills listing rides on its own condition: it
-        # appears whenever there are skills to show, regardless of
-        # the offered tool set (skills are not board knowledge). The
-        # classifier's trimmed-history path passes no tool specs and
-        # gets no listing. Re-read every turn (freshness like the
-        # guidance section); ``None`` means nothing to show.
-        skills_listing = build_skill_listing(
-            settings, workspace=workspace)
-        if skills_listing:
-            system = system + "\n\n" + skills_listing
-    # The project-guidance section rides on every system
-    # message, even a user-configured prompt, and is re-read every turn
-    # (same freshness as the compact note). Omitted when empty.
-    guidance = build_guidance_section(settings, workspace=workspace)
-    if guidance is not None:
-        system = system + "\n\n" + guidance
-    if chat_context:
-        system = system + "\n\n" + chat_context
+    system, sections = compose_system_prompt(
+        settings, workspace=workspace, tool_specs=tool_specs,
+        compact_mode=compact_mode, chat_context=chat_context,
+        collect_sections=True)
     messages = [{"role": "system", "content": system}]
     compacted = (stripped_tool_call_ids(compactions)
                  if strip_compacted and compactions else set())
@@ -304,15 +196,17 @@ def build_chat_messages(history: list[dict], settings: dict = None,
             if message.get("tool_call_id"):
                 entry["tool_call_id"] = message["tool_call_id"]
             messages.append(entry)
+        if collect_sections:
+            return messages, sections
         return messages
 
     if compact_mode == COMPACT_MODE_TRUNCATE:
         # Truncate mode: one cutoff, everything before it is gone.
         # The cutoff is the seq of the assistant message carrying the
-        # latest compact tool call; every message with a smaller seq
-        # is dropped verbatim — user turns, assistant text, tool
-        # results, and image parts all included (the newest-attachment
-        # keep exemption does NOT apply here). Pairing is preserved by
+        # latest compact tool call; every message with a smaller seq is
+        # dropped verbatim — user turns, assistant text, tool results,
+        # and image parts all included (the newest-attachment keep
+        # exemption does NOT apply here). Pairing is preserved by
         # construction: the kept region starts AT the compact call's
         # assistant message, so every kept tool call keeps its result
         # (the compact call's own result is never in the compacted set
@@ -336,6 +230,8 @@ def build_chat_messages(history: list[dict], settings: dict = None,
             if message.get("tool_call_id"):
                 entry["tool_call_id"] = message["tool_call_id"]
             messages.append(entry)
+        if collect_sections:
+            return messages, sections
         return messages
 
     if compact_mode == COMPACT_MODE_PLACEHOLDER:
@@ -371,6 +267,8 @@ def build_chat_messages(history: list[dict], settings: dict = None,
             if message.get("tool_call_id"):
                 entry["tool_call_id"] = message["tool_call_id"]
             messages.append(entry)
+        if collect_sections:
+            return messages, sections
         return messages
 
     def _is_stripped(message) -> bool:
@@ -438,7 +336,11 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         if message.get("tool_call_id"):
             entry["tool_call_id"] = message["tool_call_id"]
         messages.append(entry)
+    if collect_sections:
+        return messages, sections
     return messages
+
+
 # The cancel-context exception lives in :mod:`ralphman.chat_engine.cancel`
 # (extracted so the message builder and the cancel semantics are
 # cohesive modules). Re-exported here so every existing

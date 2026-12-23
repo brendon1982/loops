@@ -181,6 +181,29 @@ describe("Chat archive view: row flyout, toggle, archive/unarchive", () => {
 
   // -- the header toggle ------------------------------------------------------
 
+  it("the header cluster holds the toggle left of the New Chat button", async () => {
+    await setup();
+    const heading = dom.getElementById("chat-list-heading");
+    const toggle = dom.getElementById("btn-toggle-archive");
+    const newChat = dom.getElementById("btn-new-chat");
+    // The two buttons are siblings inside one cluster container, so
+    // they sit horizontally adjacent at the header's right (the fake
+    // DOM has no layout engine: assert structure/order, not pixels).
+    const cluster = toggle.parentNode;
+    expect(cluster).toBeTruthy();
+    expect(cluster.hasClass("btn-cluster")).toBeTruthy();
+    expect(newChat.parentNode).toBe(cluster);
+    // Archive toggle first, New Chat last (the right-most control).
+    const order = [...cluster.children];
+    expect(order).toHaveLength(2);
+    expect(order[0]).toBe(toggle);
+    expect(order[1]).toBe(newChat);
+    // The heading stays outside the cluster.
+    expect(heading.parentNode).not.toBe(cluster);
+    // New Chat keeps its accessible label.
+    expect(newChat.getAttribute("aria-label")).toBe("Create a new chat");
+  });
+
   it("the toggle swaps to the archive view and back", async () => {
     await setup([
       { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
