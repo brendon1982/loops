@@ -67,6 +67,16 @@ function parts(el) {
   };
 }
 
+// Simulates a real user interaction with the field's inner control:
+// dispatches the input event on the control (the surface the component's
+// own listener sits on). A programmatic `.value =` write is NOT an
+// interaction and never marks the field; tests that expect a marker must
+// call this after the write. This mirrors the established pattern in
+// settings-markers.test.js.
+function touch(el) {
+  el.control.dispatchEvent({ type: "input" });
+}
+
 describe("<stylized-field>", () => {
   it("is registered as a custom element", () => {
     setup("");
@@ -84,34 +94,54 @@ describe("<stylized-field>", () => {
       expect(el.modified).toBeFalsy();
     });
 
-    it("marks a text field whose value drifts from the baseline", () => {
+    it("marks a text field whose value drifts after a user edit", () => {
       const el = makeField('label="Model" baseline="gpt-4o"');
+      // A programmatic write alone does NOT mark: the user has not
+      // touched the control, so the value drift is not a modification.
       el.value = "gpt-5";
+      expect(el.modified).toBeFalsy();
+      expect(el.classList.contains("modified")).toBeFalsy();
+      // A real interaction (input on the control) marks the touched
+      // field whose value differs from the baseline.
+      touch(el);
       expect(el.modified).toBeTruthy();
       expect(el.classList.contains("modified")).toBeTruthy();
     });
 
     it("does not mark a whitespace-only drift on a text field", () => {
       // Text compares trimmed strings: padding around the baseline
-      // value is not a change.
+      // value is not a change. Even after a user interaction, a
+      // whitespace-only drift stays unmarked.
       const el = makeField('label="Model" baseline="gpt-4o"');
       el.value = "  gpt-4o  ";
+      touch(el);
       expect(el.modified).toBeFalsy();
     });
 
-    it("marks a numeric field whose value drifts from the baseline", () => {
+    it("does not mark an untouched drift from load", () => {
+      // The load case: a value differing from the baseline arrives with
+      // no user interaction, so the field stays pristine (unmarked).
+      const el = makeField('label="Model" baseline="gpt-4o"');
+      el.value = "gpt-5";
+      expect(el.modified).toBeFalsy();
+      expect(el.classList.contains("modified")).toBeFalsy();
+    });
+
+    it("marks a numeric field whose value drifts after a user edit", () => {
       const el = makeField('kind="number" value="10" baseline="10"');
       el.value = "11";
+      touch(el);
       expect(el.modified).toBeTruthy();
       // Numeric equality: "11" and "11.0" are the same number, and
       // re-arming the baseline over the drifted value clears the mark.
       el.value = "11.0";
+      touch(el);
       expect(el.modified).toBeTruthy();
       el.setBaseline("11.0");
       expect(el.modified).toBeFalsy();
     });
 
-    it("marks a checkbox whose checked state drifts from the baseline", () => {
+    it("marks a checkbox whose checked state drifts after a user edit", () => {
       // Checkbox baselines compare with explicit boolean coercion
       // (the component does not rely on the engine's string
       // truthiness, which varies), so "false" is the falsy baseline
@@ -119,8 +149,10 @@ describe("<stylized-field>", () => {
       const el = makeField('kind="checkbox" baseline="false"');
       expect(el.modified).toBeFalsy();
       el.value = true;
+      el.control.dispatchEvent({ type: "change" });
       expect(el.modified).toBeTruthy();
       el.value = false;
+      el.control.dispatchEvent({ type: "change" });
       expect(el.modified).toBeFalsy();
     });
 
@@ -130,19 +162,26 @@ describe("<stylized-field>", () => {
         + "baseline=\"strip\"");
       expect(el.modified).toBeFalsy();
       el.value = "full";
+      el.control.dispatchEvent({ type: "change" });
       expect(el.modified).toBeTruthy();
       el.value = "strip";
+      el.control.dispatchEvent({ type: "change" });
       expect(el.modified).toBeFalsy();
     });
 
-    it("setBaseline clears the marker and re-arms tracking", () => {
+    it("setBaseline resets to pristine and re-arms tracking", () => {
       const el = makeField('baseline="a"');
+      // A touched drift marks the field.
       el.value = "b";
+      touch(el);
       expect(el.modified).toBeTruthy();
+      // Re-arming the baseline over the drifted value resets to
+      // pristine (touched clears): the field is unmarked again.
       el.setBaseline("b");
       expect(el.modified).toBeFalsy();
-      // Re-armed: further drift marks again.
+      // Re-armed: a further touched drift marks again.
       el.value = "c";
+      touch(el);
       expect(el.modified).toBeTruthy();
     });
 
@@ -169,6 +208,7 @@ describe("<stylized-field>", () => {
       el.value = "5";
       expect(el.modified).toBeFalsy();
       el.value = "6";
+      touch(el);
       expect(el.modified).toBeTruthy();
     });
   });
@@ -294,6 +334,7 @@ describe("<stylized-field>", () => {
       const el = makeField('label="Model" hint="Pick one." '
         + 'baseline="gpt-4o"');
       el.value = "gpt-5";
+      touch(el);
       expect(el.modified).toBeTruthy();
       // The light DOM holds no field content at all (everything lives
       // in the shadow root), so "modified" cannot leak from here.
