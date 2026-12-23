@@ -169,7 +169,7 @@ function createGoalDetailModule(deps) {
     if (editable) {
       const input = h("input", {
         type: "text",
-        class: "board-goal-tag-input",
+        class: "board-goal-tag-input input-field",
         placeholder: "Add tag",
       });
       const add = () => addGoalTag(input.value);
@@ -311,6 +311,7 @@ function createGoalDetailModule(deps) {
     }
     const textarea = h("textarea", {
       rows: 2,
+      class: "input-field",
       placeholder: "Add a comment\u2026",
     });
     // Submit button: a small icon-only plus, absolutely positioned
