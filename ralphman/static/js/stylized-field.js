@@ -50,11 +50,16 @@
 // a blank numeric field reads as 0 rather than modified); checkbox:
 // boolean compare (explicit string coercion, engine-independent) —
 // and the host's `modified` class toggled.
-// setBaseline stores the new baseline and re-evaluates WITHOUT
-// flashing marks: the common case is a form that builds blank fields
-// and loads real values asynchronously, so loading values via
-// setBaseline must leave the field unmarked even when the current
-// value arrived before the baseline did.
+//
+// Invariant: the modified marker means TOUCHED-AND-DIFFERENT from the
+// baseline, never merely a value drift. A field starts pristine; only a
+// real input/change on the inner control marks it touched. Programmatic
+// writes (set value) and setBaseline reset to pristine, so a form
+// loading saved values — or re-arming a baseline after a save — never
+// flashes marks, even when the value differs from the baseline. This is
+// why loading Settings (or a workspace record) does not mark every
+// non-default field orange: the values arrived by a programmatic write,
+// not by the user touching the control.
 
 const STYLIZED_FIELD_TEMPLATE = `
 <style>
@@ -85,6 +90,14 @@ class StylizedFieldElement extends HTMLElement {
     this._baselineRaw = undefined;   // normalized baseline value
     this._hasBaseline = false;
     this._modified = false;
+    // Pristine/touched tracking. A field starts pristine (the user has
+    // not interacted with its control); only a real input/change event
+    // on the inner control marks it touched. The modified marker means
+    // "touched AND different from the baseline", never merely a value
+    // drift: programmatic writes (a form loading saved values) and
+    // setBaseline reset to pristine, so loading a record that differs
+    // from its defaults does not flash marks.
+    this._touched = false;
 
     // In a browser the configuration attributes are present at
     // construction, so configure() runs here and _built latches: the
@@ -136,10 +149,12 @@ class StylizedFieldElement extends HTMLElement {
     for (const [attr, value] of Object.entries(passthrough)) {
       control.setAttribute(attr, value);
     }
-    // Input and change both re-evaluate the marker: input covers
-    // typing, change covers select/checkbox/blur-commit.
-    control.addEventListener("input", () => this._evaluate());
-    control.addEventListener("change", () => this._evaluate());
+    // Input and change are the only places the user interacts with the
+    // control, so they are the only places that mark the field touched
+    // (and re-evaluate the marker): input covers typing, change covers
+    // select/checkbox/blur-commit.
+    control.addEventListener("input", () => { this._touched = true; this._evaluate(); });
+    control.addEventListener("change", () => { this._touched = true; this._evaluate(); });
     control.slot = "control";
     // Place the control where the template's <slot name="control"> sits —
     // between the label and the hint — so the shadow children order is
@@ -243,6 +258,10 @@ class StylizedFieldElement extends HTMLElement {
   }
 
   set value(value) {
+    // A programmatic write is not a user interaction: it resets the
+    // field to pristine (the user has not touched it) before writing
+    // the value, so a form loading saved values never marks the field.
+    this._touched = false;
     this._writeControl(value);
     this._evaluate();
   }
@@ -293,16 +312,21 @@ class StylizedFieldElement extends HTMLElement {
     return Boolean(value);
   }
 
-  // True when the current value drifts from the baseline. Without a
-  // baseline nothing is marked.
+  // True when the current value drifts from the baseline. This is the
+  // pure value diff, independent of interaction; without a baseline
+  // nothing drifts. The marker itself (_evaluate) additionally gates on
+  // _touched, so this diff alone never marks the field.
   _isModified() {
     if (!this._hasBaseline) return false;
     return this._normalize(this.value) !== this._baselineRaw;
   }
 
-  // Re-evaluates the marker against the current value and baseline.
+  // Re-evaluates the marker. modified means touched-and-different from
+  // the baseline: an untouched field never shows the marker, no matter
+  // how far its value drifts. _isModified() stays the pure diff; the
+  // gating on _touched lives here, keeping the two concepts separate.
   _evaluate() {
-    const modified = this._isModified();
+    const modified = this._touched && this._isModified();
     if (modified === this._modified) return;
     this._modified = modified;
     this.classList.toggle("modified", modified);
@@ -312,12 +336,15 @@ class StylizedFieldElement extends HTMLElement {
   get modified() { return this._modified; }
 
   // Stores a new baseline (same shape as the value setter accepts) and
-  // re-evaluates the marker. Values arriving after construction — the
-  // form loaded real settings into fields that were built blank — go
-  // through here: the field ends unmarked without a flash of marks,
+  // resets the field to pristine before re-evaluating. Re-arming a
+  // baseline — a form saving, loading a record, or a blank-then-load
+  // field taking its baseline after the value arrives — means "the
+  // user has not touched anything and everything matches again", so
+  // _touched clears: the field ends unmarked without a flash of marks,
   // because the baseline and the current value are compared in one
   // synchronous step.
   setBaseline(value) {
+    this._touched = false;
     this._baselineRaw = this._normalize(value);
     this._hasBaseline = true;
     this._evaluate();
