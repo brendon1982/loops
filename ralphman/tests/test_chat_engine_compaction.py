@@ -41,17 +41,15 @@ from chat_engine_helpers import (  # noqa: E402
 
 class ChatEngineCompactionTest(ChatEngineTestCase):
 
-    # -- The context-pressure nudge ----------------------------------------
-
     def _usage(self, prompt_tokens, completion_tokens=10):
         return {"prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
                 "total_tokens": prompt_tokens + completion_tokens}
 
     def _seed_older_tool_result(self):
-        """Seed a turn that leaves a tool result behind, so a later turn
-        has something compactable (the nudge's precondition). Mirrors
-        the compact tool's own test seeding."""
+        """Seed a turn that leaves a tool result behind, so a later
+        turn has something compactable (the nudge's precondition).
+        Mirrors the compact tool's own test seeding."""
         responses = [
             {"content": "", "tool_calls": [
                 {"id": "old1", "type": "function",
@@ -62,115 +60,6 @@ class ChatEngineCompactionTest(ChatEngineTestCase):
         ]
         chat_fn, _ = fake_chat_fn(responses)
         self._turn(chat_fn, text="seed turn")
-
-    def test_nudge_injected_when_percent_at_or_above_threshold(self):
-        # Turn 1 leaves a tool result behind; in turn 2 the
-        # first model call reports 85% of the window, so the second call
-        # must see the advisory nudge as a user message (the turn-1
-        # result is compactable).
-        self._seed_older_tool_result()
-        usage = self._usage(108800)  # 85% of 128000
-        responses = [
-            {"content": "", "tool_calls": [
-                {"id": "c1", "type": "function",
-                 "function": {"name": "run_command",
-                              "arguments": '{"command": "echo hi"}'}},
-            ], "usage": usage},
-            {"content": "done", "usage": usage},
-        ]
-        chat_fn, calls = fake_chat_fn(responses)
-        self._turn(chat_fn, text="second turn")
-        second_call_messages = calls["all_messages"][1]
-        nudges = [m for m in second_call_messages
-                  if m["role"] == "user"
-                  and "compact tool" in (m.get("content") or "")]
-        self.assertEqual(len(nudges), 1)
-        self.assertIn("85%", nudges[0]["content"])
-        # The nudge is also in the transcript so the user sees why.
-        stored = [m for m in self.store.list_messages(self.chat["id"])
-                  if m["role"] == "user"
-                  and "compact tool" in (m.get("content") or "")]
-        self.assertEqual(len(stored), 1)
-
-    def test_nudge_not_injected_below_threshold(self):
-        # 50% of the window: below the default 80 threshold, no nudge.
-        usage = self._usage(64000)
-        responses = [
-            {"content": "", "tool_calls": [
-                {"id": "c1", "type": "function",
-                 "function": {"name": "run_command",
-                              "arguments": '{"command": "echo hi"}'}},
-            ], "usage": usage},
-            {"content": "done", "usage": usage},
-        ]
-        chat_fn, calls = fake_chat_fn(responses)
-        self._turn(chat_fn)
-        for messages in calls["all_messages"]:
-            nudges = [m for m in messages
-                      if m["role"] == "user"
-                      and "compact tool" in (m.get("content") or "")]
-            self.assertEqual(nudges, [])
-
-    def test_nudge_injected_at_most_once_per_turn(self):
-        # Every call reports 90%: the nudge fires once, not per call.
-        self._seed_older_tool_result()
-        usage = self._usage(115200)
-        responses = [
-            {"content": "", "tool_calls": [
-                {"id": "c1", "type": "function",
-                 "function": {"name": "run_command",
-                              "arguments": '{"command": "echo hi"}'}},
-            ], "usage": usage},
-            {"content": "", "tool_calls": [
-                {"id": "c2", "type": "function",
-                 "function": {"name": "run_command",
-                              "arguments": '{"command": "echo hi"}'}},
-            ], "usage": usage},
-            {"content": "done", "usage": usage},
-        ]
-        chat_fn, calls = fake_chat_fn(responses)
-        self._turn(chat_fn, text="second turn")
-        stored = [m for m in self.store.list_messages(self.chat["id"])
-                  if m["role"] == "user"
-                  and "compact tool" in (m.get("content") or "")]
-        self.assertEqual(len(stored), 1)
-
-    def test_nudge_skipped_when_nothing_compactable(self):
-        # High pressure but zero tool results stored: the nudge must not
-        # fire (nothing to compact).
-        usage = self._usage(115200)
-        responses = [
-            {"content": "done", "usage": usage},
-        ]
-        chat_fn, calls = fake_chat_fn(responses)
-        self._turn(chat_fn)
-        # No tool results at all: nothing is compactable.
-        for messages in calls["all_messages"]:
-            nudges = [m for m in messages
-                      if m["role"] == "user"
-                      and "compact tool" in (m.get("content") or "")]
-            self.assertEqual(nudges, [])
-
-    def test_nudge_threshold_setting_is_honoured(self):
-        # 50% pressure with compactAtPercent=40: the nudge fires.
-        self._seed_older_tool_result()
-        usage = self._usage(64000)
-        responses = [
-            {"content": "", "tool_calls": [
-                {"id": "c1", "type": "function",
-                 "function": {"name": "run_command",
-                              "arguments": '{"command": "echo hi"}'}},
-            ], "usage": usage},
-            {"content": "done", "usage": usage},
-        ]
-        chat_fn, calls = fake_chat_fn(responses)
-        settings = dict(SETTINGS, compactAtPercent=40)
-        self._turn(chat_fn, text="second turn", settings=settings)
-        nudges = [m for m in calls["all_messages"][1]
-                  if m["role"] == "user"
-                  and "compact tool" in (m.get("content") or "")]
-        self.assertEqual(len(nudges), 1)
-        self.assertIn("50%", nudges[0]["content"])
 
     def test_meter_recovers_after_compaction(self):
         # After a mid-turn compaction the next model

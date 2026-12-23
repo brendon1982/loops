@@ -92,7 +92,10 @@ class NudgeReArmTest(ChatEngineTestCase):
         ]
         chat_fn2, calls = fake_chat_fn(
             [{**response, "usage": high} for response in responses])
-        result = self._turn(chat_fn2, text="second turn")
+        events = []
+        result = self._turn(chat_fn2, text="second turn",
+                            emit=lambda event_type, payload: events.append(
+                                (event_type, payload)))
         self.assertEqual(result["reply"], "done")
         # The compaction was recorded normally (the re-arm is additive):
         # all-or-nothing, so it strips every result stored so far.
@@ -102,18 +105,24 @@ class NudgeReArmTest(ChatEngineTestCase):
         # Two nudges, injected at the loop top: one before call 2 (90%
         # pressure, call1 compactable) and one before call 4 (the guard
         # was re-armed by the compaction; call3 is compactable again).
-        # Every view carries the earlier nudge message too (the API list
-        # keeps it), so count by position, not per snapshot.
+        # The compaction strips call1 from the in-memory API view, so
+        # call 2's snapshot shows the first nudge; call 3's snapshot
+        # shows neither (the view was rebuilt from the stored history
+        # and the nudge is ephemeral); call 4 shows the second.
         self.assertEqual(len([m for m in calls["all_messages"][1]
                               if _is_nudge(m)]), 1)
         self.assertEqual(len([m for m in calls["all_messages"][2]
-                              if _is_nudge(m)]), 1)
+                              if _is_nudge(m)]), 0)
         self.assertEqual(len([m for m in calls["all_messages"][3]
-                              if _is_nudge(m)]), 2)
-        # Both nudges are persisted, so the user sees both advisories.
+                              if _is_nudge(m)]), 1)
+        # Both nudges ride out as lifecycle events and neither is
+        # persisted — the nudge is ephemeral in-memory only.
+        fired = [p for t, p in events if t == "compact_nudge_fired"]
+        self.assertEqual(len(fired), 2)
+        self.assertEqual({p["chatId"] for p in fired}, {self.chat["id"]})
         stored = [m for m in self.store.list_messages(self.chat["id"])
                   if _is_nudge(m)]
-        self.assertEqual(len(stored), 2)
+        self.assertEqual(stored, [])
 
     def test_failed_compact_does_not_rearm_the_nudge(self):
         # Nothing is compactable in this turn: the compact is refused
@@ -135,9 +144,10 @@ class NudgeReArmTest(ChatEngineTestCase):
         for snapshot in calls["all_messages"]:
             nudges = [m for m in snapshot if _is_nudge(m)]
             self.assertLessEqual(len(nudges), 1)
+        # No nudge is persisted: the nudge is ephemeral in-memory only.
         stored = [m for m in self.store.list_messages(self.chat["id"])
                   if _is_nudge(m)]
-        self.assertLessEqual(len(stored), 1)
+        self.assertEqual(stored, [])
 
 
 if __name__ == "__main__":
