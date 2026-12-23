@@ -254,31 +254,41 @@ function createChatArchiveListModule(deps) {
   // to the chat's own channel): when the chat is the open one, leave
   // archive mode, insert the record into the live catalogue (idempotent
   // by id), and keep it selected; otherwise just drop any archive-view
-  // row. Idempotent: a duplicate apply is a no-op beyond the re-render.
-  // `message` overrides the toast (the send path names the send);
-  // `record` is the chat record to insert into the live catalogue when
-  // this tab does not already know the chat (the send path has it from
-  // the server's unarchive-on-send response; a bare stream event from
-  // another tab may not — the row then joins on the next catalogue
-  // refresh, the accepted gap for an event-only delivery).
+  // row. Idempotent: a duplicate apply is a no-op — and silent. The
+  // toast fires only when the apply changed this tab's view (mode
+  // exited, catalogue insertion, or archive-row drop), so a duplicate
+  // apply — e.g. the chat was already unarchived and live here — adds
+  // no noise. `message` overrides the toast (the send path names the
+  // send); `record` is the chat record to insert into the live
+  // catalogue when this tab does not already know the chat (the send
+  // path has it from the server's unarchive-on-send response; a bare
+  // stream event from another tab may not — the row then joins on the
+  // next catalogue refresh, the accepted gap for an event-only
+  // delivery).
   function applyUnarchive(chatId, record, message) {
+    let changed = false;
     const selected = state.selected === chatId;
     if (selected && state.archiveMode) {
       exit();
       render();
+      changed = true;
     }
     if (!state.archiveMode) {
       const known = state.chats.some((c) => c.id === chatId);
       if (!known) {
         onUnarchivedChat(chatId, record || null);
+        changed = true;
       }
     } else {
       // The chat is not open here: drop its row from the archive view.
       const index = state.chats.findIndex((c) => c.id === chatId);
-      if (index !== -1) state.chats.splice(index, 1);
+      if (index !== -1) {
+        state.chats.splice(index, 1);
+        changed = true;
+      }
       render();
     }
-    toast(message || "Chat unarchived", "info");
+    if (changed) toast(message || "Chat unarchived", "info");
   }
 
   function wireSearch() {

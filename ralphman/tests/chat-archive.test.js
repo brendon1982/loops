@@ -358,11 +358,12 @@ describe("Chat archive view: row flyout, toggle, archive/unarchive", () => {
     dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     // The other tab's unarchive: c1 is known live and selected here,
-    // so the local apply is a no-op beyond the toast.
+    // so the local apply changed nothing — and a no-op apply must not
+    // toast (the real swap-back toast is asserted in the send-flow
+    // test above).
     streamStub.emit("chat_unarchived", { chatId: "c1" });
     await flush();
-    expect(acc.toastTexts).toEqual(["Chat unarchived"]);
-    expect(acc.toastCards[0].hasClass("info")).toBeTruthy();
+    expect(acc.toastTexts).toEqual([]);
     expect(chat.state.selected).toBe("c1");
   });
 });

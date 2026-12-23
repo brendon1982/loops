@@ -276,13 +276,10 @@ def rename_chat(chat_id: str, title: str) -> dict:
         "title": chat["title"],
     }
     # Publish on the chat's own channel (the open chat's header updates
-    # in place) AND on the global "chats" channel: the list
-    # item can be renamed while the client's single EventSource is
-    # attached elsewhere — no chat selected, or a board channel — and
-    # without the global copy the list only picked the new title up on
-    # the next refresh (e.g. re-selecting the chat). ``chat_reordered``
-    # is global-only; this one is dual because the open chat's header
-    # also updates in place from the per-chat copy.
+    # in place) AND on the global "chats" channel: the list can be
+    # renamed while the single EventSource is attached elsewhere, and
+    # without the global copy the list would only pick the new title
+    # up on the next refresh.
     event_bus_module.bus.publish(chat_id, "chat_updated", payload)
     event_bus_module.bus.publish(CHATS_CHANNEL, "chat_updated", payload)
     return chat
@@ -299,23 +296,24 @@ def reorder_chat(chat_id: str, position) -> dict:
     """Set a chat's position and publish ``chat_reordered`` globally.
 
     The HTTP entry point for chat reordering. Validates that
-    ``position`` is a number (ValueError -> 400), writes it through the
-    store's ``reorder_chat`` (ChatNotFoundError -> 404) and then
-    publishes the updated record's position on the global ``chats``
-    bus channel.
+    ``position`` is a number and that the chat is not archived
+    (ValueError -> 400), writes it through the store's ``reorder_chat``
+    (ChatNotFoundError -> 404) and then publishes the updated record's
+    position on the global ``chats`` bus channel. The archived guard is
+    route-level: the store stays dumb, and archived chats have no
+    position in the live list.
 
-    Delivery decision: the event is published on ``chats``
-    ONLY, not on the reordered chat's own channel. The client has a
-    single EventSource, and the chat view attaches it to the ``chats``
-    channel whenever no chat is selected — the state a reorder is
-    performed from — so the global channel is the one the client is
-    actually listening to. The per-chat publish was dead weight in the
-    common case (the open chat's own stream is not where the list
-    lives) and dropping it keeps one delivery path instead of two.
+    Delivery decision: the event goes on ``chats`` ONLY — the client's
+    single EventSource is attached to that channel whenever no chat is
+    selected, the state a reorder is performed from, so one delivery
+    path covers every tab.
     """
     if isinstance(position, bool) or not isinstance(position, (int, float)):
         raise ValueError("Position must be a number.")
-    chat = paths.get_chat_store().reorder_chat(chat_id, float(position))
+    store = paths.get_chat_store()
+    if store.get_chat(chat_id).get("archived"):
+        raise ValueError("Cannot reorder an archived chat.")
+    chat = store.reorder_chat(chat_id, float(position))
     event_bus_module.bus.publish(CHATS_CHANNEL, "chat_reordered", {
         "chatId": chat["id"],
         "position": chat["position"],

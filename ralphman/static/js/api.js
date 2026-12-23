@@ -104,7 +104,7 @@ const api = {
   // Archive lifecycle: POST moves the chat into the archive (its rows
   // leave the live list), unarchive moves it back, and the archived
   // listing pages {chats, limit, offset} (the sidebar's archive view
-  // renders the first page for now; paging is a later goal).
+  // fetches the first page and appends the next on scroll).
   archiveChat(id) {
     return api.request("POST",
       "/api/chats/" + encodeURIComponent(id) + "/archive", {});
