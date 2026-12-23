@@ -10,8 +10,10 @@
    marker adapts to the active palette without restating hex values.
    The label/hint/example typography (sizes, muted colour, monospace
    example at reduced opacity) reproduces the original unified form
-   look from before the component existed, so every surface that uses
-   the field renders the same text appearance.
+   look from before the component existed. Spacing is tight but
+   non-negative: hint and example sit directly below the control with
+   a small positive top margin, so the control's bottom border is
+   never clipped or covered by the text beneath it.
 
    The modified marker: a warn-coloured outline on the control and a
    "• modified" suffix on the field's hint. The element toggles the
@@ -50,7 +52,7 @@ stylized-field::part(hint) {
   display: block;
   font-size: 0.75rem;
   color: var(--muted);
-  margin: -0.25rem 0 0;
+  margin: 0.1rem 0 0;
 }
 
 stylized-field::part(example) {
@@ -59,7 +61,7 @@ stylized-field::part(example) {
   color: var(--muted);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
   opacity: 0.85;
-  margin: -0.2rem 0 0;
+  margin: 0.05rem 0 0;
 }
 
 /* -- the modified marker ---------------------------------------------------
