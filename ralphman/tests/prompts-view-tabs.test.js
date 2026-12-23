@@ -27,9 +27,18 @@ describe("Prompts screen: tabs", () => {
     expect(H.tabButtons().map((b) => b.textContent))
       .toEqual(["Structure", "Current", "Default", "Diff"]);
     expect(H.activeTab().textContent).toBe("Structure");
-    // Every tab button carries the tab role.
+    // Every tab button carries the tab role, an id, and points at the
+    // tabpanel body via aria-controls; the body carries the tabpanel
+    // role.
     expect(H.tabButtons().every((b) => b.getAttribute("role") === "tab"))
       .toBeTruthy();
+    expect(H.tabButtons().map((b) => b.getAttribute("id")))
+      .toEqual(["prompts-tab-structure", "prompts-tab-current",
+        "prompts-tab-default", "prompts-tab-diff"]);
+    expect(H.tabButtons().every((b) =>
+      b.getAttribute("aria-controls") === "prompts-tab-body"))
+      .toBeTruthy();
+    expect(body().getAttribute("role")).toBe("tabpanel");
   });
 
   it("clicking a tab swaps the active state and the body", async () => {
@@ -74,8 +83,15 @@ describe("Prompts screen: tabs", () => {
     expect(head.textContent).toBe(
       "system_prompt  (" + H.chatRender("current").messages[0].text.length
       + " chars)");
-    expect(messages[0].querySelector(".prompts-message-text").textContent)
+    // The payload carries per-section metadata, so the message renders
+    // as section blocks separated by dividers; concatenated they
+    // reproduce the composed text exactly.
+    const blocks = messages[0].querySelectorAll(".prompts-section-block");
+    expect(blocks).toHaveLength(3);
+    expect(blocks.map((block) => block.textContent).join("\n\n"))
       .toBe(H.chatRender("current").messages[0].text);
+    expect(messages[0].querySelectorAll(".prompts-section-divider"))
+      .toHaveLength(2);
     const calls = fetchCalls.calls
       .filter((c) => /^\/api\/prompts\/chat\?variant=current/.test(c.url));
     expect(calls.length > 0).toBeTruthy();
@@ -86,7 +102,8 @@ describe("Prompts screen: tabs", () => {
       await boot();
       H.tabButtons().find((b) => b.textContent === "Default").click();
       await settle();
-      expect(body().querySelector(".prompts-message-text").textContent)
+      const blocks = body().querySelectorAll(".prompts-section-block");
+      expect(blocks.map((block) => block.textContent).join("\n\n"))
         .toBe(H.chatRender("default").messages[0].text);
       const defaultCalls = fetchCalls.calls.filter((c) =>
         /^\/api\/prompts\/chat\?variant=default/.test(c.url));
@@ -118,19 +135,29 @@ describe("Prompts screen: tabs", () => {
           "workspace  (" + H.chatSectionTexts()[1].length + " chars)",
           "tool_specs  (" + H.chatSectionTexts()[2].length + " chars)",
         ]);
-      // Provenance badges: settings key kept, others shortened.
+      // Provenance badges: the settings key is kept; the identity
+      // string maps to the short vocabulary, with the full provenance
+      // string kept as the title.
       const badges = rows.map((row) =>
         row.querySelector(".prompts-provenance").textContent);
       expect(badges[1]).toBe("settings:chatSystemPrompt");
+      expect(badges[0]).toBe("constant");
       expect(rows[0].querySelector(".prompts-provenance").getAttribute("title"))
-        .toBe("ralphman.chat_prompts core identity text");
-      // Condition markers: satisfied vs unsatisfied.
+        .toBe("ralphman.chat_engine.prompt_constants (mode variant)");
+      expect(badges[2]).toBe("generated");
+      // Condition markers come from the payload's included flag: the
+      // workspace section (included: false) is unmet; the identity
+      // row (included: true) is met even without a condition phrase.
       const workspaceBadge = rows[1].querySelector(".prompts-condition");
       expect(workspaceBadge.hasClass("prompts-condition-unmet")).toBeTruthy();
       expect(workspaceBadge.textContent)
         .toBe("conditional: when a workspace context is configured");
-      expect(rows[0].querySelector(".prompts-condition")
-        .hasClass("prompts-condition-met")).toBeTruthy();
+      const identityBadge = rows[0].querySelector(".prompts-condition");
+      expect(identityBadge.hasClass("prompts-condition-met")).toBeTruthy();
+      expect(identityBadge.textContent).toBe("included: always");
+      const toolBadge = rows[2].querySelector(".prompts-condition");
+      expect(toolBadge.hasClass("prompts-condition-met")).toBeTruthy();
+      expect(toolBadge.textContent).toBe("included");
       // The preview line shows the render's section text (the fixture
       // render carries preview-identical texts).
       expect(rows[2].querySelector(".prompts-section-preview").textContent)
@@ -146,17 +173,23 @@ describe("Prompts screen: tabs", () => {
       const firstBody = rows[0].querySelector(".prompts-section-body");
       expect(firstBody.hidden).toBeFalsy();
       expect(firstBody.textContent).toBe(H.chatSectionTexts()[0]);
+      // The collapsible head keeps aria-expanded in sync.
+      expect(rows[0].querySelector(".prompts-section-head")
+        .getAttribute("aria-expanded")).toBe("true");
       expect(rows[0].querySelector(".prompts-section-head").textContent)
         .toMatch(/^▾/);
       // Collapsing and reopening the first row keeps the loaded text.
-      rows[0].querySelector(".prompts-section-head").click();
+      const firstHead = rows[0].querySelector(".prompts-section-head");
+      firstHead.click();
       await settle();
       expect(firstBody.hidden).toBeTruthy();
-      rows[0].querySelector(".prompts-section-head").click();
+      expect(firstHead.getAttribute("aria-expanded")).toBe("false");
+      firstHead.click();
       await settle();
       expect(firstBody.hidden).toBeFalsy();
+      expect(firstHead.getAttribute("aria-expanded")).toBe("true");
       expect(firstBody.textContent).toBe(H.chatSectionTexts()[0]);
-      expect(rows[0].querySelector(".prompts-section-head").textContent)
+      expect(firstHead.textContent)
         .toMatch(/^▾/);
       // Second row: collapsed, showing only the section's preview
       // text (the fixture render carries preview-identical texts).

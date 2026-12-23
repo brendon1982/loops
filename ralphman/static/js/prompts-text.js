@@ -2,12 +2,13 @@
 
 // prompts-text.js — the Prompts screen's text-tab renderers: the
 // Structure tab (collapsible section rows over the catalog's section
-// metadata) and the Current/Default tab (the full composed render
-// with light section-boundary markers).
+// metadata) and the Current/Default tab (the full composed render,
+// with the payload's sections rendered as blocks separated by light
+// dividers).
 
 // Provenance badges: a short label per known provenance shape, with
 // the full provenance string kept as the badge's title. Unknown
-// provenance renders with its raw string as the label.
+// provenance renders with a truncated raw string as the label.
 function promptsProvenanceBadge(section) {
   const provenance = section.provenance || "";
   return h("span",
@@ -16,51 +17,75 @@ function promptsProvenanceBadge(section) {
       text: provenanceLabel(provenance) });
 }
 
+// The short badge vocabulary for the builders' known provenance
+// strings. Checked in order; the first match wins. The full
+// provenance string always stays in the badge's title attribute.
+const PROVENANCE_VOCABULARY = [
+  [/^settings?:\s*([\w.-]+)/i, (m) => "settings:" + m[1]],
+  [/prompt_constants|BULK_KILL_RULE_TEXT|WORKTREE_CLAUSE/i,
+    () => "constant"],
+  [/shared\.prompts\./i, () => "settings"],
+  [/prompt_files/i, () => "file"],
+  [/tool registry|build_skill_listing|guidance_sections/i,
+    () => "generated"],
+  [/goal\/progress|run metadata|iteration count/i, () => "runtime"],
+  [/split_brief|brief's context|brief context/i, () => "parent-authored"],
+  [/caller-supplied/i, () => "runtime"],
+  [/board DB/i, () => "board-db"],
+];
+
 // The short badge label for a provenance string. The builders'
-// provenance values are human-readable strings; the first word (or a
-// recognized settings:/board-db key reference) is the badge.
+// provenance values are human-readable strings; a recognized
+// settings:/key reference or vocabulary match becomes the badge, and
+// anything else renders truncated (the full string stays in the
+// title).
 function provenanceLabel(provenance) {
   if (!provenance) return "unknown";
-  const settings = /^settings?:\s*([\w.-]+)/i.exec(provenance);
-  if (settings) return "settings:" + settings[1];
-  const first = provenance.split(/[\s(:]/)[0];
-  return first.length <= 24 ? first : provenance.slice(0, 24) + "...";
+  for (const [pattern, label] of PROVENANCE_VOCABULARY) {
+    const match = pattern.exec(provenance);
+    if (match) return label(match);
+  }
+  return provenance.length <= 24 ? provenance
+    : provenance.slice(0, 24) + "...";
 }
 
 // One Structure row: the section name, provenance badge, condition
-// marker (with whether it is currently satisfied), char count, and a
-// preview line. Expanding the row lazy-loads the section's full body
-// (the catalog carries previews only) via onExpand; collapsing again
-// keeps the loaded body.
+// marker, char count, and a preview line. Expanding the row lazy-loads
+// the section's full body (the catalog carries previews only) via
+// deps.onExpand; collapsing again keeps the loaded body.
 function promptsStructureRow(section, index, deps) {
   const onExpand = deps.onExpand || null;
-  const satisfied = conditionSatisfied(section.condition);
   const open = Boolean(deps.expanded) || index === 0;
   const preview = section.preview || section.text || "";
-  const body = h("pre", { class: "prompts-section-body", hidden: !open },
-    preview);
+  const body = h("pre", { class: "prompts-section-body" }, preview);
   const row = h("div", { class: "prompts-section-row" });
   const head = h("button",
     { class: "prompts-section-head prompts-expand" });
   const meta = h("div", { class: "prompts-section-meta" },
     promptsProvenanceBadge(section),
-    conditionMarker(section.condition, satisfied),
+    conditionMarker(section),
     h("span", { class: "meta prompts-section-preview", text: preview }));
   row.appendChild(head);
   row.appendChild(meta);
   row.appendChild(body);
-  head.addEventListener("click", async () => {
-    const wasOpen = !body.hidden;
-    if (!wasOpen && onExpand) {
-      // Lazy-load the full section body the first time it opens.
+  // makeToggle keeps aria-expanded in sync and routes the lazy body
+  // load through its onExpand hook (called after the body shows).
+  const toggle = makeToggle(head, body, {
+    expanded: open,
+    onExpand: async () => {
+      if (!onExpand) return;
       const text = await onExpand(section.name);
       if (text) body.textContent = text;
-    }
-    body.hidden = wasOpen;
+    },
+  });
+  const paintHead = () => {
     head.textContent = (body.hidden ? "\u25b8 " : "\u25be ")
       + headLabel(section);
-  });
-  head.textContent = (open ? "\u25be " : "\u25b8 ") + headLabel(section);
+  };
+  // The chevron follows the toggle state; wrap the toggle so the head
+  // text stays in sync.
+  head.addEventListener("click", paintHead);
+  paintHead();
   if (open && onExpand) {
     // An initially-open row still lazy-loads its full body now, so
     // the text lands without any interaction.
@@ -80,25 +105,24 @@ function headLabel(section) {
   return section.name + "  (" + chars + " chars)";
 }
 
-// Whether a section's condition string indicates it is currently
-// included in the render. The builders mark conditional sections
-// ("when <condition>"); a condition that is absent, "always", or
-// non-conditional reads as satisfied.
-function conditionSatisfied(condition) {
-  if (!condition) return true;
-  const text = String(condition).toLowerCase();
-  if (text.includes("always") || text.includes("unconditional")) return true;
-  if (text.startsWith("when ") || text.startsWith("if ")) return false;
-  return true;
-}
-
-function conditionMarker(condition, satisfied) {
-  if (!condition) return null;
+// The condition badge for one section, driven by the server-computed
+// ``included`` boolean (the builder knows whether the condition holds;
+// the client runs no prose heuristics). A section with no included
+// flag reads as included. The badge renders even when the condition
+// is absent — the identity row's "included" badge is the screen's
+// statement that the section is part of the composed text.
+function conditionMarker(section) {
+  const included = section.included === undefined
+    ? true : Boolean(section.included);
+  const condition = section.condition || "";
+  const label = included
+    ? (condition ? "included: " + condition : "included")
+    : "conditional: " + condition;
   return h("span",
     { class: "prompts-badge prompts-condition "
-      + (satisfied ? "prompts-condition-met" : "prompts-condition-unmet"),
+      + (included ? "prompts-condition-met" : "prompts-condition-unmet"),
       title: condition,
-      text: (satisfied ? "included: " : "conditional: ") + condition });
+      text: label });
 }
 
 // The Structure tab body: one collapsible row per section; the first
@@ -118,10 +142,12 @@ function renderPromptsStructure(sections, deps) {
   return wrap;
 }
 
-// The Current/Default tab body: the render's message texts with light
-// section-boundary markers between the joined sections. The boundary
-// markers are visual separators only — the text itself is verbatim.
-function renderPromptsRendered(render, variant, sectionText) {
+// The Current/Default tab body: one head line per message; when the
+// message carries its sections (the payload's per-section metadata),
+// each section renders as its own block with a light divider between
+// blocks; otherwise the full text renders as one block. The blocks
+// are visual separators only — the text itself is verbatim.
+function renderPromptsRendered(render, variant) {
   const wrap = h("div", { class: "prompts-rendered" });
   if (!render) {
     wrap.appendChild(h("span", { class: "meta", text: "Not loaded." }));
@@ -134,12 +160,26 @@ function renderPromptsRendered(render, variant, sectionText) {
   }
   const messages = render.messages || [];
   for (const message of messages) {
-    wrap.appendChild(h("div", { class: "prompts-message" },
-      h("div", { class: "meta prompts-message-head",
-        text: (message.name || message.role || "message")
-          + "  (" + (message.text || "").length + " chars)" }),
-      h("pre", { class: "prompts-message-text",
-        text: message.text || "" })));
+    const group = h("div", { class: "prompts-message" });
+    group.appendChild(h("div", { class: "meta prompts-message-head",
+      text: (message.name || message.role || "message")
+        + "  (" + (message.text || "").length + " chars)" }));
+    const sections = message.sections || [];
+    if (sections.length > 0) {
+      sections.forEach((section, index) => {
+        if (index > 0) {
+          group.appendChild(h("div",
+            { class: "prompts-section-divider" }));
+        }
+        group.appendChild(h("pre",
+          { class: "prompts-message-text prompts-section-block",
+            text: section.text || "" }));
+      });
+    } else {
+      group.appendChild(h("pre", { class: "prompts-message-text",
+        text: message.text || "" }));
+    }
+    wrap.appendChild(group);
   }
   if (messages.length === 0) {
     wrap.appendChild(h("span", { class: "meta",

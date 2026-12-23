@@ -37,7 +37,13 @@ function createNavModule(deps) {
       document.body.setAttribute("data-active-view", view);
     }
     if (typeof location !== "undefined") {
-      location.hash = view;
+      // Preserve the view's existing sub-hash ("prompts/loop") so a
+      // deep link into a view is not clobbered; another view's
+      // sub-hash does not carry over.
+      const existing = (location.hash || "").replace(/^#/, "").split("/");
+      location.hash = existing[0] === view && existing.length > 1
+        ? existing.join("/")
+        : view;
     }
   }
 
@@ -81,10 +87,12 @@ function createNavModule(deps) {
   }
 
   // The view named by the current URL hash, or null when the hash is empty
-  // or does not match a known view.
+  // or does not match a known view. The hash may carry a view-specific
+  // sub-hash after a "/" ("prompts/loop"); only the leading segment
+  // selects the view.
   function viewFromHash() {
     if (typeof location === "undefined" || !location.hash) return null;
-    const name = location.hash.replace(/^#/, "");
+    const name = location.hash.replace(/^#/, "").split("/")[0];
     return VIEWS.includes(name) ? name : null;
   }
 

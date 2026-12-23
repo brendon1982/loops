@@ -25,8 +25,11 @@ Two variants per kind (``current`` / ``default``):
   the default ``promptFiles`` value still resolves against the
   workspace, exactly like a fresh install).
 
-Read-only: nothing is written anywhere; the progress record is read
-through its store's read path (a reader-mode connection).
+Read-only: nothing is written anywhere. The progress record is read
+through :class:`~ralphman.loop.progress_store.ProgressStore`, whose
+constructor runs the goal-schema migration on a writer connection
+before its reader-mode read (production-parity behavior, not a
+strictly read-only open).
 """
 
 from __future__ import annotations
@@ -97,8 +100,8 @@ def _loop_sections(settings: dict, variant: str):
         workspace, workspace / "GOAL.md", workspace / "PROGRESS.md",
         goal_override, instructions,
         progress_text=progress_text,
-        prompt_files=list(settings.get("promptFiles") or ["AGENTS.md"]),
-        prompt_file_limit=int(settings.get("promptFileLimit", 8000)),
+        prompt_files=settings.get("promptFiles"),
+        prompt_file_limit=settings.get("promptFileLimit"),
         project_guidance_hint=str(
             settings.get("projectGuidanceHint") or ""),
         iteration=1,
@@ -125,7 +128,6 @@ def _loop_run_context(variant: str):
     try:
         import os
         import paths
-        from ralphman.board import goal_db_path
         board_store = paths.get_board_store()
         cards = board_store.list_cards() or []
         card = max(cards, key=lambda c: c.get("created") or 0,
@@ -133,17 +135,18 @@ def _loop_run_context(variant: str):
         if not card:
             return None, None
         # The stored ``goal_db`` column is a hint, not the authority:
-        # resolve it to the live canonical path like the scheduler does.
-        resolved = goal_db_path(card["id"])
-        hint = card.get("goal_db")
-        if hint and os.path.isfile(hint):
-            resolved = hint
+        # resolve it exactly like the scheduler does (the canonical
+        # path wins when the hint is stale).
+        from ralphman.board import resolve_goal_db
+        resolved = resolve_goal_db(card.get("goal_db"), card.get("id"))
         if not resolved or not os.path.isfile(resolved):
             return None, None
         goal = _read_goal_text(resolved)
+        # Production parity (scheduler_service.loop_runner): the
+        # settings store's validated value is trusted directly.
+        limit = int(paths.get_settings_store().load()[
+            "progressPromptLimit"])
         from ralphman.loop.progress_store import ProgressStore
-        limit = int(paths.get_settings_store().load().get(
-            "progressPromptLimit", 20000))
         progress = ProgressStore(resolved).read_for_prompt(limit=limit)
         return goal or None, progress
     except Exception:  # noqa: BLE001 - the run data is optional
@@ -264,6 +267,7 @@ def kind_sections(kind: str, settings: dict) -> list[dict]:
                 "provenance": "ralphman.chat_classifier.CLASSIFY_PROMPT",
                 "condition": "always; appended after the trimmed "
                              "history as a user message",
+                "included": True,
             })
         return views
     if kind == "loop":
@@ -289,6 +293,7 @@ def _section_view(section) -> dict:
         "text": section.text,
         "provenance": section.provenance,
         "condition": section.condition,
+        "included": True,
     }
 
 
@@ -335,6 +340,7 @@ def render_kind(kind: str, variant: str) -> dict:
                 "text": message["content"],
                 "provenance": "the trimmed chat history (classifier)",
                 "condition": "always",
+                "included": True,
             })
         # The trailing title instruction is the classifier's own
         # addition; name it for the screen.
@@ -352,18 +358,25 @@ def render_kind(kind: str, variant: str) -> dict:
                 "text": section["text"],
                 "provenance": section["provenance"],
                 "condition": section["condition"],
+                "included": section.get("included", True),
             } for section in sections],
         }
     raise ValueError("Unknown prompt kind: %s" % kind)
 
 
 def _system_message_views(text: str, sections) -> list[dict]:
-    """The system-message view: full text plus its section metadata."""
+    """The system-message view: full text plus its section metadata.
+
+    Each section entry carries ``included`` (always true here — the
+    builder only appends sections whose condition holds, so every
+    captured section is part of the composed text).
+    """
     return [{
         "role": "system", "name": "system_prompt",
         "text": text,
         "provenance": "composed by the builder's section recipe "
                       "(joined with %r)" % JOINER,
         "condition": "always",
+        "included": True,
         "sections": [_section_view(section) for section in sections],
     }]

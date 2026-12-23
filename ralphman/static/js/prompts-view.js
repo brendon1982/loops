@@ -65,7 +65,9 @@ function createPromptsViewModule(deps) {
     filter: "",             // the kind-list filter needle
     // Fetch caches (never invalidated except by Refresh):
     renders: {},            // kind -> variant -> render payload
-    sections: {},           // kind -> sections array (from the render)
+    // Sections metadata per variant: "kind:variant" -> sections
+    // array (from that variant's render).
+    sections: {},
   };
 
   // -- catalog -----------------------------------------------------------
@@ -79,14 +81,22 @@ function createPromptsViewModule(deps) {
     try {
       data = await api.promptsCatalog();
     } catch (err) {
+      // A failed fetch must not leave a previous detail render under
+      // the error row: clear the pane and hide the cascade strip.
       renderEmptyItem(el.kindList, "empty error", err.message);
+      clear(el.body);
+      el.cascade.hidden = true;
+      el.body.appendChild(h("span", { class: "meta prompts-render-error",
+        text: err.message }));
       state.loaded = true;
       return;
     }
     state.catalog = data || { kinds: {} };
     state.kinds = Object.keys(state.catalog.kinds || {});
     state.loaded = true;
-    el.generated.textContent = new Date().toLocaleTimeString();
+    // Mirrors the Health view's "Snapshot" convention; the catalog
+    // fetch just completed, so the snapshot is "just now".
+    el.generated.textContent = "Snapshot just now";
     // Keep the current selection if it survived the refetch, else the
     // first kind.
     if (!state.selected || !state.kinds.includes(state.selected)) {
@@ -109,6 +119,21 @@ function createPromptsViewModule(deps) {
 
   function renderKindList() {
     const kinds = visibleKinds();
+    // Remember whether focus sits on a kind row BEFORE clearing: the
+    // clear detaches the focused row, and a detached node's parent chain
+    // no longer reaches the list, so the check has to run first. The
+    // keyboard user's focus is restored onto the selected row after the
+    // re-render (otherwise it falls to the body).
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    let hadRowFocus = false;
+    if (active) {
+      for (let node = active; node; node = node.parentNode) {
+        if (node === el.kindList) {
+          hadRowFocus = active.hasClass("prompts-kind-row");
+          break;
+        }
+      }
+    }
     clear(el.kindList);
     const count = el.filterCount;
     if (count) {
@@ -125,6 +150,11 @@ function createPromptsViewModule(deps) {
     // harness only moves fragment children on insertBefore.
     for (const kind of kinds) {
       el.kindList.appendChild(buildKindRow(kind));
+    }
+    if (hadRowFocus) {
+      const selected = [...el.kindList.children]
+        .find((row) => row.hasClass("selected")) || el.kindList.children[0];
+      if (selected) selected.focus();
     }
   }
 
@@ -144,7 +174,16 @@ function createPromptsViewModule(deps) {
         + (selected ? " selected" : "") },
       h("span", { class: "prompts-kind-name", text: promptsKindLabel(kind) }),
       h("span", { class: "prompts-kind-chips" }, ...chips));
+    // Keyboard activation: the row is focusable and Enter/Space
+    // select it like a click.
+    row.setAttribute("tabindex", "0");
     row.addEventListener("click", () => selectKind(kind));
+    row.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        selectKind(kind);
+      }
+    });
     return row;
   }
 
@@ -194,6 +233,8 @@ function createPromptsViewModule(deps) {
           text: promptsTabLabel(tabId) },
         null);
       button.setAttribute("role", "tab");
+      button.setAttribute("id", "prompts-tab-" + tabId);
+      button.setAttribute("aria-controls", "prompts-tab-body");
       if (active) button.setAttribute("aria-selected", "true");
       else button.setAttribute("aria-selected", "false");
       button.addEventListener("click", () => selectTab(tabId));
@@ -208,15 +249,18 @@ function createPromptsViewModule(deps) {
   async function renderTabBody(kind) {
     clear(el.body);
     if (!kind) return;
+    // Placeholder while the tab's payload is fetched or cached: the
+    // body is never blank during a fetch.
+    el.body.appendChild(h("span", { class: "meta prompts-loading",
+      text: "Loading\u2026" }));
     if (state.tab === "structure") {
       // Structure renders from the sections metadata; fetch the
       // current-variant render for it (cached).
       const sections = await ensureSections(kind, "current");
       if (state.selected !== kind || state.tab !== "structure") return;
-      const sectionText = (name) => sectionTextOf(kind, name);
+      clear(el.body);
       el.body.appendChild(renderPromptsStructure(sections, {
         onExpand: (name) => ensureSectionBody(kind, name),
-        sectionText,
       }));
       return;
     }
@@ -227,6 +271,7 @@ function createPromptsViewModule(deps) {
         ensureRender(kind, "current"), ensureRender(kind, "default"),
       ]);
       if (state.selected !== kind || state.tab !== "diff") return;
+      clear(el.body);
       el.body.appendChild(renderPromptsDiff(current, fallback));
       return;
     }
@@ -236,8 +281,8 @@ function createPromptsViewModule(deps) {
     // renders (current/default — not switched to structure/diff).
     if (state.selected !== kind) return;
     if (state.tab !== "current" && state.tab !== "default") return;
-    el.body.appendChild(renderPromptsRendered(
-      render, variant, (name) => sectionTextOf(kind, name)));
+    clear(el.body);
+    el.body.appendChild(renderPromptsRendered(render, variant));
   }
 
   // The full render for one kind+variant (cached). Returns null on a
@@ -255,8 +300,11 @@ function createPromptsViewModule(deps) {
     if (render.messages && render.messages.length
         && render.messages[0].sections) {
       // The system message carries its section metadata; remember it
-      // so the Structure tab needs no extra fetch.
-      state.sections[kind] = state.sections[kind] || render.messages[0].sections;
+      // under the variant so each variant's Structure data stays its
+      // own.
+      const cacheKey = kind + ":" + variant;
+      state.sections[cacheKey] = state.sections[cacheKey]
+        || render.messages[0].sections;
     }
     return render;
   }
@@ -264,7 +312,8 @@ function createPromptsViewModule(deps) {
   // The sections metadata for one kind under one variant (cached).
   async function ensureSections(kind, variant) {
     const render = await ensureRender(kind, variant);
-    if (state.sections[kind]) return state.sections[kind];
+    const cached = state.sections[kind + ":" + variant];
+    if (cached) return cached;
     const first = (render.messages || [])[0];
     return (first && first.sections) || [];
   }
@@ -272,7 +321,7 @@ function createPromptsViewModule(deps) {
   // The full text of one named section from the kind's current render
   // (the system message's sections); "" when the section is unknown.
   function sectionTextOf(kind, name) {
-    const sections = state.sections[kind] || [];
+    const sections = state.sections[kind + ":current"] || [];
     const section = sections.find((s) => s.name === name);
     return section ? (section.text || "") : "";
   }
@@ -302,13 +351,11 @@ function createPromptsViewModule(deps) {
     renderDetail();
   }
 
-  // Deep-linkable selection: "#prompts/<kind>". The hash is only
-  // written when this view is the active one (the nav module owns the
-  // hash when another view is shown).
+  // Deep-linkable selection: "#prompts/<kind>" is always written, so
+  // re-entering the view (or navigating away and back) mirrors the
+  // selected kind in the URL.
   function writeHash() {
     if (typeof location === "undefined") return;
-    const current = (location.hash || "").replace(/^#/, "").split("/")[0];
-    if (current && current !== "prompts") return;
     location.hash = "#" + (state.selected
       ? PROMPTS_HASH_PREFIX + "/" + state.selected : "prompts");
   }

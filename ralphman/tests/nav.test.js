@@ -131,6 +131,30 @@ describe("Side navigation", () => {
     expect(ctx.location.hash).toBe("chat");
   });
 
+  it("a sub-hash deep link selects the view and survives show()", () => {
+    setup();
+    ctx.location.hash = "#prompts/loop";
+    // Only the leading segment selects the view.
+    expect(nav.viewFromHash()).toBe("prompts");
+    nav.show(nav.viewFromHash() || "chat");
+    expect(nav.active()).toBe("prompts");
+    // show() preserves the view's existing sub-hash.
+    expect(ctx.location.hash).toBe("prompts/loop");
+  });
+
+  it("show() from another view drops the previous view's sub-hash", () => {
+    setup();
+    ctx.location.hash = "#prompts/loop";
+    nav.show("prompts");
+    expect(ctx.location.hash).toBe("prompts/loop");
+    nav.show("chat");
+    expect(ctx.location.hash).toBe("chat");
+    // Re-entering prompts writes a bare hash; the kind's own
+    // selection re-mirrors it via the view's writeHash.
+    nav.show("prompts");
+    expect(ctx.location.hash).toBe("prompts");
+  });
+
 });
 
 run();

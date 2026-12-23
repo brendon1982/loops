@@ -49,45 +49,6 @@ def tearDownModule():
 import chat_classifier  # noqa: E402
 
 
-class ClassifyRecipeMetadataTest(unittest.TestCase):
-    """``CLASSIFY_RECIPE`` matches what ``build_classify_messages``
-    actually produces: the system portion is the chat recipe (not a
-    duplicate), and the declared trailing user message is the exact
-    final message the builder appends."""
-
-    def test_trailing_user_section_matches_the_appended_message(self):
-        messages = chat_classifier.build_classify_messages([
-            {"role": "user", "content": "hello there"},
-        ])
-        declared = chat_classifier.CLASSIFY_RECIPE[
-            "trailing_user_messages"][0]
-        self.assertEqual(declared["role"], messages[-1]["role"])
-        self.assertEqual(declared["text"], messages[-1]["content"])
-        # The declared text is the same constant the builder appends.
-        self.assertEqual(declared["text"], chat_classifier.CLASSIFY_PROMPT)
-
-    def test_system_portion_references_the_chat_recipe(self):
-        # The classifier reuses the chat system-prompt recipe; the
-        # metadata must reference it, not restate its sections.
-        declared = chat_classifier.CLASSIFY_RECIPE["system"]
-        self.assertEqual(
-            declared["recipe"],
-            "ralphman.chat_engine.system_prompt.compose_system_prompt")
-
-    def test_build_appends_exactly_one_trailing_user_message(self):
-        messages = chat_classifier.build_classify_messages([
-            {"role": "user", "content": "hello"},
-            {"role": "assistant", "content": "hi"},
-        ])
-        trailing = chat_classifier.CLASSIFY_RECIPE[
-            "trailing_user_messages"]
-        self.assertEqual(len(trailing), 1)
-        # The declared single trailing message is the final message.
-        self.assertEqual(messages[-1]["role"], "user")
-        self.assertEqual(messages[-1]["content"],
-                         trailing[0]["text"])
-
-
 class BuildClassifyMessagesTrimTest(unittest.TestCase):
     def test_trim_drops_tool_messages_and_is_wellformed(self):
         """Reproduction for the production well-formedness warning: a

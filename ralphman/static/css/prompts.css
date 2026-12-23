@@ -175,6 +175,23 @@
 
 .prompts-diff-unchanged { color: var(--muted); }
 
+/* The unchanged row is a plain line, not a button: no cursor, no
+   button styling. */
+.prompts-diff-unchanged-head { cursor: default; }
+
+/* The all-unchanged summary line. */
+.prompts-diff-summary { margin-top: 0.5rem; }
+
+/* The light divider between the Current/Default tab's section
+   blocks. */
+.prompts-section-divider {
+  border-top: 1px solid var(--border);
+  margin: 0.4rem 0;
+}
+
+/* The loading placeholder shown while a tab body fetches. */
+.prompts-loading { display: block; padding: 0.25rem 0; }
+
 .prompts-diff-body {
   white-space: pre-wrap;
   word-break: break-word;

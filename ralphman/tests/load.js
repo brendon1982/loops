@@ -177,7 +177,7 @@ function loadClientModules(files) {
     "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createPromptsViewModule",
     "wordDiff", "splitWords", "splitSections", "renderPromptsDiff", "renderPromptsStructure",
     "renderPromptsRendered", "promptsBaseInfo", "buildCascade", "promptsTabLabel", "promptsKindLabel",
-    "conditionSatisfied", "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings",
+    "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings",
     "createWorkspacesFormModule",
     "createChatActionsModule", "createChatSubagentsModule",
     "registerView", "getViewRegistry", "createInstanceIndicatorModule"];

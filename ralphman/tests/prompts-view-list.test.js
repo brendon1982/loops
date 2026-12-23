@@ -114,6 +114,35 @@ describe("Prompts screen: kind list", () => {
     // The selected row carries the selected class.
     expect(rowFor("Loop iteration").hasClass("selected")).toBeTruthy();
     expect(rowFor("Chat turn").hasClass("selected")).toBeFalsy();
+    // The hash mirrors the selection in both directions: switching
+    // back rewrites it to the newly selected kind.
+    rowFor("Chat turn").click();
+    expect(ctx.location.hash).toBe("#prompts/chat");
+  });
+
+  it("Enter and Space on a focused kind row select it", async () => {
+    await boot();
+    const loopRow = rowFor("Loop iteration");
+    // The row is keyboard-focusable.
+    expect(loopRow.getAttribute("tabindex")).toBe("0");
+    loopRow.focus();
+    loopRow.keydown("Enter");
+    await settle();
+    expect(mod.state.selected).toBe("loop");
+    expect(ctx.location.hash).toBe("#prompts/loop");
+    // Focus follows the re-rendered list onto the selected row.
+    // (children is an HTMLCollection — no .find; iterate it instead.)
+    const selectedRow = [...dom.getElementById("prompts-kind-list").children]
+      .find((row) => row.hasClass("selected"));
+    expect(selectedRow).toBeTruthy();
+    expect(selectedRow.focused).toBeTruthy();
+    // Space activates the focused row too (back to chat).
+    const chatRow = rowFor("Chat turn");
+    chatRow.focus();
+    chatRow.keydown(" ");
+    await settle();
+    expect(mod.state.selected).toBe("chat");
+    expect(ctx.location.hash).toBe("#prompts/chat");
   });
 
   it("a #prompts/<kind> deep link selects that kind on show", async () => {

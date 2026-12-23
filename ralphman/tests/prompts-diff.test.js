@@ -112,16 +112,33 @@ describe("Prompts screen: diff renderer (DOM)", () => {
     expect(diffWrap).toBeTruthy();
     const messageHeads = body().querySelectorAll(".prompts-message-head");
     expect(messageHeads).toHaveLength(1);
-    // 3 sections: section 1 (identity) unchanged, section 2 (workspace)
-    // changed, section 3 (tool_specs) unchanged.
+    // 3 sections, paired by name from the payload's section metadata
+    // (not by splitting the text): identity and tool_specs unchanged,
+    // workspace changed.
     const sections = body().querySelectorAll(".prompts-diff-section");
     expect(sections).toHaveLength(3);
-    // Unchanged sections carry the collapsed marker.
+    expect(sections.map((s) => s.querySelector(".prompts-section-head")
+      .textContent.replace(/^[\u25b8\u25be] /, "")))
+      .toEqual([
+        "identity  (unchanged, "
+          + H.chatSectionTexts()[0].length + " chars)",
+        "workspace  (" + H.chatSectionTexts()[1].length + " chars, changed)",
+        "tool_specs  (unchanged, "
+          + H.chatSectionTexts()[2].length + " chars)",
+      ]);
+    // Unchanged sections are plain muted rows: no toggle button and
+    // no chevron anywhere in the row.
     const unchanged = body().querySelectorAll(".prompts-diff-unchanged");
     expect(unchanged).toHaveLength(2);
+    for (const row of unchanged) {
+      expect(row.querySelector("button")).toBe(null);
+      expect(row.textContent).not.toMatch(/[\u25b8\u25be]/);
+    }
     // Changed section: the workspace section.
     const changed = body().querySelectorAll(".prompts-diff-changed");
     expect(changed).toHaveLength(1);
+    // Some section changed, so no all-unchanged summary line.
+    expect(body().querySelector(".prompts-diff-summary")).toBe(null);
   });
 
   it("changed section renders del/ins spans on expand", async () => {
@@ -156,11 +173,25 @@ describe("Prompts screen: diff renderer (DOM)", () => {
     tabs.find((b) => b.textContent === "Diff").click();
     await settle();
     const unchangedSections = body().querySelectorAll(".prompts-diff-unchanged");
-    // First unchanged section (identity): should contain "(unchanged, N chars)"
-    const firstText = unchangedSections[0].querySelector(
-      ".prompts-diff-toggle").textContent;
+    // First unchanged section (identity): a plain row whose text
+    // carries "(unchanged, N chars)" — no button, no chevron.
+    const firstText = unchangedSections[0].textContent;
     expect(firstText).toMatch(/unchanged/);
     expect(firstText).toMatch(/chars/);
+    expect(unchangedSections[0].querySelector("button")).toBe(null);
+    expect(firstText).not.toMatch(/[\u25b8\u25be]/);
+  });
+
+  it("an all-unchanged diff renders the no-differences summary", async () => {
+    const { ctx } = loadWithDom();
+    // The loop fixture is identical across variants.
+    const result = ctx.renderPromptsDiff(H.loopRender("current"),
+      H.loopRender("default"));
+    expect(result.querySelectorAll(".prompts-diff-changed"))
+      .toHaveLength(0);
+    const summary = result.querySelector(".prompts-diff-summary");
+    expect(summary).toBeTruthy();
+    expect(summary.textContent).toBe("No differences between variants.");
   });
 
   it("renderPromptsDiff with null renders 'Not loaded.'", () => {
@@ -199,6 +230,39 @@ describe("Prompts screen: diff renderer (DOM)", () => {
     expect(sections[0].hasClass("prompts-diff-unchanged")).toBeTruthy();
     // Second section (foo bar vs foo baz) changed.
     expect(sections[1].hasClass("prompts-diff-changed")).toBeTruthy();
+  });
+
+  it("renderPromptsDiff pairs sections by name when the payload carries them", () => {
+    const { ctx } = loadWithDom();
+    // Same names and same order, but the texts differ from a plain
+    // "\n\n" split would assume: each section contains a blank line,
+    // so a text split would misalign the pairing. The name-based
+    // pairing keeps identity/tool_specs unchanged and workspace
+    // changed.
+    const current = {
+      messages: [{ name: "system_prompt",
+        text: "a\n\nb\n\nc\n\nd\n\ne\n\nf",
+        sections: [
+          { name: "one", text: "a\n\nb" },
+          { name: "two", text: "c\n\nd" },
+          { name: "three", text: "e\n\nf" },
+        ] }],
+    };
+    const fallback = {
+      messages: [{ name: "system_prompt",
+        text: "a\n\nb\n\nc\n\nd\n\ne\n\nZ",
+        sections: [
+          { name: "one", text: "a\n\nb" },
+          { name: "two", text: "c\n\nd" },
+          { name: "three", text: "e\n\nZ" },
+        ] }],
+    };
+    const result = ctx.renderPromptsDiff(current, fallback);
+    const sections = result.querySelectorAll(".prompts-diff-section");
+    expect(sections).toHaveLength(3);
+    expect(sections[0].hasClass("prompts-diff-unchanged")).toBeTruthy();
+    expect(sections[1].hasClass("prompts-diff-unchanged")).toBeTruthy();
+    expect(sections[2].hasClass("prompts-diff-changed")).toBeTruthy();
   });
 });
 

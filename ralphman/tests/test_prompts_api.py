@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import events_log  # noqa: E402
+import tools.sqlite_conn as sqlite_conn  # noqa: E402
 import paths  # noqa: E402
 import server  # noqa: E402
 
@@ -98,6 +99,13 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
         # databases) instead of re-running migrations per test.
         self.configure_paths(paths, root=self.tmpdir,
                              data_dir=self.tmpdir)
+        # Drop the class-shared board/chat store singletons: they would
+        # hold connections to the class-template databases and ignore
+        # the per-test sandbox above (get_board_store/get_chat_store
+        # memoize on first use). Tests that need a store rebuild one
+        # against the fresh data dir.
+        paths.board_store = None
+        paths.chat_store = None
 
     def tearDown(self):
         events_log.set_default_log(None)
@@ -209,6 +217,51 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
             # The fill replaces every placeholder with the sample card.
             self.assertNotIn("{title}", message["text"])
             self.assertNotIn("{id}", message["text"])
+
+    def test_sections_carry_the_included_flag(self):
+        # Every captured section is part of the composed text (the
+        # builder only appends sections whose condition holds), so the
+        # payload marks each one ``included`` and the client can render
+        # the marker from the flag alone.
+        for kind in ALL_KINDS:
+            body = self._get("/api/prompts/%s?variant=current" % kind)
+            for message in body["messages"]:
+                self.assertTrue(message["included"],
+                                "%s message views carry included" % kind)
+                for section in message.get("sections") or []:
+                    self.assertTrue(section["included"], kind)
+
+    # -- loop run context ------------------------------------------------------
+
+    def test_loop_current_prefers_the_canonical_goal_db_over_a_stale_hint(self):
+        # The stored cards.goal_db column is a hint, not the authority:
+        # when it points at a missing path but the canonical
+        # goals/goal-<card_id>.db exists, resolve_goal_db wins and the
+        # render carries the goal text (production parity with the
+        # scheduler's loop runner).
+        board_store = paths.get_board_store()
+        feature = board_store.create_feature(
+            "Run-context feature", description="d")
+        card = board_store.create_card(
+            "Run-context card", feature_id=feature["id"])
+        canonical = os.path.join(board_store.directory,
+                                 "goal-%s.db" % card["id"])
+        self.assertTrue(os.path.isfile(canonical))
+        with sqlite_conn.connection(canonical,
+                                    journal_mode="OFF") as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO goal (id, title, body) "
+                "VALUES (1, ?, ?)",
+                ("Canonical goal title", "Canonical goal body."))
+        # Make the stored hint stale: a path that does not exist.
+        stale = os.path.join(self.tmpdir, "moved-away", "goal.db")
+        with board_store._board() as conn:
+            conn.execute("UPDATE cards SET goal_db = ? WHERE id = ?",
+                         (stale, card["id"]))
+        body = self._get("/api/prompts/loop?variant=current")
+        text = body["messages"][0]["text"]
+        self.assertIn("Canonical goal title", text)
+        self.assertIn("Canonical goal body.", text)
 
     # -- variant divergence ---------------------------------------------------
 

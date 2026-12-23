@@ -1,12 +1,13 @@
 "use strict";
 
 // prompts-diff.js — the Prompts screen's Diff tab: a word-level diff
-// between the kind's current and default renders, with sections that
-// are unchanged between the variants collapsed.
+// between the kind's current and default renders, with unchanged
+// sections rendered as plain muted rows.
 //
-// The diff is computed per message (messages pair up by index; the
-// section recipe joins with "\n\n", so each message's text splits into
-// sections on the same joiner and diffs section by section). Within a
+// Sections pair up by name from the render payloads' per-section
+// metadata (``message.sections``); when a payload lacks it (a raw
+// text-only render), both sides fall back to splitting the text on
+// the recipe's "\n\n" joiner and numbering the sections. Within a
 // section the comparison is word-level: unchanged word runs render
 // plain, replaced runs render as a deletion span plus an insertion
 // span, insertions/deletions carry their marker classes.
@@ -84,33 +85,81 @@ function diffPartsNode(parts) {
   return wrap;
 }
 
-// One section's diff row: identical sections render collapsed (a
-// single muted line with the section name and char count); changed
-// sections render the word-level diff.
+// One section's diff row. Identical sections render as a plain muted
+// row — no toggle button (there is nothing to expand) and no chevron.
+// Changed sections render the word-level diff behind a collapsible
+// head.
 function buildDiffSection(name, currentText, defaultText) {
   if (currentText === defaultText) {
     return h("div", { class: "prompts-diff-section prompts-diff-unchanged" },
-      h("button", { class: "prompts-section-head prompts-diff-toggle",
-        text: "\u25b8 " + name + "  (unchanged, "
-          + currentText.length + " chars)" }));
+      h("div", { class: "prompts-section-head prompts-diff-unchanged-head",
+        text: name + "  (unchanged, " + currentText.length + " chars)" }));
   }
   const body = h("div", { class: "prompts-diff-body", hidden: true });
   body.appendChild(diffPartsNode(wordDiff(defaultText, currentText)));
-  const head = h("button", { class: "prompts-section-head prompts-diff-toggle",
-    text: "\u25b8 " + name + "  (" + currentText.length + " chars, changed)" });
-  head.addEventListener("click", () => {
-    const open = !body.hidden;
-    body.hidden = open;
-    head.textContent = (open ? "\u25b8 " : "\u25be ")
+  const head = h("button", { class: "prompts-section-head prompts-diff-toggle" });
+  const paintHead = () => {
+    head.textContent = (body.hidden ? "\u25b8 " : "\u25be ")
       + name + "  (" + currentText.length + " chars, changed)";
-  });
+  };
+  // makeToggle keeps aria-expanded in sync; the chevron follows.
+  makeToggle(head, body, {});
+  head.addEventListener("click", paintHead);
+  paintHead();
   return h("div", { class: "prompts-diff-section prompts-diff-changed" },
     head, body);
 }
 
+// The paired section list of one message: the payload's per-section
+// metadata when both sides carry it (pairing by name — the reliable
+// route, since a section's own text may contain blank lines), else
+// the "\n\n" fallback with numbered headers. Entries are
+// { name, text }; an empty list means the message has no text.
+function pairedSections(currentMessage, defaultMessage) {
+  const currentSections = currentMessage.sections || [];
+  const defaultSections = defaultMessage.sections || [];
+  if (currentSections.length > 0 && defaultSections.length > 0) {
+    const names = [];
+    for (const section of currentSections) {
+      if (!names.includes(section.name)) names.push(section.name);
+    }
+    for (const section of defaultSections) {
+      if (!names.includes(section.name)) names.push(section.name);
+    }
+    return names.map((name) => ({
+      name,
+      currentText: textOfSection(currentSections, name),
+      defaultText: textOfSection(defaultSections, name),
+    }));
+  }
+  const currentText = currentMessage.text || "";
+  const defaultText = defaultMessage.text || "";
+  if (!currentText && !defaultText) return [];
+  const currentParts = splitSections(currentText);
+  const defaultParts = splitSections(defaultText);
+  const count = Math.max(currentParts.length, defaultParts.length);
+  const pairs = [];
+  for (let s = 0; s < count; s++) {
+    pairs.push({
+      name: "section " + (s + 1),
+      currentText: currentParts[s] || "",
+      defaultText: defaultParts[s] || "",
+    });
+  }
+  return pairs;
+}
+
+// The text of one named section, or "" when the section is absent.
+// The first entry wins on duplicate names.
+function textOfSection(sections, name) {
+  const section = sections.find((s) => s.name === name);
+  return section ? (section.text || "") : "";
+}
+
 // The Diff tab body: the per-message, per-section word-level diff of
-// the current render against the default render. Sections identical
-// between the variants render collapsed.
+// the current render against the default render. Unchanged sections
+// render as plain muted rows; when every section is unchanged the tab
+// says so in one summary line.
 function renderPromptsDiff(current, fallback) {
   const wrap = h("div", { class: "prompts-diff" });
   if (!current || !fallback) {
@@ -130,30 +179,33 @@ function renderPromptsDiff(current, fallback) {
       text: "No renders to compare." }));
     return wrap;
   }
+  let anyChanged = false;
   for (let index = 0; index < count; index++) {
     const currentMessage = currentMessages[index] || {};
     const defaultMessage = defaultMessages[index] || {};
-    // Section-by-section: the recipes join sections with a blank line,
-    // so both sides split on the same boundary.
-    const currentSections = splitSections(currentMessage.text);
-    const defaultSections = splitSections(defaultMessage.text);
-    const sections = Math.max(currentSections.length, defaultSections.length);
+    const pairs = pairedSections(currentMessage, defaultMessage);
     const message = h("div", { class: "prompts-message prompts-diff-message" },
       h("div", { class: "meta prompts-message-head",
         text: (currentMessage.name || defaultMessage.name || "message")
           + "  vs default" }));
-    for (let s = 0; s < sections; s++) {
+    for (const pair of pairs) {
+      if (pair.currentText !== pair.defaultText) anyChanged = true;
       message.appendChild(buildDiffSection(
-        "section " + (s + 1),
-        currentSections[s] || "", defaultSections[s] || ""));
+        pair.name, pair.currentText, pair.defaultText));
     }
     wrap.appendChild(message);
+  }
+  if (!anyChanged) {
+    wrap.appendChild(h("div", { class: "meta prompts-diff-summary",
+      text: "No differences between variants." }));
   }
   return wrap;
 }
 
 // Split a composed prompt text into its sections on the recipe's
-// joiner (a blank line). Sections keep their verbatim text.
+// joiner (a blank line). Sections keep their verbatim text. This is
+// the fallback for payloads without per-section metadata; section
+// text that itself contains blank lines is split further here.
 function splitSections(text) {
   return String(text || "").split("\n\n");
 }

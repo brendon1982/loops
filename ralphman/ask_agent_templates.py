@@ -147,40 +147,6 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
     ],
 }
 
-#: Declarative recipe metadata for the ask-agent kind (the inventory
-#: screen consumes it; nothing in the request path does). The screen
-#: shows the construction pattern, not one rendered instance: the
-#: seeded message is built from the card kind's state-keyed option
-#: list (one ``{id, label, template}`` dict per option), and the
-#: template is a pure string carrying only the ``{title}``/``{id}``
-#: placeholders, which ``fill_template`` replaces from the card record.
-ASK_AGENT_RECIPE: dict = {
-    "card_kinds": {
-        "goal": {
-            "option_map": "ralphman.ask_agent_templates.GOAL_OPTIONS",
-            "states": tuple(GOAL_OPTIONS),
-        },
-        "feature": {
-            "option_map": "ralphman.ask_agent_templates.FEATURE_OPTIONS",
-            "states": tuple(FEATURE_OPTIONS),
-        },
-    },
-    "placeholders": PLACEHOLDERS,
-    "fill": {
-        "fn": "ralphman.ask_agent_templates.fill_template",
-        "note": "str.format_map with exact keys only; any other "
-                "placeholder raises",
-    },
-    "seeded_message": {
-        "name": "seeded_ask_agent_message",
-        "role": "user",
-        "note": "the selected option's template, filled with the "
-                "card's title and id",
-        "condition": "always; the endpoint seeds one such message per "
-                     "selected option",
-    },
-}
-
 #: The maps by card kind — the endpoint indexes this by ``card_kind``.
 OPTION_MAPS = {"goal": GOAL_OPTIONS, "feature": FEATURE_OPTIONS}
 

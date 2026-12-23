@@ -15,21 +15,24 @@ const INDEX_HTML = assembleIndexHtml();
 
 // -- fixtures --------------------------------------------------------------
 
-// The chat kind's three sections. "identity" is unconditional;
-// "workspace" is conditional (not satisfied); the third reads as
-// satisfied via its "always" condition.
+// The chat kind's three sections. "identity" is unconditional and
+// included; "workspace" is conditional and NOT included in this
+// render (the server computes `included`); the third is unconditional
+// and included.
 function chatSections() {
   return [
     { name: "identity",
-      provenance: "ralphman.chat_prompts core identity text",
-      condition: "always", chars: 120, preview: "You are Ralph, an" },
+      provenance: "ralphman.chat_engine.prompt_constants (mode variant)",
+      condition: "always", included: true, chars: 120,
+      preview: "You are Ralph, an" },
     { name: "workspace",
       provenance: "settings:chatSystemPrompt",
       condition: "when a workspace context is configured",
-      chars: 200, preview: "Workspace notes follow..." },
+      included: false, chars: 200, preview: "Workspace notes follow..." },
     { name: "tool_specs",
       provenance: "generated from the tool registry",
-      condition: null, chars: 80, preview: "Available tools:" },
+      condition: null, included: true, chars: 80,
+      preview: "Available tools:" },
   ];
 }
 
@@ -37,7 +40,8 @@ function loopSections() {
   return [
     { name: "identity",
       provenance: "ralphman.loop_prompts loop identity text",
-      condition: "always", chars: 90, preview: "You are in a loop" },
+      condition: "always", included: true, chars: 90,
+      preview: "You are in a loop" },
   ];
 }
 
@@ -97,7 +101,7 @@ function catalogFixture() {
 function chatRender(variant) {
   const sections = chatSections().map((section, index) => ({
     name: section.name, provenance: section.provenance,
-    condition: section.condition,
+    condition: section.condition, included: section.included,
     text: index === 1 && variant === "default"
       ? "Workspace notes follow: the default workspace text."
       : section.preview,
@@ -117,7 +121,8 @@ function chatRender(variant) {
 function loopRender(variant) {
   const sections = loopSections().map((section, index) => ({
     name: section.name, provenance: section.provenance,
-    condition: section.condition, text: loopSectionTexts()[index],
+    condition: section.condition, included: section.included,
+    text: loopSectionTexts()[index],
   }));
   return {
     kind: "loop", variant,
