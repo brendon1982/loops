@@ -373,7 +373,7 @@ def _compact_nudge_text(percent: int) -> str:
 
 
 def _maybe_nudge_compact(messages, history, compactions, nudge_decision,
-                         settings, add_message) -> bool:
+                         settings, emit, chat_id) -> bool:
     """Inject the advisory compact nudge when one is due. True if so.
 
     Advisory nudge toward the compact tool once the last known context
@@ -384,18 +384,20 @@ def _maybe_nudge_compact(messages, history, compactions, nudge_decision,
     skipped when nothing is compactable.
 
     The nudge is injected as a user-style message into the API list
-    (``messages``, mutated in place) and persisted through
-    ``add_message`` (so the user sees why). The chat supplies its own
-    wording (the shared helper's generic text is not the chat's
-    contract); the shared helper owns the guard, threshold, and
-    tracking.
+    (``messages``, mutated in place) and is ephemeral — never
+    persisted, never a stored ``message`` event (like the post-compact
+    nudge). Debuggability rides on the ``compact_nudge_fired``
+    lifecycle event emitted through the turn's ``emit`` when the nudge
+    fires. The chat supplies its own wording (the shared helper's
+    generic text is not the chat's contract); the shared helper owns
+    the guard, threshold, and tracking.
     """
     if not (_compactable_tool_call_ids(history, compactions)
             and nudge_decision.should_nudge(history, settings)):
         return False
     nudge_text = _compact_nudge_text(nudge_decision.last_percent)
     messages.append({"role": "user", "content": nudge_text})
-    add_message("user", nudge_text)
+    emit("compact_nudge_fired", {"chatId": chat_id})
     return True
 
 
