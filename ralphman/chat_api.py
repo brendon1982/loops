@@ -296,11 +296,11 @@ def reorder_chat(chat_id: str, position) -> dict:
     """Set a chat's position and publish ``chat_reordered`` globally.
 
     The HTTP entry point for chat reordering. Validates that
-    ``position`` is a number and that the chat is not archived
+    ``position`` is a number and that the chat is live
     (ValueError -> 400), writes it through the store's ``reorder_chat``
     (ChatNotFoundError -> 404) and then publishes the updated record's
-    position on the global ``chats`` bus channel. The archived guard is
-    route-level: the store stays dumb, and archived chats have no
+    position on the global ``chats`` bus channel. The live guard is
+    route-level: the store stays dumb, and non-live chats have no
     position in the live list.
 
     Delivery decision: the event goes on ``chats`` ONLY — the client's
@@ -311,8 +311,8 @@ def reorder_chat(chat_id: str, position) -> dict:
     if isinstance(position, bool) or not isinstance(position, (int, float)):
         raise ValueError("Position must be a number.")
     store = paths.get_chat_store()
-    if store.get_chat(chat_id).get("archived"):
-        raise ValueError("Cannot reorder an archived chat.")
+    if store.get_chat(chat_id)["status"] != "live":
+        raise ValueError("Cannot reorder a non-live chat.")
     chat = store.reorder_chat(chat_id, float(position))
     event_bus_module.bus.publish(CHATS_CHANNEL, "chat_reordered", {
         "chatId": chat["id"],

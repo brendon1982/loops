@@ -315,6 +315,33 @@ def _add_archived_column(conn):
                           "INTEGER NOT NULL DEFAULT 0")
 
 
+@migrations.migration(16, "add status enum column to chats catalogue")
+def _add_status_column(conn):
+    # The chat status enum replaces the boolean ``archived`` flag: one
+    # ``status`` value per chat — 'live', 'do_later', or 'archived'.
+    # The live list shows only 'live' chats; every other status is
+    # listed per-status. Existing rows are backfilled with the DEFAULT
+    # ('live'); the archived-flag rows are migrated to 'archived'
+    # immediately after the column is added (same transaction).
+    migrations.add_column(conn, "chats", "status",
+                          "TEXT NOT NULL DEFAULT 'live'")
+    conn.execute("UPDATE chats SET status = 'archived' WHERE archived = 1")
+
+
+@migrations.migration(17, "drop archived flag from chats catalogue")
+def _drop_archived_column(conn):
+    # The ``archived`` boolean is fully superseded by the ``status``
+    # enum (added in the previous migration, which backfilled the
+    # archived rows). SQLite supports ``DROP COLUMN`` since 3.35; the
+    # guard keeps older SQLite builds working (the column stays, but
+    # nothing reads or writes it).
+    row = conn.execute("SELECT sqlite_version()").fetchone()
+    parts = (row[0] or "0").split(".")
+    major, minor = int(parts[0]), int(parts[1])
+    if (major, minor) >= (3, 35):
+        conn.execute("ALTER TABLE chats DROP COLUMN archived")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -328,7 +355,9 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_subagent_interruptions_column,
                                            _add_subagent_tool_call_id_column,
                                            _add_subagent_label_column,
-                                           _add_archived_column])
+                                           _add_archived_column,
+                                           _add_status_column,
+                                           _drop_archived_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(

@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Migration step-up test for the chat archive column.
+"""Migration step-up test for the chat status enum (archived-flag DBs).
 
-A catalogue stamped at the version *before* the ``archived`` column
-migration steps up with it: the column exists with DEFAULT 0, existing
-rows are backfilled as not-archived, and the store reads them through
-its own connect path. Kept separate from
-``test_chats_store_migrations`` (per-area split, mirroring the
+A catalogue stamped at the version *after* the ``archived`` column
+migration — the state every production database was in before the
+status enum existed — steps up through migrations 16 and 17: ``status``
+is added and backfilled from the boolean (the seeded row carries
+``archived = 1``, so it must become ``'archived'``), then the boolean
+column is dropped. The store then reads the migrated catalogue through
+its own connect path.
+
+Kept separate from ``test_chats_store_migrations``, ``test_chat_status``,
+and ``test_chat_status_step_up`` (per-area split, mirroring the
 subagent-catalogue step-up module).
 
 Run with:  python -m unittest ralphman.tests.test_chat_archived_step_up -v
@@ -42,16 +47,21 @@ from chats_helpers import (  # noqa: E402
 
 
 class ArchivedColumnStepUpTest(ChatTemplateMixin, unittest.TestCase):
-    """A catalogue at the pre-archived version gains the column."""
+    """An archived-flag catalogue steps up to the status enum."""
 
-    def test_pre_archived_catalogue_gains_archived_column(self):
+    def test_archived_flag_catalogue_steps_up_to_status_enum(self):
         self.store.close()
         remove_db_files(self.catalogue)
-        # Build the catalogue exactly as the migration before the
-        # archived column left it: scoped_root present, archived absent,
-        # user_version one below the archived migration.
+        # Build the catalogue exactly as the archived-column migration
+        # left it: the boolean present with a mix of 0/1 rows, status
+        # absent, user_version stamped at the archived migration.
+        # Stamp by migration description, not latest_version - 1: the
+        # archived migration is no longer the latest once later ones
+        # are appended.
         schema = get_schema("chats")
-        previous = schema.latest_version - 1
+        by_version = {m.version: m for m in schema.migrations}
+        archived_version = max(v for v, m in by_version.items()
+                               if "add archived flag" in m.description)
         conn = inspect_connect(self.catalogue)
         try:
             conn.execute("""CREATE TABLE chats (
@@ -61,7 +71,8 @@ class ArchivedColumnStepUpTest(ChatTemplateMixin, unittest.TestCase):
                 updated REAL NOT NULL,
                 classified INTEGER NOT NULL DEFAULT 0,
                 position REAL,
-                scoped_root TEXT
+                scoped_root TEXT,
+                archived INTEGER NOT NULL DEFAULT 0
             )""")
             conn.execute("""CREATE TABLE chat_stop_flags (
                 chat_id TEXT PRIMARY KEY,
@@ -75,37 +86,54 @@ class ArchivedColumnStepUpTest(ChatTemplateMixin, unittest.TestCase):
                 created REAL NOT NULL,
                 UNIQUE (chat_id, card_id, card_kind)
             )""")
+            # A mix of archived and non-archived rows: exactly how a
+            # production catalogue looked before the status enum.
             conn.execute("INSERT INTO chats (id, title, created, updated, "
-                         "position) VALUES ('c1', 'Existing', 1.0, 1.0, 1.0)")
-            conn.execute("PRAGMA user_version = %d" % previous)
+                         "position, archived) VALUES "
+                         "('live1', 'Live One', 1.0, 1.0, 1.0, 0)")
+            conn.execute("INSERT INTO chats (id, title, created, updated, "
+                         "position, archived) VALUES "
+                         "('gone1', 'Gone One', 2.0, 2.0, 2.0, 1)")
+            conn.execute("INSERT INTO chats (id, title, created, updated, "
+                         "position, archived) VALUES "
+                         "('gone2', 'Gone Two', 3.0, 3.0, 3.0, 1)")
+            conn.execute("PRAGMA user_version = %d" % archived_version)
             conn.commit()
         finally:
             conn.close()
         store = ChatStore(self.catalogue)
         try:
+            # A plain store connect runs migrations 16 and 17.
             conn = inspect_connect(self.catalogue)
             try:
                 self.assertEqual(get_schema("chats").current_version(conn),
                                  schema.latest_version)
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(chats)")]
-                # ALTER TABLE ADD COLUMN appends: archived sits last.
-                self.assertEqual(cols[-1], "archived")
-                # The pre-existing row is backfilled not-archived.
-                row = conn.execute(
-                    "SELECT archived FROM chats WHERE id='c1'").fetchone()
-                self.assertEqual(row[0], 0)
+                # The full chain ran: the boolean is gone, the enum in.
+                self.assertNotIn("archived", cols)
+                self.assertIn("status", cols)
+                # The backfill maps each legacy row to the right status.
+                rows = dict(conn.execute(
+                    "SELECT id, status FROM chats").fetchall())
+                self.assertEqual(rows, {"live1": "live",
+                                        "gone1": "archived",
+                                        "gone2": "archived"})
             finally:
                 conn.close()
-            # The store reads the legacy row through its own connect path.
-            self.assertEqual(store.get_chat("c1")["archived"], 0)
-            self.assertEqual([c["id"] for c in store.list_chats()], ["c1"])
-            # And the archive API round-trips on the migrated database.
-            store.archive_chat("c1")
-            self.assertEqual([c["id"] for c in store.list_chats()], [])
+            # The store reads the migrated rows through its own connect
+            # path: only the live chat shows in the live list.
+            self.assertEqual(store.get_chat("gone1")["status"], "archived")
+            self.assertEqual([c["id"] for c in store.list_chats()],
+                             ["live1"])
             self.assertEqual([c["id"] for c in store.list_archived_chats(10)],
-                             ["c1"])
-            store.unarchive_chat("c1")
-            self.assertEqual([c["id"] for c in store.list_chats()], ["c1"])
+                             ["gone2", "gone1"])
+            # And the status API round-trips on the migrated database.
+            store.unarchive_chat("gone1")
+            self.assertEqual([c["id"] for c in store.list_chats()],
+                             ["live1", "gone1"])
+            store.archive_chat("gone1")
+            self.assertEqual([c["id"] for c in store.list_chats()],
+                             ["live1"])
         finally:
             store.close()
 

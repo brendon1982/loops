@@ -53,12 +53,12 @@ class ChatArchiveEndpointsTest(ChatEndpointsTest):
         status, body = _request(
             self.base + "/api/chats/%s/archive" % chat_id, "POST", {})
         self.assertEqual(status, 200)
-        self.assertEqual(body["archived"], 1)
-        # The state change is durable: get_chat carries the flag and
+        self.assertEqual(body["status"], "archived")
+        # The state change is durable: get_chat carries the status and
         # the live list drops the chat.
         status, body = _request(self.base + "/api/chats/" + chat_id)
         self.assertEqual(status, 200)
-        self.assertEqual(body["archived"], 1)
+        self.assertEqual(body["status"], "archived")
         status, body = _request(self.base + "/api/chats")
         self.assertEqual(body["chats"], [])
         # The event rides the global ``chats`` channel with a
@@ -75,7 +75,7 @@ class ChatArchiveEndpointsTest(ChatEndpointsTest):
         status, body = _request(
             self.base + "/api/chats/%s/unarchive" % chat_id, "POST", {})
         self.assertEqual(status, 200)
-        self.assertEqual(body["archived"], 0)
+        self.assertEqual(body["status"], "live")
         # The chat is back in the live list.
         status, body = _request(self.base + "/api/chats")
         self.assertEqual([c["id"] for c in body["chats"]], [chat_id])
@@ -161,10 +161,10 @@ class ChatArchiveEndpointsTest(ChatEndpointsTest):
             "POST", {"text": "ping"})
         self.assertEqual(status, 202)
         self.assertTrue(self._wait_turn(chat_id))
-        # The send unarchived the chat: the flag is cleared and the
-        # chat is back in the live list.
+        # The send unarchived the chat: the status is live again and
+        # the chat is back in the live list.
         status, body = _request(self.base + "/api/chats/" + chat_id)
-        self.assertEqual(body["archived"], 0)
+        self.assertEqual(body["status"], "live")
         status, body = _request(self.base + "/api/chats")
         self.assertEqual([c["id"] for c in body["chats"]], [chat_id])
         events = collect_events_until(queue_, expected=1)

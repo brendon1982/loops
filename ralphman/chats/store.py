@@ -30,11 +30,11 @@ from .base import (
     chat_migrations,
     sqlite_conn,
 )
-from .archive_ops import ArchiveOperations
 from .card_links import CardLinkOperations
 from .compactions import CompactionOperations
 from .messages import MessageOperations
 from .queued import QueuedMessageOperations
+from .status_ops import CHAT_STATUSES, StatusOperations
 from .stop_flags import StopFlagOperations
 from .subagent_runs import SubagentRunOperations
 from .workspace_scope import WorkspaceScopeOperations
@@ -43,7 +43,7 @@ from .workspace_scope import WorkspaceScopeOperations
 class ChatStore(MessageOperations, CompactionOperations,
                 StopFlagOperations, QueuedMessageOperations,
                 CardLinkOperations, WorkspaceScopeOperations,
-                SubagentRunOperations, ArchiveOperations):
+                SubagentRunOperations, StatusOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract
@@ -221,14 +221,15 @@ class ChatStore(MessageOperations, CompactionOperations,
         The internal ``classified`` flag (the auto-classifier guard) and
         ``scoped_root`` are deliberately not exposed: the catalogue is a
         UI contract. ``position`` is part of that contract: the UI orders
-        and reorders chats by it. Archived chats are excluded (the live
-        list contract): they surface only through
-        :meth:`ArchiveOperations.list_archived_chats`.
+        and reorders chats by it. Non-live chats (every status other
+        than ``live``) are excluded (the live list contract): they
+        surface only through
+        :meth:`StatusOperations.list_chats_by_status`.
         """
         with self._catalogue() as conn:
             rows = conn.execute(
                 "SELECT id, title, created, updated, position FROM chats "
-                "WHERE archived = 0 ORDER BY position ASC, id ASC"
+                "WHERE status = 'live' ORDER BY position ASC, id ASC"
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -263,13 +264,13 @@ class ChatStore(MessageOperations, CompactionOperations,
     def get_chat(self, chat_id: str) -> dict:
         """Return the catalogue record for a chat or raise ChatNotFoundError.
 
-        Includes ``scoped_root`` and ``archived``; they stay out of
+        Includes ``scoped_root`` and ``status``; they stay out of
         :meth:`list_chats` (the UI contract).
         """
         with self._catalogue() as conn:
             row = conn.execute(
                 "SELECT id, title, created, updated, position, scoped_root, "
-                "archived FROM chats "
+                "status FROM chats "
                 "WHERE id = ?",
                 (chat_id,),
             ).fetchone()

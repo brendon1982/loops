@@ -115,8 +115,8 @@ class ChatReorderEndpointsTest(ChatEndpointsTest):
         self.assertEqual(status, 400)
         self.assertIn("error", body)
 
-    def test_reorder_archived_chat_is_400_and_position_unchanged(self):
-        # The UI blocks dragging an archived chat, but the endpoint is
+    def test_reorder_non_live_chat_is_400_and_position_unchanged(self):
+        # The UI blocks dragging a non-live chat, but the endpoint is
         # the enforcement point: reordering one is rejected and the
         # stored position is left untouched.
         _, created = _request(self.base + "/api/chats", "POST",
