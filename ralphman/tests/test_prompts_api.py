@@ -51,7 +51,7 @@ from paths_snapshot import (  # noqa: E402
 )
 from db_template import PathsTemplateMixin  # noqa: E402
 
-ALL_KINDS = ("chat", "loop", "subagent", "classifier", "ask_agent")
+ALL_KINDS = ("chat", "loop", "subagent", "classifier")
 
 
 class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
@@ -141,7 +141,7 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
 
     # -- catalog -------------------------------------------------------------
 
-    def test_catalog_lists_all_five_kinds(self):
+    def test_catalog_lists_all_kinds(self):
         body = self._get("/api/prompts")
         self.assertEqual(set(body["kinds"]), set(ALL_KINDS))
         for kind, entry in body["kinds"].items():
@@ -206,17 +206,6 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
                          "classify_instruction")
         from ralphman.chat_classifier import CLASSIFY_PROMPT
         self.assertEqual(body["messages"][-1]["text"], CLASSIFY_PROMPT)
-
-    def test_ask_agent_renders_the_seeded_message_pattern(self):
-        body = self._get("/api/prompts/ask_agent?variant=current")
-        names = [message["name"] for message in body["messages"]]
-        self.assertIn("seeded_message:goal/backlog", names)
-        self.assertIn("seeded_message:feature/complete", names)
-        for message in body["messages"]:
-            self.assertEqual(message["role"], "user")
-            # The fill replaces every placeholder with the sample card.
-            self.assertNotIn("{title}", message["text"])
-            self.assertNotIn("{id}", message["text"])
 
     def test_sections_carry_the_included_flag(self):
         # Every captured section is part of the composed text (the
