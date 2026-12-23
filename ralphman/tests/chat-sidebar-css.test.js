@@ -47,6 +47,21 @@ describe("chat sidebar: three-dots row trigger (CSS audit)", () => {
     expect(base).not.toMatch(/position:\s*fixed/);
   });
 
+  it("is vertically centred in the row", () => {
+    // The li row is a two-line flex container with no align-items,
+    // so the fixed-height trigger needs explicit centring: align-self
+    // centres the box, and auto block margins absorb any remaining
+    // slack symmetrically. Without these the icon hugs the row's top.
+    expect(base).toMatch(/align-self: center/);
+    expect(base).toMatch(/margin-block: auto/);
+    // The shared row rule must stay untouched: adding centring there
+    // would shift every list row in the app, not just this sidebar.
+    const lists = readCss("lists.css");
+    const li = ruleBody(lists, ".item-list li");
+    expect(li).toBeTruthy();
+    expect(li).not.toMatch(/align-items/);
+  });
+
   it("is a plain icon: no button chrome, muted by default", () => {
     expect(base).toMatch(/background: none/);
     expect(base).toMatch(/border: none/);

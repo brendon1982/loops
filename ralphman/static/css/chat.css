@@ -46,6 +46,13 @@
   border: none;
   color: var(--muted);
   filter: none;
+  /* Vertically centred in the row. The shared .item-list li row is a
+     flex container with no align-items, so a fixed-height child
+     otherwise sits at the row's top with all the slack below it;
+     these two rules centre the box and absorb the remaining space
+     symmetrically. */
+  align-self: center;
+  margin-block: auto;
 }
 .chat-row-menu-button:hover {
   color: var(--text);
