@@ -1,4 +1,4 @@
-"""Tool implementations for the nine browser tools.
+"""Tool implementations for the ten browser tools.
 
 The contracts live in :mod:`ralphman.browser.types`; this module turns
 them into behavior on top of the session layer
@@ -26,6 +26,7 @@ from collections.abc import Callable
 from ralphman.browser.module_tools import (
     browser_click,
     browser_click_at,
+    browser_drag,
     browser_evaluate,
     browser_navigate,
     browser_press_key,
@@ -51,6 +52,14 @@ from ralphman.browser.session import (
     SessionManager,
 )
 from ralphman.browser.summary import page_state_summary
+from ralphman.browser.tool_helpers import (
+    default_clock as _default_clock,
+    default_page_factory as _default_page_factory,
+    expired_result as _expired_result,
+    serialize_result as _serialize_result,
+    timeout_ms as _timeout_ms,
+    unhealthy_result as _unhealthy_result,
+)
 from ralphman.browser.types import (
     BrowserLease,
     ToolResult,
@@ -64,6 +73,7 @@ __all__ = [
     "BrowserTools",
     "browser_click",
     "browser_click_at",
+    "browser_drag",
     "browser_evaluate",
     "browser_navigate",
     "browser_press_key",
@@ -80,20 +90,8 @@ __all__ = [
 RELEASE_REMINDER = "Session lease active. Call browser_release when done, or let the TTL lapse."
 
 
-def _default_page_factory(context: Any) -> Any:
-    """Open a new page on the lease's context."""
-    return context.new_page()
-
-
-def _default_clock() -> Any:
-    """Real wall clock; tests inject the shared ``FakeClock`` seam."""
-    from shared.clock import RealClock
-
-    return RealClock()
-
-
 class BrowserTools:
-    """The nine browser tools, wired to an injectable session layer.
+    """The ten browser tools, wired to an injectable session layer.
 
     Parameters
     ----------
@@ -146,7 +144,7 @@ class BrowserTools:
             return _expired_result(None)
         return lease
 
-    # -- the nine tools -----------------------------------------------------
+    # -- the ten tools -----------------------------------------------------
 
     def navigate(self, url: str) -> ToolResult:
         """Acquire (or reuse) the chat's lease and load ``url`` in it."""
@@ -245,6 +243,34 @@ class BrowserTools:
             lambda page: page.mouse.click(
                 x, y, timeout=_timeout_ms(timeout_seconds)),
         )
+
+    def drag(
+        self,
+        x1: float,
+        y1: float,
+        x2: float,
+        y2: float,
+        *,
+        steps: int = 10,
+    ) -> ToolResult:
+        """Drag from (``x1``, ``y1``) to (``x2``, ``y2``) in CSS pixels.
+
+        The gesture is move-to-start, press, stepped move to the end,
+        release: the interpolated pointermove events are what canvas
+        apps tracking drag deltas need. Like the Playwright mouse API
+        this wraps, the calls are non-waiting and take no timeout.
+        """
+        lease = self._resolve_live()
+        if isinstance(lease, ToolResult):
+            return lease
+
+        def _drag(page: Any) -> None:
+            page.mouse.move(x1, y1)
+            page.mouse.down()
+            page.mouse.move(x2, y2, steps=steps)
+            page.mouse.up()
+
+        return self._act(lease, _drag)
 
     def type_text(
         self,
@@ -465,36 +491,3 @@ class BrowserTools:
             ttl_remaining_seconds=ttl,
             data=value,
         )
-
-
-def _serialize_result(value: Any) -> str | None:
-    """JSON (when possible) or ``str``; ``None`` for JS undefined/null."""
-    import json
-
-    if value is None:
-        return None
-    if isinstance(value, str):
-        return value
-    try:
-        return json.dumps(value, default=str)
-    except (TypeError, ValueError):
-        logger.debug("evaluate result not JSON-serializable; using str", exc_info=True)
-        return str(value)
-
-
-def _unhealthy_result(lease_id: str | None) -> ToolResult:
-    """Build the prescribed retryable browser-unhealthy envelope."""
-    return browser_unhealthy_error(lease_id)
-
-
-def _expired_result(exc: LeaseExpiredError | None) -> ToolResult:
-    """Build the prescribed envelope from an expiry (or bare None)."""
-    if exc is not None:
-        return exc.result
-    return lease_expired_error(None)
-
-
-def _timeout_ms(timeout_seconds: float | None) -> float | None:
-    if timeout_seconds is None:
-        return None
-    return max(timeout_seconds, 0.0) * 1000.0

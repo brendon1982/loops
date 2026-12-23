@@ -8,8 +8,9 @@ modules within the file-size limit). The test module drives
   session manager uses, with a fake process that opens fake pages;
 * ``FakePage`` — a fake page that answers the state-summary probe with a
   canned payload and records every action (``click``, ``mouse_click``,
-  ``goto``, ``screenshot``, ...); ``click_raises`` simulates a selector
-  or coordinate that never succeeds;
+  ``mouse_move``/``mouse_down``/``mouse_up``, ``goto``, ``screenshot``,
+  ...); ``click_raises`` simulates a selector or coordinate that never
+  succeeds;
 * ``make_tools`` / ``_counter_id_factory`` — build a ``BrowserTools``
   instance wired entirely to fakes and a deterministic clock.
 
@@ -108,6 +109,21 @@ class _FakeMouse:
         if self._page.click_raises is not None:
             raise self._page.click_raises
         self._page.actions.append(("mouse_click", x, y))
+
+    def move(self, x: float, y: float, *, steps=None) -> None:
+        if self._page.click_raises is not None:
+            raise self._page.click_raises
+        self._page.actions.append(("mouse_move", x, y, steps))
+
+    def down(self) -> None:
+        if self._page.click_raises is not None:
+            raise self._page.click_raises
+        self._page.actions.append(("mouse_down",))
+
+    def up(self) -> None:
+        if self._page.click_raises is not None:
+            raise self._page.click_raises
+        self._page.actions.append(("mouse_up",))
 
 
 class _FakeLocator:

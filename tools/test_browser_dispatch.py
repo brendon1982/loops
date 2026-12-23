@@ -62,6 +62,10 @@ class _FakeInstance:
         return self._record("click_at", x=x, y=y,
                             timeout_seconds=timeout_seconds)
 
+    def drag(self, x1, y1, x2, y2, *, steps=10):
+        return self._record("drag", x1=x1, y1=y1, x2=x2, y2=y2,
+                            steps=steps)
+
     def type_text(self, selector, text, clear_first=False):
         return self._record("type", selector=selector, text=text,
                             clear_first=clear_first)
@@ -189,6 +193,27 @@ class TestChatSessionMapping(_BrowserDispatchTestBase):
         self.assertEqual(kwargs["x"], 120.0)
         self.assertEqual(kwargs["y"], 45.5)
         self.assertEqual(kwargs["timeout_seconds"], 2)
+
+    def test_drag_routes_coordinates_and_steps_to_the_tool_layer(self):
+        out = self.call("browser_drag",
+                        {"x1": 10, "y1": 20, "x2": 110, "y2": 220,
+                         "steps": 3},
+                        chat_id="chat-7")
+        self.assertEqual(out.result, "fake ok")
+        session, method, kwargs = self.last_call()
+        self.assertEqual(session, "chat-7")
+        self.assertEqual(method, "drag")
+        self.assertEqual(kwargs["x1"], 10.0)
+        self.assertEqual(kwargs["y1"], 20.0)
+        self.assertEqual(kwargs["x2"], 110.0)
+        self.assertEqual(kwargs["y2"], 220.0)
+        self.assertEqual(kwargs["steps"], 3)
+
+    def test_drag_defaults_steps_when_absent(self):
+        self.call("browser_drag",
+                  {"x1": 0, "y1": 0, "x2": 1, "y2": 1},
+                  chat_id="chat-7")
+        self.assertEqual(self.last_call()[2]["steps"], 10)
 
 
 class TestLoopSessionMapping(_BrowserDispatchTestBase):

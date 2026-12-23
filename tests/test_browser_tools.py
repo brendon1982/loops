@@ -152,6 +152,38 @@ class ActionLeaseTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("page crashed", result.error)
 
+    def test_drag_records_the_gesture_sequence(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        result = tools.drag(10, 20, 110, 220)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.lease_id, "lease-1")
+        self.assertGreater(result.ttl_remaining_seconds, 0)
+        page = manager.get("chat-a").page
+        # move to start, press, stepped move to the end, release.
+        self.assertIn(("mouse_move", 10, 20, None), page.actions)
+        self.assertIn(("mouse_down",), page.actions)
+        self.assertIn(("mouse_move", 110, 220, 10), page.actions)
+        self.assertIn(("mouse_up",), page.actions)
+        # The state summary is in the reply, like every other action.
+        self.assertIn("open dialogs: #modal", result.content)
+
+    def test_drag_steps_reach_the_mouse_call(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        self.assertTrue(tools.drag(0, 0, 50, 50, steps=3).ok)
+        page = manager.get("chat-a").page
+        self.assertIn(("mouse_move", 50, 50, 3), page.actions)
+
+    def test_drag_failure_is_envelope_not_raise(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        page = manager.get("chat-a").page
+        page.click_raises = RuntimeError("page crashed")
+        result = tools.drag(1, 2, 3, 4)
+        self.assertFalse(result.ok)
+        self.assertIn("page crashed", result.error)
+
     def test_type_records_typed_text(self):
         tools, manager, pool, clock = make_tools()
         tools.navigate("https://example.com")

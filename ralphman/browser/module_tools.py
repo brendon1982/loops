@@ -16,6 +16,7 @@ from ralphman.browser.types import ToolResult
 __all__ = [
     "browser_click",
     "browser_click_at",
+    "browser_drag",
     "browser_evaluate",
     "browser_navigate",
     "browser_press_key",
@@ -43,6 +44,17 @@ def browser_click_at(
 ) -> ToolResult:
     """Click at viewport ``x``/``y`` CSS pixels on the active page."""
     return default_tools().click_at(x, y, timeout_seconds=timeout_seconds)
+
+
+def browser_drag(
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    steps: int = 10,
+) -> ToolResult:
+    """Drag between two viewport coordinate pairs on the active page."""
+    return default_tools().drag(x1, y1, x2, y2, steps=steps)
 
 
 def browser_type(selector: str, text: str, clear_first: bool = False) -> ToolResult:
