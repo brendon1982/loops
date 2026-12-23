@@ -48,9 +48,10 @@ const domRenderList = renderList;
 function createChatListModule(deps) {
   const { el, state, api, refresh, renderList, open, openRowMenu } = deps;
 
-  // The flyout's icon markup: built once (a trusted constant string),
+  // The flyout's icon markup: a VERTICAL three-dots glyph (ellipsis
+  // stands for three), built once as a trusted constant string and
   // shared by every row's three-dots button.
-  const rowMenuIcon = icon("ellipsis-horizontal");
+  const rowMenuIcon = icon("ellipsis-vertical");
 
   // -- drag and drop -------------------------------------------------------
   // Native HTML5 DnD, mirroring board.js's patterns: draggable items,
@@ -217,10 +218,10 @@ function createChatListModule(deps) {
       },
     }, button);
     // The row's three-dots flyout trigger: a SECOND child of the li
-    // (the item button stays children[0]), subtle until hover/focus
-    // (chat.css), and it must not swallow the row's open click — its
-    // handler stops propagation. Live mode only: archive-mode rows
-    // carry no flyout (no unarchive-from-row in this view).
+    // (the item button stays children[0]), an always-visible plain
+    // icon (chat.css), and it must not swallow the row's open click —
+    // its handler stops propagation. Live mode only: archive-mode
+    // rows carry no flyout (no unarchive-from-row in this view).
     const rowMenu = h("button", {
       type: "button",
       class: "chat-row-menu-button icon-only",
