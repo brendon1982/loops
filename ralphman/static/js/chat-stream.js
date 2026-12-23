@@ -239,20 +239,17 @@ function createChatStreamModule(deps) {
     });
     // Archive propagation: another tab archived this chat (the
     // payload carries only the chat id, published on the global
-    // "chats" channel). The row leaves the catalogue like the delete
-    // path; when the chat is the open one, the shell's
-    // dropSelectedChat closes its stream and resets the panels.
+    // "chats" channel). The shell's drop path owns it in BOTH view
+    // modes: it removes the row wherever the sidebar is showing it
+    // (the live catalogue, or the archive listing while the mode is on
+    // — state.chats holds those rows — with the stashed live catalogue
+    // dropped in step so the row does not reappear on the way back),
+    // and when the chat is the open one it closes the stream and
+    // resets the panels. An unknown id is a no-op.
     stream.subscribe("chat_archived", (payload) => {
       const chatId = payload.chatId;
       if (!chatId) return;
-      if (state.selected === chatId) {
-        if (dropSelectedChat) dropSelectedChat(chatId);
-        return;
-      }
-      const index = state.chats.findIndex((c) => c.id === chatId);
-      if (index === -1) return;
-      state.chats.splice(index, 1);
-      renderList();
+      if (dropSelectedChat) dropSelectedChat(chatId);
     });
     // Unarchive propagation: another tab unarchived this chat (or it
     // was unarchived by a send there). The payload carries only the

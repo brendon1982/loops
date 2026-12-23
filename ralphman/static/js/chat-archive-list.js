@@ -23,11 +23,12 @@ function createChatArchiveListModule(deps) {
   // The live catalogue's array reference, stashed while archive mode
   // is on. The archive fetch REPLACES state.chats (the shared field
   // the list renders through); toggling back must restore the live
-  // list first, or the archive rows would render under "Chats". A
-  // refresh() during archive mode reassigns state.chats to a fresh
-  // live array this module never sees, leaving the stash one refresh
-  // stale — the same accepted gap as refresh rendering live records
-  // under the archive heading while the mode is on.
+  // list first, or the archive rows would render under "Chats".
+  // Refreshes landing while the mode is on are routed here through
+  // absorbLive() — contents replaced IN PLACE so the reference the
+  // exit path restores stays the one being updated — so the stash is
+  // never a refresh behind and leaving archive mode always shows the
+  // current live rows.
   let liveChats = null;
 
   // -- paging state ---------------------------------------------------------
@@ -74,6 +75,33 @@ function createChatArchiveListModule(deps) {
     }
     detachScroll();
     removeSentinel();
+  }
+
+  // -- stash updates while the mode is on ------------------------------------
+
+  // Replace the stashed live catalogue's CONTENTS in place (the array
+  // reference is what exit() restores, so reassigning it here would
+  // leave the exit path rendering the rows the refresh replaced).
+  // Returns false when the module holds no stash (archive mode is off
+  // or never entered), so the caller can fall back to its live path.
+  function absorbLive(rows) {
+    if (liveChats === null) return false;
+    liveChats.length = 0;
+    for (const row of rows) liveChats.push(row);
+    return true;
+  }
+
+  // Drop one chat id from the stashed live catalogue, in place. The
+  // `chat_archived` path in archive mode uses it: the chat left the
+  // live catalogue, so it must not reappear when the mode ends. The
+  // archive view's own row leaves through the shell's drop path
+  // (state.chats holds the archive rows). Returns whether a row went.
+  function dropStashedLive(chatId) {
+    if (liveChats === null) return false;
+    const index = liveChats.findIndex((c) => c.id === chatId);
+    if (index === -1) return false;
+    liveChats.splice(index, 1);
+    return true;
   }
 
   function resetPaging() {
@@ -259,5 +287,6 @@ function createChatArchiveListModule(deps) {
     }
   }
 
-  return { enter, exit, applyUnarchive, wireSearch };
+  return { enter, exit, applyUnarchive, wireSearch,
+           absorbLive, dropStashedLive };
 }

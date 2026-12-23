@@ -242,8 +242,19 @@ function createChatModule(deps) {
 
   async function refresh() {
     const data = await api.listChats();
-    state.chats = data.chats;
     catalogueLoaded = true;
+    // Archive mode owns the sidebar: the archive rows in state.chats
+    // stay on screen and the archive module's live stash is updated IN
+    // PLACE (contents, not reference) so leaving the mode restores the
+    // rows this fetch brought back instead of the ones it replaced.
+    // The selection is likewise untouched — the archive view keeps its
+    // own open chat — and the panels already mirror it, so neither the
+    // render nor the selection-drop logic runs while the mode is on.
+    if (state.archiveMode) {
+      archive.absorbLive(data.chats);
+      return;
+    }
+    state.chats = data.chats;
     const prevSelection = state.selected;
     // The selected chat may have been deleted elsewhere; drop the selection.
     if (state.selected && !state.chats.some((c) => c.id === state.selected)) {
@@ -361,6 +372,12 @@ function createChatModule(deps) {
   // the selected one, close its stream and reset the panels. Idempotent:
   // an unknown id is a no-op.
   function dropLocalChat(chatId) {
+    // In archive mode state.chats holds the ARCHIVE rows, so dropping
+    // there alone would leave the live catalogue (the stash) carrying a
+    // chat the server has since archived. Drop it from the stash too:
+    // the archive row leaves through the splice below, and the mode
+    // exit restores a catalogue that never contained the chat.
+    if (state.archiveMode) archive.dropStashedLive(chatId);
     const index = state.chats.findIndex((c) => c.id === chatId);
     if (index === -1) return;
     state.chats.splice(index, 1);

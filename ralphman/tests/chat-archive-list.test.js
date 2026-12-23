@@ -395,6 +395,59 @@ describe("Chat archive list: paging, infinite scroll, title search", () => {
     expect(label.getAttribute("for")).toBe("chat-archive-search-input");
   });
 
+  // -- refresh while the mode is on ---------------------------------------------
+
+  it("a refresh during archive mode leaves the archive view and the live stash alone", async () => {
+    // The catalogue a refresh brings back: one chat gone, one new. The
+    // route body is a function because the mock matches the FIRST route
+    // only: the initial fetch and the refresh both hit this one, and
+    // each response must be its own fresh array (the client stores the
+    // fetched array by reference).
+    const refreshed = [
+      { id: "c2", title: "Second", created: 300, updated: 400, position: 2 },
+      { id: "c3", title: "Third", created: 500, updated: 600, position: 3 },
+    ];
+    let liveCalls = 0;
+    await setup([
+      { method: "GET", url: "/api/chats", body: () => {
+        liveCalls += 1;
+        return { chats: liveCalls === 1 ? chatsFixture() : refreshed.map((c) => ({ ...c })) };
+      } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: /\/api\/chats\/archived/, body: fullPage(0) },
+      { method: "GET", url: "/api/chats/p0",
+        body: { id: "p0", title: "Chat 0", created: 100, updated: 9000,
+                messages: [] } },
+    ]);
+    await enterArchive();
+    expect(rowIds()).toHaveLength(50);
+    // The reachable path: the user opens an archived chat, the turn is
+    // still running when they flip to the archive view, and its terminal
+    // event calls refresh() while the archive listing is showing.
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await drain();
+    expect(chat.state.selected).toBe("p0");
+    await chat.refresh();
+    // The catalogue fetch happened: the refresh's GET /api/chats is the
+    // second one the page made.
+    expect(liveCalls).toBe(2);
+    expect(fetchMock.calls.filter((c) => c.url === "/api/chats"))
+      .toHaveLength(2);
+    // The archive listing is untouched: no live rows rendered under
+    // the archive heading, and the archived selection survives.
+    expect(rowIds()).toHaveLength(50);
+    expect(rowIds()[0]).toBe("p0");
+    expect(chat.state.selected).toBe("p0");
+    // The live rows the refresh fetched went into the stash: leaving
+    // archive mode shows exactly those, not the pre-refresh catalogue.
+    dom.getElementById("btn-toggle-archive").click();
+    await drain();
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2", "c3"]);
+    expect(rowIds()).toEqual(["c2", "c3"]);
+    // The exit's own render repainted the header for the live list.
+    expect(dom.getElementById("chat-list-heading").textContent).toBe("Chats");
+  });
+
   // -- exit -----------------------------------------------------------------------
 
   it("leaving archive mode restores the live list and detaches the scroll listener", async () => {

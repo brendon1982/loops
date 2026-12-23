@@ -29,6 +29,12 @@
 //            the local-apply path (server event or send-on-archived):
 //            exit archive mode when the chat is open, insert the record
 //            into the live catalogue, keep the selection.
+//
+// The stash half of the mode is re-exported for the shell: absorbLive /
+// dropStashedLive keep the stashed live catalogue current while the
+// archive view is showing (a refresh replaces its contents in place,
+// an archive event drops one id) so leaving the mode never renders
+// rows the server has since moved.
 
 function createChatArchiveModule(deps) {
   const { el, state, api, render, onArchivedChat, onUnarchivedChat,
@@ -203,5 +209,7 @@ function createChatArchiveModule(deps) {
   }
 
   return { toggle, paintHeader, openRowMenu, closeRowMenu,
-           applyUnarchive, wire, wireOutside };
+           applyUnarchive, wire, wireOutside,
+           absorbLive: list.absorbLive,
+           dropStashedLive: list.dropStashedLive };
 }

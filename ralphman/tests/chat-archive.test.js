@@ -296,6 +296,63 @@ describe("Chat archive view: row flyout, toggle, archive/unarchive", () => {
     expect(acc.toastTexts).toEqual(["Chat unarchived — message sent."]);
   });
 
+  // -- chat_archived propagation from another tab ------------------------------
+
+  function rowIds() {
+    return [...dom.getElementById("chat-list").children]
+      .filter((li) => li.dataset.chatId)
+      .map((li) => li.dataset.chatId);
+  }
+
+  it("chat_archived from another tab drops the row and deselects it", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    ]);
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await drain();
+    expect(chat.state.selected).toBe("c1");
+    // The other tab archived c1 (payload carries only the id).
+    streamStub.emit("chat_archived", { chatId: "c1" });
+    await drain();
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2"]);
+    expect(rowIds()).toEqual(["c2"]);
+    // The selected chat went with it: no lingering stream, panels reset.
+    expect(chat.state.selected).toBe(null);
+    expect(streamStub.closedKeys).toContain("chat:c1");
+    expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
+  });
+
+  it("chat_archived in archive mode drops the archive row and the stashed live one", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+      { method: "GET", url: /\/api\/chats\/archived/, body: ARCHIVE_PAGE },
+    ]);
+    dom.getElementById("btn-toggle-archive").click();
+    await drain();
+    expect(chat.state.archiveMode).toBe(true);
+    // The live catalogue the mode stashed holds c1 and c2; the event
+    // arrives for c1 while the archive view is showing.
+    streamStub.emit("chat_archived", { chatId: "c1" });
+    await drain();
+    // The archive view lost its only row and fell back to its empty
+    // state — the row left the rendered list, it did not merely stop
+    // matching a filter.
+    const items = dom.getElementById("chat-list").children;
+    expect(items).toHaveLength(1);
+    expect(items[0].hasClass("empty")).toBeTruthy();
+    expect(items[0].textContent).toBe("No archived chats.");
+    expect(chat.state.selected).toBe(null);
+    // Leaving the mode restores a live catalogue that never contained
+    // the archived chat: the stash lost it in step.
+    dom.getElementById("btn-toggle-archive").click();
+    await drain();
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c2"]);
+    expect(rowIds()).toEqual(["c2"]);
+  });
+
   it("chat_unarchived from another tab toasts for the selected chat", async () => {
     await setup();
     dom.getElementById("chat-list").children[0].children[0].click();
