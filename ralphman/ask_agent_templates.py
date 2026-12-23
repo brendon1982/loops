@@ -87,8 +87,10 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
         {"id": "start-feature", "label": "Start and manage feature",
          "template": "Start and manage feature {title} ({id}): move the "
                      "feature to running and manage its full life cycle — "
-                     "including sub-agent code reviews of the work — and "
-                     "follow the merge choreography to get the work back "
+                     "including sub-agent reviews of the work appropriate to "
+                     "the feature (code, UX, or architectural — the agent "
+                     "decides what fits) — and follow the merge "
+                     "choreography to get the work back "
                      "onto trunk when done."},
         {"id": "start-feature-no-merge",
          "label": "Start feature, do not manage",
