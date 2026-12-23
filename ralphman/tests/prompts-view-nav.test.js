@@ -55,7 +55,7 @@ describe("Prompts screen: navigation", () => {
     await h.settle();
     expect(h.fetchCalls.calls
       .filter((c) => c.url === "/api/prompts")).toHaveLength(1);
-    expect(kindRows()).toHaveLength(5);
+    expect(kindRows()).toHaveLength(4);
   });
 });
 

@@ -11,8 +11,8 @@ const H = require("./prompts-view-test-helpers.js");
 describe("Prompts screen: tabs", () => {
   let dom, ctx, mod, fetchCalls, settle;
 
-  async function boot(opts) {
-    const h = H.setup(null, opts);
+  async function boot() {
+    const h = H.setup(null);
     dom = h.dom; ctx = h.ctx; mod = h.mod; fetchCalls = h.fetchCalls;
     settle = h.settle;
     await settle();
@@ -59,11 +59,11 @@ describe("Prompts screen: tabs", () => {
     await boot();
     H.tabButtons().find((b) => b.textContent === "Default").click();
     await settle();
-    // Click the Loop iteration row.
+    // Click the Loop iteration row's item button.
     const loopRow = H.kindRows().find((row) =>
       row.querySelector(".prompts-kind-name").textContent
         === "Loop iteration");
-    loopRow.click();
+    loopRow.querySelector("button.item-button").click();
     await settle();
     expect(H.activeTab().textContent).toBe("Default");
     // The loop default render is shown.
@@ -124,12 +124,14 @@ describe("Prompts screen: tabs", () => {
       await boot();
       const rows = body().querySelectorAll(".prompts-section-row");
       expect(rows).toHaveLength(3);
-      const heads = rows.map((row) =>
-        row.querySelector(".prompts-section-head").textContent);
-      // Render-sourced sections carry no catalog-only fields, so the
-      // char count reads from the section's full text. The expand
-      // marker (▸/▾) prefix is not part of the label assertion.
-      expect(heads.map((t) => t.replace(/^[\u25b8\u25be] /, "")))
+      // The head's name line carries the section name and char count;
+      // the provenance badge and condition marker are separate spans
+      // inside the head. Render-sourced sections carry no catalog-only
+      // fields, so the char count reads from the section's full text.
+      // The expand marker (▸/▾) prefix is not part of the label.
+      const names = rows.map((row) => row
+        .querySelector(".prompts-section-name").textContent);
+      expect(names.map((t) => t.replace(/^[\u25b8\u25be] /, "")))
         .toEqual([
           "identity  (" + H.chatSectionTexts()[0].length + " chars)",
           "workspace  (" + H.chatSectionTexts()[1].length + " chars)",
@@ -158,10 +160,21 @@ describe("Prompts screen: tabs", () => {
       const toolBadge = rows[2].querySelector(".prompts-condition");
       expect(toolBadge.hasClass("prompts-condition-met")).toBeTruthy();
       expect(toolBadge.textContent).toBe("included");
-      // The preview line shows the render's section text (the fixture
+      // The head carries no prompt text: only the section name (+
+      // char count), the provenance badge, and the condition marker.
+      for (const row of rows) {
+        const head = row.querySelector(".prompts-section-head");
+        const name = head.querySelector(".prompts-section-name").textContent;
+        expect(name.replace(/^[\u25b8\u25be] /, "")).toMatch(/^\w/);
+        for (const section of H.chatSections()) {
+          expect(name).not.toContain(section.preview);
+        }
+      }
+      // The body carries the section text exactly once (the fixture
       // render carries preview-identical texts).
-      expect(rows[2].querySelector(".prompts-section-preview").textContent)
-        .toBe(H.chatSectionTexts()[2]);
+      expect(rows.map((row) =>
+        row.querySelector(".prompts-section-body").textContent))
+        .toEqual(H.chatSectionTexts());
     });
 
   it("the first section starts expanded; the second lazy-loads on expand",
@@ -176,7 +189,7 @@ describe("Prompts screen: tabs", () => {
       // The collapsible head keeps aria-expanded in sync.
       expect(rows[0].querySelector(".prompts-section-head")
         .getAttribute("aria-expanded")).toBe("true");
-      expect(rows[0].querySelector(".prompts-section-head").textContent)
+      expect(rows[0].querySelector(".prompts-section-name").textContent)
         .toMatch(/^▾/);
       // Collapsing and reopening the first row keeps the loaded text.
       const firstHead = rows[0].querySelector(".prompts-section-head");
@@ -189,14 +202,18 @@ describe("Prompts screen: tabs", () => {
       expect(firstBody.hidden).toBeFalsy();
       expect(firstHead.getAttribute("aria-expanded")).toBe("true");
       expect(firstBody.textContent).toBe(H.chatSectionTexts()[0]);
-      expect(firstHead.textContent)
+      expect(rows[0].querySelector(".prompts-section-name").textContent)
         .toMatch(/^▾/);
-      // Second row: collapsed, showing only the section's preview
-      // text (the fixture render carries preview-identical texts).
+      // Second row: collapsed, and a collapsed row shows zero prompt
+      // text outside the body — the head carries no preview line.
       const secondBody = rows[1].querySelector(".prompts-section-body");
       expect(secondBody.hidden).toBeTruthy();
-      expect(secondBody.textContent).toBe(
+      const secondHeadText = rows[1]
+        .querySelector(".prompts-section-head").textContent;
+      expect(secondHeadText).not.toContain(
         H.chatSections()[1].preview);
+      expect(rows[1].querySelector(".prompts-section-name").textContent)
+        .toMatch(/^▸/);
       // Expanding the second row lazy-fetches the current render (if
       // not already cached) and fills the full section text.
       const before = fetchCalls.calls.length;
@@ -234,7 +251,7 @@ describe("Prompts screen: tabs", () => {
       const loopRow = H.kindRows().find((row) =>
         row.querySelector(".prompts-kind-name").textContent
           === "Loop iteration");
-      loopRow.click();
+      loopRow.querySelector("button.item-button").click();
       await settle();
       const strip = dom.getElementById("prompts-cascade");
       expect(strip.hidden).toBeFalsy();
@@ -266,7 +283,7 @@ describe("Prompts screen: tabs", () => {
       const subagentRow = H.kindRows().find((row) =>
         row.querySelector(".prompts-kind-name").textContent
           === "Subagent run");
-      subagentRow.click();
+      subagentRow.querySelector("button.item-button").click();
       await settle();
       expect(strip.hidden).toBeTruthy();
     });

@@ -149,8 +149,8 @@ describe("Side navigation", () => {
     expect(ctx.location.hash).toBe("prompts/loop");
     nav.show("chat");
     expect(ctx.location.hash).toBe("chat");
-    // Re-entering prompts writes a bare hash; the kind's own
-    // selection re-mirrors it via the view's writeHash.
+    // Re-entering prompts writes a bare hash; the view keeps its
+    // selection in memory and does not write sub-hashes.
     nav.show("prompts");
     expect(ctx.location.hash).toBe("prompts");
   });

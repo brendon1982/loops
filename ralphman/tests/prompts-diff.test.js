@@ -91,7 +91,7 @@ describe("Prompts screen: diff renderer (DOM)", () => {
   let dom, mod, fetchCalls, settle;
 
   async function boot() {
-    const h = H.setup(null, { hash: "#prompts/chat" });
+    const h = H.setup(null);
     dom = h.dom; mod = h.mod; fetchCalls = h.fetchCalls;
     settle = h.settle;
     await settle();

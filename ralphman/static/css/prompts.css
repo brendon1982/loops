@@ -7,17 +7,12 @@
 
 /* -- left column: kind rows and base-status chips ------------------------- */
 
-/* The chip cluster sits at the row's right edge; each chip is a
-   .status badge (status.css palette) with a prompts modifier for the
-   base-status colors: default = neutral, custom = amber, stale =
-   red. */
-.prompts-kind-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
+/* Kind rows use the shared selectable-list pattern (lists.css:
+   li > button.item-button with an .item-stack column, .selected on the
+   li) — no row-level rules here. The chip cluster is the stack's
+   second line; each chip is a .status badge (status.css palette) with
+   a prompts modifier for the base-status colors: default = neutral,
+   custom = amber, stale = red. */
 .prompts-kind-name { font-weight: 600; }
 
 .prompts-kind-chips {
@@ -141,11 +136,6 @@
 .prompts-condition-met { color: var(--ok); border-color: var(--ok); }
 
 .prompts-condition-unmet { color: var(--warn); border-color: var(--warn); }
-
-.prompts-section-preview {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .prompts-section-body {
   margin: 0.25rem 0 0;
