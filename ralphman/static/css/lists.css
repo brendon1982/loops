@@ -93,11 +93,11 @@
 .item-list .empty { color: var(--muted); cursor: default; }
 .item-list .empty.error { color: var(--danger); }
 
-/* The infinite-scroll sentinels (runs.js / chat-archive-list.js): a
+/* The infinite-scroll sentinels (runs.js / chat-status-list.js): a
    transient muted "Loading..." row at the bottom of the list while a
    chunk appends (hidden by default). */
 .item-list li.run-sentinel,
-.item-list li.chat-archive-sentinel {
+.item-list li.chat-status-sentinel {
   color: var(--muted);
   font-size: 0.75rem;
   cursor: default;

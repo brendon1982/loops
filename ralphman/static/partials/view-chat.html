@@ -3,24 +3,33 @@
         <div class="panel chat-list-panel">
           <div class="panel-header">
             <h2 id="chat-list-heading">Chats</h2>
-            <!-- Both header buttons live in a cluster at the header's
-                 right: the archive toggle first, New Chat last (the
-                 right-most control). chat-archive.js owns the flip: the
-                 heading text, the toggle's glyph + labels, and the New
-                 Chat button's visibility all follow state.archiveMode. -->
+            <!-- Three view-mode buttons live in a cluster at the
+                 header's right: Do Later first, then the archive
+                 toggle, New Chat last (the right-most control).
+                 chat-status.js owns the flip: the heading text, the
+                 toggles' glyphs + labels + active state, the New Chat
+                 button's visibility, and the per-status search strips
+                 all follow state.viewMode. -->
             <div class="btn-cluster">
+              <button id="btn-toggle-do-later" class="icon-only"
+              title="Show do-later chats" aria-label="Show do-later chats"></button>
               <button id="btn-toggle-archive" class="icon-only"
               title="Show archived chats" aria-label="Show archived chats"></button>
               <button id="btn-new-chat" class="icon-only"
               title="Create a new chat" aria-label="Create a new chat"></button>
             </div>
           </div>
-          <!-- Title search for the archive view only (chat-archive-list.js
-               debounces input and refetches page 1); hidden unless the
-               sidebar is in archive mode. -->
-          <div id="chat-archive-search" class="chat-archive-search" hidden>
-            <label for="chat-archive-search-input" class="sr-only">Search archived chats</label>
-            <input id="chat-archive-search-input" class="input-field"
+          <!-- Title search strips, one per non-live status view
+               (chat-status-list.js debounces input and refetches
+               page 1); each is hidden unless its status's view is on. -->
+          <div id="chat-list-search-do_later" class="chat-status-search" hidden>
+            <label for="chat-list-search-do_later-input" class="sr-only">Search do-later chats</label>
+            <input id="chat-list-search-do_later-input" class="input-field"
+                   type="search" placeholder="Search do-later chats...">
+          </div>
+          <div id="chat-list-search-archived" class="chat-status-search" hidden>
+            <label for="chat-list-search-archived-input" class="sr-only">Search archived chats</label>
+            <input id="chat-list-search-archived-input" class="input-field"
                    type="search" placeholder="Search archived chats...">
           </div>
           <ul id="chat-list" class="item-list"></ul>

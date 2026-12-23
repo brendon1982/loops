@@ -1,8 +1,8 @@
 "use strict";
 
-// Chat sidebar list + drag-and-drop reorder (goal CS2): the list
-// rendering, the per-item builders, the DnD handlers and the reorder
-// API call, extracted from chat.js. Factory style (like the other view
+// Chat sidebar list + drag-and-drop reorder: the list rendering, the
+// per-item builders, the DnD handlers and the reorder API call,
+// extracted from chat.js. Factory style (like the other view
 // modules): createChatListModule(deps) returns the module's functions;
 // chat.js constructs it once and calls into it.
 //
@@ -33,17 +33,27 @@
 // h, renderEmptyItem and the keyed renderList live in dom.js;
 // formatDate lives in format.js (all loaded before this file).
 //
-// View mode: state.archiveMode (owned by chat-archive.js, same shared
-// state object) switches the sidebar between the live catalogue and the
-// archive list. In archive mode the rows carry NO flyout menu and are
-// not draggable — the DnD handlers no-op and the rows render without
-// the three-dots button; the archive list itself is fetched by
-// chat-archive.js and rendered through the same keyed path.
+// View mode: state.viewMode (owned by chat-status.js, same shared
+// state object) switches the sidebar between the live catalogue and a
+// non-live status's listing. In a non-live view the rows are NOT
+// draggable (no drag-reorder) — the DnD handlers no-op — and only the
+// do-later view keeps the three-dots flyout trigger (archived rows
+// render without it, the archive precedent). The status lists
+// themselves are fetched by chat-status.js and rendered through the
+// same keyed path.
 
 // dom.js's keyed renderList, captured at top level: the `renderList`
 // dep (chat.js's sidebar-list entry point) shadows the global inside
 // createChatListModule, so the keyed call goes through this alias.
 const domRenderList = renderList;
+
+// The empty-state wording per view mode (the "New Chat" hint belongs
+// to live mode only — New Chat is hidden in the non-live views).
+const EMPTY_TEXT_BY_MODE = {
+  live: "No chats yet. Click 'New Chat' to start one.",
+  do_later: "No do-later chats.",
+  archived: "No archived chats.",
+};
 
 function createChatListModule(deps) {
   const { el, state, api, refresh, renderList, open, openRowMenu } = deps;
@@ -60,11 +70,15 @@ function createChatListModule(deps) {
 
   // sortChats lives in chat-helpers.js (loaded before this file).
 
-  // Archive mode has no reorder: every drag handler no-ops (the rows
-  // are also rendered non-draggable, but the guards keep a stray
+  // A non-live view has no reorder: every drag handler no-ops (the
+  // rows are also rendered non-draggable, but the guards keep a stray
   // dragstart from opening a drag record).
+  function inStatusView() {
+    return state.viewMode !== "live";
+  }
+
   function onChatDragStart(event, chatId) {
-    if (state.archiveMode) return;
+    if (inStatusView()) return;
     state.dragging = { id: chatId };
     if (event.dataTransfer) {
       try {
@@ -91,7 +105,7 @@ function createChatListModule(deps) {
   }
 
   function onChatDragOver(event) {
-    if (state.archiveMode || !state.dragging) return;
+    if (inStatusView() || !state.dragging) return;
     if (event.preventDefault) event.preventDefault();
     if (event.dataTransfer) {
       try { event.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
@@ -126,7 +140,7 @@ function createChatListModule(deps) {
   // dropPosition lives in chat-helpers.js (loaded before this file).
 
   function onChatDrop(event) {
-    if (state.archiveMode || !state.dragging) return;
+    if (inStatusView() || !state.dragging) return;
     if (event.preventDefault) event.preventDefault();
     const drag = state.dragging;
     const li = chatItemFromEvent(event);
@@ -170,13 +184,11 @@ function createChatListModule(deps) {
   // items in place instead of rebuilding them.
   function renderListItems() {
     if (state.chats.length === 0) {
-      // The archive view's empty wording differs from the live list's
-      // (the "New Chat" hint belongs to live mode — New Chat is hidden
-      // there).
-      renderEmptyItem(el.chatList, "empty",
-        state.archiveMode
-          ? "No archived chats."
-          : "No chats yet. Click 'New Chat' to start one.");
+      // A non-live view's empty wording differs from the live list's
+      // (the "New Chat" hint belongs to live mode — New Chat is
+      // hidden there).
+      renderEmptyItem(el.chatList, "empty", EMPTY_TEXT_BY_MODE[state.viewMode]
+        || EMPTY_TEXT_BY_MODE.live);
       return;
     }
     domRenderList(el.chatList, state.chats, (chat) => chat.id,
@@ -205,7 +217,7 @@ function createChatListModule(deps) {
       class: "item-button",
       on: { click: () => open(li.dataset.chatId) },
     }, h("span", { class: "item-stack chat-item-stack" }, title, meta, queueBadge));
-    // Live-mode rows are draggable; archive-mode rows are not (the
+    // Live-mode rows are draggable; non-live-view rows are not (the
     // dragstart handler reads the id from the node's dataset, so a
     // reused item keeps working across keyed re-renders — the mode is
     // read at event time, never baked into the node).
@@ -220,8 +232,10 @@ function createChatListModule(deps) {
     // The row's three-dots flyout trigger: a SECOND child of the li
     // (the item button stays children[0]), an always-visible plain
     // icon (chat.css), and it must not swallow the row's open click —
-    // its handler stops propagation. Live mode only: archive-mode
-    // rows carry no flyout (no unarchive-from-row in this view).
+    // its handler stops propagation. Live mode and the do-later view
+    // carry one (the do-later view's rows offer the restore action);
+    // archived rows carry none (no status action from the archive
+    // view — the archive precedent).
     const rowMenu = h("button", {
       type: "button",
       class: "chat-row-menu-button icon-only",
@@ -245,14 +259,16 @@ function createChatListModule(deps) {
       queueBadge.textContent = String(queued);
       queueBadge.hidden = queued <= 0;
       // The flyout button and the drag affordance follow the view
-      // mode: archive-mode rows are plain (no menu, not draggable).
-      const archive = Boolean(state.archiveMode);
-      if (archive && rowMenu.parentNode) {
+      // mode: non-live rows are not draggable, and archived-view rows
+      // are plain (no menu either).
+      const mode = state.viewMode;
+      const showMenu = mode === "live" || mode === "do_later";
+      if (!showMenu && rowMenu.parentNode) {
         rowMenu.parentNode.removeChild(rowMenu);
-      } else if (!archive && !rowMenu.parentNode) {
+      } else if (showMenu && !rowMenu.parentNode) {
         li.appendChild(rowMenu);
       }
-      li.draggable = !archive;
+      li.draggable = mode === "live";
     }
 
     update(chat);

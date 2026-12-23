@@ -1,9 +1,10 @@
 "use strict";
 
 // Structural tests for the chat sidebar's chrome: the always-visible
-// three-dots row-menu trigger and the full-width archive search input.
-// The fake DOM has no layout engine, so like css.test.js these tests
-// assert on the stylesheets and the partial sources directly.
+// three-dots row-menu trigger, the header's three view-mode buttons,
+// and the per-status full-width title-search strips. The fake DOM has
+// no layout engine, so like css.test.js these tests assert on the
+// stylesheets and the partial sources directly.
 
 const { describe, it, expect, run } = require("./harness.js");
 const fs = require("fs");
@@ -90,35 +91,77 @@ describe("chat sidebar: three-dots row trigger (CSS audit)", () => {
   });
 });
 
-describe("chat sidebar: archive search width (CSS audit)", () => {
+describe("chat sidebar: header view-mode button order (structural audit)", () => {
+  it("the cluster orders Do Later, then Archive, New Chat right-most", () => {
+    // Structural only (no layout engine): within the sidebar header's
+    // btn-cluster the source order IS the visual order — Do Later
+    // left of the archive toggle, New Chat the right-most control.
+    const html = fs.readFileSync(
+      path.join(STATIC_DIR, "partials", "view-chat.html"), "utf-8");
+    // Lazy up to the header cluster (greedy would swallow later
+    // clusters); lazy to the cluster's closing </div>.
+    const cluster = html.match(
+      /<h2 id="chat-list-heading">[\s\S]*?<div class="btn-cluster">([\s\S]*?)\s*<\/div>/);
+    expect(cluster[1]).not.toContain("<div");
+    expect(cluster).toBeTruthy();
+    const doLater = cluster[1].indexOf('id="btn-toggle-do-later"');
+    const archive = cluster[1].indexOf('id="btn-toggle-archive"');
+    const newChat = cluster[1].indexOf('id="btn-new-chat"');
+    // (The harness expect DSL has no toBeGreaterThan; the index
+    // comparisons assert the same ordering.)
+    expect(doLater > -1).toBe(true);
+    expect(archive > doLater).toBe(true);
+    expect(newChat > archive).toBe(true);
+  });
+
+  it("the do-later toggle uses a clock glyph present in the sprite", () => {
+    // chat-status.js paints the toggle from its icon table; the
+    // outline-clock heroicon must exist in the vendored sprite.
+    const status = fs.readFileSync(
+      path.join(STATIC_DIR, "js", "chat-status.js"), "utf-8");
+    expect(status).toContain('icon: "clock"');
+    const sprite = fs.readFileSync(
+      path.join(STATIC_DIR, "svg", "vendor", "heroicons-24-outline.svg"),
+      "utf-8");
+    expect(sprite).toContain('id="outline-clock"');
+  });
+});
+
+describe("chat sidebar: status search strips (CSS audit)", () => {
   const css = readCss("chat.css");
 
   it("the search input stretches to the panel's full inner width", () => {
     // The shared .input-field owns only the resting box; the
     // sidebar-scoped width rule is what fills the strip. Scoped to
-    // the archive search so other views' .input-field stay untouched.
-    const width = ruleBody(css, ".chat-archive-search input");
+    // the status search so other views' .input-field stay untouched.
+    const width = ruleBody(css, ".chat-status-search input");
     expect(width).toBeTruthy();
     expect(width).toMatch(/width: 100%/);
   });
 
   it("the search strip separates itself from the list below", () => {
     // Uniform padding on every side: a zero bottom padding left the
-    // first list row flush against the input.
-    const strip = ruleBody(css, ".chat-archive-search");
+    // first list row flush against the input. Same 8px as the archive
+    // precedent, applied to both status strips through the shared
+    // .chat-status-search rule.
+    const strip = ruleBody(css, ".chat-status-search");
     expect(strip).toBeTruthy();
     expect(strip).toMatch(/padding: 8px/);
     expect(strip).not.toMatch(/padding:[^;]*\b0\b/);
   });
 
-  it("the partial keeps the search input inside #chat-archive-search", () => {
+  it("the partial keeps a search input inside each status strip", () => {
     const html = fs.readFileSync(
       path.join(STATIC_DIR, "partials", "view-chat.html"), "utf-8");
-    const m = html.match(
-      /<div id="chat-archive-search" class="chat-archive-search" hidden>([\s\S]*?)<\/div>/);
-    expect(m).toBeTruthy();
-    expect(m[1]).toContain('id="chat-archive-search-input"');
-    expect(m[1]).toContain("input-field");
+    for (const status of ["do_later", "archived"]) {
+      const m = html.match(
+        new RegExp(
+          '<div id="chat-list-search-' + status +
+          '" class="chat-status-search" hidden>([\\s\\S]*?)<\\/div>'));
+      expect(m).toBeTruthy();
+      expect(m[1]).toContain('id="chat-list-search-' + status + '-input"');
+      expect(m[1]).toContain("input-field");
+    }
   });
 });
 
