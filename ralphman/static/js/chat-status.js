@@ -77,9 +77,12 @@ function createChatStatusModule(deps) {
   // -- header paint ----------------------------------------------------------
 
   // Mirror the view mode into the header: the New Chat button belongs
-  // to the live list; while a non-live view shows, that view's toggle
-  // flips to its back state (aria-label + title + glyph) and its
-  // title-search strip appears. The paint is shared, so every
+  // to the live list, and while a non-live view shows the header
+  // cluster carries exactly ONE button — that view's toggle flipped to
+  // its back state (aria-label + title + glyph), with the other toggle
+  // and New Chat hidden (no cross-view navigation: the only route
+  // between non-live views is back to live first). Its title-search
+  // strip appears in the same step. The paint is shared, so every
   // instance runs the same mirror (idempotent).
   function paintHeader() {
     const mode = state.viewMode;
@@ -90,6 +93,10 @@ function createChatStatusModule(deps) {
       const button = el[meta.elKey];
       if (!button) continue;
       const own = key === mode;
+      // In a non-live view only the showing view's toggle (as the back
+      // button) stays reachable; the other toggle hides until the
+      // live list is showing again.
+      setHidden(button, nonLive && !own);
       const label = own ? "Back to chats" : "Show " + key.replace("_", "-")
         + " chats";
       button.setAttribute("aria-label", label);

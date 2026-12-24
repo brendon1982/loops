@@ -6,10 +6,16 @@
             <!-- Three view-mode buttons live in a cluster at the
                  header's right: Do Later first, then the archive
                  toggle, New Chat last (the right-most control).
-                 chat-status.js owns the flip: the heading text, the
-                 toggles' glyphs + labels + active state, the New Chat
-                 button's visibility, and the per-status search strips
-                 all follow state.viewMode. -->
+                 chat-status.js owns the flip: while a non-live view
+                 shows, the header carries exactly ONE button — that
+                 view's toggle as the back button (the other toggle
+                 and New Chat are hidden; there is no cross-view
+                 navigation, the only route between non-live views is
+                 back to live first) — and in live mode all three
+                 return. The heading text, the toggles' glyphs +
+                 labels + active state, the buttons' visibility, and
+                 the per-status search strips all follow
+                 state.viewMode. -->
             <div class="btn-cluster">
               <button id="btn-toggle-do-later" class="icon-only"
               title="Show do-later chats" aria-label="Show do-later chats"></button>
