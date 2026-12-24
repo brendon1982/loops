@@ -64,12 +64,8 @@ def create_chat(title: str = None) -> dict:
 
     The record ({chatId, title, position}) rides the global ``chats``
     bus channel so every tab's catalogue can insert the row in place —
-    same delivery shape as ``chat_reordered`` (no per-chat publish: the
-    new chat has no open stream to update).
-
-    Publishing is best-effort: the row is committed by the store first,
-    and a failed publish is logged and swallowed so a broken bus can
-    never break the create itself.
+    no per-chat publish: the new chat has no open stream to update.
+    Publishing is best-effort (see :func:`_publish_catalogue_event`).
     """
     chat = paths.get_chat_store().create_chat(title)
     _publish_catalogue_event("chat_created", {
@@ -494,4 +490,7 @@ from chat_api_archive import (  # noqa: E402
     archive_chat,
     list_archived_chats,
     unarchive_chat,
+)
+from chat_api_branch import (  # noqa: E402
+    branch_chat,
 )

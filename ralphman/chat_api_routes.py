@@ -233,6 +233,29 @@ def _handle_ask_agent(handler) -> None:
         return handler._send_error_json(str(exc), 404)
 
 
+def _handle_branch_chat(handler, path: str) -> None:
+    """Serve POST /api/chats/<id>/branch with body ``{"atSeq": int}``.
+
+    Validates the cut parameter (present, a non-bool int, >= 1) then
+    delegates to ``chat_api.branch_chat``; the store's cut validation
+    (``BranchCutInvalidError``, a ValueError subclass) maps to 400 and
+    an unknown source chat to 404. Responds 201 with the new chat
+    record.
+    """
+    chat_id = unquote(path[len("/api/chats/"):-len("/branch")])
+    try:
+        body = json.loads(handler._read_body() or b"{}")
+        at_seq = body.get("atSeq")
+        if isinstance(at_seq, bool) or not isinstance(at_seq, int):
+            raise ValueError("atSeq must be an integer.")
+        chat = chat_api.branch_chat(chat_id, at_seq)
+        return handler._send_json(chat, 201)
+    except ChatNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except ValueError as exc:
+        return handler._send_error_json(str(exc), 400)
+
+
 def handle_chats_post(handler, path: str, parsed) -> None:
     """Serve POST /api/chats, .../messages, .../stop, .../cancel-watch
     and .../position."""
@@ -247,6 +270,8 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 400)
     if path == "/api/chats/ask-agent":
         return _handle_ask_agent(handler)
+    if path.startswith("/api/chats/") and path.endswith("/branch"):
+        return _handle_branch_chat(handler, path)
     if path.startswith("/api/chats/") and path.endswith("/archive"):
         chat_id = unquote(path[len("/api/chats/"):-len("/archive")])
         try:
