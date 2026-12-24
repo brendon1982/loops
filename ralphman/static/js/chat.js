@@ -190,6 +190,11 @@ function createChatModule(deps) {
   function setWatchPending(pending) { panels.setWatchPending(pending); }
   function setStopFlagged(flagged) { panels.setStopFlagged(flagged); }
   function syncPanels() { panels.syncPanels(); }
+  // Show the thread panel up front (open path): a bottom-pin against a
+  // hidden scroll container is a silent no-op, so the thread must be
+  // visible before renderMessages pins the view — show the thread,
+  // then pin.
+  function showThread() { panels.setPanelVisible(true); }
 
   // The commands (open, create, remove, send, stop, cancelWatch) live
   // in chat-actions.js; constructed with the shared element map and
@@ -200,8 +205,8 @@ function createChatModule(deps) {
       showThinking: thinking.showThinking,
       hideThinking: thinking.hideThinking,
       renderMessages, setTurnRunning, setWatchPending,
-      setStopFlagged, syncPanels, renderList, applyChatRecord,
-      dropLocalChat, closePreviousChatStream,
+      setStopFlagged, syncPanels, showThread, renderList,
+      applyChatRecord, dropLocalChat, closePreviousChatStream,
       clearComposerTray: () => {
         attachments.clearAttachments();
         queue.setQueued([]);
