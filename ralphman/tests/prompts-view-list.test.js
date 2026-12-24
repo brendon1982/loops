@@ -63,7 +63,7 @@ describe("Prompts screen: kind list", () => {
   it("a default-resolved base renders the neutral chip", async () => {
     H.setup([{ method: "GET", url: "/api/prompts",
       body: { kinds: { chat: { sections: [],
-        cascade: { source: "default", configured: false,
+        base: { source: "default", configured: false,
           chars: 0, stale: false }, total_chars: 0, joined_chars: 0 } } } }]);
     await settle();
     const chip = baseChipOf(H.kindRows()[0]);
@@ -74,11 +74,8 @@ describe("Prompts screen: kind list", () => {
   it("a known-stale configured base renders a distinct stale chip", async () => {
     H.setup([{ method: "GET", url: "/api/prompts",
       body: { kinds: { loop: { sections: [],
-        cascade: { layers: [
-          { name: "setting", source: "loopPrompt setting",
-            present: true, chars: 60 },
-          { name: "default", source: "shared.prompts.DEFAULT_PROMPT",
-            chars: 200 }], winning: "setting", stale: true },
+        base: { source: "setting", configured: true, chars: 60,
+          stale: true },
         total_chars: 0, joined_chars: 0 } } } }]);
     await settle();
     const chips = H.kindRows()[0].querySelectorAll(".prompts-chip");

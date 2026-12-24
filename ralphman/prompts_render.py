@@ -82,10 +82,12 @@ def _chat_sections(settings: dict, tool_specs: bool = True):
 def _loop_sections(settings: dict, variant: str):
     """The loop system-prompt sections via the real builder.
 
-    The instructions resolve through the production cascade
-    (``scheduler_service.loop_runner.resolve_loop_instructions``) so a
-    customized ``loopPrompt`` setting is what the ``current`` render
-    shows; the ``default`` variant pins ``shared.prompts.DEFAULT_PROMPT``.
+    The instructions resolve through the production resolution path
+    (``scheduler_service.loop_runner.resolve_loop_instructions``: the
+    customized ``loopPrompt`` setting when set, otherwise
+    ``shared.prompts.DEFAULT_PROMPT``) so the ``current`` render shows
+    exactly what production composes; the ``default`` variant pins
+    ``shared.prompts.DEFAULT_PROMPT``.
     """
     from ralphman.loop.context import build_system_prompt
     if variant == "default":
