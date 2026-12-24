@@ -48,11 +48,12 @@ class SubagentSectionRecipeTest(unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def test_defaults_join_byte_identically(self):
-        # No brief context, no guidance, no skills listing.
+        # No brief context, no guidance, no skills listing: the
+        # standing sections lead on their own.
         prompt, sections = build_subagent_prompt(
             "## Task\n\nDo the thing.", collect_sections=True)
         names = [section.name for section in sections]
-        self.assertEqual(names, ["subagent_intro", "iteration_line"])
+        self.assertEqual(names, ["subagent_intro"])
         self.assertTrue(all(section.condition for section in sections))
         self.assertTrue(all(section.provenance for section in sections))
         joined = "\n\n".join(section.text for section in sections)
@@ -60,24 +61,38 @@ class SubagentSectionRecipeTest(unittest.TestCase):
         self.assertEqual(build_subagent_prompt("## Task\n\nDo the thing."),
                          prompt)
 
-    def test_brief_context_and_guidance_join_byte_identically(self):
-        # Context half of the brief, one guidance file, and a listing.
+    def test_prompt_never_mentions_the_iteration_count(self):
+        # The iteration line is gone: a subagent does not know (or
+        # need) which iteration it is on, and a per-iteration-changing
+        # line would break the identical system-prompt prefix.
+        prompt = build_subagent_prompt(BRIEF)
+        self.assertNotIn("Current iteration", prompt)
+        _, sections = build_subagent_prompt(BRIEF, collect_sections=True)
+        self.assertNotIn("iteration_line",
+                         [section.name for section in sections])
+
+    def test_stable_sections_lead_and_brief_context_trails(self):
+        # Stable-first ordering: intro, guidance, skills listing before
+        # the per-run brief context, so the identical leading prefix
+        # (stable across runs in a workspace) can hit the inference
+        # engine's implicit prefix cache.
         Path(self.tmpdir, "AGENTS.md").write_text(
             "GUIDANCE SENTINEL TEXT\n", encoding="utf-8")
         settings = SubagentSettings(prompt_files=["AGENTS.md"])
         prompt, sections = build_subagent_prompt(
             BRIEF, workspace=self.tmpdir, settings=settings,
-            skills_listing="- skill-a: does things", iteration=7,
+            skills_listing="- skill-a: does things",
             collect_sections=True)
         names = [section.name for section in sections]
         self.assertEqual(
             names,
-            ["brief_context", "subagent_intro", "project_guidance_hint",
-             "guidance:AGENTS.md", "skills_listing", "iteration_line"])
+            ["subagent_intro", "project_guidance_hint",
+             "guidance:AGENTS.md", "skills_listing", "brief_context"])
         joined = "\n\n".join(section.text for section in sections)
         self.assertEqual(joined, prompt)
         self.assertIn("GUIDANCE SENTINEL TEXT", joined)
-        self.assertIn("Current iteration: 7.", prompt)
+        self.assertIn("STANDINGS MARKER", joined)
+        self.assertNotIn("Current iteration", prompt)
 
     def test_guidance_without_hint_skips_the_hint_section(self):
         Path(self.tmpdir, "AGENTS.md").write_text(
@@ -91,8 +106,7 @@ class SubagentSectionRecipeTest(unittest.TestCase):
         self.assertNotIn("project_guidance_hint", names)
         self.assertEqual(
             names,
-            ["brief_context", "subagent_intro", "guidance:AGENTS.md",
-             "iteration_line"])
+            ["subagent_intro", "guidance:AGENTS.md", "brief_context"])
         joined = "\n\n".join(section.text for section in sections)
         self.assertEqual(joined, prompt)
 
