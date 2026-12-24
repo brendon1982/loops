@@ -432,7 +432,7 @@ def handle_board_delete(handler, path: str, parsed) -> None:
         message = str(exc)
         if message.startswith("Card not found"):
             return handler._send_error_json(message, 404)
-        if "wip" in message:
+        if "goal_stop" in message:
             return handler._send_error_json(message, 409)
         return handler._send_error_json(message, 400)
     except OSError as exc:

@@ -215,12 +215,21 @@ def update_board_card(card_id: str, title: str | None = None,
 
 
 def delete_board_card(card_id: str) -> None:
-    """Delete a card and its goal DB. Wip cards are refused (409)."""
+    """Delete a card and its goal DB.
+
+    Deleting a card whose loop is running is refused (409): the goal
+    DB must not vanish under the running loop. The guard message is
+    shared with the ``goal_delete`` chat tool through
+    ``tools/goal_stop_support.py``; the scheduler boundary is
+    ``paths.scheduler`` (the same slot the stop endpoint reads).
+    """
     validate_card_id(card_id)
     store = paths.get_board_store()
     card = store.get_card(card_id)
-    if card["column"] == "wip":
-        raise ValueError("Cannot delete a card while it is in wip.")
+    from tools.goal_stop_support import check_delete_guards
+    error = check_delete_guards(card, paths.scheduler)
+    if error:
+        raise ValueError(error)
     store.delete_card(card_id)
     _publish_board("card_deleted", contract.make_card_id_event(
         "card_deleted", card_id))

@@ -22,6 +22,29 @@ MSG_NOT_WIP = "Only wip cards can be stopped."
 MSG_SCHEDULER_NOT_RUNNING = "Scheduler is not running."
 MSG_NO_LOOP_FOR_CARD = "No loop is running for this card."
 MSG_NO_LOOP_RUNNING = "No loop is running."
+#: Deleting a card whose loop is mid-flight would delete its goal
+#: database out from under the running loop, so both delete surfaces
+#: refuse while the loop runs.
+MSG_DELETE_RUNNING_LOOP = ("This goal's loop is running; stop it first "
+                           "(goal_stop) before deleting it.")
+
+
+def check_delete_guards(card, scheduler):
+    """Validate the delete preconditions; return an error message or None.
+
+    Deletion is refused only while the card's own loop is actually
+    running (wip + the scheduler's current card + scheduler running):
+    deleting the card would remove the goal database out from under
+    the running loop. Every other state (todo/backlog/done/failed,
+    wip that is not the current card) deletes freely.
+    """
+    if card["column"] != "wip":
+        return None
+    if scheduler is None or not scheduler.is_running:
+        return None
+    if scheduler.current_card_id != card["id"]:
+        return None
+    return MSG_DELETE_RUNNING_LOOP
 
 
 def _card_not_found_error() -> type:

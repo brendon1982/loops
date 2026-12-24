@@ -225,10 +225,11 @@ TOOL_SPEC_DELETE = {
     "function": {
         "name": TOOL_NAME_DELETE,
         "description": (
-            "Delete a goal. The goal's movement history rows survive "
-            "(the log is append-only). Note: deleting a feature "
-            "cascades to its non-done goals — use feature_delete for "
-            "that."
+            "Delete a goal. A goal whose loop is running is refused — "
+            "stop it first (goal_stop). The goal's movement history "
+            "rows survive (the log is append-only). Note: deleting a "
+            "feature cascades to its non-done goals — use "
+            "feature_delete for that."
         ),
         "parameters": {
             "type": "object",

@@ -186,7 +186,7 @@ def _subagent_sections(settings: dict, brief: str):
     subagent_settings = SubagentSettings.from_user_settings(settings)
     return build_subagent_prompt(
         brief, workspace=_workspace(), settings=subagent_settings,
-        iteration=1, skills_listing=None, collect_sections=True)
+        skills_listing=None, collect_sections=True)
 
 
 #: The sample exchange the classifier renders against: the builder

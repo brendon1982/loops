@@ -49,6 +49,15 @@ each finishes. A feature completes on its own once all of its goals
 are done; a failed goal under a running feature flags it for
 attention.
 
+To add a goal to a feature that has already reached **complete**,
+flip the feature back to **running** first (`feature_update`), then
+create the goal and promote it. The pickup rule requires status
+running, so a goal added under a complete feature is stranded in
+todo and never scheduled. Do not rely on the auto-complete rollup to
+rescue the feature: it fires when a goal finishes, not when one is
+added. (Once the new goal reaches done, the coordinator flips the
+feature back to complete — the rollup working as designed.)
+
 ## Ordering: links, not prose
 
 Ordering lives in links (`depends_on`), not in prose — `depends_on`
