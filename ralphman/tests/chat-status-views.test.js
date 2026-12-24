@@ -97,8 +97,14 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     expect(dom.getElementById("btn-new-chat").hidden).toBeTruthy();
     expect(toggle.getAttribute("aria-label")).toBe("Back to chats");
     expect(toggle.getAttribute("title")).toBe("Back to chats");
-    // The other toggle keeps its own offer.
-    expect(other.getAttribute("aria-label")).toBe("Show archived chats");
+    // Exactly ONE header button is visible in the non-live view: the
+    // back button. The other toggle hides (no cross-view navigation;
+    // the only route between non-live views is back to live first).
+    expect(other.hidden).toBeTruthy();
+    const visibleButtons = [toggle, other,
+      dom.getElementById("btn-new-chat")].filter((b) => !b.hidden);
+    expect(visibleButtons).toHaveLength(1);
+    expect(visibleButtons[0]).toBe(toggle);
 
     toggle.click();
     await H.drain();
@@ -108,6 +114,10 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     expect(dom.getElementById("chat-list-heading").textContent).toBe("Chats");
     expect(dom.getElementById("btn-new-chat").hidden).toBeFalsy();
     expect(toggle.getAttribute("aria-label")).toBe("Show do-later chats");
+    // All three buttons are visible again, and the other toggle
+    // offers its view once more.
+    expect(other.hidden).toBeFalsy();
+    expect(other.getAttribute("aria-label")).toBe("Show archived chats");
     expect(H.rowIds()).toEqual(["c1", "c2"]);
     // The live rows are draggable with their flyout triggers again.
     const li = dom.getElementById("chat-list").children[0];
@@ -132,12 +142,22 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
       .toBe("Archived chats");
     expect(dom.getElementById("btn-new-chat").hidden).toBeTruthy();
     expect(toggle.getAttribute("aria-label")).toBe("Back to chats");
+    // Exactly ONE header button is visible in the non-live view: the
+    // back button; the other toggle and New Chat hide.
+    const other = dom.getElementById("btn-toggle-do-later");
+    expect(other.hidden).toBeTruthy();
+    const visibleButtons = [toggle, other,
+      dom.getElementById("btn-new-chat")].filter((b) => !b.hidden);
+    expect(visibleButtons).toHaveLength(1);
+    expect(visibleButtons[0]).toBe(toggle);
 
     toggle.click();
     await H.drain();
     expect(dom.getElementById("chat-list-heading").textContent).toBe("Chats");
     expect(dom.getElementById("btn-new-chat").hidden).toBeFalsy();
     expect(toggle.getAttribute("aria-label")).toBe("Show archived chats");
+    // All three buttons are visible again in live mode.
+    expect(other.hidden).toBeFalsy();
     expect(H.rowIds()).toEqual(["c1", "c2"]);
   });
 
