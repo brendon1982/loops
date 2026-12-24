@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tools.board_search import (  # noqa: E402
     DEFAULT_SEARCH_LIMIT,
     MAX_SEARCH_LIMIT,
+    TOOL_SPEC_SEARCH,
     board_search,
 )
 from tools.db_template import (  # noqa: E402
@@ -178,6 +179,16 @@ class BoardSearchMatchTests(SearchToolTestCase):
         result = board_search(self.store, "alpha AND")
         self.assertTrue(result.startswith("error:"))
         self.assertIn("invalid search query", result)
+
+    def test_description_guides_fts5_quoting(self):
+        # Description-regression guard: the spec must state the
+        # FTS5 MATCH format and carry a quoted hyphenated example so
+        # models do not write bare hyphenated tokens (a bare '-' is
+        # the NOT operator; "pre-existing" must be quoted).
+        description = TOOL_SPEC_SEARCH["function"]["description"]
+        self.assertIn("FTS5 MATCH", description)
+        self.assertIn('"pre-existing"', description)
+        self.assertIn("sched*", description)
 
     def test_bad_limit_is_error(self):
         self.assertTrue(board_search(self.store, "alpha",
