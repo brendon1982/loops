@@ -56,9 +56,9 @@ partial**.
 ### CSS: ordered `<link>` tags, cascade order matters
 
 - **Workspace server** — `static/partials/head.html`: `base,
-  components, stylized-field, layout, lists, chat, chat-attachments,
-  chat-queue, chat-subagents, board-cards, board, board-dialogs,
-  board-events, forms, status, runs`.
+  components, stylized-field, layout, lists, chat, chat-message-body,
+  chat-attachments, chat-queue, chat-subagents, board-cards, board,
+  board-dialogs, board-events, forms, status, runs`.
 - **Control plane** — `static/partials/control_head.html`: `base,
   components, stylized-field, layout, lists, forms, status,
   workspace`.

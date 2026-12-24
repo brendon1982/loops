@@ -62,6 +62,14 @@ const api = {
   createChat(title) { return api.request("POST", "/api/chats", { title }); },
   getChat(id) { return api.request("GET", "/api/chats/" + encodeURIComponent(id)); },
   deleteChat(id) { return api.request("DELETE", "/api/chats/" + encodeURIComponent(id)); },
+  // Branch a chat at a message cut: the new chat's transcript is the
+  // source chat's prefix (seq <= atSeq). The 201 response carries the
+  // new chat record; the server announces it on the global "chats"
+  // channel as a chat_created event (same shape as createChat).
+  branchChat(id, atSeq) {
+    return api.request("POST",
+      "/api/chats/" + encodeURIComponent(id) + "/branch", { atSeq });
+  },
   // The attachments list (optional): [{name, mime, data}] with base64
   // data. Omitted from the payload when empty so plain text sends keep
   // their original body shape.
