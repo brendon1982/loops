@@ -14,12 +14,9 @@
 // re-selecting a kind or tab never refetches. Everything on this
 // screen is read-only: no edit, save, or reset controls.
 //
-// The loop kind additionally renders a base-resolution cascade strip
-// above the tabs (board DB layer -> loopPrompt setting -> built-in
-// default, with the winning layer marked). The selection is purely
-// in-memory: nothing is written to the URL hash, and re-entering the
-// view leaves nothing selected until a kind is picked (like the chats
-// and runs lists).
+// The selection is purely in-memory: nothing is written to the URL
+// hash, and re-entering the view leaves nothing selected until a kind
+// is picked (like the chats and runs lists).
 
 // The tab ids in display order.
 const PROMPTS_TABS = ["structure", "current", "default", "diff"];
@@ -44,7 +41,6 @@ function createPromptsViewModule(deps) {
     detailTitle: byId("prompts-detail-title"),
     generated: byId("prompts-generated"),
     refresh: byId("btn-refresh-prompts"),
-    cascade: byId("prompts-cascade"),
     tabs: byId("prompts-tabs"),
     body: byId("prompts-tab-body"),
   };
@@ -74,10 +70,9 @@ function createPromptsViewModule(deps) {
       data = await api.promptsCatalog();
     } catch (err) {
       // A failed fetch must not leave a previous detail render under
-      // the error row: clear the pane and hide the cascade strip.
+      // the error row: clear the pane.
       renderEmptyItem(el.kindList, "empty error", err.message);
       clear(el.body);
-      el.cascade.hidden = true;
       el.body.appendChild(h("span", { class: "meta prompts-render-error",
         text: err.message }));
       state.loaded = true;
@@ -141,13 +136,7 @@ function createPromptsViewModule(deps) {
     return h("li", { class: selected ? "selected" : "" }, button);
   }
 
-  // -- right pane: the cascade strip, tabs, and tab body -------------------
-
-  // The loop kind's cascade payload; null for other kinds.
-  function cascadeOf(kind) {
-    const entry = (state.catalog && state.catalog.kinds[kind]) || {};
-    return entry.cascade || null;
-  }
+  // -- right pane: the tabs and tab body ------------------------------------
 
   function renderDetail() {
     const kind = state.selected;
@@ -157,23 +146,8 @@ function createPromptsViewModule(deps) {
       return;
     }
     el.detailTitle.textContent = promptsKindLabel(kind);
-    renderCascade(kind);
     renderTabs(kind);
     renderTabBody(kind);
-  }
-
-  // The base-resolution cascade strip: shown for kinds whose catalog
-  // entry carries a layered cascade (the loop kind today), hidden
-  // otherwise.
-  function renderCascade(kind) {
-    const cascade = cascadeOf(kind);
-    clear(el.cascade);
-    if (!cascade || !cascade.layers) {
-      el.cascade.hidden = true;
-      return;
-    }
-    el.cascade.hidden = false;
-    el.cascade.appendChild(buildCascade(cascade));
   }
 
   // The tab cluster: one button per tab; the selected one carries the

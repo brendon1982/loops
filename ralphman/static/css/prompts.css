@@ -1,5 +1,5 @@
-/* prompts.css — the Prompts screen: kind-list chips, the cascade
-   strip, the tab cluster, the Structure rows, the rendered-text tab,
+/* prompts.css — the Prompts screen: kind-list chips, the tab
+   cluster, the Structure rows, the rendered-text tab,
    and the word-level diff colors. Shared chrome (panels, container
    wells, item lists, status badges) comes from components.css /
    layout.css / status.css; this file owns only the screen's own
@@ -26,44 +26,6 @@
 .prompts-chip-custom { color: var(--warn); border-color: var(--warn); }
 
 .prompts-chip-stale { color: var(--danger); border-color: var(--danger); }
-
-/* -- right pane: cascade strip --------------------------------------------- */
-
-/* The base-resolution cascade: one row per layer; the winning layer
-   gets the accent edge. */
-.prompts-cascade {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.5rem 0.75rem;
-  margin-bottom: 0.5rem;
-  background: var(--bg);
-}
-
-.prompts-cascade-layer {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  padding: 0.15rem 0;
-}
-
-.prompts-cascade-winning {
-  border-left: 3px solid var(--accent);
-  padding-left: 0.5rem;
-  font-weight: 600;
-}
-
-.prompts-cascade-win {
-  color: var(--ok);
-  font-weight: 600;
-  font-size: 0.85em;
-}
-
-.prompts-cascade-stale {
-  color: var(--danger);
-  font-size: 0.85em;
-  margin-top: 0.25rem;
-}
 
 /* -- right pane: tab cluster ------------------------------------------------ */
 

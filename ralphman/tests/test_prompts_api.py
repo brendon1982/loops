@@ -3,13 +3,13 @@
 
 Covers the two read-only endpoints:
 
-* ``GET /api/prompts`` — the catalog lists all five kinds, each with
-  its section structure and base-resolution cascade info.
+* ``GET /api/prompts`` — the catalog lists all four kinds, each with
+  its section structure and per-kind base info.
 * ``GET /api/prompts/<kind>?variant=current|default`` — the full
   renders, proving the section-join recipe contract (joined sections
   == the composed prompt) for both variants, the default/current
   divergence under customized settings, the stale-prompt flag, and the
-  loop cascade's winning layer.
+  setting-vs-default base resolution.
 
 Follows the ``test_health_api.py`` harness pattern: a real
 ``RalphManServer`` over ``RalphManHandler``, with the data dir
@@ -287,47 +287,57 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
             LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS)
         self._write_settings(loopPrompt=LEGACY_LOOP_PROMPT)
         entry = self._get("/api/prompts")["kinds"]["loop"]
-        cascade = entry["cascade"]
-        self.assertTrue(cascade["stale"])
-        self.assertEqual(cascade["winning"], "setting")
+        base = entry["base"]
+        self.assertTrue(base["stale"])
+        self.assertEqual(base["source"], "setting")
         # And the flag is off for a non-stale configured prompt.
         self._write_settings(loopPrompt="A brand-new loop prompt.")
         entry = self._get("/api/prompts")["kinds"]["loop"]
-        self.assertFalse(entry["cascade"]["stale"])
+        self.assertFalse(entry["base"]["stale"])
         # Sanity: every stale generation is flagged, not just the first.
         for legacy in STALE_LOOP_PROMPTS:
             self._write_settings(loopPrompt=legacy)
             entry = self._get("/api/prompts")["kinds"]["loop"]
-            self.assertTrue(entry["cascade"]["stale"])
+            self.assertTrue(entry["base"]["stale"])
 
-    # -- loop cascade ----------------------------------------------------------
+    # -- flat base payload ------------------------------------------------------
 
-    def test_loop_cascade_shows_the_winning_layer(self):
-        # Default: no loopPrompt configured -> the default layer wins.
+    def test_loop_base_reports_setting_vs_default(self):
+        # Default: no loopPrompt configured -> the built-in default is
+        # the base.
         entry = self._get("/api/prompts")["kinds"]["loop"]
-        cascade = entry["cascade"]
-        self.assertEqual(cascade["winning"], "default")
-        names = [layer["name"] for layer in cascade["layers"]]
-        self.assertEqual(names, ["setting", "default"])
-        self.assertFalse(cascade["layers"][0]["present"])
-        # Customized: the setting layer wins.
-        self._write_settings(loopPrompt="Custom cascade prompt.")
+        base = entry["base"]
+        self.assertEqual(base["source"], "default")
+        self.assertFalse(base["configured"])
+        # The stored setting carries the default text, so chars counts
+        # it; a custom value counts its own length instead.
+        self.assertGreater(base["chars"], 0)
+        self._write_settings(loopPrompt="Custom base prompt.")
         entry = self._get("/api/prompts")["kinds"]["loop"]
-        cascade = entry["cascade"]
-        self.assertEqual(cascade["winning"], "setting")
-        self.assertTrue(cascade["layers"][0]["present"])
+        base = entry["base"]
+        self.assertEqual(base["source"], "setting")
+        self.assertTrue(base["configured"])
+        self.assertEqual(base["chars"], len("Custom base prompt."))
 
-    def test_chat_cascade_reports_setting_vs_default(self):
+    def test_chat_base_reports_setting_vs_default(self):
         entry = self._get("/api/prompts")["kinds"]["chat"]
-        cascade = entry["cascade"]
-        self.assertEqual(cascade["source"], "default")
-        self.assertFalse(cascade["configured"])
-        self.assertFalse(cascade["stale"])
+        base = entry["base"]
+        self.assertEqual(base["source"], "default")
+        self.assertFalse(base["configured"])
+        self.assertFalse(base["stale"])
         self._write_settings(chatSystemPrompt="Custom chat prompt.")
         entry = self._get("/api/prompts")["kinds"]["chat"]
-        cascade = entry["cascade"]
-        self.assertEqual(cascade["source"], "setting")
-        self.assertTrue(cascade["configured"])
+        base = entry["base"]
+        self.assertEqual(base["source"], "setting")
+        self.assertTrue(base["configured"])
+
+    def test_builder_kinds_carry_no_configured_base(self):
+        body = self._get("/api/prompts")
+        for kind in ("subagent", "classifier"):
+            base = body["kinds"][kind]["base"]
+            self.assertEqual(base["source"], "builder")
+            self.assertNotIn("configured", base)
+            self.assertNotIn("stale", base)
 
 
 if __name__ == "__main__":

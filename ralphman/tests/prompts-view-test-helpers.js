@@ -4,7 +4,7 @@
 // (prompts-view-nav, prompts-view-list, prompts-view-tabs,
 // prompts-diff). Fixtures mirror the real /api/prompts payloads:
 // catalog entries carry light section metadata (name, provenance,
-// condition, chars, preview) plus per-kind cascade info; per-kind
+// condition, chars, preview) plus per-kind base info; per-kind
 // renders carry the full message texts (messages[0].sections holds
 // the system message's section metadata for chat/loop/subagent).
 
@@ -56,35 +56,27 @@ function chatSectionTexts(variant) {
     .map((s) => s.text);
 }
 
-// The catalog payload: four kinds in order. chat resolves to a
-// configured setting (amber chip), loop to its winning setting layer
-// (amber chip + cascade strip), the rest carry no base cascade (no
-// chip, no strip).
+// The catalog payload: four kinds in order. chat and loop each
+// resolve to a configured setting (amber chip), the rest carry no
+// base (no chip).
 function catalogFixture() {
   return {
     kinds: {
       chat: {
         sections: chatSections(),
-        cascade: { source: "setting", configured: true,
+        base: { source: "setting", configured: true,
           chars: 200, stale: false },
         total_chars: 400, joined_chars: 404,
       },
       loop: {
         sections: loopSections(),
-        cascade: {
-          layers: [
-            { name: "setting", source: "loopPrompt setting",
-              present: true, chars: 60 },
-            { name: "default",
-              source: "shared.prompts.DEFAULT_PROMPT", chars: 200 },
-          ],
-          winning: "setting", stale: false,
-        },
+        base: { source: "setting", configured: true,
+          chars: 60, stale: false },
         total_chars: 90, joined_chars: 90,
       },
-      subagent: { sections: [], cascade: { source: "builder" },
+      subagent: { sections: [], base: { source: "builder" },
         total_chars: 0, joined_chars: 0 },
-      classifier: { sections: [], cascade: { source: "builder" },
+      classifier: { sections: [], base: { source: "builder" },
         total_chars: 0, joined_chars: 0 },
     },
   };

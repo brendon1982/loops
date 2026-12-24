@@ -1,9 +1,8 @@
 "use strict";
 
 // Tests for the Prompts screen's right pane: the tab cluster and its
-// four bodies (Structure, Current, Default, Diff) and the loop kind's
-// base-resolution cascade strip. Shared boot/fixtures live in
-// prompts-view-test-helpers.js.
+// four bodies (Structure, Current, Default, Diff). Shared
+// boot/fixtures live in prompts-view-test-helpers.js.
 
 const { describe, it, expect, run } = require("./harness.js");
 const H = require("./prompts-view-test-helpers.js");
@@ -243,51 +242,6 @@ describe("Prompts screen: tabs", () => {
       expect(bodyEl.textContent).toBe(loaded);
     });
 
-  // -- cascade strip ----------------------------------------------------------
-
-  it("the loop kind shows the cascade strip with the winning layer",
-    async () => {
-      await boot();
-      const loopRow = H.kindRows().find((row) =>
-        row.querySelector(".prompts-kind-name").textContent
-          === "Loop iteration");
-      loopRow.querySelector("button.item-button").click();
-      await settle();
-      const strip = dom.getElementById("prompts-cascade");
-      expect(strip.hidden).toBeFalsy();
-      const layers = strip.querySelectorAll(".prompts-cascade-layer");
-      expect(layers).toHaveLength(2);
-      const names = layers.map((layer) =>
-        layer.querySelector(".prompts-cascade-name").textContent);
-      expect(names).toEqual(["setting", "default"]);
-      // The winning layer is marked; the non-winning one is not.
-      const setting = layers.find((l) =>
-        l.querySelector(".prompts-cascade-name").textContent === "setting");
-      expect(setting.hasClass("prompts-cascade-winning")).toBeTruthy();
-      expect(setting.querySelector(".prompts-cascade-win").textContent)
-        .toBe("wins");
-      const defaultLayer = layers.find((l) =>
-        l.querySelector(".prompts-cascade-name").textContent === "default");
-      expect(defaultLayer.hasClass("prompts-cascade-winning")).toBeFalsy();
-      expect(defaultLayer.querySelector(".prompts-cascade-note"))
-        .toBe(null);
-      // A stale cascade adds the stale notice.
-      expect(strip.querySelector(".prompts-cascade-stale")).toBe(null);
-    });
-
-  it("the cascade strip is hidden for kinds without a layered cascade",
-    async () => {
-      await boot();
-      const strip = dom.getElementById("prompts-cascade");
-      // The chat kind has a single-source cascade (chip, not strip).
-      expect(strip.hidden).toBeTruthy();
-      const subagentRow = H.kindRows().find((row) =>
-        row.querySelector(".prompts-kind-name").textContent
-          === "Subagent run");
-      subagentRow.querySelector("button.item-button").click();
-      await settle();
-      expect(strip.hidden).toBeTruthy();
-    });
 });
 
 run();

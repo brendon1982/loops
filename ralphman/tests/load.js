@@ -176,7 +176,7 @@ function loadClientModules(files) {
     "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatThinkingModule", "createChatAttachmentsModule", "createChatQueueModule",
     "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createPromptsViewModule",
     "wordDiff", "splitWords", "splitSections", "renderPromptsDiff", "renderPromptsStructure",
-    "renderPromptsRendered", "promptsBaseInfo", "buildCascade", "promptsTabLabel", "promptsKindLabel",
+    "renderPromptsRendered", "promptsBaseInfo", "promptsTabLabel", "promptsKindLabel",
     "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings",
     "createWorkspacesFormModule",
     "createChatActionsModule", "createChatPanelsModule", "createChatStatusModule", "createChatStatusListModule", "createChatSubagentsModule",

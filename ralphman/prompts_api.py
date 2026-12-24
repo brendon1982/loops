@@ -6,8 +6,8 @@ Serves the two GET endpoints the inventory screen consumes:
 * ``GET /api/prompts`` — the catalog: one entry per prompt kind
   (chat turn, loop iteration, subagent run, classifier/title) with
   its section structure (name, provenance,
-  condition, char count, preview) plus per-kind base-resolution
-  cascade info (loop layers, chat setting-vs-default, stale flags).
+  condition, char count, preview) plus per-kind base info
+  (setting vs built-in default, stale flags).
 * ``GET /api/prompts/<kind>?variant=current|default`` — the
   on-demand full renders (see :mod:`ralphman.prompts_render`):
   ``current`` resolves live settings and dynamic inputs exactly as
@@ -110,7 +110,7 @@ def _load_settings() -> dict:
 
 
 def _catalog_entry(kind: str, settings: dict) -> dict:
-    """One catalog entry: sections, cascade info, total size."""
+    """One catalog entry: sections, base info, total size."""
     from ralphman.prompts_render import kind_sections
     sections = kind_sections(kind, settings)
     rendered = sum(len(section["text"]) for section in sections)
@@ -119,7 +119,7 @@ def _catalog_entry(kind: str, settings: dict) -> dict:
         joined = 0
     return {
         "sections": [_section_view(section) for section in sections],
-        "cascade": _cascade_view(kind, settings),
+        "base": _base_view(kind, settings),
         "total_chars": rendered,
         "joined_chars": joined,
     }
@@ -140,14 +140,16 @@ def _section_view(section: dict) -> dict:
     }
 
 
-def _cascade_view(kind: str, settings: dict) -> dict:
-    """The kind's base-resolution cascade info.
+def _base_view(kind: str, settings: dict) -> dict:
+    """The kind's base info: one flat shape for every configurable kind.
 
-    Loop: the two-layer instruction cascade (setting -> default),
-    the configured value's presence, which layer wins, and whether
-    the configured text matches a known-stale generation. Chat:
-    whether the base comes from the setting or the built-in default.
-    Other kinds carry no base cascade.
+    ``source`` ("setting" | "default") says whether the configured
+    value or the built-in default is what the builder would resolve;
+    ``configured`` mirrors it for the client's chip; ``stale`` reports
+    whether the configured text matches a known-stale generation.
+    Kinds whose base is built entirely by their builder
+    (subagent, classifier) report ``source: "builder"`` and carry no
+    further fields — the client renders no chip for them.
     """
     if kind == "loop":
         from shared.prompts import DEFAULT_PROMPT
@@ -157,24 +159,17 @@ def _cascade_view(kind: str, settings: dict) -> dict:
             from stale_prompts import STALE_LOOP_PROMPTS
         configured = str(settings.get("loopPrompt") or "").strip()
         # The setting's built-in default IS DEFAULT_PROMPT, so a value
-        # equal to it resolves exactly as the default layer would —
-        # report "default" as the winning layer.
+        # equal to it resolves exactly as the default would — report
+        # "default" as the source.
         wins_setting = bool(configured) and configured != DEFAULT_PROMPT.strip()
         # Compare against the stripped stale generations: the settings
         # store strips the stored value, the constants carry trailing
         # newlines.
         stale = configured in {text.strip() for text in STALE_LOOP_PROMPTS}
         return {
-            "layers": [
-                {"name": "setting",
-                 "source": "loopPrompt setting",
-                 "present": wins_setting,
-                 "chars": len(configured)},
-                {"name": "default",
-                 "source": "shared.prompts.DEFAULT_PROMPT",
-                 "chars": len(DEFAULT_PROMPT)},
-            ],
-            "winning": "setting" if wins_setting else "default",
+            "source": "setting" if wins_setting else "default",
+            "configured": wins_setting,
+            "chars": len(configured),
             "stale": stale,
         }
     if kind == "chat":
