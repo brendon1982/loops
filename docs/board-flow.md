@@ -60,6 +60,12 @@ and `ralphman/coordinator/`.
 
    A goal card that the work calls for is written by a human or a
    chat decomposition — the coordinator never creates cards.
+
+   Adding a goal to a `complete` feature: flip the feature back to
+   `running` (manual `feature_update`) first — the pickup rule
+   requires `running`, so a goal added under a `complete` feature
+   stays stranded in todo. The rollup then flips the feature back to
+   `complete` when the new goal is done.
 ```
 
 ## Key design points
