@@ -45,7 +45,9 @@ TOOL_SPEC_LIST = {
             "the children of features (see feature_list for the "
             "feature-level view). Optionally filter by column, a "
             "case-insensitive title substring, and/or a tag, and cap "
-            "the number of goals returned. Feature "
+            "the number of goals returned. Goals that have run loop "
+            "iterations carry a compact run annotation on their row "
+            "(e.g. \"run=2 iters / 62 steps\"). Feature "
             "titles/descriptions are searchable via board_search "
             "(FTS5)."
         ),

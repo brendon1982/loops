@@ -89,6 +89,21 @@ def read_iterations_summary(goal_db: str) -> dict:
     return summary
 
 
+def _fmt_iterations_marker(summary: dict) -> str:
+    """Compact run annotation for goal_list rows (empty when never run).
+
+    Goals with iteration rows get e.g. ``run=2 iters / 62 steps``;
+    goals that never ran (or whose goal DB is unreadable) render
+    nothing at all. Reuses the same summary read as ``goal_read``, so
+    the list never fails because of this annotation.
+    """
+    rows = summary.get("iterations") or []
+    if not rows:
+        return ""
+    total_steps = sum(row.get("steps") or 0 for row in rows)
+    return "run=%d iters / %d steps" % (len(rows), total_steps)
+
+
 def write_goal_text(goal_db: str, title: str, body: str) -> None:
     """Write the goal row (INSERT OR REPLACE at the fixed row id)."""
     conn = _connect_goal_db(goal_db)
@@ -116,6 +131,8 @@ def _fmt_goal_line(goal: dict) -> str:
         "updated=%s" % _fmt_time(goal.get("updated")),
         "exit_status=%s" % (goal.get("exit_status") or "-"),
     ]
+    if goal.get("_iterations_marker"):
+        parts.append(goal["_iterations_marker"])
     return "  - " + " ".join(parts)
 
 
