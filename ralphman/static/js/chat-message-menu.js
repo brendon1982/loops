@@ -93,8 +93,14 @@ function createChatMessageMenuModule(deps) {
       const anchorRect = anchor.getBoundingClientRect();
       const hostRect = el.chatMessages.getBoundingClientRect();
       if (anchorRect && hostRect) {
-        menu.style.left = (anchorRect.left - hostRect.left) + "px";
-        menu.style.top = (anchorRect.bottom - hostRect.top + 4) + "px";
+        // The panel is absolutely positioned inside the SCROLLABLE
+        // container, so its offsets live in content coordinates: add
+        // the container's scroll offsets or a scrolled transcript
+        // seats the menu above the visible area (invisible click).
+        const scrollLeft = el.chatMessages.scrollLeft || 0;
+        const scrollTop = el.chatMessages.scrollTop || 0;
+        menu.style.left = (anchorRect.left - hostRect.left + scrollLeft) + "px";
+        menu.style.top = (anchorRect.bottom - hostRect.top + scrollTop + 4) + "px";
       }
     }
     el.chatMessages.appendChild(menu);

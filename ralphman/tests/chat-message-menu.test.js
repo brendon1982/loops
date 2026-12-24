@@ -248,6 +248,37 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     }
   });
 
+  it("seats the menu in content coordinates when the transcript is scrolled", async () => {
+    await openShapes();
+    const dots = dotsOf(messageDivs()[0]);
+    const host = dom.getElementById("chat-messages");
+    // The panel is absolutely positioned inside the scrollable host,
+    // so its offsets must be in CONTENT coordinates: a scrolled
+    // transcript otherwise seats the menu above the visible area
+    // (the click appears to do nothing).
+    host.scrollTop = 250;
+    // The shim lacks getBoundingClientRect (open() skips measurement
+    // without it), so patch it like the clamp test: the anchor reports
+    // a fixed bottom, the host reports a zero origin.
+    const saved = FakeElement.prototype.getBoundingClientRect;
+    FakeElement.prototype.getBoundingClientRect = function () {
+      if (this === dots) return { left: 100, bottom: 300, width: 16 };
+      if (this === host) return { left: 0, top: 0, width: 1016 };
+      return { left: 0, top: 0, width: 0 };
+    };
+    try {
+      dots.click();
+      const menu = openMenu();
+      expect(menu).toBeTruthy();
+      // top = anchor.bottom (300) - host.top (0) + scrollTop (250)
+      // + the 4px gap.
+      expect(menu.style.top).toBe("554px");
+    } finally {
+      FakeElement.prototype.getBoundingClientRect = saved;
+      host.scrollTop = 0;
+    }
+  });
+
   // -- the branch flow ---------------------------------------------------------
 
   it("the branch item POSTs atSeq and opens the new chat", async () => {
