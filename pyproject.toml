@@ -25,13 +25,15 @@ requires-python = ">=3.10"
 # Runtime dependencies, verified by importing the server chain
 # (server.py / chat_api.py / paths.py) with dev tools blocked: the only
 # third-party imports are tree-sitter plus the language grammars it
-# loads lazily (python/javascript/go for the code tools, bash/powershell
-# for shell intent parsing).
+# loads lazily (python/javascript/go/rust/csharp for the code tools,
+# bash/powershell for shell intent parsing).
 dependencies = [
     "tree-sitter==0.27.0",
     "tree-sitter-python==0.25.0",
     "tree-sitter-javascript==0.25.0",
     "tree-sitter-go==0.25.0",
+    "tree-sitter-rust==0.24.2",
+    "tree-sitter-c-sharp==0.25.1",
     "tree-sitter-bash==0.25.1",
     "tree-sitter-powershell==0.26.4",
 ]

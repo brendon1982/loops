@@ -207,13 +207,20 @@ def code_wrap_node(
                 hint="Use edit_file for other file types.")
 
     if transform == "try_except":
-        if except_clause is None:
-            except_clause = spec.default_except_clause()
-        except_clause = except_clause.strip()
-        if not except_clause:
-            return (
-                f"error: {spec.empty_except_clause_message()}"
-            )
+        try:
+            if except_clause is None:
+                except_clause = spec.default_except_clause()
+            except_clause = except_clause.strip()
+            if not except_clause:
+                return (
+                    f"error: {spec.empty_except_clause_message()}"
+                )
+        except NotImplementedError as exc:
+            # The transform is not applicable to this language (e.g.
+            # Rust has no try/catch); the plugin supplies the
+            # actionable message instead of crashing on the raw
+            # exception.
+            return f"error: {exc}"
     else:  # decorator
         if not spec.supports_decorator():
             return f"error: {spec.decorator_not_supported_message()}"
@@ -249,6 +256,11 @@ def code_wrap_node(
         else:
             new_source = spec.wrap_decorator(source, node, decorator)
     except ValueError as exc:
+        return f"error: {exc}"
+    except NotImplementedError as exc:
+        # The transform is not applicable to this language (e.g. Rust
+        # has no try/catch); the plugin supplies the actionable
+        # message instead of the caller crashing on the raw exception.
         return f"error: {exc}"
 
     # Validate the transformed source before anything is written.

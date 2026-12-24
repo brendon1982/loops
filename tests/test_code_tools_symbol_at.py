@@ -135,7 +135,10 @@ class ErrorBehaviorTests(unittest.TestCase):
             (workspace / "thing.txt").write_text("hello", encoding="utf-8")
             result = code_symbol_at("thing.txt", 1, workspace)
             self.assertIn("Unsupported file type '.txt'", result)
-            self.assertIn("code_symbol_at supports: .go, .js, .py", result)
+            self.assertIn(
+                "code_symbol_at supports: .cs, .csx, .go, .js, .py, .rs",
+                result,
+            )
             self.assertIn("Use read_file for other file types", result)
 
     def test_missing_file(self):

@@ -40,9 +40,10 @@ def _description(module) -> str:
 
 
 class TestDescriptionLanguageList(unittest.TestCase):
-    def test_registry_has_three_languages(self):
+    def test_registry_has_five_languages(self):
         self.assertEqual(
-            supported_languages_text(), "Python, JavaScript, Go"
+            supported_languages_text(),
+            "Python, JavaScript, Go, Rust, C#",
         )
 
     def test_search_tools_list_all_languages(self):
@@ -93,7 +94,8 @@ class TestWrapNodeDescription(unittest.TestCase):
         self.assertEqual(
             try_except_idiom_text(),
             "try/except for Python, try/catch for JavaScript, "
-            "defer/recover for Go",
+            "defer/recover for Go, no try/catch for Rust, "
+            "try/catch for C#",
         )
 
     def test_except_clause_text_covers_every_language(self):
@@ -102,8 +104,10 @@ class TestWrapNodeDescription(unittest.TestCase):
             self.assertIn(plugin.except_clause_description(), text)
 
     def test_decorator_support_is_dynamic(self):
-        self.assertEqual(decorator_support_text(), "supported for Python only")
-        self.assertIn("supported for Python only",
+        self.assertEqual(
+            decorator_support_text(), "supported for Python and C#"
+        )
+        self.assertIn("supported for Python and C#",
                       _description(code_wrap_node))
 
 

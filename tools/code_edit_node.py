@@ -120,32 +120,6 @@ _NODE_TYPES = {
     "method": ("function_definition", True),
 }
 
-
-def _node_types_for(spec):
-    """Return the friendly node_type -> (ts type, must-be-method) map.
-
-    Python uses the fixed ``_NODE_TYPES`` map. For other languages the
-    map is derived from the registry's ``kind_labels``: each ts type
-    maps to its friendly label, and a ts type whose label is
-    ``"method"`` must have ``::`` in its qualified name.
-    """
-    if spec.package == "tree_sitter_python":
-        return _NODE_TYPES
-    mapping = {}
-    for ts_type, label in spec.kind_labels:
-        mapping[label] = (ts_type, label == "method")
-    # ``function`` is an alias for the FIRST function-like label (JS
-    # ``function_declaration``), so both 'function' and 'method' work
-    # for every language. Class and method labels must not win the
-    # alias: later function-like ones (e.g. ``arrow_function``) must
-    # not overwrite it either.
-    for ts_type, label in spec.kind_labels:
-        if label not in ("class", "method"):
-            mapping["function"] = (ts_type, False)
-            break
-    return mapping
-
-
 def _friendly_kind(node_type: str, qual: str) -> str:
     """Return the friendly kind label for a definition node type."""
     if node_type == "class_definition":
@@ -170,7 +144,61 @@ def _all_handles(source: bytes, spec):
     return sorted(handles)
 
 
-def _resolve(source: bytes, spec, node_type: str, qual: str):
+def _node_types_for(spec):
+    """Return the friendly node_type -> (ts types, must-be-method) map.
+
+    The map has a single entry per friendly node type. The value's
+    first element is always a tuple of ts node types (``_resolve``
+    matches any of them), the second is whether the resolved node must
+    carry ``::`` in its qualified name.
+
+    Python uses the fixed ``_NODE_TYPES`` map. For other languages the
+    map is derived from the registry's ``kind_labels``:
+
+    * ``method`` covers every ts type labelled ``method`` or
+      ``constructor`` (a C# constructor's qualified name --
+      ``Class::Class`` -- already carries ``::``), and requires ``::``
+      in the qualified name.
+    * ``class`` covers every ts type labelled ``class``, since a
+      language may have several class-like types (Rust:
+      ``impl_item``/``struct_item``/``trait_item``; C#:
+      ``class_declaration``/``interface_declaration``/
+      ``struct_declaration``).
+    * ``function`` is the first ts type with any other label; a
+      language with no function label (Rust, C#: everything top-level
+      is a type) falls back to its first class label.
+    """
+    if spec.package == "tree_sitter_python":
+        return {
+            label: ((ts_type,), must_be_method)
+            for label, (ts_type, must_be_method) in _NODE_TYPES.items()
+        }
+    by_label = {}
+    for ts_type, label in spec.kind_labels:
+        by_label.setdefault(label, []).append(ts_type)
+    method_types = by_label.get("method", []) + \
+        by_label.get("constructor", [])
+    class_types = by_label.get("class", [])
+    function_types = [
+        ts_type for label, types in by_label.items()
+        if label not in ("class", "method", "constructor")
+        for ts_type in types
+    ]
+    mapping = {}
+    if method_types:
+        mapping["method"] = (tuple(method_types), True)
+    if class_types:
+        mapping["class"] = (tuple(class_types), False)
+    if function_types:
+        mapping["function"] = (function_types[0], False)
+    elif class_types:
+        # No function label (Rust, C#): ``function`` resolves to the
+        # first class label so the friendly type works everywhere.
+        mapping["function"] = (class_types[0], False)
+    return mapping
+
+
+def _resolve(source: bytes, spec, node_type: str, node_qual: str):
     """Resolve the handle in ``source``.
 
     ``spec`` is the ``LanguagePlugin`` of the file the source came from.
@@ -180,26 +208,27 @@ def _resolve(source: bytes, spec, node_type: str, qual: str):
     """
     definition_types = spec.definition_types
     tree = parse_source(source, spec)
-    ts_type, must_be_method = _node_types_for(spec)[node_type]
+    ts_types, must_be_method = _node_types_for(spec)[node_type]
     matches = []
     for node in iter_definitions(tree.root_node, definition_types):
-        if node.type != ts_type:
+        if node.type not in ts_types:
             continue
-        if qualified_name(node, definition_types) != qual:
+        qual = qualified_name(node, definition_types)
+        if qual != node_qual:
             continue
         if must_be_method and "::" not in qual:
             continue
         matches.append(node)
     if not matches:
         raise HandleResolutionError(
-            f"No '{node_type} {qual}' in this file. Use code_outline "
+            f"No '{node_type} {node_qual}' in this file. Use code_outline "
             f"to see the file's structure.",
             available=_all_handles(source, spec),
         )
     if len(matches) > 1:
         lines = ", ".join(str(node_range(node)[0]) for node in matches)
         raise HandleResolutionError(
-            f"Handle '{qual}' matches {len(matches)} definitions "
+            f"Handle '{node_qual}' matches {len(matches)} definitions "
             f"(lines {lines}). Use code_outline to inspect, or rename "
             f"one first."
         )

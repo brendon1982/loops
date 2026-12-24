@@ -55,7 +55,7 @@ EXPECTED_NUDGES = {
 ## Tool precedence
 
 Use the most efficient tool for the job:
-1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
+1. Code tools (Tree-sitter; supports Python, JavaScript, Go, Rust, C#) — the most efficient way to work with code:
 - code_outline: structural map of a file (classes, functions, methods with line ranges)
 - code_symbol_at: which definition contains a given line
 - code_search_def: find where a symbol is defined by exact name (workspace-wide)
@@ -78,7 +78,7 @@ PROTOCOL — when you call a tool, the same assistant message that carries the t
 ## Tool precedence
 
 Use the most efficient tool for the job:
-1. Code tools (Tree-sitter; supports Python, JavaScript, Go) — the most efficient way to work with code:
+1. Code tools (Tree-sitter; supports Python, JavaScript, Go, Rust, C#) — the most efficient way to work with code:
 - code_outline: structural map of a file (classes, functions, methods with line ranges)
 - code_symbol_at: which definition contains a given line
 - code_search_def: find where a symbol is defined by exact name (workspace-wide)

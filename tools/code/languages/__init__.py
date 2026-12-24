@@ -13,18 +13,24 @@ plugin for a file path / extension, or ``None`` if unregistered.
 from pathlib import Path
 
 from tools.code.languages.base import LanguagePlugin
+from tools.code.languages.csharp import PLUGIN as CSHARP
 from tools.code.languages.go import PLUGIN as GO
 from tools.code.languages.javascript import PLUGIN as JAVASCRIPT
 from tools.code.languages.python import PLUGIN as PYTHON
+from tools.code.languages.rust import PLUGIN as RUST
 from tools.code.languages.workspace import (
     WorkspaceLanguageRegistry,
     default_extensions,
 )
 
-#: Registry keyed by lowercase file extension.
+#: Registry keyed by lowercase file extension. The C# plugin is
+#: registered under both ``.cs`` (source) and ``.csx`` (script): one
+#: plugin instance, two extension keys (``plugin.extension`` stays
+#: ``.cs``).
 PLUGINS: dict = {
-    p.extension: p for p in (PYTHON, JAVASCRIPT, GO)
+    p.extension: p for p in (PYTHON, JAVASCRIPT, GO, RUST, CSHARP)
 }
+PLUGINS[".csx"] = CSHARP
 
 
 def plugin_for_path(path) -> LanguagePlugin | None:
@@ -45,8 +51,9 @@ def supported_extensions() -> list:
 def supported_languages_text() -> str:
     """Return the comma-joined display names of all registered languages.
 
-    Example: "Python, JavaScript, Go" (order follows the PLUGINS dict
-    insertion order, which is the explicit list in this module).
+    Example: "Python, JavaScript, Go, Rust, C#" (order follows the
+    PLUGINS dict insertion order, which is the explicit list in this
+    module).
     """
     seen = []
     for plugin in PLUGINS.values():
@@ -56,10 +63,12 @@ def supported_languages_text() -> str:
 
 
 __all__ = [
+    "CSHARP",
     "GO",
     "JAVASCRIPT",
     "PLUGINS",
     "PYTHON",
+    "RUST",
     "LanguagePlugin",
     "WorkspaceLanguageRegistry",
     "default_extensions",

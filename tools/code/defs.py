@@ -20,11 +20,14 @@ from tools.code.ts_adapter import node_text
 def definition_name(node):
     """Return the simple name of a definition node, or None.
 
-    Go's ``type_declaration`` has no ``name`` field of its own: the
-    name lives on the nested ``type_spec`` child, so descend into it
-    before giving up.
+    Some grammars keep the name off a ``name`` field: Go's
+    ``type_declaration`` names live on the nested ``type_spec`` child,
+    and Rust's ``impl_item`` names live on its ``type`` field. Both are
+    handled here before giving up.
     """
     name_node = node.child_by_field_name("name")
+    if name_node is None and node.type == "impl_item":
+        name_node = node.child_by_field_name("type")
     if name_node is None and node.type == "type_declaration":
         for child in node.named_children:
             if child.type == "type_spec":
@@ -60,7 +63,9 @@ def qualified_name(node, definition_types):
 
     Go methods are prefixed with their receiver type (e.g.
     ``Greeter::Greet``), since Go has no enclosing class to nest them
-    in.
+    in. Rust ``impl`` methods get their impl block's type name as a
+    prefix (``Point::new``), but the impl block itself contributes no
+    segment to its own methods' chain -- the type name appears once.
     """
     parts = []
     current = node
@@ -74,6 +79,25 @@ def qualified_name(node, definition_types):
                 if recv is not None:
                     parts.append(recv)
         current = current.parent
+    if (
+        node.type == "function_item"
+        and node.parent is not None
+        and node.parent.type == "impl_item"
+    ):
+        # An impl method's chain leads with its impl block's type
+        # name (``Point::new``), not the bare function name. The impl
+        # block's own name is NOT part of the method's chain (it is
+        # the same segment, so it would repeat).
+        impl_name = definition_name(node.parent)
+        if (
+            impl_name is not None
+            and parts
+            and parts[-1] == impl_name
+        ):
+            parts.pop()
+            parts.append(impl_name)
+        elif impl_name is not None:
+            parts.append(impl_name)
     return "::".join(reversed(parts))
 
 
