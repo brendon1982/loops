@@ -310,9 +310,18 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
 
         self._turn(chat_fn)
         self.assertEqual(len(seen), 1)
-        # turn.py passes the raw internal specs; the derivation to the
-        # API-bound schema happens inside shared.api_client.chat.
-        self.assertEqual(seen[0], TOOLS)
+        # turn.py passes the internal specs; the derivation to the
+        # API-bound schema happens inside shared.api_client.chat. The
+        # only spec that differs from the registry is compact: the
+        # turn swaps in the mode-selected copy whose summary
+        # parameter carries the resolved cap (default here).
+        expected = []
+        for spec in TOOLS:
+            if spec.get("function", {}).get("name") == "compact":
+                from tools.compact import compact_spec_for
+                spec = compact_spec_for("strip")
+            expected.append(spec)
+        self.assertEqual(seen[0], expected)
         self.assertEqual(len(TOOLS), 52)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("subagent_transcript", names)

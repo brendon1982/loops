@@ -19,6 +19,7 @@ Run with:  python -m unittest ralphman.tests.test_chat_engine_compact_placeholde
 import json
 import os
 import sys
+import copy
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -328,13 +329,23 @@ class CompactSpecSelectionTest(unittest.TestCase):
 
     def test_registry_spec_is_never_mutated(self):
         from tools.chat_registry import COMPACT_SPEC
-        from tools.compact import TOOL_SPEC_DESCRIPTIONS, compact_spec_for
+        from tools.compact import (MAX_SUMMARY_CHARS,
+                                   TOOL_SPEC_DESCRIPTIONS,
+                                   compact_spec_for)
         strip_desc = COMPACT_SPEC["function"]["description"]
-        compact_spec_for("placeholder")
+        strip_params = copy.deepcopy(COMPACT_SPEC["function"]["parameters"])
+        built = compact_spec_for("placeholder", max_chars=12000)
         self.assertEqual(COMPACT_SPEC["function"]["description"],
                          strip_desc)
         self.assertEqual(strip_desc,
                          TOOL_SPEC_DESCRIPTIONS["strip"])
+        # The built copy's parameters block (with the interpolated
+        # cap) is its own dict; the registry's parameters stay as they
+        # were before the build.
+        self.assertIn("at most 12000 characters",
+                      built["function"]["parameters"]["properties"]["summary"]
+                      ["description"])
+        self.assertEqual(COMPACT_SPEC["function"]["parameters"], strip_params)
 
 
 if __name__ == "__main__":
