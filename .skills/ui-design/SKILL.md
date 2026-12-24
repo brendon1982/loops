@@ -178,6 +178,12 @@ shared `.card-row`/`.interact-card` for the shared card behaviour.
 Resting shade follows the depth ladder: cards inside a `--bg` well rest
 on `--panel`.
 
+Two list-adjacent surfaces are **not** lists — do not reach for the
+above when you mean these: a wrapping row of pills that selects one
+item is an **iteration rail** (`.rail`/`.rail-pill`), and underlined
+content switching is a **tab row** (`.tab-row`/`.tab`). Both are shared
+component classes; see that section for their contracts.
+
 ## Playbooks
 
 ### Buttons
