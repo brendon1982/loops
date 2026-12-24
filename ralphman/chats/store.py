@@ -4,7 +4,7 @@
 Catalogue operations (list/create/get/rename/delete/reorder, the
 classification guard) live here; the per-area operation modules
 (``messages``, ``compactions``, ``queued``, ``workspace_scope``,
-``stop_flags``, ``card_links``) are mixed into :class:`ChatStore` via
+``stop_flags``, ``card_links``, ``branch``) are mixed into :class:`ChatStore` via
 inheritance. The public surface is unchanged: ``ChatStore`` still
 exposes list_chats/create_chat/get_chat/delete_chat/add_message/...
 exactly as the former single-module ``ralphman/chats.py`` did.
@@ -30,6 +30,7 @@ from .base import (
     chat_migrations,
     sqlite_conn,
 )
+from .branch import BranchCutInvalidError, BranchOperations
 from .card_links import CardLinkOperations
 from .compactions import CompactionOperations
 from .messages import MessageOperations
@@ -43,7 +44,8 @@ from .workspace_scope import WorkspaceScopeOperations
 class ChatStore(MessageOperations, CompactionOperations,
                 StopFlagOperations, QueuedMessageOperations,
                 CardLinkOperations, WorkspaceScopeOperations,
-                SubagentRunOperations, StatusOperations):
+                SubagentRunOperations, StatusOperations,
+                BranchOperations):
     """Abstraction over chat persistence.
 
     The public surface (list/create/get/delete/add_message) is the contract

@@ -94,10 +94,25 @@ function createChatModule(deps) {
   // hides it when the selection is dropped so no ghost survives a
   // chat switch.
   const thinking = createChatThinkingModule({ el });
+  // The per-message overflow menu (chat-message-menu.js): constructed
+  // here, but the branch flow's open/renderList seams dispatch to the
+  // actions module constructed further down (the same deferral pattern
+  // as scheduleScroll below).
+  const messageMenu = createChatMessageMenuModule({
+    el, state, api,
+    callbacks: {
+      renderList: () => renderList(),
+      openChat: (chatId) => actions.open(chatId),
+    },
+  });
   const messages = createChatMessagesModule({
     el, state, window: { attach: () => windowModule.attach() },
     openLightbox: (attachment) => attachments.openLightbox(attachment),
     thinking,
+    // The dots affordance's seam: open the per-message menu anchored
+    // to the clicked icon.
+    onMessageMenu: (anchor, message) =>
+      messageMenu.open(anchor, message),
     // Lazy seam: `panels` (chat-panels.js, constructed further down)
     // owns the deferral; the wrapper keeps this construction safe
     // before its initialization.
@@ -417,6 +432,8 @@ function createChatModule(deps) {
     // listener on the row container).
     queue.wire();
     streamModule.wireStream();
+    // The per-message menu's outside-dismissal listeners.
+    messageMenu.wire();
   }
 
   return { refresh, ensureLoaded, renderList, renderMessages,

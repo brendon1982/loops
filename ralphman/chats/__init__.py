@@ -19,6 +19,9 @@ submodules (no file exceeds ~500 lines):
 * :mod:`ralphman.chats.subagent_runs` — subagent-run records
   (catalogue) and their transcripts (per-chat, run-scoped); mixed
   into :class:`ChatStore`.
+* :mod:`ralphman.chats.branch` — the branch operation (prefix copy
+  with cut validation, :class:`BranchCutInvalidError`); mixed into
+  :class:`ChatStore`.
 
 This ``__init__`` re-exports the public API so every existing
 ``from ralphman import chats`` / ``import chats`` / ``from chats import
@@ -28,6 +31,7 @@ lives in the :mod:`ralphman.chats.store` module docstring.
 
 from __future__ import annotations
 
+from .branch import BranchCutInvalidError
 from .queued import QUEUE_DEPTH_CAP, QueueFullError
 from .status_ops import CHAT_STATUSES
 from .subagent_runs import RUN_STATUSES
@@ -45,6 +49,7 @@ __all__ = [
     "CHAT_STATUSES",
     "DATA_DIR",
     "QUEUE_DEPTH_CAP",
+    "BranchCutInvalidError",
     "ChatNotFoundError",
     "ChatStore",
     "ChatStoreClosedError",

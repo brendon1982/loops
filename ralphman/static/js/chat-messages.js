@@ -37,6 +37,17 @@
 function createChatMessagesModule(deps) {
   const { el, state, window: windowModule, openLightbox } = deps;
 
+  // The per-message overflow affordance: a floating three-vertical-dots
+  // icon at every bubble's top-right corner (chat.css .chat-message-dots:
+  // absolute, top-right, vertically centred in the first content row;
+  // muted at rest, lit on bubble hover). The icon markup is a trusted
+  // constant string shared by every bubble, rendered via the html: prop
+  // (the icon() contract — never a direct h() child). Clicking it opens
+  // the per-message menu (chat-message-menu.js) via the deps.onMessageMenu
+  // seam; the click stops at the icon so it never participates in the
+  // document-level menu dismissal.
+  const dotsMenuIcon = icon("ellipsis-vertical");
+
   // -- tool-call / tool-result bubbles ------------------------------------
   // Tool activity stays visible but collapsed by default: each bubble is
   // a <tool-bubble> custom element (static/js/tool-bubble.js) showing a
@@ -158,6 +169,13 @@ function createChatMessagesModule(deps) {
         div.appendChild(buildAttachmentThumbs(message.attachments));
       }
     }
+    // Every bubble shape gets the overflow affordance. It leads the
+    // children so its absolute placement (top-right of the wrapper)
+    // reads against the first content row. Tool-call bubbles nested
+    // inside an assistant wrapper do NOT get their own: they share the
+    // message's seq, and buildCollapsibleBubble is also that wrapper's
+    // nested builder — only the message-level wrappers reach here.
+    div.insertBefore(buildDotsAffordance(message), div.children[0]);
     // The wrapper carries the seq so the compaction_recorded handler
     // can find this bubble in place (the dropped-set flagging marks by
     // seq across every role).
@@ -172,6 +190,28 @@ function createChatMessagesModule(deps) {
       markCompacted(div);
     }
     return div;
+  }
+
+  // Build the dots affordance for one bubble wrapper: an icon-only
+  // span (aria-label + title; the svg is aria-hidden) that opens the
+  // per-message menu. The click stops at the icon: it must not toggle
+  // a collapsible bubble or reach the document-level menu dismissal
+  // handler (the menu's own outside-click listener is what closes it).
+  function buildDotsAffordance(message) {
+    const dots = h("span", {
+      class: "chat-message-dots",
+      title: "Message actions",
+      html: dotsMenuIcon,
+      on: { click: (event) => {
+        if (event && event.stopPropagation) event.stopPropagation();
+        if (deps.onMessageMenu) deps.onMessageMenu(dots, message);
+      } },
+    });
+    // h()'s plain-property path cannot set aria-label (the hyphenated
+    // key would land as an own property, not an attribute); set it the
+    // way the partial does.
+    dots.setAttribute("aria-label", "Message actions");
+    return dots;
   }
 
   // Build the thumbnail strip for one user message's attachments: one
