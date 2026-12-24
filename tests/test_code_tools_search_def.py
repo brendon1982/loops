@@ -108,6 +108,7 @@ class PathRestrictionTests(unittest.TestCase):
         self.assertEqual(
             result.splitlines(),
             [
+                "helper  rust_sample.rs:133-135",
                 "helper  sample.js:14-16",
                 "helper  sample.py:20-22",
                 "Skipped 1 file(s) with syntax errors.",

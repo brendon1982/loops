@@ -16,7 +16,7 @@ result says so explicitly:
 
 The language is auto-detected from the file extension via the
 code-tools foundation's ``language_for_path`` (the registered
-languages: currently Python, JavaScript, and Go).
+languages: Python, JavaScript, Go, Rust, and C#).
 The parse tree comes from the mtime/size-aware cache (``get_tree``);
 the enclosing chain is found with ``descendant_for_point_range`` on the
 root node, then walking up parents.
@@ -105,6 +105,17 @@ def _enclosing_definitions(root, line, definition_types):
     """
     node = root.descendant_for_point_range((line - 1, 0), (line - 1, 0))
     chain = []
+    # A definition whose range *ends* at column 0 of this line (e.g. a
+    # body-less C# interface method declaration) is a direct child of
+    # the node the lookup above returns -- that node starts before the
+    # line, and the definition's range excludes the end point, so the
+    # lookup cannot return it. Collect such children before walking up.
+    if node is not None:
+        for child in node.children:
+            if child.type in definition_types and \
+                    child.end_point[0] == line - 1 and \
+                    child.end_point[1] == 0:
+                chain.append(child)
     current = node
     while current is not None:
         if current.type in definition_types:
@@ -132,6 +143,11 @@ def _enclosing_definitions(root, line, definition_types):
             continue
         unwrapped.append(node)
     return unwrapped
+
+
+
+
+
 
 
 def code_symbol_at(

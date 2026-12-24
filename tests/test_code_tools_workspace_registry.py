@@ -115,10 +115,11 @@ class UnsupportedLanguageMessageTests(unittest.TestCase):
         self.assertIn("Use read_file.", message)
 
     def test_unregistered_extension(self):
+        # .rs is registered; use an extension no plugin claims.
         registry = WorkspaceLanguageRegistry(Path("."), [".py"])
         message = unsupported_language_message(
-            "code_outline", ".rs", registry)
-        self.assertIn(".rs", message)
+            "code_outline", ".rb", registry)
+        self.assertIn(".rb", message)
         self.assertIn("No language plugin is registered", message)
 
 

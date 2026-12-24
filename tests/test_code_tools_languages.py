@@ -14,10 +14,12 @@ from pathlib import Path
 
 from tools.code import get_tree, parse_source
 from tools.code.languages import (
+    CSHARP,
     GO,
     JAVASCRIPT,
     PLUGINS,
     PYTHON,
+    RUST,
     LanguagePlugin,
     plugin_for_extension,
     plugin_for_path,
@@ -58,24 +60,39 @@ class RegistryTestCase(unittest.TestCase):
         self.assertIsInstance(PYTHON, LanguagePlugin)
         self.assertIsInstance(JAVASCRIPT, LanguagePlugin)
         self.assertIsInstance(GO, LanguagePlugin)
+        self.assertIsInstance(RUST, LanguagePlugin)
+        self.assertIsInstance(CSHARP, LanguagePlugin)
         self.assertIs(PLUGINS[".py"], PYTHON)
         self.assertIs(PLUGINS[".js"], JAVASCRIPT)
         self.assertIs(PLUGINS[".go"], GO)
+        self.assertIs(PLUGINS[".rs"], RUST)
+        self.assertIs(PLUGINS[".cs"], CSHARP)
+        # The C# plugin is registered under both extensions.
+        self.assertIs(PLUGINS[".csx"], CSHARP)
 
     def test_plugin_for_path(self):
         self.assertIs(plugin_for_path("foo.py"), PYTHON)
         self.assertIs(plugin_for_path("foo.js"), JAVASCRIPT)
         self.assertIs(plugin_for_path("foo.go"), GO)
-        self.assertIsNone(plugin_for_path("foo.rs"))
+        self.assertIs(plugin_for_path("foo.rs"), RUST)
+        self.assertIs(plugin_for_path("foo.cs"), CSHARP)
+        self.assertIs(plugin_for_path("foo.csx"), CSHARP)
+        self.assertIsNone(plugin_for_path("foo.rb"))
 
     def test_plugin_for_extension(self):
         self.assertIs(plugin_for_extension(".py"), PYTHON)
         self.assertIs(plugin_for_extension(".JS"), JAVASCRIPT)
         self.assertIs(plugin_for_extension(".go"), GO)
-        self.assertIsNone(plugin_for_extension(".rs"))
+        self.assertIs(plugin_for_extension(".rs"), RUST)
+        self.assertIs(plugin_for_extension(".CS"), CSHARP)
+        self.assertIs(plugin_for_extension(".csx"), CSHARP)
+        self.assertIsNone(plugin_for_extension(".rb"))
 
     def test_supported_extensions(self):
-        self.assertEqual(supported_extensions(), [".go", ".js", ".py"])
+        self.assertEqual(
+            supported_extensions(),
+            [".cs", ".csx", ".go", ".js", ".py", ".rs"],
+        )
 
 
 class QueriesTestCase(unittest.TestCase):
@@ -100,6 +117,29 @@ class QueriesTestCase(unittest.TestCase):
         self.assertIn("long_function", queries)
         self.assertIn("todo_comment", queries)
         self.assertNotIn("bare_except", queries)
+        self.assertNotIn("class_inheriting", queries)
+        for kind in queries.values():
+            self.assertIsInstance(kind, str)
+
+    def test_rust_queries_partial(self):
+        # Rust has no except/catch clauses, and trait supertraits have
+        # no single named base, so only two curated kinds apply.
+        queries = RUST.queries()
+        self.assertIn("long_function", queries)
+        self.assertIn("todo_comment", queries)
+        self.assertNotIn("bare_except", queries)
+        self.assertNotIn("class_inheriting", queries)
+        for kind in queries.values():
+            self.assertIsInstance(kind, str)
+
+    def test_csharp_queries_complete(self):
+        # C# has try/catch clauses; class inheritance via base classes
+        # has no single named base to match, so class_inheriting is
+        # omitted.
+        queries = CSHARP.queries()
+        self.assertIn("long_function", queries)
+        self.assertIn("bare_except", queries)
+        self.assertIn("todo_comment", queries)
         self.assertNotIn("class_inheriting", queries)
         for kind in queries.values():
             self.assertIsInstance(kind, str)
@@ -206,6 +246,31 @@ class WrapDecoratorTestCase(unittest.TestCase):
         with self.assertRaises(NotImplementedError):
             GO.wrap_decorator(b"func f() {}\n", None, "@x")
 
+    def test_rust_decorator_not_supported(self):
+        self.assertFalse(RUST.supports_decorator())
+        with self.assertRaises(NotImplementedError):
+            RUST.wrap_decorator(b"fn f() {}\n", None, "@x")
+
+    def test_csharp_decorator_supported(self):
+        path = FIXTURES / "csharp_sample.cs"
+        get_tree(path)
+        source = path.read_bytes()
+        node = _resolve_node(path, "method_declaration")
+        self.assertTrue(CSHARP.supports_decorator())
+        result = CSHARP.wrap_decorator(source, node, "Cache")
+        self.assertIn(b"[Cache]", result)
+        self.assertEqual(CSHARP.validate_transform(result), [])
+
+    def test_rust_try_except_raises(self):
+        # Rust has no try/catch idiom; the plugin supplies the
+        # actionable message via NotImplementedError.
+        with self.assertRaises(NotImplementedError):
+            RUST.wrap_try_except(b"fn f() {}\n", None, "e")
+        with self.assertRaises(NotImplementedError):
+            RUST.default_except_clause()
+        with self.assertRaises(NotImplementedError):
+            RUST.empty_except_clause_message()
+
 
 class ValidateTransformTestCase(unittest.TestCase):
     """Plugin validation catches broken transforms."""
@@ -245,6 +310,24 @@ class ValidateTransformTestCase(unittest.TestCase):
         errors = GO.validate_transform(source)
         self.assertTrue(errors)
 
+    def test_rust_valid_source(self):
+        source = b"fn main() {}\n"
+        self.assertEqual(RUST.validate_transform(source), [])
+
+    def test_rust_parse_error(self):
+        source = b"fn main( {\n"
+        errors = RUST.validate_transform(source)
+        self.assertTrue(errors)
+
+    def test_csharp_valid_source(self):
+        source = b"class A { void M() {} }\n"
+        self.assertEqual(CSHARP.validate_transform(source), [])
+
+    def test_csharp_parse_error(self):
+        source = b"class A { void M( { }\n"
+        errors = CSHARP.validate_transform(source)
+        self.assertTrue(errors)
+
 
 class ReExportLayerTestCase(unittest.TestCase):
     """ts_languages / ts_queries re-export the registry correctly."""
@@ -255,7 +338,12 @@ class ReExportLayerTestCase(unittest.TestCase):
         self.assertIs(re_plugin_for_path("foo.py"), PYTHON)
         self.assertIs(re_plugin_for_extension(".js"), JAVASCRIPT)
         self.assertIs(re_plugin_for_path("foo.go"), GO)
-        self.assertEqual(re_supported_extensions(), [".go", ".js", ".py"])
+        self.assertIs(re_plugin_for_path("foo.rs"), RUST)
+        self.assertIs(re_plugin_for_extension(".csx"), CSHARP)
+        self.assertEqual(
+            re_supported_extensions(),
+            [".cs", ".csx", ".go", ".js", ".py", ".rs"],
+        )
 
     def test_plugin_fields(self):
         self.assertEqual(PYTHON.extension, ".py")
@@ -273,19 +361,31 @@ class ReExportLayerTestCase(unittest.TestCase):
         self.assertEqual(JAVASCRIPT.package, "tree_sitter_javascript")
         self.assertEqual(GO.extension, ".go")
         self.assertEqual(GO.package, "tree_sitter_go")
+        self.assertEqual(RUST.extension, ".rs")
+        self.assertEqual(RUST.package, "tree_sitter_rust")
+        self.assertEqual(RUST.name, "Rust")
+        self.assertEqual(CSHARP.extension, ".cs")
+        self.assertEqual(CSHARP.package, "tree_sitter_c_sharp")
+        self.assertEqual(CSHARP.name, "C#")
 
     def test_language_for_path(self):
         self.assertIs(language_for_path("foo.py"), PYTHON)
         self.assertIs(language_for_path("foo.js"), JAVASCRIPT)
+        self.assertIs(language_for_path("foo.rs"), RUST)
+        self.assertIs(language_for_path("foo.cs"), CSHARP)
         with self.assertRaises(UnsupportedLanguageError):
-            language_for_path("foo.rs")
+            language_for_path("foo.rb")
 
     def test_spec_for_path(self):
         self.assertIs(spec_for_path("foo.py"), PYTHON)
-        self.assertIsNone(spec_for_path("foo.rs"))
+        self.assertIs(spec_for_path("foo.rs"), RUST)
+        self.assertIsNone(spec_for_path("foo.rb"))
 
     def test_supported_extensions_text(self):
-        self.assertEqual(supported_extensions_text(), ".go, .js, .py")
+        self.assertEqual(
+            supported_extensions_text(),
+            ".cs, .csx, .go, .js, .py, .rs",
+        )
 
     def test_plugins_still_work_as_language_specs(self):
         # The plugins must satisfy everything ts_adapter needs.
@@ -295,6 +395,10 @@ class ReExportLayerTestCase(unittest.TestCase):
         self.assertEqual(tree.root_node.type, "program")
         tree = parse_source(b"package main\nfunc main() {}\n", GO)
         self.assertEqual(tree.root_node.type, "source_file")
+        tree = parse_source(b"fn main() {}\n", RUST)
+        self.assertEqual(tree.root_node.type, "source_file")
+        tree = parse_source(b"class A { void M() {} }\n", CSHARP)
+        self.assertEqual(tree.root_node.type, "compilation_unit")
 
 
 if __name__ == "__main__":

@@ -102,7 +102,7 @@ class LanguageRegistryTests(unittest.TestCase):
 
     def test_rejects_unknown_extension(self):
         with self.assertRaises(UnsupportedLanguageError) as ctx:
-            language_for_path("thing.rs")
+            language_for_path("thing.rb")
         self.assertIn(".py", str(ctx.exception))
 
 
