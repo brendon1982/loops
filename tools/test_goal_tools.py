@@ -25,6 +25,8 @@ from tools.goal_tools import (  # noqa: E402
     goal_update,
     read_goal_text,
 )
+from tools.goal_stop_support import MSG_DELETE_RUNNING_LOOP  # noqa: E402
+from tools.goal_tools_helpers import FakeScheduler  # noqa: E402
 from tools.goal_tools_helpers import FakeStore  # noqa: E402
 from tools.goal_tools_helpers import GoalToolTestCase  # noqa: E402
 
@@ -309,6 +311,67 @@ class GoalDeleteTests(GoalToolTestCase):
         history = self.store.card_history(goal["id"])
         self.assertTrue(history)
         self.assertEqual(history[0]["reason"], "create")
+
+    def test_running_loop_goal_is_refused(self):
+        goal = self.store.create_card("Running", feature_id=_fid(self.store))
+        self.store.move_card(goal["id"], "todo", reason="scheduler")
+        self.store.move_card(goal["id"], "wip", reason="scheduler")
+        sched = FakeScheduler(current_card_id=goal["id"])
+        result = goal_delete(self.store, goal_id=goal["id"],
+                             scheduler=sched)
+        self.assertTrue(result.startswith("error:"))
+        self.assertEqual(result,
+                         "error: %s" % MSG_DELETE_RUNNING_LOOP)
+        self.assertIn("goal_stop", result)
+        # Zero delete side effects: the card and its goal DB survive.
+        self.assertEqual([c["id"] for c in self.store.list_cards()],
+                         [goal["id"]])
+        self.assertTrue(os.path.isfile(goal["goal_db"]))
+
+    def test_wip_goal_not_current_card_deletes(self):
+        goal = self.store.create_card("Stale wip", feature_id=_fid(self.store))
+        other = self.store.create_card("Other", feature_id=_fid(self.store))
+        self.store.move_card(goal["id"], "todo", reason="scheduler")
+        self.store.move_card(goal["id"], "wip", reason="scheduler")
+        sched = FakeScheduler(current_card_id=other["id"])
+        result = goal_delete(self.store, goal_id=goal["id"],
+                             scheduler=sched)
+        self.assertIn("deleted goal", result)
+
+    def test_wip_goal_with_stopped_scheduler_deletes(self):
+        goal = self.store.create_card("Stale wip", feature_id=_fid(self.store))
+        self.store.move_card(goal["id"], "todo", reason="scheduler")
+        self.store.move_card(goal["id"], "wip", reason="scheduler")
+        sched = FakeScheduler(running=False,
+                              current_card_id=goal["id"])
+        result = goal_delete(self.store, goal_id=goal["id"],
+                             scheduler=sched)
+        self.assertIn("deleted goal", result)
+
+    def test_todo_goal_current_card_deletes(self):
+        goal = self.store.create_card("Queued", feature_id=_fid(self.store))
+        self.store.move_card(goal["id"], "todo", reason="scheduler")
+        sched = FakeScheduler(current_card_id=goal["id"])
+        result = goal_delete(self.store, goal_id=goal["id"],
+                             scheduler=sched)
+        self.assertIn("deleted goal", result)
+
+    def test_done_goal_deletes(self):
+        goal = self.store.create_card("Finished", feature_id=_fid(self.store))
+        for column in ("todo", "wip", "done"):
+            self.store.move_card(goal["id"], column, reason="scheduler")
+        result = goal_delete(self.store, goal_id=goal["id"],
+                             scheduler=FakeScheduler(
+                                 current_card_id=goal["id"]))
+        self.assertIn("deleted goal", result)
+
+    def test_failed_goal_deletes(self):
+        goal = self.store.create_card("Failed", feature_id=_fid(self.store))
+        self.store.move_card(goal["id"], "failed", reason="scheduler")
+        result = goal_delete(self.store, goal_id=goal["id"],
+                             scheduler=FakeScheduler(
+                                 current_card_id=goal["id"]))
+        self.assertIn("deleted goal", result)
 
     def test_unknown_goal_is_error(self):
         result = goal_delete(self.store, goal_id="deadbeef")

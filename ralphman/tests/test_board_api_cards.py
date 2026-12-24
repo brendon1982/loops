@@ -194,13 +194,58 @@ class BoardApiCardsTest(BoardApiTestCase):
         status, _ = _request(self.base + "/api/board/cards/%s" % card["id"])
         self.assertEqual(status, 404)
 
-    def test_delete_wip_card_is_409(self):
+    def test_delete_wip_card_without_running_loop_succeeds(self):
+        # A wip card with no loop for it (no scheduler, or the scheduler
+        # is not on this card) deletes normally.
+        from tools.goal_stop_support import MSG_DELETE_RUNNING_LOOP
         card = self._create_card()
+        self._move(card["id"], column="todo")
         self._move(card["id"], column="wip")
         status, body = _request(
             self.base + "/api/board/cards/%s" % card["id"], "DELETE")
-        self.assertEqual(status, 409)
-        self.assertIn("wip", body["error"])
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"])
+        self.assertNotIn(MSG_DELETE_RUNNING_LOOP, body.get("error", ""))
+
+    def test_delete_running_loop_card_is_409(self):
+        import paths  # noqa: F401  (re-exported by board_api_helpers)
+        card = self._create_card()
+        self._move(card["id"], column="todo")
+        try:
+            self._start_fake_scheduler()
+            # The scheduler moved the card into wip and is running its
+            # loop on it; deleting now would take its goal DB away.
+            self._move(card["id"], column="wip")
+            status, body = _request(
+                self.base + "/api/board/cards/%s" % card["id"], "DELETE")
+            self.assertEqual(status, 409)
+            self.assertIn("goal_stop", body["error"])
+            # Zero delete side effects: the card is still on the board.
+            status, body = _request(self.base + "/api/board/cards/%s" %
+                                    card["id"])
+            self.assertEqual(status, 200)
+        finally:
+            paths.scheduler.stop()
+            paths.scheduler = None
+
+    def test_delete_wrong_current_card_is_not_blocked(self):
+        # The running loop belongs to another card: deleting this wip
+        # card does not touch the running loop, so it proceeds.
+        import paths  # noqa: F401  (re-exported by board_api_helpers)
+        doomed = self._create_card("Doomed")
+        other = self._create_card("Other")
+        self._move(doomed["id"], column="todo")
+        self._move(doomed["id"], column="wip")
+        self._move(other["id"], column="todo")
+        try:
+            self._start_fake_scheduler()
+            status, body = _request(
+                self.base + "/api/board/cards/%s" % doomed["id"], "DELETE")
+            self.assertEqual(status, 200)
+            self.assertTrue(body["ok"])
+        finally:
+            paths.scheduler.stop()
+            paths.scheduler = None
 
     def test_delete_unknown_card_is_404(self):
         status, _ = _request(self.base + "/api/board/cards/%s" % UNKNOWN_ID,

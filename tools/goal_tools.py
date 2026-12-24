@@ -309,8 +309,17 @@ def goal_update(store, goal_id: str, title: str = None,
     return "\n".join(lines)
 
 
-def goal_delete(store, goal_id: str) -> str:
-    """Delete a goal; its history rows survive."""
+def goal_delete(store, goal_id: str, scheduler=None) -> str:
+    """Delete a goal; its history rows survive.
+
+    A goal whose loop is running is refused: deleting its card would
+    remove the goal database out from under the running loop.
+    ``scheduler`` is the injected scheduler boundary (duck-typed:
+    ``is_running`` / ``current_card_id``); when omitted it is resolved
+    from the loaded ``paths`` module. The guard message is shared with
+    the board API's delete endpoint through
+    ``tools/goal_stop_support.py``.
+    """
     goal_id = str(goal_id or "").strip()
     if not goal_id:
         return "error: goal_id is required"
@@ -318,6 +327,12 @@ def goal_delete(store, goal_id: str) -> str:
         goal = store.get_card(goal_id)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
+    if scheduler is None:
+        scheduler = _resolve_scheduler()
+    from tools.goal_stop_support import check_delete_guards
+    error = check_delete_guards(goal, scheduler)
+    if error:
+        return "error: %s" % error
     try:
         store.delete_card(goal_id)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
