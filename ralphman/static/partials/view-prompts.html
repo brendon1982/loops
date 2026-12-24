@@ -7,11 +7,13 @@
           <div class="panel-header">
             <h2>Prompts</h2>
           </div>
-          <!-- The kind list sits inside the shared container well
-               (components.css .container-well), like the events view. -->
-          <div class="container-well">
-            <ul id="prompts-kind-list" class="item-list"></ul>
-          </div>
+          <!-- The kind list sits directly in the panel as a bare
+               ul.item-list — the same selectable-list structure as
+               the chats list (#chat-list) and the logs run list
+               (#run-list): no container well, so the shared .item-list
+               li row chrome (hover and .selected bands) applies
+               unmodified. -->
+          <ul id="prompts-kind-list" class="item-list"></ul>
         </div>
         <div class="panel">
           <div class="panel-header">

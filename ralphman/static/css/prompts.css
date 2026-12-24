@@ -1,9 +1,9 @@
 /* prompts.css — the Prompts screen: kind-list chips, the tab
    cluster, the Structure rows, the rendered-text tab,
-   and the word-level diff colors. Shared chrome (panels, container
-   wells, item lists, status badges) comes from components.css /
-   layout.css / status.css; this file owns only the screen's own
-   pieces. */
+   and the word-level diff colors. Shared chrome (panels, the tab
+   body's container well, item lists, status badges) comes from
+   components.css / layout.css / status.css; this file owns only the
+   screen's own pieces. */
 
 /* -- left column: kind rows and base-status chips ------------------------- */
 
