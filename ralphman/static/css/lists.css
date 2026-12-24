@@ -208,18 +208,6 @@
   display: block;
 }
 
-/* The Prompts screen stacks its kind list the same way the events
-   lists do: one selectable row per line, each row at the full well
-   width. The chats list needs no override because its list is not
-   inside a container well at all (view-chat.html puts #chat-list
-   straight in the sidebar panel), so it keeps the bare .item-list
-   layout; this screen's list does sit in a well, so it overrides the
-   wrapping grid here instead. Scoped to .prompts-view so the health
-   and workspaces grids keep wrapping. */
-.prompts-view .container-well .item-list {
-  display: block;
-}
-
 .container-well .item-list li.health-row {
   flex: 1 1 18rem;
   max-width: 24rem;

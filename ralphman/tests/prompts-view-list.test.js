@@ -45,31 +45,26 @@ describe("Prompts screen: kind list", () => {
     }
   });
 
-  // Layout hook, not pixels: the fake DOM ignores CSS, so the
-  // one-row-per-line stack (lists.css `.prompts-view .container-well
-  // .item-list { display: block; }`) cannot be asserted here. What IS
-  // assertable is the structural contract the override selects on: the
-  // kind list sits inside a .container-well that lives under the
-  // .prompts-view root. Break either and the well falls back to the
-  // shared wrapping grid (two-up cards).
-  it("stacks one row per line: the kind list sits in a well under .prompts-view", async () => {
+  // Structural parity with the chats/logs selectors (the fake DOM
+  // cannot assert pixels): the kind list is a bare ul.item-list that
+  // sits directly in the panel — no .container-well wrapper — exactly
+  // like #chat-list and #run-list. The wrapper is what previously made
+  // it read as a different component (dark inset box, wrapping grid);
+  // without it the shared .item-list li row chrome applies unmodified.
+  it("is a bare item-list directly in the panel, like the chats list", async () => {
     await boot();
     const list = dom.getElementById("prompts-kind-list");
     expect(list.hasClass("item-list")).toBeTruthy();
-    const well = list.parentNode;
-    expect(well.hasClass("container-well")).toBeTruthy();
-    // The well's parent is the panel, not the view root; the CSS rule is
-    // a descendant selector, so any ancestor carrying .prompts-view is
-    // the one that matters.
-    let viewRoot = null;
-    for (let node = well.parentNode; node; node = node.parentNode) {
-      if (node.hasClass && node.hasClass("prompts-view")) {
-        viewRoot = node;
-        break;
+    expect(list.tagName).toBe("UL");
+    const panel = list.parentNode;
+    expect(panel.hasClass("panel")).toBeTruthy();
+    // No container well anywhere in the ancestry: a well would bring
+    // the dark inset chrome and the wrapping-grid default back.
+    for (let node = panel; node; node = node.parentNode) {
+      if (node.hasClass) {
+        expect(node.hasClass("container-well")).toBeFalsy();
       }
     }
-    expect(viewRoot).toBeTruthy();
-    expect(viewRoot.getAttribute("id")).toBe("prompts-view");
   });
 
   it("chips configured bases amber and builder-only kinds have none", async () => {
