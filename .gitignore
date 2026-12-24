@@ -10,3 +10,6 @@ dist/
 ralphman/ralphman-launch.log*
 ralphman-launch.log*
 .worktrees/
+
+# Windows reserved device name (stray shell redirection artifact)
+nul
