@@ -74,6 +74,26 @@ class ArchivedColumnStepUpTest(ChatTemplateMixin, unittest.TestCase):
                 scoped_root TEXT,
                 archived INTEGER NOT NULL DEFAULT 0
             )""")
+            # The subagent_runs table exactly as migration 7 created it
+            # (this stamp is past the subagent feature): every later
+            # subagent column migration assumes it exists. The test
+            # asserts chats-column state only; the table is inert here.
+            conn.execute("""CREATE TABLE subagent_runs (
+                id TEXT PRIMARY KEY,
+                chat_id TEXT NOT NULL,
+                brief TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'running',
+                iterations INTEGER NOT NULL DEFAULT 0,
+                tokens_in INTEGER NOT NULL DEFAULT 0,
+                tokens_out INTEGER NOT NULL DEFAULT 0,
+                started REAL NOT NULL,
+                finished REAL,
+                report TEXT,
+                error TEXT,
+                interruptions INTEGER NOT NULL DEFAULT 0,
+                tool_call_id TEXT,
+                label TEXT
+            )""")
             conn.execute("""CREATE TABLE chat_stop_flags (
                 chat_id TEXT PRIMARY KEY,
                 created REAL NOT NULL

@@ -22,7 +22,9 @@ Run with:  python ralphman/tests/test_subagent_recovery.py
 """
 
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -194,6 +196,12 @@ class SubagentRecoveryTest(ChatTemplateMixin, unittest.TestCase):
 class WorkerRecoveryScanTest(unittest.TestCase):
     """The worker's startup scan resumes every run left ``running``."""
 
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
     def test_on_starting_resumes_running_runs(self):
         class FakeStore:
             def __init__(self, runs):
@@ -248,6 +256,82 @@ class WorkerRecoveryScanTest(unittest.TestCase):
             worker_module.resume_subagent_run = original
         # r1 raised, but the pass still reached r2.
         self.assertEqual(calls, ["r1", "r2"])
+
+
+class RecoveryWorkspaceResolutionTest(unittest.TestCase):
+    """The scan hands the runner the run's stored workspace (the
+    mandatory per-spawn scope) — the same preference as a fresh job."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.stored = os.path.join(self.tmpdir, "stored-scope")
+        os.makedirs(self.stored, exist_ok=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _scan_with_spy(self, runs):
+        """Run one ``_on_starting`` pass with ``resume_subagent_run``
+        spied; returns the (run_id, workspace) pairs it received."""
+        class FakeStore:
+            def list_running_subagent_runs(self):
+                return list(runs)
+
+            def get_chat(self, chat_id):
+                return {"id": chat_id, "scoped_root": None}
+
+        worker = SubagentWorker(FakeStore(), event_log=None)
+        seen = []
+        import ralphman.subagent.worker as worker_module
+
+        original = worker_module.resume_subagent_run
+
+        def spy(the_store, run_id, **kwargs):
+            seen.append((run_id, kwargs.get("workspace")))
+            return None
+
+        worker_module.resume_subagent_run = spy
+        try:
+            worker._on_starting()
+        finally:
+            worker_module.resume_subagent_run = original
+        return seen
+
+    def test_scan_resumes_a_stored_workspace_run_in_its_scope(self):
+        seen = self._scan_with_spy(
+            [{"id": "r1", "chat_id": "c1", "workspace": self.stored}])
+        self.assertEqual(seen, [("r1", self.stored)])
+
+    def test_scan_resumes_a_legacy_run_through_the_chain(self):
+        """A legacy row (no stored workspace) on a chat without a scope
+        still resolves through the chain (the chat's scoped root, else
+        ``paths.ROOT_DIR`` — here a real directory stands in for it)."""
+        scoped = os.path.join(self.tmpdir, "chat-scope")
+        os.makedirs(scoped, exist_ok=True)
+
+        class ScopedFakeStore:
+            def list_running_subagent_runs(self):
+                return [{"id": "r1", "chat_id": "c1", "workspace": None}]
+
+            def get_chat(self, chat_id):
+                return {"id": chat_id, "scoped_root": scoped}
+
+        worker = SubagentWorker(ScopedFakeStore(), event_log=None)
+        seen = []
+        import ralphman.subagent.worker as worker_module
+
+        original = worker_module.resume_subagent_run
+
+        def spy(the_store, run_id, **kwargs):
+            seen.append((run_id, kwargs.get("workspace")))
+            return None
+
+        worker_module.resume_subagent_run = spy
+        try:
+            worker._on_starting()
+        finally:
+            worker_module.resume_subagent_run = original
+        self.assertEqual(seen, [("r1", scoped)])
 
 
 if __name__ == "__main__":

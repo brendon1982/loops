@@ -26,6 +26,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, ".."))
@@ -56,67 +57,25 @@ def tearDownModule():
 
 import threading  # noqa: E402
 
-from ralphman import consumer_loop, events_log  # noqa: E402
+from subagent_worker_helpers import (  # noqa: E402
+    CONSUMER_NAME,
+    TOPIC,
+    SubagentWorkerFixtureMixin,
+)
+
+from ralphman import consumer_loop  # noqa: E402
 from ralphman.consumer_loop import MAX_FAILURES  # noqa: E402
-from ralphman.migrations import board_migrations  # noqa: E402,F401
 from ralphman.subagent.cancellation import SubagentCancellation  # noqa: E402
-from ralphman.subagent.queue import publish_subagent_job  # noqa: E402
 from ralphman.subagent.runner_state import _RunContext  # noqa: E402
 from ralphman.subagent.settings import SubagentSettings  # noqa: E402
 from ralphman.subagent.worker import (  # noqa: E402
-    CONSUMER_NAME,
     SubagentWorker,
     _CompositeCancelEvent,
 )
 
-TOPIC = events_log.SUBAGENT_JOB_TOPIC
 
-
-class SubagentWorkerTest(ChatTemplateMixin, unittest.TestCase):
+class SubagentWorkerTest(SubagentWorkerFixtureMixin, unittest.TestCase):
     """The sequential consumer over the durable ``subagent.job`` topic."""
-
-    def setUp(self):
-        super().setUp()
-        # The chat store (run records) and the durable log (the queue)
-        # live in separate throwaway files — the log rides the board
-        # schema's ``events_log`` tables.
-        self.board_path = os.path.join(self.tmpdir, "board.db")
-        conn = migrations.connect(self.board_path, journal_mode="OFF")
-        try:
-            board_migrations.BOARD_SCHEMA.migrate(conn)
-        finally:
-            conn.close()
-        self.log = events_log.EventLog(self.board_path,
-                                       journal_mode="OFF")
-        self.chat_id = self.store.create_chat("Parent")["id"]
-        # Isolate the module-level failure budget (consumer_loop).
-        consumer_loop._failures.clear()
-        self.jobs = []
-
-    def tearDown(self):
-        consumer_loop._failures.clear()
-        super().tearDown()
-
-    # -- helpers -------------------------------------------------------------
-
-    def new_run(self, brief="Do the thing."):
-        return self.store.create_subagent_run(self.chat_id, brief)
-
-    def publish(self, run_id):
-        return publish_subagent_job(self.log, run_id)
-
-    def worker(self, run_fn=None, on_run_finished=None,
-               cancel_event_factory=None, cancel_event=None):
-        def tracking(run):
-            self.jobs.append(run["id"])
-            if run_fn is not None:
-                run_fn(run)
-
-        return SubagentWorker(
-            self.store, event_log=self.log, run_fn=tracking,
-            on_run_finished=on_run_finished,
-            cancel_event=cancel_event,
-            cancel_event_factory=cancel_event_factory)
 
     # -- the sequential contract ----------------------------------------------
 
@@ -314,7 +273,12 @@ class SubagentWorkerTest(ChatTemplateMixin, unittest.TestCase):
         worker._on_stopped()
         self.assertTrue(shutdown.is_set())
 
-    # -- workspace resolution -------------------------------------------------
+    # -- settings resolution -------------------------------------------------
+
+    def new_run(self, brief="Do the thing.", **kwargs):
+        kwargs.setdefault("workspace", self.scope_dir)
+        return self.store.create_subagent_run(self.chat_id, brief,
+                                              **kwargs)
 
     def _spy_run(self, worker, run):
         """Run one job through a spying ``run_subagent`` (the import is
@@ -334,40 +298,6 @@ class SubagentWorkerTest(ChatTemplateMixin, unittest.TestCase):
         finally:
             runner_module.run_subagent = original
         return seen
-
-    def test_execute_job_passes_scoped_root_as_workspace(self):
-        """``_execute_job`` hands ``run_subagent`` the chat's scoped
-        root as the workspace."""
-        run = self.new_run()
-        self.store.set_scoped_root(self.chat_id, self.tmpdir)
-        worker = SubagentWorker(self.store, event_log=self.log,
-                                settings=None)
-        seen = self._spy_run(worker, run)
-        self.assertEqual(seen["workspace"], self.tmpdir)
-        self.assertEqual(seen["run_id"], run["id"])
-
-    def test_execute_job_falls_back_to_server_root_dir(self):
-        """A chat without a scoped root runs against the server default
-        ``paths.ROOT_DIR`` — never ``None`` (the file tools do
-        ``workspace / path``; ``run_command`` spawns with that cwd)."""
-        run = self.new_run()
-        worker = SubagentWorker(self.store, event_log=self.log,
-                                settings=None)
-        seen = self._spy_run(worker, run)
-        self.assertEqual(seen["workspace"], paths.ROOT_DIR)
-
-    def test_recovery_workspace_matches_job_resolution(self):
-        """Recovery resolves the same workspace as a fresh job: scoped
-        root when set, else ``paths.ROOT_DIR``."""
-        run = self.new_run()
-        worker = SubagentWorker(self.store, event_log=self.log,
-                                settings=None)
-        self.store.set_scoped_root(self.chat_id, self.tmpdir)
-        self.assertEqual(worker._recovery_workspace(run), self.tmpdir)
-        self.store.set_scoped_root(self.chat_id, None)
-        self.assertEqual(worker._recovery_workspace(run), paths.ROOT_DIR)
-
-    # -- settings resolution -------------------------------------------------
 
     def _settings_store_with(self, data: dict):
         """A SettingsStore over a throwaway file, injected into
