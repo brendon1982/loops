@@ -45,9 +45,11 @@ TOOL_SPEC_LIST = {
             "the children of features (see feature_list for the "
             "feature-level view). Optionally filter by column, a "
             "case-insensitive title substring, and/or a tag, and cap "
-            "the number of goals returned. Feature "
-            "titles/descriptions are searchable via board_search "
-            "(FTS5)."
+            "the number of goals returned. Goals that have run loop "
+            "iterations carry a compact iteration annotation on their "
+            "row (e.g. \"3 iters / 34 steps\"); \"run=? iters\" marks "
+            "an unreadable goal DB. Feature titles/descriptions are "
+            "searchable via board_search (FTS5)."
         ),
         "parameters": {
             "type": "object",
@@ -85,8 +87,14 @@ TOOL_SPEC_READ = {
         "description": (
             "Read one goal in full: its record, its goal text "
             "(title/body), its parent feature, and its most "
-            "recent history rows. Identify the goal by goal_id, or by "
-            "a unique title."
+            "recent history rows. Goals that ran loop iterations "
+            "also carry an iterations section: iteration count, "
+            "per-iteration steps/timestamps (grouped per run when "
+            "retry runs exist), total steps, and the latest "
+            "progress record (capped); never-run goals have no "
+            "iterations section, and an unreadable goal DB renders "
+            "an explicit unavailable marker. Identify the goal by "
+            "goal_id, or by a unique title."
         ),
         "parameters": {
             "type": "object",

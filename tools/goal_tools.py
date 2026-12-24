@@ -57,14 +57,17 @@ from tools.goal_support import _error
 from tools.goal_support import _fmt_blocked_by
 from tools.goal_support import _fmt_comment_rows
 from tools.goal_support import _fmt_goal_line
+from tools.goal_support import _fmt_iterations_marker
 from tools.goal_support import _fmt_goal_record
 from tools.goal_support import _fmt_history_rows
+from tools.goal_support import _fmt_iterations_section
 from tools.goal_support import _fmt_link_rows
 from tools.goal_support import _fmt_time
 from tools.goal_support import _positive_int
 from ralphman.board import resolve_goal_db
 from tools.goal_stop_support import stop_goal_loop
 from tools.goal_support import read_goal_text
+from tools.goal_support import read_iterations_summary
 from tools.goal_support import write_goal_text
 
 
@@ -72,7 +75,13 @@ from tools.goal_support import write_goal_text
 
 def goal_list(store, column: str = None, search: str = None,
               limit: int = None, tag: str = None) -> str:
-    """List goals grouped by column in board order."""
+    """List goals grouped by column in board order.
+
+    Goals that have loop iterations carry a compact run annotation on
+    their row (e.g. ``3 iters / 34 steps``); goals that never ran show
+    none, and a goal DB that exists but cannot be read shows
+    ``run=? iters``. The listing never fails because of it.
+    """
     column = str(column).strip() if column else None
     if column is not None and column not in COLUMNS:
         return (f"error: invalid column {column!r} "
@@ -111,7 +120,12 @@ def goal_list(store, column: str = None, search: str = None,
             continue
         group = grouped.get(name, [])
         lines.append("%s (%d):" % (name, len(group)))
-        lines.extend(_fmt_goal_line(goal) for goal in group)
+        for goal in group:
+            # Run annotation is strictly additive and degrades to an
+            # empty marker (read_iterations_summary never raises).
+            annotation = _fmt_iterations_marker(
+                read_iterations_summary(_resolve_goal_db(goal)))
+            lines.append(_fmt_goal_line(goal, annotation=annotation))
     if total > len(shown):
         lines.append(f"... {total - len(shown)} more goal(s) not shown "
                      f"(limit={limit})")
@@ -151,7 +165,15 @@ def _resolve_goal(store, goal_id: str = None, title: str = None):
 
 def goal_read(store, goal_id: str = None, title: str = None,
               history_limit: int = None) -> str:
-    """Full detail for one goal: record + goal text + recent history."""
+    """Full detail for one goal: record + goal text + recent history.
+
+    Goals that have loop iterations (or a progress record) also get an
+    ``iterations:`` section: per-iteration status/steps/timestamps
+    (grouped per run when retry runs exist), total steps, and the
+    latest progress text (capped). Never-run goals have no iterations
+    section at all; a goal DB that exists but cannot be read renders
+    an explicit ``(unavailable ...)`` marker instead.
+    """
     history_limit, error = _positive_int(history_limit, "history_limit",
                                          MAX_HISTORY_LIMIT)
     if error:
@@ -193,6 +215,13 @@ def goal_read(store, goal_id: str = None, title: str = None,
     lines.append("history (most recent %d of %d, oldest first):"
                  % (len(recent), len(history)))
     lines.append(_fmt_history_rows(recent))
+    # Iterations section is strictly additive and must never fail the
+    # tool result (read_iterations_summary degrades internally).
+    iterations_section = _fmt_iterations_section(
+        read_iterations_summary(_resolve_goal_db(goal)))
+    if iterations_section:
+        lines.append("")
+        lines.append(iterations_section)
     return "\n".join(lines)
 
 
