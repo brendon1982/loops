@@ -235,7 +235,10 @@ function createChatMessagesModule(deps) {
   //
   // Scroll outcome is driven by ``opts.follow`` (default true):
   //   - follow (chat open, cancelWatch): always land at the bottom,
-  //     regardless of where the scroll position was before.
+  //     regardless of where the scroll position was before. The caller
+  //     must show the scroll container first: a bottom-pin applied to
+  //     a hidden container is a silent no-op (a display:none subtree
+  //     cannot scroll) — show the thread, then pin.
   //   - { follow: false } (the reconcile net and reconnect refetch,
   //     which fire while the user may be reading history): a view
   //     that was at the bottom before the rebuild (within the 40px
