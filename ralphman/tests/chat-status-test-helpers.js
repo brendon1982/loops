@@ -134,6 +134,7 @@ module.exports = {
   CHAT_C1: acc.CHAT_C1,
   chatsFixture: acc.chatsFixture,
   setup,
+  get confirmDialog() { return acc.confirmDialog; },
   statusRow, doLaterPage, archivedPage,
   pageRow, fullPage, shortPage,
   drain, tick, rowIds,
