@@ -214,8 +214,7 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
         workspace=context.workspace, consumer="subagent")
     system_prompt = build_subagent_prompt(
         run["brief"], workspace=context.workspace,
-        settings=context.settings, iteration=context.iterations,
-        skills_listing=skills_listing)
+        settings=context.settings, skills_listing=skills_listing)
     transcript = store.list_subagent_messages(run_id)
     compactions = store.list_subagent_compactions(run_id)
     api_messages = build_run_api_view(transcript, compactions,

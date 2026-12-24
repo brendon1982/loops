@@ -44,7 +44,6 @@ def split_brief(brief: str) -> tuple[str, str]:
 
 
 def build_subagent_prompt(brief: str, workspace=None, settings=None,
-                          iteration: int = 1,
                           skills_listing: str | None = None,
                           collect_sections: bool = False):
     """Build one subagent run's system prompt (and optionally its
@@ -55,25 +54,30 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
     :func:`split_brief`). ``settings`` is a
     :class:`~ralphman.subagent.settings.SubagentSettings` (or ``None``
     for the defaults); ``workspace`` is where the guidance files are
-    read from. ``iteration`` is only used for a status line.
-    ``skills_listing`` is the pre-built level-1 skills listing (the
-    runner builds it from the run's settings with the ``subagent``
-    consumer so the prompt builder stays pure); ``None`` omits the
-    block.
+    read from. ``skills_listing`` is the pre-built level-1 skills
+    listing (the runner builds it from the run's settings with the
+    ``subagent`` consumer so the prompt builder stays pure); ``None``
+    omits the block.
 
     The sections, in append order (each appended only when its
     condition holds):
 
-    1. ``brief_context`` - the brief's context half, above the
-       ``## Task`` heading (when the brief carries one).
-    2. ``subagent_intro`` - the standing "You are a subagent..."
+    1. ``subagent_intro`` - the standing "You are a subagent..."
        paragraph (always).
-    3. ``project_guidance_hint`` - the settings' guidance preamble
+    2. ``project_guidance_hint`` - the settings' guidance preamble
        (when the guidance sections are present and the hint is set).
-    4. ``guidance:<file-header>`` - one section per guidance file
+    3. ``guidance:<file-header>`` - one section per guidance file
        (when the configured prompt files resolve).
-    5. ``skills_listing`` - the pre-built listing (when supplied).
-    6. ``iteration_line`` - "Current iteration: N." (always).
+    4. ``skills_listing`` - the pre-built listing (when supplied).
+    5. ``brief_context`` - the brief's context half, above the
+       ``## Task`` heading (when the brief carries one).
+
+    The stable boilerplate leads and the per-run ``brief_context``
+    trails deliberately: within a run the prompt prefix is identical
+    across iterations, and across runs in the same workspace the
+    leading block is byte-identical, so the inference engine's
+    implicit prefix cache can hit. The brief's context half is unique
+    per spawn and must not invalidate the prefix from byte zero.
 
     ``collect_sections`` False (the default) returns the composed
     string; True returns ``(string, sections)`` where ``sections`` is
@@ -83,11 +87,6 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
     settings = settings or _default_settings()
     context, _task = split_brief(brief)
     composer = PromptComposer()
-    composer.append(
-        "brief_context", context,
-        provenance="the brief's context half (split_brief)",
-        condition="when the brief carries context above the "
-                  "``## Task`` heading")
     composer.append(
         "subagent_intro", _SUBAGENT_INTRO,
         provenance="the standing subagent paragraph "
@@ -114,12 +113,14 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
                    "consumer)",
         condition="when the runner supplies a skills listing")
     composer.append(
-        "iteration_line", "Current iteration: %d." % iteration,
-        provenance="the run's iteration count (builder argument)",
-        condition="always")
+        "brief_context", context,
+        provenance="the brief's context half (split_brief)",
+        condition="when the brief carries context above the "
+                  "``## Task`` heading")
     if collect_sections:
         return composer.render(), composer.sections()
     return composer.render()
+
 
 
 #: The standing paragraph that tells the model it is a scoped worker
