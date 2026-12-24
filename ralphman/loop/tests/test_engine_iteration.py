@@ -6,6 +6,7 @@ Run with:  python -m unittest ralphman.loop.tests.test_engine_iteration -v
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import unittest
@@ -186,6 +187,28 @@ class TestEventSequence(EngineTestBase):
         error_event = sink.find("error")
         self.assertIsNotNone(error_event)
         self.assertIn("model exploded", error_event["payload"]["error"])
+
+    def test_error_in_chat_is_logged_with_traceback(self):
+        """The error event carries only the message; the server log must
+        get the traceback, or an uncaught engine failure is invisible
+        outside the goal DB."""
+        sink = MemorySink()
+
+        def boom(messages):
+            raise RuntimeError("model exploded")
+
+        with self.assertLogs("ralphman.loop.engine", level="ERROR") as ctx:
+            run_loop(GOAL, self.workspace, sink, self.settings(),
+                     chat=boom)
+        joined = "\n".join(ctx.output)
+        self.assertIn("loop run failed", joined)
+        self.assertIn("model exploded", joined)
+        # The traceback itself must be in the record.
+        self.assertTrue(any(record.exc_info for record in ctx.records))
+        # Identifying context: workspace and the run's id.
+        self.assertIn(str(self.workspace), joined)
+        error_event = sink.find("error")
+        self.assertIn(error_event["run_id"], joined)
 
 
 class TestCancellation(EngineTestBase):

@@ -89,8 +89,10 @@ def _classify_shell(tokens: list[str]) -> tuple[str, str]:
     if not tokens:
         return "other", ""
 
-    # Strip leading sudo/env wrappers.
-    while tokens[0] in {"sudo", "env"}:
+    # Strip leading sudo/env wrappers. The emptiness guard matters:
+    # a segment that IS (or reduces to) `env`/`sudo` must fall through
+    # to the `program = tokens[0]` line below only when tokens remain.
+    while tokens and tokens[0] in {"sudo", "env"}:
         tokens = tokens[1:]
     if not tokens:
         return "other", ""

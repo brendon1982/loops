@@ -310,6 +310,13 @@ def run_loop(
                 if cancel_event.wait(settings.interval):
                     return _stopped(state, iteration)
     except Exception as exc:  # noqa: BLE001 — the engine must never raise
+        # The run must not raise, but the failure must not be silent
+        # either: the event payload carries only the message string, so
+        # without this log record the traceback (and the server log) says
+        # nothing about where the failure came from.
+        logger.error(
+            "loop run failed: workspace=%s run_id=%s iteration=%d",
+            workspace, state.run_id, iteration, exc_info=True)
         state.emit(0, "error", None, {"error": f"{type(exc).__name__}: {exc}"})
         return LoopResult(STATUS_FAILED,
                           error=f"{type(exc).__name__}: {exc}",

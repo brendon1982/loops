@@ -206,5 +206,30 @@ class CommandKeyTests(unittest.TestCase):
         )
 
 
+class WrapperSegmentTests(unittest.TestCase):
+    """A pipeline segment that is just ``env``/``sudo`` must not crash.
+
+    The wrapper-stripping loop indexes ``tokens[0]``; without an
+    emptiness guard a segment consisting solely of ``env``/``sudo``
+    empties the token list and raises ``IndexError`` — which used to
+    kill the whole loop run (the intent key is built before every
+    ``run_command`` executes, regardless of the duplicate-detection
+    setting).
+    """
+
+    def test_bare_env_segment_does_not_crash(self):
+        # Regression proof: ``env`` as a pipeline segment (the shape a
+        # real loop run emitted) raised IndexError before the guard.
+        key = shell_intent("env | grep -i cargo", shell_kind="posix")
+        self.assertTrue(key)
+
+    def test_bare_env_and_sudo_segments_do_not_crash(self):
+        for command in ("env", "sudo", "sudo env", "env sudo",
+                        "cd /tmp && env | grep -i cargo"):
+            with self.subTest(command=command):
+                key = shell_intent(command, shell_kind="posix")
+                self.assertTrue(key)
+
+
 if __name__ == "__main__":
     unittest.main()
