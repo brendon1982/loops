@@ -13,6 +13,7 @@ from __future__ import annotations
 # imports tools.code.ts_languages, which imports this package, so a
 # module-level import would be circular.
 from tools.code.languages.base import LanguagePlugin
+from tools.code.languages.newline import consume_eol, eol_join, line_ending
 
 #: Default JS handler body: re-throw, so the wrap is behavior-preserving.
 DEFAULT_JS_HANDLER_BODY = "throw e;"
@@ -91,6 +92,9 @@ class JavaScriptPlugin(LanguagePlugin):
                 "The node has no body statements to wrap. Use code_outline "
                 "to inspect the node, or edit it with code_edit_node."
             )
+        # The inserted text is built with the file's own line ending
+        # so CRLF files do not gain a stray CR at the splice boundary.
+        eol = line_ending(source)
         # The ``try {`` line sits one level in from the block's own
         # indentation, and the wrapped body shifts one more level in,
         # so nesting at any depth is preserved. The block's own
@@ -118,7 +122,8 @@ class JavaScriptPlugin(LanguagePlugin):
         # the block's end, which includes the closing ``}``); the
         # wrapped text reproduces that ``}`` as the catch block's
         # closing ``}``.
-        body_start = offset_of(first_stmt.start_point[0], first_stmt.start_point[1])
+        body_start = offset_of(first_stmt.start_point[0],
+                             first_stmt.start_point[1])
         splice_at = body_start
         body_end = offset_of(last_stmt.end_point[0], last_stmt.end_point[1])
         body_text = source[body_start:body_end].decode("utf-8")
@@ -141,21 +146,21 @@ class JavaScriptPlugin(LanguagePlugin):
                 reindented_lines.append(first_line_indent + line)
             else:
                 reindented_lines.append("    " + line)
-        reindented = "\n".join(reindented_lines) + "\n"
+        reindented = eol_join(reindented_lines, eol) + eol.decode("ascii")
 
         wrapped = (
-            f"{indent}try {{\n"
+            f"{indent}try {{{eol.decode('ascii')}"
             f"{reindented}"
-            f"{indent}}} catch ({param}) {{\n"
-            f"{body_indent}{DEFAULT_JS_HANDLER_BODY}\n"
-            f"{indent}}}\n"
+            f"{indent}}} catch ({param}) {{{eol.decode('ascii')}"
+            f"{body_indent}{DEFAULT_JS_HANDLER_BODY}{eol.decode('ascii')}"
+            f"{indent}}}{eol.decode('ascii')}"
         )
         # The last statement's end point sits at its last character
-        # (tree-sitter excludes the terminating newline), so extend the
-        # replaced region to include that newline; the wrapped text
-        # already ends with one.
-        if body_end < len(source) and source[body_end:body_end + 1] == b"\n":
-            body_end += 1
+        # (tree-sitter excludes the terminating line ending), so extend
+        # the replaced region past the whole terminator (a bare CR on
+        # CRLF files must not survive); the wrapped text already ends
+        # with one.
+        body_end = consume_eol(source, body_end)
         return source[:splice_at] + wrapped.encode("utf-8") + source[body_end:]
 
     def default_except_clause(self) -> str:

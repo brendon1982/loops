@@ -16,6 +16,7 @@ import ast
 # imports tools.code.ts_languages, which imports this package, so a
 # module-level import would be circular.
 from tools.code.languages.base import LanguagePlugin
+from tools.code.languages.newline import consume_eol, eol_join, line_ending
 
 #: Default handler body: re-raise, so the wrap is behavior-preserving.
 DEFAULT_HANDLER_BODY = "raise"
@@ -83,6 +84,9 @@ class PythonPlugin(LanguagePlugin):
                 "definition). code_wrap_node cannot wrap it; use "
                 "code_edit_node to rewrite the node."
             )
+        # The inserted text is built with the file's own line ending
+        # so CRLF files do not gain a stray CR at the splice boundary.
+        eol = line_ending(source)
         # The ``try:``/``except`` lines sit at the body block's own
         # indentation (the first body statement's column), NOT the
         # ``def`` line's column -- otherwise ``try:`` would land
@@ -122,20 +126,20 @@ class PythonPlugin(LanguagePlugin):
                 reindented_lines.append(first_line_indent + line)
             else:
                 reindented_lines.append("    " + line)
-        reindented = "\n".join(reindented_lines) + "\n"
+        reindented = eol_join(reindented_lines, eol) + eol.decode("ascii")
 
         wrapped = (
-            f"{indent}try:\n"
+            f"{indent}try:{eol.decode('ascii')}"
             f"{reindented}"
-            f"{indent}except {param}:\n"
-            f"{body_indent}{DEFAULT_HANDLER_BODY}\n"
+            f"{indent}except {param}:{eol.decode('ascii')}"
+            f"{body_indent}{DEFAULT_HANDLER_BODY}{eol.decode('ascii')}"
         )
         # The block's end point sits at the last character of the last
-        # statement (tree-sitter excludes the terminating newline), so
-        # extend the replaced region to include that newline; the
-        # wrapped text already ends with one.
-        if body_end < len(source) and source[body_end:body_end + 1] == b"\n":
-            body_end += 1
+        # statement (tree-sitter excludes the terminating line ending),
+        # so extend the replaced region past the whole terminator (a
+        # bare CR on CRLF files must not survive); the wrapped text
+        # already ends with one.
+        body_end = consume_eol(source, body_end)
         return source[:splice_at] + wrapped.encode("utf-8") + source[body_end:]
 
     def default_except_clause(self) -> str:
@@ -187,8 +191,8 @@ class PythonPlugin(LanguagePlugin):
         indent = " " * node.start_point[1]
         lines = source.splitlines(keepends=True)
         insert_at = sum(len(line) for line in lines[:node.start_point[0]])
-        new_line = f"{indent}{decorator}\n".encode()
-        return source[:insert_at] + new_line + source[insert_at:]
+        new_line = f"{indent}{decorator}{line_ending(source).decode('ascii')}"
+        return source[:insert_at] + new_line.encode() + source[insert_at:]
 
     def validate_transform(self, source: bytes) -> list:
         """Validate transformed Python source.

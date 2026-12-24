@@ -21,6 +21,7 @@ value's name (default ``"r"``).
 from __future__ import annotations
 
 from tools.code.languages.base import LanguagePlugin
+from tools.code.languages.newline import eol_join, line_ending
 
 #: Default Go handler body: re-panic, so the wrap is behavior-preserving.
 DEFAULT_GO_HANDLER_BODY = "panic({var})"
@@ -133,6 +134,9 @@ class GoPlugin(LanguagePlugin):
             offset_of(first_stmt.start_point[0], first_stmt.start_point[1]):
             offset_of(last_stmt.end_point[0], last_stmt.end_point[1])
         ].decode("utf-8")
+        # The inserted text is built with the file's own line ending
+        # so CRLF files do not gain a stray CR at the splice boundary.
+        eol = line_ending(source)
 
         # Re-indent the body by one level. The first body line starts
         # at the first statement's column (no leading whitespace in
@@ -151,7 +155,7 @@ class GoPlugin(LanguagePlugin):
                 )
             else:
                 reindented_lines.append("    " + line)
-        reindented = "\n".join(reindented_lines) + "\n"
+        reindented = eol_join(reindented_lines, eol) + eol.decode("ascii")
 
         # The defer line sits at the body's own indentation (the
         # column just past the opening ``{``); the wrapped body
@@ -161,12 +165,12 @@ class GoPlugin(LanguagePlugin):
         body_indent = " " * (brace_col + 8)
         inner_indent = " " * (brace_col + 12)
         wrapped = (
-            f" {{\n"
-            f"{indent}defer func() {{\n"
-            f"{body_indent}if {param} := recover(); {param} != nil {{\n"
-            f"{inner_indent}{DEFAULT_GO_HANDLER_BODY.format(var=param)}\n"
-            f"{body_indent}}}\n"
-            f"{indent}}}()\n"
+            f" {{{eol.decode('ascii')}"
+            f"{indent}defer func() {{{eol.decode('ascii')}"
+            f"{body_indent}if {param} := recover(); {param} != nil {{{eol.decode('ascii')}"
+            f"{inner_indent}{DEFAULT_GO_HANDLER_BODY.format(var=param)}{eol.decode('ascii')}"
+            f"{body_indent}}}{eol.decode('ascii')}"
+            f"{indent}}}(){eol.decode('ascii')}"
             f"{reindented}"
             f"}}"
         )
