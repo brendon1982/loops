@@ -78,9 +78,9 @@ def goal_list(store, column: str = None, search: str = None,
     """List goals grouped by column in board order.
 
     Goals that have loop iterations carry a compact run annotation on
-    their row (e.g. ``run=2 iters / 62 steps``); goals that never ran
-    show none. An unreadable goal DB degrades to no annotation — the
-    listing never fails because of it.
+    their row (e.g. ``3 iters / 34 steps``); goals that never ran show
+    none, and a goal DB that exists but cannot be read shows
+    ``run=? iters``. The listing never fails because of it.
     """
     column = str(column).strip() if column else None
     if column is not None and column not in COLUMNS:
@@ -123,9 +123,9 @@ def goal_list(store, column: str = None, search: str = None,
         for goal in group:
             # Run annotation is strictly additive and degrades to an
             # empty marker (read_iterations_summary never raises).
-            goal["_iterations_marker"] = _fmt_iterations_marker(
+            annotation = _fmt_iterations_marker(
                 read_iterations_summary(_resolve_goal_db(goal)))
-            lines.append(_fmt_goal_line(goal))
+            lines.append(_fmt_goal_line(goal, annotation=annotation))
     if total > len(shown):
         lines.append(f"... {total - len(shown)} more goal(s) not shown "
                      f"(limit={limit})")
@@ -168,9 +168,11 @@ def goal_read(store, goal_id: str = None, title: str = None,
     """Full detail for one goal: record + goal text + recent history.
 
     Goals that have loop iterations (or a progress record) also get an
-    ``iterations:`` section: per-iteration status/steps/timestamps,
-    total steps, and the latest progress text (capped). Never-run
-    goals have no iterations section at all.
+    ``iterations:`` section: per-iteration status/steps/timestamps
+    (grouped per run when retry runs exist), total steps, and the
+    latest progress text (capped). Never-run goals have no iterations
+    section at all; a goal DB that exists but cannot be read renders
+    an explicit ``(unavailable ...)`` marker instead.
     """
     history_limit, error = _positive_int(history_limit, "history_limit",
                                          MAX_HISTORY_LIMIT)

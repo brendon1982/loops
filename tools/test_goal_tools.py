@@ -118,7 +118,20 @@ class GoalListRunAnnotationTests(GoalToolTestCase):
             (2, "complete", 2.0, 3.0, 22),
         ])
         result = goal_list(self.store)
-        self.assertIn("run=2 iters / 62 steps", result)
+        # Total iteration rows across all runs — no ambiguous "run=".
+        self.assertIn("2 iters / 62 steps", result)
+        self.assertNotIn("run=", result)
+
+    def test_annotation_is_singular_for_one(self):
+        goal = self.store.create_card("Alpha", column="done",
+                                      feature_id=_fid(self.store))
+        _write_iterations(_goal_db(self.store, goal), [
+            (1, "complete", 1.0, 2.0, 1),
+        ])
+        result = goal_list(self.store)
+        self.assertIn("1 iter / 1 step", result)
+        self.assertNotIn("1 iters", result)
+        self.assertNotIn("1 steps", result)
 
     def test_goal_without_iterations_has_no_annotation(self):
         self.store.create_card("Alpha", column="done",
@@ -129,6 +142,7 @@ class GoalListRunAnnotationTests(GoalToolTestCase):
         self.assertNotIn("steps", result)
 
     def test_missing_goal_db_degrades_to_no_annotation(self):
+        # A missing file means "never ran": no annotation at all.
         goal = self.store.create_card("Alpha", column="done",
                                       feature_id=_fid(self.store))
         os.remove(_goal_db(self.store, goal))
@@ -136,6 +150,29 @@ class GoalListRunAnnotationTests(GoalToolTestCase):
         self.assertFalse(result.startswith("error:"))
         self.assertIn("Alpha", result)
         self.assertNotIn("iters", result)
+
+    def test_unreadable_goal_db_annotates_question_mark(self):
+        # Distinct from never-ran: the read failed, so the row says so.
+        goal = self.store.create_card("Alpha", column="done",
+                                      feature_id=_fid(self.store))
+        with open(_goal_db(self.store, goal), "wb") as handle:
+            handle.write(b"this is not a sqlite database")
+        result = goal_list(self.store)
+        self.assertFalse(result.startswith("error:"))
+        self.assertIn("Alpha", result)
+        self.assertIn("run=? iters", result)
+
+    def test_annotation_does_not_mutate_store_cards(self):
+        # The marker is passed to the line formatter, never stamped
+        # onto the store's card dicts.
+        goal = self.store.create_card("Alpha", column="done",
+                                      feature_id=_fid(self.store))
+        _write_iterations(_goal_db(self.store, goal), [
+            (1, "complete", 1.0, 2.0, 5),
+        ])
+        goal_list(self.store)
+        fetched = self.store.get_card(goal["id"])
+        self.assertNotIn("_iterations_marker", fetched)
 
     def test_mixed_board_renders_all_rows_with_annotations(self):
         ran = self.store.create_card("Ran", column="done",
@@ -151,7 +188,7 @@ class GoalListRunAnnotationTests(GoalToolTestCase):
         self.assertIn("done (1):", result)
         self.assertIn("title='Ran'", result)
         self.assertIn("title='Rookie'", result)
-        self.assertIn("run=1 iters / 5 steps", result)
+        self.assertIn("1 iter / 5 steps", result)
 
 
 class GoalReadTests(GoalToolTestCase):

@@ -9,6 +9,7 @@ keeps working unchanged.
 
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 
@@ -27,17 +28,27 @@ def _connect_goal_db(path: str) -> sqlite3.Connection:
 
 
 def read_goal_text(goal_db: str) -> dict:
-    """Return the goal row as {title, body} (empty when absent)."""
+    """Return the goal row as {title, body} (empty when absent).
+
+    An existing-but-unreadable goal DB (corrupt file) also degrades
+    to empty text so one tool call stays alive; the iterations
+    summary reads the same file and marks it unavailable.
+    """
     if not goal_db or not os.path.isfile(goal_db):
         return {"title": "", "body": ""}
-    conn = _connect_goal_db(goal_db)
     try:
-        row = conn.execute(
-            "SELECT title, body FROM goal WHERE id = ?",
-            (GOAL_ROW_ID,),
-        ).fetchone()
-    finally:
-        conn.close()
+        conn = _connect_goal_db(goal_db)
+        try:
+            row = conn.execute(
+                "SELECT title, body FROM goal WHERE id = ?",
+                (GOAL_ROW_ID,),
+            ).fetchone()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 - degrade to no goal text
+        logger.debug("goal text read failed (%s); degrading",
+                     goal_db, exc_info=True)
+        return {"title": "", "body": ""}
     if row is None:
         return {"title": "", "body": ""}
     return {"title": row["title"], "body": row["body"]}
@@ -46,62 +57,81 @@ def read_goal_text(goal_db: str) -> dict:
 #: The cap on the latest-progress text shown by ``goal_read`` (lines).
 PROGRESS_TEXT_MAX_LINES = 40
 
+logger = logging.getLogger(__name__)
+
 
 def read_iterations_summary(goal_db: str) -> dict:
     """Iteration rows and the latest progress text for one goal DB.
 
-    Returns ``{"iterations": [rows], "progress": text}`` where each row
-    is ``{number, status, steps, started, finished}``. An absent or
-    unreadable goal DB, a missing table, or no rows all degrade to an
-    empty summary — the ``goal_read`` result must never fail because of
-    this section.
+    Returns ``{"iterations": [rows], "progress": text, "progress_updated":
+    stamp, "error": None}`` where each row is ``{number, status, steps,
+    started, finished}``. ``error`` is a short marker (``"unavailable"``)
+    when the goal DB exists but could not be read (missing table,
+    corrupt file) — the surfaces render it distinctly from a never-ran
+    goal, which has no rows and no error. An absent goal DB or no rows
+    degrade to an empty summary — the ``goal_read`` result must never
+    fail because of this section.
     """
-    summary = {"iterations": [], "progress": ""}
+    summary = {"iterations": [], "progress": "",
+               "progress_updated": None, "error": None}
     if not goal_db or not os.path.isfile(goal_db):
         return summary
+    conn = None
     try:
         conn = _connect_goal_db(goal_db)
-    except Exception:  # noqa: BLE001 - degrade to no iterations info
-        return summary
-    try:
         for row in conn.execute(
-                "SELECT number, status, started, finished, steps "
-                "FROM iterations ORDER BY number"):
+                "SELECT run_id, number, status, started, finished, steps "
+                "FROM iterations ORDER BY run_id, number"):
             summary["iterations"].append({
                 "number": row["number"],
                 "status": row["status"],
                 "started": row["started"],
                 "finished": row["finished"],
                 "steps": row["steps"],
+                "run_id": row["run_id"],
             })
-        # The latest progress record: the highest-round row (both
-        # ``round`` and ``id`` are monotonic; round is the dimension
-        # the record evolves along). An empty record degrades to "".
+        # The latest progress record: the most recently *written* row.
+        # ``round`` is not a recency signal — the production writer
+        # appends review notes to the default round even after later
+        # rounds exist — but ``updated`` is stamped on every write.
         row = conn.execute(
-            "SELECT text FROM progress ORDER BY round DESC LIMIT 1"
+            "SELECT text, updated FROM progress ORDER BY updated DESC LIMIT 1"
         ).fetchone()
         if row is not None:
             summary["progress"] = row["text"] or ""
+            summary["progress_updated"] = row["updated"]
     except Exception:  # noqa: BLE001 - missing table or unreadable DB
-        return {"iterations": [], "progress": ""}
+        logger.debug("goal DB summary read failed (%s); degrading",
+                     goal_db, exc_info=True)
+        # Keep whatever rows were read before the failure; the marker
+        # says the read did not complete.
+        summary["progress"] = ""
+        summary["progress_updated"] = None
+        summary["error"] = "unavailable"
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
     return summary
 
 
 def _fmt_iterations_marker(summary: dict) -> str:
     """Compact run annotation for goal_list rows (empty when never run).
 
-    Goals with iteration rows get e.g. ``run=2 iters / 62 steps``;
-    goals that never ran (or whose goal DB is unreadable) render
-    nothing at all. Reuses the same summary read as ``goal_read``, so
-    the list never fails because of this annotation.
+    Goals with iteration rows get e.g. ``3 iters / 34 steps`` (total
+    iteration rows across all runs — no per-run detail here); a goal
+    whose DB exists but could not be read gets ``run=? iters`` so the
+    unavailable state is distinct from never-ran. The list never fails
+    because of this annotation.
     """
+    if summary.get("error"):
+        return "run=? iters"
     rows = summary.get("iterations") or []
     if not rows:
         return ""
     total_steps = sum(row.get("steps") or 0 for row in rows)
-    return "run=%d iters / %d steps" % (len(rows), total_steps)
+    return "%d %s / %d %s" % (
+        len(rows), "iter" if len(rows) == 1 else "iters",
+        total_steps, "step" if total_steps == 1 else "steps")
 
 
 def write_goal_text(goal_db: str, title: str, body: str) -> None:
@@ -119,8 +149,12 @@ def write_goal_text(goal_db: str, title: str, body: str) -> None:
 
 # -- formatting helpers --------------------------------------------------------
 
-def _fmt_goal_line(goal: dict) -> str:
-    """One goal as a compact single line for goal_list output."""
+def _fmt_goal_line(goal: dict, annotation: str = "") -> str:
+    """One goal as a compact single line for goal_list output.
+
+    ``annotation`` is the caller-computed iteration marker (empty when
+    there is none); the store's card dict is never mutated.
+    """
     parts = [
         "id=%s" % goal["id"],
         "title=%r" % goal["title"],
@@ -131,8 +165,8 @@ def _fmt_goal_line(goal: dict) -> str:
         "updated=%s" % _fmt_time(goal.get("updated")),
         "exit_status=%s" % (goal.get("exit_status") or "-"),
     ]
-    if goal.get("_iterations_marker"):
-        parts.append(goal["_iterations_marker"])
+    if annotation:
+        parts.append(annotation)
     return "  - " + " ".join(parts)
 
 
@@ -154,42 +188,80 @@ def _fmt_goal_record(goal: dict) -> str:
 
 
 def _fmt_iterations_section(summary: dict) -> str:
-    """The ``goal_read`` iterations section (empty when never run).
+    """The ``goal_read`` iterations section.
 
-    Goals without iteration rows render nothing at all (not an empty
-    placeholder): backlog and never-run goals have no iteration signal.
+    A goal that never ran (no rows, no progress) renders nothing at
+    all; a goal DB that exists but could not be read renders an
+    explicit ``(unavailable ...)`` marker so the two states stay
+    distinct. Iteration rows are keyed ``(run_id, number)`` and a
+    retry run restarts numbering, so multiple runs get a grouping
+    header that explains otherwise-duplicate ``#N`` lines.
     """
+    if summary.get("error"):
+        return "iterations: (unavailable — goal DB unreadable)"
     rows = summary.get("iterations") or []
     progress = summary.get("progress") or ""
     if not rows and not progress.strip():
         return ""
     total_steps = sum(row.get("steps") or 0 for row in rows)
     lines = ["iterations (%d):" % len(rows)]
-    for row in rows:
-        started = _fmt_time(row.get("started"))
-        finished = _fmt_time(row.get("finished"))
-        window = ""
-        if started and finished:
-            # Same-day windows drop the repeated date prefix.
-            if started[:10] == finished[:10]:
-                window = " (%s -> %s)" % (started[11:], finished)
-            else:
-                window = " (%s -> %s)" % (started, finished)
-        lines.append("  #%s %s %s steps%s" % (
-            row.get("number"), row.get("status") or "?",
-            row.get("steps") or 0, window))
+    run_ids = {row.get("run_id") for row in rows}
+    multi_run = len(run_ids) > 1
+    for index, row in enumerate(rows):
+        # With several runs the numbers repeat across runs; a short
+        # run header on each group explains the duplicate numbers.
+        if multi_run and (index == 0
+                          or rows[index - 1].get("run_id") != row.get("run_id")):
+            lines.append("  run=%s (numbering restarts each run):"
+                         % (row.get("run_id") or "(unknown)"))
+        lines.append("  #%s %s" % (
+            row.get("number"), _fmt_iteration_row(row)))
     lines.append("  total steps: %d" % total_steps)
     if progress.strip():
         text_lines = progress.strip().splitlines()
         shown = text_lines[:PROGRESS_TEXT_MAX_LINES]
+        truncated = len(shown) < len(text_lines)
+        if truncated:
+            count = "(truncated, %d of %d lines)" % (
+                len(shown), len(text_lines))
+        else:
+            count = "(%d line%s)" % (len(shown), "" if len(shown) == 1 else "s")
+        header = "latest progress %s" % count
+        updated = _fmt_time(summary.get("progress_updated"))
+        if updated:
+            header += " (updated %s)" % updated
         lines.append("")
-        lines.append("latest progress (truncated, %d of %d lines):"
-                     % (len(shown), len(text_lines)))
+        lines.append(header + ":")
         lines.extend("  " + line for line in shown)
         if len(shown) < len(text_lines):
             lines.append("  ... (%d more lines truncated)"
                          % (len(text_lines) - len(shown)))
     return "\n".join(lines)
+
+
+def _fmt_iteration_row(row: dict) -> str:
+    """One iteration's status/steps/window as compact text.
+
+    ``steps`` of NULL (an in-flight iteration, or one that never
+    reported) renders as ``-`` rather than a misleading ``0``; an
+    unfinished iteration shows its ``started`` timestamp instead of
+    dropping the window entirely.
+    """
+    started = _fmt_time(row.get("started"))
+    finished = _fmt_time(row.get("finished"))
+    steps = row.get("steps")
+    steps_text = "-" if steps is None else str(steps)
+    window = ""
+    if started and finished:
+        # Same-day windows drop the repeated date prefix.
+        if started[:10] == finished[:10]:
+            window = " (%s -> %s)" % (started[11:], finished)
+        else:
+            window = " (%s -> %s)" % (started, finished)
+    elif started:
+        window = " (started %s)" % started
+    return "%s %s steps%s" % (
+        row.get("status") or "?", steps_text, window)
 
 
 def _fmt_history_rows(rows: list[dict]) -> str:
