@@ -62,9 +62,13 @@ from ralphman.migrations import board_migrations  # noqa: E402,F401
 TOPIC = events_log.SUBAGENT_JOB_TOPIC
 
 
-def _subagent_call(call_id, brief, label=None):
-    """An announcement-shaped ``subagent`` tool call."""
-    arguments = {"brief": brief}
+def _subagent_call(call_id, brief, workspace, label=None):
+    """An announcement-shaped ``subagent`` tool call.
+
+    ``workspace`` is the mandatory per-spawn scope argument: a real
+    directory path (the caller supplies one from its temp tree).
+    """
+    arguments = {"brief": brief, "workspace": workspace}
     if label:
         arguments["label"] = label
     return {
@@ -109,6 +113,10 @@ class SubagentParkedEventTests(ChatEngineTestCase):
     def setUp(self):
         super().setUp()
         self.log = _make_log(self.tmpdir)
+        # The mandatory per-spawn workspace scope: a real directory
+        # inside the test's temp tree.
+        self.workspace = os.path.join(self.tmpdir, "scope")
+        os.makedirs(self.workspace, exist_ok=True)
         # The spawn branch writes through the store the chat engine
         # injects (``tools_fn`` passes this turn's own store); only
         # the log is module-resolved, so it is patched here to point
@@ -132,7 +140,8 @@ class SubagentParkedEventTests(ChatEngineTestCase):
 
     def test_single_subagent_call_parks_with_event_and_run(self):
         result, events = self._run_turn(
-            [_subagent_call("call-sub-1", "Refactor the parser.")])
+            [_subagent_call("call-sub-1", "Refactor the parser.",
+                            self.workspace)])
 
         # The turn parked; nothing else was appended after the
         # announcement — the subagent result is still pending.
@@ -159,6 +168,7 @@ class SubagentParkedEventTests(ChatEngineTestCase):
         self.assertEqual(runs[0]["status"], "running")
         self.assertEqual(runs[0]["tool_call_id"], "call-sub-1")
         self.assertEqual(runs[0]["brief"], "Refactor the parser.")
+        self.assertEqual(runs[0]["workspace"], self.workspace)
         self.assertEqual(_job_payloads(self.log),
                          [{"type": "subagent.job", "runId": runs[0]["id"]}])
 
@@ -167,8 +177,10 @@ class SubagentParkedEventTests(ChatEngineTestCase):
         # or five both fire exactly one subagent_parked (the client
         # banner keys on the chat being parked, not per call).
         result, events = self._run_turn([
-            _subagent_call("call-a", "Audit the migrations."),
-            _subagent_call("call-b", "Patch the CLI docs.", label="docs"),
+            _subagent_call("call-a", "Audit the migrations.",
+                           self.workspace),
+            _subagent_call("call-b", "Patch the CLI docs.",
+                           self.workspace, label="docs"),
         ])
 
         self.assertTrue(result.get("parked"))
@@ -194,7 +206,8 @@ class SubagentParkedEventTests(ChatEngineTestCase):
 
         result, events = self._run_turn([
             _read_call("call-read-1", "seeded.txt"),
-            _subagent_call("call-sub-2", "Summarize the repo."),
+            _subagent_call("call-sub-2", "Summarize the repo.",
+                           self.workspace),
         ])
 
         self.assertTrue(result.get("parked"))
@@ -220,7 +233,8 @@ class SubagentParkedEventTests(ChatEngineTestCase):
 
         chat_fn, _calls = fake_chat_fn(
             [{"content": "",
-              "tool_calls": [_subagent_call("call-sub-3", "Watch this.")]}])
+              "tool_calls": [_subagent_call("call-sub-3", "Watch this.",
+                                            self.workspace)]}])
         result = self._turn(chat_fn, emit=emit)
 
         self.assertTrue(result.get("parked"))

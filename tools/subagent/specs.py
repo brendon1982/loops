@@ -26,7 +26,10 @@ TOOL_SPEC_SUBAGENT = {
             "so leave nothing implied: include file paths, commands, "
             "and conventions it must follow. Convention: put "
             "standing context above a '## Task' heading and the task "
-            "itself below it. The subagent files its outcome with "
+            "itself below it. The workspace scope ('workspace') is "
+            "PER SPAWN — it does NOT inherit from the chat's own "
+            "scope; pass the directory the run must work in on every "
+            "call. The subagent files its outcome with "
             "the subagent_report tool. Use one call per "
             "independent task; batch several calls in one "
             "message: the batch runs, and when the runs have "
@@ -57,8 +60,20 @@ TOOL_SPEC_SUBAGENT = {
                         "(optional)."
                     ),
                 },
+                "workspace": {
+                    "type": "string",
+                    "description": (
+                        "The absolute path of the directory the "
+                        "subagent works in (required): its file "
+                        "tools and shell commands operate against "
+                        "this directory. It must be a real, "
+                        "existing directory; the scope is per "
+                        "spawn and does NOT inherit from the "
+                        "chat."
+                    ),
+                },
             },
-            "required": ["brief"],
+            "required": ["brief", "workspace"],
             "additionalProperties": False,
         },
     },

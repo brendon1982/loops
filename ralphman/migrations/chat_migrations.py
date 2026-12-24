@@ -342,6 +342,20 @@ def _drop_archived_column(conn):
         conn.execute("ALTER TABLE chats DROP COLUMN archived")
 
 
+@migrations.migration(18, "add workspace column to subagent_runs table")
+def _add_subagent_workspace_column(conn):
+    # The run's workspace scope: the ABSOLUTE directory path the
+    # mandatory ``workspace`` spawn argument resolved to at spawn time.
+    # The worker and the recovery path execute the run against this
+    # stored value — never the spawning chat's scope and never the
+    # server default (a per-spawn scope removes the fallback entirely;
+    # the fallback created stray temp folders in the source root).
+    # Nullable: a row created before this migration keeps NULL and the
+    # worker falls back to the legacy resolution chain for it; no
+    # backfill.
+    migrations.add_column(conn, "subagent_runs", "workspace", "TEXT")
+
+
 #: The catalogue database schema (``data/chats.db``).
 CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_classified_column,
@@ -357,7 +371,8 @@ CHATS_SCHEMA = migrations.Schema("chats", [_create_chats_table,
                                            _add_subagent_label_column,
                                            _add_archived_column,
                                            _add_status_column,
-                                           _drop_archived_column])
+                                           _drop_archived_column,
+                                           _add_subagent_workspace_column])
 
 #: The per-chat message database schema (``data/chats/chat-<id>.db``).
 CHAT_MESSAGES_SCHEMA = migrations.Schema(

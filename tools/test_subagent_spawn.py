@@ -78,6 +78,9 @@ class SpawnLogicTests(ChatTemplateMixin, unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.log = _make_log(self.tmp.name)
         self.chat_id = self.store.create_chat("Parent")["id"]
+        # The mandatory workspace scope: a real, existing directory.
+        self.ws = os.path.join(self.tmp.name, "scope")
+        os.makedirs(self.ws, exist_ok=True)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -86,7 +89,8 @@ class SpawnLogicTests(ChatTemplateMixin, unittest.TestCase):
     def test_success_creates_run_and_publishes_job(self):
         result = spawn_subagent(
             self.store, self.log,
-            {"brief": "Do the thing.", "label": "  my label  "},
+            {"brief": "Do the thing.", "label": "  my label  ",
+             "workspace": self.ws},
             chat_id=self.chat_id, tool_call_id="call-1")
         runs = self.store.list_subagent_runs(self.chat_id)
         self.assertEqual(len(runs), 1)
@@ -100,9 +104,72 @@ class SpawnLogicTests(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual(payloads,
                          [{"type": "subagent.job", "runId": run["id"]}])
 
-    def test_missing_brief_is_error(self):
-        result = spawn_subagent(self.store, self.log, {"brief": "  "},
+    def test_valid_workspace_is_stored_on_the_run(self):
+        """The validated absolute path persists on the run record."""
+        result = spawn_subagent(
+            self.store, self.log,
+            {"brief": "Do the thing.", "workspace": self.ws},
+            chat_id=self.chat_id)
+        run = self.store.list_subagent_runs(self.chat_id)[0]
+        self.assertEqual(run["workspace"], self.ws)
+        self.assertIn(run["id"], result)
+
+    def test_missing_workspace_is_error(self):
+        result = spawn_subagent(self.store, self.log,
+                                {"brief": "Do the thing."},
                                 chat_id=self.chat_id)
+        self.assertEqual(result, "error: workspace is required")
+        self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
+        self.assertEqual(_queued_payloads(self.log), [])
+
+    def test_empty_workspace_is_error(self):
+        result = spawn_subagent(
+            self.store, self.log,
+            {"brief": "Do the thing.", "workspace": "   "},
+            chat_id=self.chat_id)
+        self.assertEqual(result, "error: workspace is required")
+        self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
+
+    def test_relative_workspace_is_error(self):
+        relative = "scope" if os.name == "nt" else "./scope"
+        result = spawn_subagent(
+            self.store, self.log,
+            {"brief": "Do the thing.", "workspace": relative},
+            chat_id=self.chat_id)
+        self.assertEqual(result,
+                         "error: workspace must be absolute: %s" % relative)
+        self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
+        self.assertEqual(_queued_payloads(self.log), [])
+
+    def test_nonexistent_workspace_is_error(self):
+        missing = os.path.join(self.tmp.name, "nope")
+        result = spawn_subagent(
+            self.store, self.log,
+            {"brief": "Do the thing.", "workspace": missing},
+            chat_id=self.chat_id)
+        self.assertEqual(result,
+                         "error: workspace does not exist: %s" % missing)
+        self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
+        self.assertEqual(_queued_payloads(self.log), [])
+
+    def test_workspace_file_not_directory_is_error(self):
+        target = os.path.join(self.tmp.name, "file.txt")
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write("x")
+        result = spawn_subagent(
+            self.store, self.log,
+            {"brief": "Do the thing.", "workspace": target},
+            chat_id=self.chat_id)
+        self.assertEqual(result,
+                         "error: workspace is not a directory: %s" % target)
+        self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
+        self.assertEqual(_queued_payloads(self.log), [])
+
+    def test_missing_brief_is_error(self):
+        result = spawn_subagent(
+            self.store, self.log,
+            {"brief": "  ", "workspace": self.ws},
+            chat_id=self.chat_id)
         self.assertEqual(result, "error: brief is required")
         self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
         self.assertEqual(_queued_payloads(self.log), [])
@@ -116,13 +183,15 @@ class SpawnLogicTests(ChatTemplateMixin, unittest.TestCase):
     def test_label_capped_and_optional(self):
         result = spawn_subagent(
             self.store, self.log,
-            {"brief": "b", "label": "x" * 200},
+            {"brief": "b", "label": "x" * 200, "workspace": self.ws},
             chat_id=self.chat_id)
         run = self.store.list_subagent_runs(self.chat_id)[0]
         self.assertEqual(run["label"], "x" * 80)
         self.assertIn(run["id"], result)
-        result = spawn_subagent(self.store, self.log, {"brief": "b"},
-                                chat_id=self.chat_id)
+        result = spawn_subagent(
+            self.store, self.log,
+            {"brief": "b", "workspace": self.ws},
+            chat_id=self.chat_id)
         run = self.store.list_subagent_runs(self.chat_id)[1]
         self.assertIsNone(run["label"])
 
@@ -156,7 +225,8 @@ class SpawnDispatchTests(ChatTemplateMixin, unittest.TestCase):
                 chat_store=self.store, **kwargs)
 
     def test_dispatch_wires_chat_and_call_ids(self):
-        outcome = self.execute({"brief": "Do the thing."})
+        outcome = self.execute({"brief": "Do the thing.",
+                                "workspace": str(self.workspace)})
         self.assertTrue(outcome.result.startswith("subagent run started"))
         runs = self.store.list_subagent_runs(self.chat_id)
         self.assertEqual(len(runs), 1)
@@ -179,7 +249,8 @@ class SpawnDispatchTests(ChatTemplateMixin, unittest.TestCase):
         with mock.patch("tools.core.dispatch.get_default_log",
                         return_value=self.log):
             outcome = execute_tool(
-                "subagent", {"brief": "Do the thing."},
+                "subagent", {"brief": "Do the thing.",
+                             "workspace": str(self.workspace)},
                 workspace=self.workspace, shell=self.shell,
                 shell_kind=self.kind, timeout=30, max_output=8000,
                 chat_id=self.chat_id, tool_call_id="call-7",
@@ -203,7 +274,8 @@ class SpawnDispatchTests(ChatTemplateMixin, unittest.TestCase):
     def test_store_failure_degrades_to_error_string(self):
         with mock.patch.object(self.store, "create_subagent_run",
                                side_effect=RuntimeError("db down")):
-            outcome = self.execute({"brief": "Do the thing."})
+            outcome = self.execute({"brief": "Do the thing.",
+                                    "workspace": str(self.workspace)})
         self.assertIn("error: RuntimeError: db down", outcome.result)
         self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
 
