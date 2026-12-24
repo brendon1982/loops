@@ -304,14 +304,6 @@ class WrapNodeCsharpTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.target = self.root / "csharp_sample.cs"
         shutil.copyfile(SAMPLE_CS, self.target)
-        # Normalize the copied fixture to LF so the line-number
-        # assertions below do not depend on checkout line endings
-        # (git's core.autocrlf may hand a CRLF fixture on disk). The
-        # transform is line-ending aware either way; covered directly
-        # by tests/test_code_tools_newline.py.
-        self.target.write_bytes(
-            self.target.read_bytes().replace(b"\r\n", b"\n")
-        )
         get_tree(self.target)
 
     def _assert_parses_cleanly(self):
@@ -402,12 +394,8 @@ class WrapNodeCsharpTests(unittest.TestCase):
         )
         self.assertIn("error:", result)
         self.assertIn("'decorator' parameter", result)
-        # Compare against the LF-normalized fixture (setUp normalizes
-        # the copy; the committed blob's checkout line endings depend
-        # on core.autocrlf).
         self.assertEqual(
-            self.target.read_bytes(),
-            SAMPLE_CS.read_bytes().replace(b"\r\n", b"\n"),
+            self.target.read_bytes(), SAMPLE_CS.read_bytes(),
         )
 
 

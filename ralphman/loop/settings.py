@@ -22,6 +22,7 @@ from shared.constants import (
     DUPLICATE_STOP_AT,
     DUPLICATE_WARN_AT,
 )
+from tools.compact import MAX_SUMMARY_CHARS
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.search_file import (
     DEFAULT_CONTEXT_LINES,
@@ -67,6 +68,10 @@ class Settings:
     #: The chat engine uses the same key; loops and agents follow it
     #: via ``shared/context_pressure.py``.
     compact_at_percent: int = 80
+    #: Character cap for the compact tool's summary
+    #: (``compactSummaryMaxChars``). The loop's compact branch
+    #: enforces it and the per-turn compact spec description shows it.
+    compact_summary_max_chars: int = MAX_SUMMARY_CHARS
     #: How many times a truncated XML tool call may be retried within
     #: one iteration before the iteration ends with ``no_action``.
     max_truncated_tool_call_retries: int = 2

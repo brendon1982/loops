@@ -20,13 +20,18 @@ The loop variant
 ------------------
 
 The v2 loop (``ralphman/loop``) offers a loop-flavoured spec
-(:data:`LOOP_COMPACT_TOOL_SPEC`): same ``summary`` parameter, a
+:func:`loop_compact_spec_for` (the static :data:`LOOP_COMPACT_TOOL_SPEC`
+is its module-level default): same ``summary`` parameter, a
 description adapted to the loop context, and a wiring whose callable
 operates on the iteration's in-memory message list (keep-recent
 collapse via ``shared.context_pressure.collapse_tool_results``) instead
 of the chat's store. The chat registry keeps :data:`TOOL_SPEC` and the
 all-or-nothing semantics unchanged. The v1 loop registry
-(``tools/loop_registry.py``) never sees either variant.
+(``tools/loop_registry.py``) never sees either variant. Both spec
+variants interpolate the effective summary cap (the
+``compactSummaryMaxChars`` setting, :data:`MAX_SUMMARY_CHARS` default)
+into the ``summary`` parameter description, so the description and the
+enforcement can never disagree.
 
 Validation (the tool must never half-apply):
 
@@ -74,6 +79,19 @@ MAX_SUMMARY_CHARS = 8000
 COMPACT_SUMMARY_MAX_CHARS_DEFAULT = MAX_SUMMARY_CHARS
 
 
+def resolve_summary_cap(max_chars: int | None = None) -> int:
+    """The effective summary cap: ``max_chars`` when valid, else the default.
+
+    The single resolution point for the cap: :func:`_validate_summary`
+    enforces against this, and the spec builders interpolate the number
+    into the ``summary`` parameter description, so the description and
+    the enforcement can never disagree. ``None`` (or a non-int — a
+    missing settings key or a hand-built settings dict in tests) keeps
+    :data:`MAX_SUMMARY_CHARS`.
+    """
+    return max_chars if isinstance(max_chars, int) else MAX_SUMMARY_CHARS
+
+
 def _validate_summary(arguments: dict, max_chars: int | None = None) -> str | None:
     """Validate the compact arguments; ``None`` when the summary is OK.
 
@@ -85,7 +103,7 @@ def _validate_summary(arguments: dict, max_chars: int | None = None) -> str | No
     summary = arguments.get("summary")
     if not isinstance(summary, str) or not summary.strip():
         return "error: compact requires a non-empty 'summary' string"
-    cap = max_chars if isinstance(max_chars, int) else MAX_SUMMARY_CHARS
+    cap = resolve_summary_cap(max_chars)
     if len(summary) > cap:
         return (f"error: summary is {len(summary)} characters; the cap is "
                 f"{cap}. Write a shorter summary.")
@@ -197,6 +215,43 @@ TOOL_SPEC_TRUNCATE_DESCRIPTION = (
     "sooner you do it, the less context you lose."
 )
 
+#: The summary parameter's description template: the ``summary``
+#: description with the vague cap wording ("a few KB max") replaced by
+#: the concrete number. The builders below
+#: interpolate the EFFECTIVE cap into every chat spec variant, so the
+#: model sees the number the tool function actually enforces (both go
+#: through :func:`resolve_summary_cap`).
+_SUMMARY_DESCRIPTION_TEMPLATE = (
+    "A self-contained summary (at most {cap} characters) of "
+    "everything dropped by this "
+    "compaction that you may still need later: "
+    "file paths, decisions, test results, the "
+    "current state of the work, errors. It "
+    "replaces the dropped results in later "
+    "context, so anything missing from it is gone "
+    "for good."
+)
+
+
+def _summary_parameter(max_chars: int | None) -> dict:
+    """A fresh ``parameters`` block with the effective cap interpolated.
+
+    Built per call (never a shared mutable dict) so the registry's
+    module-level spec can never carry or mutate a resolved cap.
+    """
+    return {
+        "type": "object",
+        "properties": {
+            "summary": {
+                "type": "string",
+                "description": _SUMMARY_DESCRIPTION_TEMPLATE.format(
+                    cap=resolve_summary_cap(max_chars)),
+            },
+        },
+        "required": ["summary"],
+    }
+
+
 #: The chat compact spec's descriptions, keyed by mode. Exactly ONE
 #: description ships per settings selection: the engine's view builder
 #: and the registry share this mapping so the description the model
@@ -212,14 +267,19 @@ TOOL_SPEC_DESCRIPTIONS = {
 _COMPACT_TOOL_NAME = TOOL_NAME
 
 
-def compact_spec_for(mode: str) -> dict:
+def compact_spec_for(mode: str, max_chars: int | None = None) -> dict:
     """The chat compact spec carrying ONLY ``mode``'s description.
 
     The tool NAME stays ``compact`` in every mode (one entry ships per
     settings selection); the description is selected from
     :data:`TOOL_SPEC_DESCRIPTIONS` so the model sees exactly the rules
-    the engine's view builder applies. The registry's spec dict is
-    never mutated: the returned dict is a copy.
+    the engine's view builder applies. The ``summary`` parameter
+    description carries the EFFECTIVE cap: ``max_chars`` is the cap the
+    caller resolves from the ``compactSummaryMaxChars`` setting (the
+    same value the tool function enforces), and ``None`` keeps
+    :data:`MAX_SUMMARY_CHARS` so existing call sites keep working.
+    The registry's spec dict is never mutated: the returned dict is a
+    copy.
     """
     description = TOOL_SPEC_DESCRIPTIONS[mode]
     return {
@@ -227,7 +287,7 @@ def compact_spec_for(mode: str) -> dict:
         "function": {
             "name": _COMPACT_TOOL_NAME,
             "description": description,
-            "parameters": TOOL_SPEC["function"]["parameters"],
+            "parameters": _summary_parameter(max_chars),
         },
     }
 
@@ -306,6 +366,50 @@ def compact(chat_id: str | None, compact_fn, arguments: dict,
                   else " (no net character savings)")
     return f"compacted {len(ids)} tool result(s){saved_note}"
 
+#: The loop variant's summary parameter description wording: the same
+#: "stays in context via this tool call" contract as the static spec,
+#: with the effective cap interpolated into the "a few KB max" slot.
+_LOOP_SUMMARY_DESCRIPTION_TEMPLATE = (
+    "A short summary (at most {cap} characters) of what the "
+    "dropped tool results contained. It stays in "
+    "context via this tool call; it is not copied "
+    "into the dropped rows."
+)
+
+
+def loop_compact_spec_for(max_chars: int | None = None) -> dict:
+    """The v2 loop's compact spec carrying the effective summary cap.
+
+    Built per turn by the loop engine (``ralphman.loop.engine``) so the
+    ``summary`` parameter description shows the number the tool
+    function actually enforces: ``max_chars`` is the cap resolved from
+    the loop ``Settings`` (``compact_summary_max_chars``), and ``None``
+    keeps :data:`MAX_SUMMARY_CHARS`. The static
+    :data:`LOOP_COMPACT_TOOL_SPEC` (the registry's module-level default)
+    is never mutated: the returned dict is a fresh copy.
+    """
+    return {
+        "type": LOOP_COMPACT_TOOL_SPEC["type"],
+        "function": {
+            "name": LOOP_COMPACT_TOOL_SPEC["function"]["name"],
+            "description": (
+                LOOP_COMPACT_TOOL_SPEC["function"]["description"]),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "summary": {
+                        "type": "string",
+                        "description": (
+                            _LOOP_SUMMARY_DESCRIPTION_TEMPLATE.format(
+                                cap=resolve_summary_cap(max_chars))),
+                    },
+                },
+                "required": ["summary"],
+            },
+        },
+    }
+
+
 def loop_compact(loop_compact_fn, arguments: dict,
                  max_chars: int | None = None) -> str:
     """The v2 loop's compact branch: collapse in-memory tool results.
@@ -315,10 +419,9 @@ def loop_compact(loop_compact_fn, arguments: dict,
     in-memory message list (keep-recent collapse via
     ``shared.context_pressure.collapse_tool_results``). The record it
     returns carries ``{"collapsed", "stripped_chars"}``. ``max_chars``
-    is the effective summary cap (``None`` keeps the
-    :data:`MAX_SUMMARY_CHARS` default — the v2 loop engine does not
-    plumb the setting through its loop ``Settings`` dataclass, so the
-    loop path runs on the default cap). Returns a small confirmation
+    is the effective summary cap the loop engine resolves from its
+    ``compact_summary_max_chars`` setting (``None`` keeps the
+    :data:`MAX_SUMMARY_CHARS` default). Returns a small confirmation
     result, or an ``error:`` string. The chat's store-backed path
     (:func:`compact`) is untouched by this branch.
     """

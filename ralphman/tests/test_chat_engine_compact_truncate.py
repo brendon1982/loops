@@ -431,9 +431,17 @@ class TruncateSpecSelectionTest(unittest.TestCase):
         from tools.chat_registry import COMPACT_SPEC
         from tools.compact import compact_spec_for
         strip_desc = COMPACT_SPEC["function"]["description"]
-        compact_spec_for("truncate")
+        truncate_params = compact_spec_for("truncate")[
+            "function"]["parameters"]
+        registry_params = COMPACT_SPEC["function"]["parameters"]
+        compact_spec_for("truncate", max_chars=12000)
         self.assertEqual(COMPACT_SPEC["function"]["description"],
                          strip_desc)
+        self.assertEqual(COMPACT_SPEC["function"]["parameters"],
+                         registry_params)
+        # The built copy carries its own parameters block, so the
+        # registry's parameters dict is untouched even after a build.
+        self.assertIsNot(truncate_params, registry_params)
 
 
 class CompactModeValidationTest(unittest.TestCase):

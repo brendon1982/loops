@@ -281,14 +281,18 @@ def _make_default_chat(settings: SubagentSettings):
     compaction`). The offered spec's description is selected by the
     settings' ``compactMode`` (``tools.compact.compact_spec_for``), so
     the rules shown to the model match the view the runner applies;
-    the description is resolved once here and never mutates the
-    registry's spec.
+    the spec's summary description carries the settings'
+    ``compactSummaryMaxChars`` cap — the same cap the run-scoped
+    ``make_run_compact_fn`` enforces — resolved once here; the
+    registry's spec is never mutated.
     """
     from shared.api_router import chat as api_chat
     from shared.provider_capabilities import capabilities_for
 
     provider_caps = capabilities_for(settings.provider)
-    compact_spec = compact_spec_for(settings.compact_mode)
+    compact_spec = compact_spec_for(
+        settings.compact_mode,
+        max_chars=settings.compact_summary_max_chars)
 
     def default_chat(messages: list[dict]) -> dict:
         return api_chat(settings.base_url, settings.api_key, settings.model,

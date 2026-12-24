@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -109,6 +110,104 @@ class ChatEngineCompactCapTest(ChatEngineTestCase):
                 self.assertNotIn("error", content)
                 self.assertEqual(
                     len(self.store.list_compactions(self.chat["id"])), 1)
+
+
+class CompactCapDescriptionTest(ChatEngineTestCase):
+    """The ``summary`` parameter description the model receives carries
+    the effective cap number, matching the cap the tool enforces."""
+
+    def _description_seen(self, settings=None):
+        """The compact spec's summary description on the compact turn's
+        model call (captured via a spy chat_fn)."""
+        # Seed one tool result so the compact turn has something to
+        # strip; the seed turn's chat_fn is untouched.
+        seed_responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1", "type": "function",
+                "function": {"name": "read_file",
+                             "arguments": '{"path": "missing.txt"}'}}]},
+            {"content": "seeded"},
+        ]
+        chat_fn1, _ = fake_chat_fn(seed_responses)
+        self._turn(chat_fn1, text="seed turn")
+        compact_responses = [
+            {"content": "", "tool_calls": [{
+                "id": "callc1", "type": "function",
+                "function": {"name": "compact",
+                             "arguments": json.dumps({"summary": "ok"})}}]},
+            {"content": "done"},
+        ]
+        inner, _ = fake_chat_fn(compact_responses)
+        seen = []
+
+        def spy_chat_fn(*args, **kwargs):
+            for spec in kwargs.get("tools") or []:
+                if spec.get("function", {}).get("name") == "compact":
+                    seen.append(spec)
+            return inner(*args, **kwargs)
+
+        kwargs = {} if settings is None else {"settings": settings}
+        self._turn(spy_chat_fn, text="compact turn", **kwargs)
+        assert seen, "the compact turn never offered a compact spec"
+        return seen[-1]["function"]["parameters"]["properties"]["summary"][
+            "description"]
+
+    def test_custom_cap_appears_in_every_mode_description(self):
+        for mode in ("strip", "placeholder", "truncate"):
+            with self.subTest(mode=mode):
+                desc = self._description_seen(
+                    dict(SETTINGS, compactMode=mode,
+                         compactSummaryMaxChars=12000))
+                self.assertIn("at most 12000 characters", desc)
+                self.assertNotIn("a few KB max", desc)
+
+    def test_default_cap_appears_without_setting(self):
+        self.assertNotIn("compactSummaryMaxChars", SETTINGS)
+        desc = self._description_seen()
+        self.assertIn("at most 8000 characters", desc)
+
+
+class SubagentSpecCapTest(unittest.TestCase):
+    """The subagent runner's offered compact spec carries its
+    configured cap."""
+
+    def test_offered_spec_carries_the_configured_cap(self):
+        from ralphman.subagent.runner import _make_default_chat
+        from ralphman.subagent.settings import SubagentSettings
+        settings = SubagentSettings(compact_summary_max_chars=12000)
+        captured = {}
+
+        def fake_api_chat(base_url, api_key, model, messages, **kwargs):
+            captured["tools"] = kwargs.get("tools") or []
+            return {"content": "done"}
+
+        with mock.patch("shared.api_router.chat", fake_api_chat):
+            default_chat = _make_default_chat(settings)
+            default_chat([{"role": "user", "content": "hi"}])
+        compact_specs = [spec for spec in captured["tools"]
+                         if spec.get("function", {}).get("name") == "compact"]
+        self.assertEqual(len(compact_specs), 1)
+        desc = compact_specs[0]["function"]["parameters"]["properties"][
+            "summary"]["description"]
+        self.assertIn("at most 12000 characters", desc)
+
+    def test_default_settings_spec_carries_the_default_cap(self):
+        from ralphman.subagent.runner import _make_default_chat
+        from ralphman.subagent.settings import SubagentSettings
+        captured = {}
+
+        def fake_api_chat(base_url, api_key, model, messages, **kwargs):
+            captured["tools"] = kwargs.get("tools") or []
+            return {"content": "done"}
+
+        with mock.patch("shared.api_router.chat", fake_api_chat):
+            _make_default_chat(SubagentSettings())([{"role": "user",
+                                                     "content": "hi"}])
+        compact_specs = [spec for spec in captured["tools"]
+                         if spec.get("function", {}).get("name") == "compact"]
+        desc = compact_specs[0]["function"]["parameters"]["properties"][
+            "summary"]["description"]
+        self.assertIn("at most 8000 characters", desc)
 
 
 if __name__ == "__main__":

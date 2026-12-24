@@ -89,6 +89,7 @@ def _make_default_chat(settings: Settings):
     """
     from .api import chat
     from shared.provider_capabilities import capabilities_for
+    from tools.compact import LOOP_TOOL_NAME, loop_compact_spec_for
     from tools.loop_registry_v2 import tools_for
     from tools.shell_aware_tools import shell_aware_specs
 
@@ -96,6 +97,14 @@ def _make_default_chat(settings: Settings):
 
     def default_chat(messages: list[dict]) -> dict:
         loop_tools = tools_for(provider_caps)
+        # The compact spec ships per turn with the configured summary
+        # cap interpolated, so the description and the enforcement
+        # (steps.py passes the same setting) can never disagree.
+        loop_tools = [loop_compact_spec_for(
+                          settings.compact_summary_max_chars)
+                      if spec.get("function", {}).get("name") ==
+                      LOOP_TOOL_NAME else spec
+                      for spec in loop_tools]
         state = default_chat.attach_shell_state.get("state")
         if state is not None:
             loop_tools = shell_aware_specs(

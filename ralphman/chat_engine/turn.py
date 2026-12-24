@@ -55,6 +55,7 @@ from .tools_fn import (  # noqa: F401 - re-exported via this module
     _load_compactions,
     _make_tool_kwargs,
     _maybe_nudge_compact,
+    _resolve_compact_summary_cap,
     make_nudge_rearm_cell,
 )
 
@@ -212,11 +213,14 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     if shell_label:
         chat_tools = shell_aware_specs(chat_tools, shell, shell_kind,
                                        shell_label)
-    # The compact tool's description must describe EXACTLY the
-    # compaction view mode this turn applies: swap the registry's
-    # strip-mode spec for the mode-selected copy (the registry list
-    # is never mutated).
-    chat_tools = [_compact_spec_for(compact_mode)
+    # The compact spec swap describes this turn's mode, and its
+    # summary parameter description carries the same cap the tool
+    # enforces (explicit kwarg wins; else the settings value,
+    # falling back to the module default).
+    cap = (compact_summary_max_chars
+           if compact_summary_max_chars is not None
+           else _resolve_compact_summary_cap(settings))
+    chat_tools = [_compact_spec_for(compact_mode, cap)
                   if spec.get("function", {}).get("name") == "compact"
                   else spec
                   for spec in chat_tools]

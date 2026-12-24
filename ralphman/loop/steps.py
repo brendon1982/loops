@@ -418,6 +418,9 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                             if state.progress_store is not None else None
                         ),
                         progress_max_read=state.settings.max_output,
+                        compact_summary_max_chars=(
+                            state.settings.compact_summary_max_chars
+                        ),
                         loop_compact_fn=(
                             loop_compact_fn
                             if name == LOOP_TOOL_NAME else None
