@@ -54,7 +54,7 @@ to it:
 - **The tool description** carries the per-call mechanics at the point
   of contact: the brief is the complete task description, the subagent
   cannot ask questions, the `## Task` heading convention, one call per
-  independent task.
+  independent task, and the mandatory per-spawn `workspace` scope.
 - **The skill** carries the full playbook: the routing decision, the
   six-part brief formula, how to use `open_questions` and
   `test_results` as the two-way channel, the anti-patterns, a worked
@@ -76,6 +76,15 @@ when delegation is actually about to happen.
   the brief off its dedicated queue (`ralphman/subagent/worker.py`).
   Batches are grouped per message for delivery purposes; the worker's
   execution scheduling is an internal detail no adoption layer teaches.
+- **Workspace scope**: every spawn carries a mandatory `workspace`
+  argument — the absolute path of an existing directory the run's
+  file tools and shell commands operate against. It is validated at
+  spawn time (required, absolute, exists, a directory), persisted on
+  the run record, and executed against verbatim: the worker never
+  falls back to the spawning chat's scope or a server default. The
+  scope is per spawn, not inherited — a parent can delegate work in
+  a different directory than its own chat (a git worktree, a sibling
+  checkout) and the subagent operates there directly.
 - **Digest**: when the parked batch settles, the delivery layer
   (`ralphman/subagent/parking.py`) appends ONE tool result per dangling
   call — a bounded digest: status, run id, iteration count, error, the

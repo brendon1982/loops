@@ -15,6 +15,16 @@ call per independent task; batch several calls in one message — each
 run gets its own digest, and the conversation resumes once the whole
 batch has settled.
 
+Every spawn also carries a mandatory `workspace` parameter: the
+absolute path of an existing directory the subagent works in — its
+file tools and shell commands operate against it. The scope is per
+spawn and does NOT inherit from this chat's own directory, so the
+run can work anywhere you point it: a git worktree, a sibling
+checkout. Name the directory in the spawn call, and state it in the
+brief too (the subagent sees only the brief): an absolute path in
+the objective and current state, so nothing has to be guessed from
+a relative one.
+
 ## Routing: inline, subagent, or board
 
 Make the mechanism decision BEFORE you start work. Three options:
