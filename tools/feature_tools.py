@@ -449,17 +449,15 @@ def feature_delete(store, feature_id: str) -> str:
 def _resolve_scheduler():
     """Return the in-server scheduler, or None when none exists.
 
-    The scheduler is a module-level slot on ``ralphman.paths`` (built
-    lazily by the server); reading the slot never constructs one, so a
-    standalone workspace simply gets ``None``. The import is defensive:
-    a missing/broken ``ralphman`` package degrades to ``None`` (the
-    guards then report "Scheduler is not running.").
+    The scheduler is a module-level slot on the ``paths`` module that
+    the scheduler service writes (bare ``import paths`` — the server
+    puts ``ralphman/`` on ``sys.path``). The resolver prefers that
+    loaded module object over a package-qualified fork (the twin
+    hazard, see ``tools/scheduler_slot.py``); a standalone workspace
+    gets ``None`` and the guards report "Scheduler is not running."
     """
-    try:
-        from ralphman import paths
-        return paths.scheduler
-    except Exception:  # noqa: BLE001 — degrade to "no scheduler"
-        return None
+    from tools.scheduler_slot import resolve_scheduler
+    return resolve_scheduler()
 
 
 def feature_stop(store, feature_id: str, scheduler=None) -> str:

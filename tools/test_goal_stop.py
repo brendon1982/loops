@@ -70,12 +70,31 @@ class GoalStopTests(GoalToolTestCase):
         goal = self.store.create_card("Running", feature_id=_fid(self.store))
         self.store.move_card(goal["id"], "todo", reason="scheduler")
         self.store.move_card(goal["id"], "wip", reason="scheduler")
-        # scheduler=None resolves through ralphman.paths; the test
-        # environment has no in-server scheduler, so the guards report
-        # "Scheduler is not running." without ever building one.
+        # scheduler=None resolves through tools.scheduler_slot; the
+        # test environment has no in-server scheduler, so the guards
+        # report "Scheduler is not running." without building one.
         result = goal_stop(self.store, goal_id=goal["id"])
         self.assertTrue(result.startswith("error:"))
         self.assertIn("Scheduler is not running", result)
+
+    def test_bare_paths_twin_scheduler_is_found(self):
+        # The server registers the scheduler on the bare-name ``paths``
+        # module (the scheduler service imports it as ``import paths``).
+        # A tool-side package-qualified ``ralphman.paths`` fork would be
+        # a distinct module with scheduler=None, and the stop guard
+        # would wrongly refuse while a loop runs; the resolver must
+        # read the loaded bare-name module object.
+        import sys
+        import tools.scheduler_slot as slot
+        bare = sys.modules.get("paths")
+        if bare is None:
+            import paths as bare  # noqa: F401 — registers the module
+        saved = bare.scheduler
+        try:
+            bare.scheduler = FakeScheduler(current_card_id="the-card")
+            self.assertIs(slot.resolve_scheduler(), bare.scheduler)
+        finally:
+            bare.scheduler = saved
 
     def test_card_not_current_is_error(self):
         goal = self.store.create_card("Running", feature_id=_fid(self.store))
