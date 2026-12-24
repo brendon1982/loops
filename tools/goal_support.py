@@ -43,6 +43,52 @@ def read_goal_text(goal_db: str) -> dict:
     return {"title": row["title"], "body": row["body"]}
 
 
+#: The cap on the latest-progress text shown by ``goal_read`` (lines).
+PROGRESS_TEXT_MAX_LINES = 40
+
+
+def read_iterations_summary(goal_db: str) -> dict:
+    """Iteration rows and the latest progress text for one goal DB.
+
+    Returns ``{"iterations": [rows], "progress": text}`` where each row
+    is ``{number, status, steps, started, finished}``. An absent or
+    unreadable goal DB, a missing table, or no rows all degrade to an
+    empty summary — the ``goal_read`` result must never fail because of
+    this section.
+    """
+    summary = {"iterations": [], "progress": ""}
+    if not goal_db or not os.path.isfile(goal_db):
+        return summary
+    try:
+        conn = _connect_goal_db(goal_db)
+    except Exception:  # noqa: BLE001 - degrade to no iterations info
+        return summary
+    try:
+        for row in conn.execute(
+                "SELECT number, status, started, finished, steps "
+                "FROM iterations ORDER BY number"):
+            summary["iterations"].append({
+                "number": row["number"],
+                "status": row["status"],
+                "started": row["started"],
+                "finished": row["finished"],
+                "steps": row["steps"],
+            })
+        # The latest progress record: the highest-round row (both
+        # ``round`` and ``id`` are monotonic; round is the dimension
+        # the record evolves along). An empty record degrades to "".
+        row = conn.execute(
+            "SELECT text FROM progress ORDER BY round DESC LIMIT 1"
+        ).fetchone()
+        if row is not None:
+            summary["progress"] = row["text"] or ""
+    except Exception:  # noqa: BLE001 - missing table or unreadable DB
+        return {"iterations": [], "progress": ""}
+    finally:
+        conn.close()
+    return summary
+
+
 def write_goal_text(goal_db: str, title: str, body: str) -> None:
     """Write the goal row (INSERT OR REPLACE at the fixed row id)."""
     conn = _connect_goal_db(goal_db)
@@ -87,6 +133,45 @@ def _fmt_goal_record(goal: dict) -> str:
         if key in ("created", "updated", "started_at", "finished_at"):
             value = _fmt_time(value)
         lines.append("  %s: %s" % (key, "" if value is None else value))
+    return "\n".join(lines)
+
+
+def _fmt_iterations_section(summary: dict) -> str:
+    """The ``goal_read`` iterations section (empty when never run).
+
+    Goals without iteration rows render nothing at all (not an empty
+    placeholder): backlog and never-run goals have no iteration signal.
+    """
+    rows = summary.get("iterations") or []
+    progress = summary.get("progress") or ""
+    if not rows and not progress.strip():
+        return ""
+    total_steps = sum(row.get("steps") or 0 for row in rows)
+    lines = ["iterations (%d):" % len(rows)]
+    for row in rows:
+        started = _fmt_time(row.get("started"))
+        finished = _fmt_time(row.get("finished"))
+        window = ""
+        if started and finished:
+            # Same-day windows drop the repeated date prefix.
+            if started[:10] == finished[:10]:
+                window = " (%s -> %s)" % (started[11:], finished)
+            else:
+                window = " (%s -> %s)" % (started, finished)
+        lines.append("  #%s %s %s steps%s" % (
+            row.get("number"), row.get("status") or "?",
+            row.get("steps") or 0, window))
+    lines.append("  total steps: %d" % total_steps)
+    if progress.strip():
+        text_lines = progress.strip().splitlines()
+        shown = text_lines[:PROGRESS_TEXT_MAX_LINES]
+        lines.append("")
+        lines.append("latest progress (truncated, %d of %d lines):"
+                     % (len(shown), len(text_lines)))
+        lines.extend("  " + line for line in shown)
+        if len(shown) < len(text_lines):
+            lines.append("  ... (%d more lines truncated)"
+                         % (len(text_lines) - len(shown)))
     return "\n".join(lines)
 
 

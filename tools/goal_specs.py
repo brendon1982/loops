@@ -85,8 +85,12 @@ TOOL_SPEC_READ = {
         "description": (
             "Read one goal in full: its record, its goal text "
             "(title/body), its parent feature, and its most "
-            "recent history rows. Identify the goal by goal_id, or by "
-            "a unique title."
+            "recent history rows. Goals that ran loop iterations "
+            "also carry an iterations section: iteration count, "
+            "per-iteration steps/timestamps, total steps, and the "
+            "latest progress record (truncated); never-run goals "
+            "have no iterations section. Identify the goal by "
+            "goal_id, or by a unique title."
         ),
         "parameters": {
             "type": "object",

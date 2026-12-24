@@ -59,12 +59,14 @@ from tools.goal_support import _fmt_comment_rows
 from tools.goal_support import _fmt_goal_line
 from tools.goal_support import _fmt_goal_record
 from tools.goal_support import _fmt_history_rows
+from tools.goal_support import _fmt_iterations_section
 from tools.goal_support import _fmt_link_rows
 from tools.goal_support import _fmt_time
 from tools.goal_support import _positive_int
 from ralphman.board import resolve_goal_db
 from tools.goal_stop_support import stop_goal_loop
 from tools.goal_support import read_goal_text
+from tools.goal_support import read_iterations_summary
 from tools.goal_support import write_goal_text
 
 
@@ -151,7 +153,13 @@ def _resolve_goal(store, goal_id: str = None, title: str = None):
 
 def goal_read(store, goal_id: str = None, title: str = None,
               history_limit: int = None) -> str:
-    """Full detail for one goal: record + goal text + recent history."""
+    """Full detail for one goal: record + goal text + recent history.
+
+    Goals that have loop iterations (or a progress record) also get an
+    ``iterations:`` section: per-iteration status/steps/timestamps,
+    total steps, and the latest progress text (capped). Never-run
+    goals have no iterations section at all.
+    """
     history_limit, error = _positive_int(history_limit, "history_limit",
                                          MAX_HISTORY_LIMIT)
     if error:
@@ -193,6 +201,13 @@ def goal_read(store, goal_id: str = None, title: str = None,
     lines.append("history (most recent %d of %d, oldest first):"
                  % (len(recent), len(history)))
     lines.append(_fmt_history_rows(recent))
+    # Iterations section is strictly additive and must never fail the
+    # tool result (read_iterations_summary degrades internally).
+    iterations_section = _fmt_iterations_section(
+        read_iterations_summary(_resolve_goal_db(goal)))
+    if iterations_section:
+        lines.append("")
+        lines.append(iterations_section)
     return "\n".join(lines)
 
 
