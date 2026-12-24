@@ -413,11 +413,6 @@ it("re-rendering an idle chat never grows a thinking placeholder", async () => {
   expect(acc.thinkingNodes).toHaveLength(0);
 });
 
-function messageDivs() {
-  return dom.getElementById("chat-messages").children;
-}
-
-
 });
 
 run();

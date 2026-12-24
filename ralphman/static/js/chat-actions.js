@@ -19,7 +19,10 @@
 //                showThinking / hideThinking (the thinking-placeholder
 //                API, chat-thinking.js), renderMessages, setTurnRunning,
 //                setWatchPending, setStopFlagged, syncPanels,
-//                renderList, applyChatRecord, dropLocalChat,
+//                showThread (show the thread panel before the open
+//                path pins the transcript — a bottom-pin on a hidden
+//                scroll container is a silent no-op), renderList,
+//                applyChatRecord, dropLocalChat,
 //                closePreviousChatStream, resetWindowing (the
 //                transcript/window bookkeeping reset on chat open),
 //                clearComposerTray (attachments + queued strip),
@@ -66,6 +69,13 @@ function createChatActionsModule(deps) {
         // window, so the meter is correct after a refresh or reconnect.
         // Live `context_usage` events override it afterwards.
         renderContextMeter(el.chatContextMeter, chat.contextUsage || null);
+        // Show the thread BEFORE rendering: a bottom-pin applied to a
+        // hidden scroll container is a silent no-op (a display:none
+        // subtree cannot scroll), so the very first open on a fresh
+        // page load — when the thread starts hidden behind the "Select
+        // a chat" empty state — would otherwise land the view at the
+        // TOP of the loaded window. Show the thread, then pin.
+        callbacks.showThread();
         callbacks.renderMessages(chat.messages);
         // Watch parking: the server computes watchPending from the persisted
         // history (dangling watch call); mirror it into the composer UI.

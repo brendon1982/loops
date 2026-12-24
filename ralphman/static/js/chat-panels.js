@@ -116,6 +116,10 @@ function createChatPanelsModule(deps) {
   // chat-helpers.js (loaded before this file).
 
   // Show either the "Select a chat" empty state or the open chat thread.
+  // Also drives the open path directly (chat-actions.js open()): a
+  // bottom-pin applied to a hidden scroll container is a silent no-op
+  // (a display:none subtree cannot scroll), so the thread is shown
+  // BEFORE renderMessages pins the view — show the thread, then pin.
   function setPanelVisible(visible) {
     setHidden(el.chatEmpty, visible);
     setHidden(el.chatThread, !visible);
@@ -175,5 +179,5 @@ function createChatPanelsModule(deps) {
   }
 
   return { setTurnRunning, setWatchPending, setStopFlagged,
-           syncPanels, scheduleScroll };
+           syncPanels, setPanelVisible, scheduleScroll };
 }
