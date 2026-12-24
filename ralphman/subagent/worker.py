@@ -21,7 +21,10 @@ Design (settled per the goal)
   (workspace, settings, cancel) from the persisted run record at
   execution time. A future concurrent variant is a fan-out over the
   same ``_execute_job`` seam (or a second worker instance per chat
-  channel), not a rewrite.
+  channel), not a rewrite. The job's workspace comes from the run
+  record's stored ``workspace`` (a mandatory per-spawn scope, a dead
+  path fails the run); the chat-scope/``ROOT_DIR`` chain is a legacy
+  fallback for rows predating the column, never a default.
 * **Idempotency: the run status, not the queue.** A job whose run is
   no longer ``running`` (replayed row, or a concurrent duplicate) is
   acked ``ignored`` — the run record is the state, so replaying a
@@ -219,23 +222,61 @@ class SubagentWorker(ThreadedService):
     def _execute_job(self, run: dict) -> None:
         """Resolve the run's context and run the brief (the seam).
 
-        Workspace resolution: the chat's scoped root when set, else
-        the server default ``paths.ROOT_DIR`` — the same default a chat
-        turn falls back to (``chat_api_turns`` passes ``paths.ROOT_DIR``
-        into ``run_chat_turn``). A ``None`` workspace is NOT acceptable:
-        the file tools do ``workspace / path`` (a ``NoneType`` TypeError)
-        and ``run_command`` spawns with ``cwd=str(None)``.
+        Workspace resolution: the RUN's stored ``workspace`` when set
+        (every spawn validates and persists a mandatory absolute
+        scope at spawn time) — a stored path that no longer exists at
+        execution time FAILS the run with a diagnostic (never a silent
+        fallback to another directory). Only when the run record has
+        no stored value (a legacy row predating the workspace column)
+        does the legacy chain apply: the chat's scoped root, else the
+        server default ``paths.ROOT_DIR`` (``_resolve_workspace``). A
+        ``None`` workspace is NOT acceptable: the file tools do
+        ``workspace / path`` (a ``NoneType`` TypeError) and
+        ``run_command`` spawns with ``cwd=str(None)``.
         """
         if self._run_fn is not None:
             self._run_fn(run)
             return
         from .runner import run_subagent
 
-        chat = self.store.get_chat(run["chat_id"])
+        stored = run.get("workspace")
+        if stored:
+            workspace = self._stored_workspace_or_fail(run, stored)
+            if workspace is None:
+                return
+        else:
+            chat = self.store.get_chat(run["chat_id"])
+            workspace = self._resolve_workspace(chat)
         run_subagent(self.store, run["id"],
-                     workspace=self._resolve_workspace(chat),
+                     workspace=str(workspace) if workspace is not None else None,
                      settings=self._resolve_settings(),
                      cancel_event=self._run_cancel_event(run["id"]))
+
+    def _stored_workspace_or_fail(self, run: dict, stored: str):
+        """Validate the run's stored workspace; ``None`` when it is dead.
+
+        A stored scope that no longer exists at execution time means
+        the run cannot work in its directory: the run is failed with a
+        diagnostic recorded (and the failure logged), never silently
+        re-scoped to the chat's scope or the server default. Returns
+        ``None`` when the run was failed here (the caller stops);
+        otherwise the stored path itself (the runner coerces it to a
+        ``Path`` — both branches of the caller hand it the same type).
+        """
+        from pathlib import Path  # noqa: PLC0415 - local import like the runner's
+        candidate = Path(stored)
+        if candidate.is_dir():
+            return stored
+        error = "workspace does not exist: %s" % stored
+        logger.error("subagent run %s: stored workspace is gone (%s); "
+                     "run failed", run["id"], stored)
+        try:
+            self.store.finish_subagent_run(run["id"], "failed",
+                                           error=error)
+        except Exception:  # noqa: BLE001 - the record may be gone too
+            logger.debug("subagent run %s: failed-status write failed",
+                         run["id"], exc_info=True)
+        return None
 
     def _resolve_settings(self):
         """The run's settings: the injected override, else user settings.
@@ -267,13 +308,16 @@ class SubagentWorker(ThreadedService):
             return SubagentSettings()
 
     def _resolve_workspace(self, chat: dict):
-        """The run's workspace: the chat's scoped root, else ``paths.ROOT_DIR``.
+        """The LEGACY workspace chain for run rows with no stored scope.
 
-        Read lazily (``configure()`` owns ``ROOT_DIR``; the value is read
-        at execution time so a reconfigured server's default is the one
-        new jobs see). A failed lazy import degrades to ``None`` (logged)
-        rather than failing the job — the import only fails in exotic
-        test contexts the server never runs in.
+        Reached only for records whose ``workspace`` column is NULL
+        (rows predating the column): the chat's scoped root, else
+        ``paths.ROOT_DIR``. Read lazily (``configure()`` owns
+        ``ROOT_DIR``; the value is read at execution time so a
+        reconfigured server's default is the one new jobs see). A
+        failed lazy import degrades to ``None`` (logged) rather than
+        failing the job — the import only fails in exotic test
+        contexts the server never runs in.
         """
         scoped_root = chat.get("scoped_root")
         if scoped_root:
@@ -353,7 +397,23 @@ class SubagentWorker(ThreadedService):
                              run["id"], exc_info=True)
 
     def _recovery_workspace(self, run: dict):
-        """The run's workspace for recovery (same resolution as a job)."""
+        """The run's workspace for recovery (same resolution as a job).
+
+        The run's stored ``workspace`` wins when set; a stored path
+        that no longer exists returns ``None`` (the run cannot work in
+        a dead directory — recovery never re-scopes it). Only legacy
+        rows (no stored value) walk the chat-scope/ROOT_DIR chain.
+        """
+        stored = run.get("workspace")
+        if stored:
+            from pathlib import Path  # noqa: PLC0415 - local like the job path
+            candidate = Path(stored)
+            if candidate.is_dir():
+                return stored
+            logger.error("subagent run %s: stored workspace is gone "
+                         "(%s); recovery will not re-scope the run",
+                         run["id"], stored)
+            return None
         try:
             chat = self.store.get_chat(run["chat_id"])
             return self._resolve_workspace(chat)

@@ -47,7 +47,7 @@ RUN_STATUSES = ("running", "complete", "failed", "cancelled")
 #: projection and the row converter cannot drift).
 _RUN_COLUMNS = ("id, chat_id, brief, label, status, iterations, "
                 "tokens_in, tokens_out, report, error, interruptions, "
-                "started, finished, tool_call_id")
+                "started, finished, tool_call_id, workspace")
 
 
 def _run_from_row(row) -> dict:
@@ -70,6 +70,11 @@ def _run_from_row(row) -> dict:
         # database predating the migration) simply have no call id.
         "tool_call_id": (row["tool_call_id"]
                          if "tool_call_id" in row.keys() else None),
+        # NULL means the row predates the workspace column (or was
+        # created without one): readers fall back to the legacy
+        # resolution chain for it (worker + recovery).
+        "workspace": (row["workspace"]
+                      if "workspace" in row.keys() else None),
         "started": row["started"],
         "finished": row["finished"],
     }
@@ -112,7 +117,8 @@ class SubagentRunOperations:
     def create_subagent_run(self, chat_id: str, brief: str,
                             run_id: str = None,
                             tool_call_id: str = None,
-                            label: str = None) -> dict:
+                            label: str = None,
+                            workspace: str = None) -> dict:
         """Create a run record for a chat. Returns the stored run.
 
         The run starts in ``running`` status with zero tallies; the
@@ -122,8 +128,13 @@ class SubagentRunOperations:
         that parked the turn and started this run (delivery matches
         results to calls with it); ``None`` leaves it unset.
         ``label`` is the parent-supplied display name (optional).
-        Raises :class:`ChatNotFoundError` for an unknown chat (same
-        convention as every other store method).
+        ``workspace`` is the ABSOLUTE directory path the run works in
+        (the spawn tool's mandatory scope, already validated); it is
+        persisted so the worker and recovery execute the run against
+        the stored value. ``None`` is the pre-migration legacy shape
+        (no stored scope; readers fall back to the legacy resolution
+        chain). Raises :class:`ChatNotFoundError` for an unknown chat
+        (same convention as every other store method).
         """
         self._ensure_open()
         self.get_chat(chat_id)  # existence check
@@ -133,9 +144,11 @@ class SubagentRunOperations:
             conn.execute(
                 "INSERT INTO subagent_runs "
                 "(id, chat_id, brief, label, status, iterations, "
-                "tokens_in, tokens_out, started, finished, tool_call_id) "
-                "VALUES (?, ?, ?, ?, 'running', 0, 0, 0, ?, NULL, ?)",
-                (run_id, chat_id, brief or "", label, now, tool_call_id),
+                "tokens_in, tokens_out, started, finished, tool_call_id, "
+                "workspace) "
+                "VALUES (?, ?, ?, ?, 'running', 0, 0, 0, ?, NULL, ?, ?)",
+                (run_id, chat_id, brief or "", label, now, tool_call_id,
+                 workspace),
             )
             row = conn.execute(
                 "SELECT %s FROM subagent_runs WHERE id = ?" % _RUN_COLUMNS,

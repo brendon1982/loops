@@ -15,6 +15,12 @@ interruption for the same run is a crash loop, and the run is failed
 instead of resumed again. The counter — not the transcript shape — is
 the signal: after the first repair the last row is a placeholder, so
 shape alone cannot distinguish a first from a second interruption.
+
+The resume's workspace is resolved by the CALLER from the run record —
+the run's stored ``workspace`` wins (the mandatory per-spawn scope);
+only legacy rows with no stored value walk the chat-scope/ROOT_DIR
+chain (the worker's ``_recovery_workspace``). The runner requires a
+real directory, so the caller resolves it BEFORE calling this module.
 """
 
 from __future__ import annotations
