@@ -2,8 +2,10 @@
 
 // Row flyout tests for the chat sidebar's status machinery: the flyout
 // opens on the three-dots click, dismisses on Escape/outside click,
-// carries the Do later + Archive actions from the live list, and the
-// actions' optimistic applies (POST + row drop + no confirmation).
+// carries the Do later + Archive + Delete actions from the live list,
+// the status actions' optimistic applies (POST + row drop + no
+// confirmation), and Delete's confirmed path (confirm dialogue +
+// DELETE + local drop, the header Delete's machinery).
 // The view-mode machinery around it (toggles, row shapes, promotions,
 // status-event propagation) is covered in chat-status-views.test.js;
 // the paging machinery in chat-status-list-paging.test.js.
@@ -29,6 +31,18 @@ describe("Chat status views: the row flyout menu and its actions", () => {
     return dom.getElementById("chat-list").parentNode;
   }
 
+  // The confirm dialogue's internals (its shadow root): the overlay,
+  // the message element, and the OK / Cancel buttons.
+  function confirmParts() {
+    const root = H.confirmDialog.shadowRoot;
+    return {
+      overlay: root.querySelector(".modal-overlay"),
+      message: root.getElementById("confirm-message"),
+      ok: root.querySelector(".modal-ok"),
+      cancel: root.querySelector(".modal-cancel"),
+    };
+  }
+
   // Fire the document-level click handlers directly: the harness's
   // element click() bubbles ancestors but never dispatches to the
   // document, so an outside click is simulated by invoking the doc
@@ -51,7 +65,7 @@ describe("Chat status views: the row flyout menu and its actions", () => {
 
   // -- the row flyout menu ---------------------------------------------------
 
-  it("the three-dots click opens the flyout with Do later and Archive", async () => {
+  it("the three-dots click opens the flyout with Do later, Archive and Delete", async () => {
     await setup();
     const li = dom.getElementById("chat-list").children[0];
     const menuButton = li.children[1];
@@ -67,7 +81,7 @@ describe("Chat status views: the row flyout menu and its actions", () => {
     await flush();
     const menu = panel().querySelector(".chat-row-menu");
     expect(menu).toBeTruthy();
-    expect(optionLabels()).toEqual(["Do later", "Archive"]);
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
   });
 
   it("the menu button click does not open the chat (no swallowed click)", async () => {
@@ -169,6 +183,98 @@ describe("Chat status views: the row flyout menu and its actions", () => {
     expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
     // The archived chat's stream is closed so no EventSource lingers.
     expect(streamStub.closedKeys).toContain("chat:c1");
+  });
+
+  // -- the Delete action (confirmed, same path as the header Delete) ----------
+
+  it("Delete from the flyout opens the confirm dialogue naming the chat", async () => {
+    await setup();
+    const li = dom.getElementById("chat-list").children[0];
+    li.children[1].click();
+    await flush();
+    const labels = optionLabels();
+    panel().querySelectorAll(".chat-row-menu-item")[labels.length - 1].click();
+    await flush();
+    // Delete is the last item and confirms before any API call.
+    expect(labels[labels.length - 1]).toBe("Delete");
+    const parts = confirmParts();
+    expect(parts.overlay.hidden).toBeFalsy();
+    expect(parts.message.textContent)
+      .toContain("Delete this chat?\n\"First\" will be removed permanently.");
+    expect(callsOf("DELETE", "/api/chats/c1")).toHaveLength(0);
+  });
+
+  it("cancelling the confirm leaves the row and the selection intact", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
+    ]);
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.selected).toBe("c1");
+    dom.getElementById("chat-list").children[0].children[1].click();
+    await flush();
+    panel().querySelectorAll(".chat-row-menu-item")[2].click();
+    await flush();
+    confirmParts().cancel.click();
+    await H.drain();
+    // No DELETE went out; the row and the open chat survived.
+    expect(callsOf("DELETE", "/api/chats/c1")).toHaveLength(0);
+    expect(H.rowIds()).toEqual(["c1", "c2"]);
+    expect(chat.state.selected).toBe("c1");
+    expect(dom.getElementById("chat-thread").hidden).toBeFalsy();
+  });
+
+  it("confirming Delete POSTs, drops the row, and keeps the other chat open", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
+      // A minimal c2 record: this test only opens c2 (the deleted
+      // chat is c1), so its messages list is empty.
+      { method: "GET", url: "/api/chats/c2",
+        body: { id: "c2", title: "Second", created: 300, updated: 400,
+                messages: [] } },
+      { method: "DELETE", url: "/api/chats/c1", body: {} },
+    ]);
+    // Open c2 (so the deleted chat is NOT the selected one), then
+    // delete c1 from its row flyout.
+    dom.getElementById("chat-list").children[1].children[0].click();
+    await flush();
+    dom.getElementById("chat-list").children[0].children[1].click();
+    await flush();
+    panel().querySelectorAll(".chat-row-menu-item")[2].click();
+    await flush();
+    confirmParts().ok.click();
+    await H.drain();
+    expect(callsOf("DELETE", "/api/chats/c1")).toHaveLength(1);
+    expect(H.rowIds()).toEqual(["c2"]);
+    // The menu closed and the open chat (c2) is untouched.
+    expect(panel().querySelector(".chat-row-menu")).toBe(null);
+    expect(chat.state.selected).toBe("c2");
+  });
+
+  it("deleting the selected chat closes its stream and resets the panels", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
+      { method: "DELETE", url: "/api/chats/c1", body: {} },
+    ]);
+    dom.getElementById("chat-list").children[0].children[0].click();
+    await flush();
+    expect(chat.state.selected).toBe("c1");
+    dom.getElementById("chat-list").children[0].children[1].click();
+    await flush();
+    panel().querySelectorAll(".chat-row-menu-item")[2].click();
+    await flush();
+    confirmParts().ok.click();
+    await H.drain();
+    expect(callsOf("DELETE", "/api/chats/c1")).toHaveLength(1);
+    expect(H.rowIds()).toEqual(["c2"]);
+    // The selected chat went with it: no lingering stream, panels reset.
+    expect(chat.state.selected).toBe(null);
+    expect(streamStub.closedKeys).toContain("chat:c1");
+    expect(dom.getElementById("chat-thread").hidden).toBeTruthy();
+    expect(dom.getElementById("chat-empty").hidden).toBeFalsy();
   });
 });
 

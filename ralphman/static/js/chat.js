@@ -240,6 +240,10 @@ function createChatModule(deps) {
       status: statusKey, el, state, api, render: renderList,
       schedule: scheduleScroll,
       onDropChat: dropLocalChat,
+      // The row flyout's Delete option runs the header Delete's path
+      // (confirm + DELETE + dropLocalChat); the prompt names the
+      // chat from the shared catalogue.
+      onDeleteChat: (chatId) => remove(chatId),
       onPromotedChat: (chatId, record) => {
         if (record) applyChatRecord(record);
       },

@@ -35,6 +35,10 @@
 //              insert the promoted record into the live catalogue
 //              (idempotent by id); the message toast is this
 //              module's.
+//   onDeleteChat — the shell's confirmed-delete action (the actions
+//              module's remove(chatId)): the flyout's Delete option
+//              runs the same confirm + API + drop path the header
+//              Delete button uses.
 //   schedule — the rAF seam for the scroll-append throttle.
 //
 // The stash half of the mode is re-exported for the shell: absorbLive
@@ -54,8 +58,8 @@ const STATUS_TOGGLE_META = {
 };
 
 function createChatStatusModule(deps) {
-  const { status, el, state, api, render, onDropChat, onPromotedChat,
-          schedule } = deps;
+  const { status, el, state, api, render, onDropChat, onDeleteChat,
+          onPromotedChat, schedule } = deps;
 
   // The sidebar panel: the flyout's positioned ancestor (position:
   // relative in chat.css) and append target, and the scope the
@@ -184,15 +188,27 @@ function createChatStatusModule(deps) {
 
   // The menu follows the CURRENT view mode, not this instance's
   // status: live rows offer "Do later" + "Archive"; a row rendered
-  // from this status's own view offers the restore-to-live action
-  // (only "do_later" has one — archived rows keep the archive
-  // precedent: the archive view renders no flyout at all, see
-  // chat-list.js).
+  // from the do-later view adds the restore-to-live action; an
+  // archived-view row offers only Delete. Delete is always the last
+  // item (destructive actions last) and routes through the shell's
+  // confirmed-delete path — the same confirm + API + drop the header
+  // Delete button uses.
   function buildRowMenu(chatId) {
     const menu = h("div", { class: "chat-row-menu popover" });
+    if (status === "archived" && state.viewMode === "archived") {
+      // The archived view carries no status actions (a chat leaves
+      // the view by promotion or send); Delete is its only option.
+      menu.appendChild(menuOption("Delete", () => {
+        onDeleteChat(chatId);
+      }));
+      return menu;
+    }
     if (status === "do_later" && state.viewMode === "do_later") {
       menu.appendChild(menuOption("Restore to live", () => {
         restoreToLive(chatId);
+      }));
+      menu.appendChild(menuOption("Archive", () => {
+        archiveChat(chatId);
       }));
     } else {
       menu.appendChild(menuOption("Do later", () => {
@@ -202,6 +218,9 @@ function createChatStatusModule(deps) {
         archiveChat(chatId);
       }));
     }
+    menu.appendChild(menuOption("Delete", () => {
+      onDeleteChat(chatId);
+    }));
     return menu;
   }
 

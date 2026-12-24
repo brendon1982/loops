@@ -36,9 +36,9 @@
 // View mode: state.viewMode (owned by chat-status.js, same shared
 // state object) switches the sidebar between the live catalogue and a
 // non-live status's listing. In a non-live view the rows are NOT
-// draggable (no drag-reorder) — the DnD handlers no-op — and only the
-// do-later view keeps the three-dots flyout trigger (archived rows
-// render without it, the archive precedent). The status lists
+// draggable (no drag-reorder) — the DnD handlers no-op — while every
+// view keeps the three-dots flyout trigger (the menu's options follow
+// the view mode). The status lists
 // themselves are fetched by chat-status.js and rendered through the
 // same keyed path.
 
@@ -196,7 +196,7 @@ function createChatListModule(deps) {
   }
 
   // One chat list item: the two-line item button plus the three-dots
-  // flyout trigger (live mode only). Built once per chat id; later
+  // flyout trigger. Built once per chat id; later
   // renders call `update` to mutate the
   // node in place (the click handlers read the id from the node's
   // dataset, so a reused item keeps working).
@@ -232,10 +232,9 @@ function createChatListModule(deps) {
     // The row's three-dots flyout trigger: a SECOND child of the li
     // (the item button stays children[0]), an always-visible plain
     // icon (chat.css), and it must not swallow the row's open click —
-    // its handler stops propagation. Live mode and the do-later view
-    // carry one (the do-later view's rows offer the restore action);
-    // archived rows carry none (no status action from the archive
-    // view — the archive precedent).
+    // its handler stops propagation. Every view carries one: the
+    // do-later view's rows offer the restore + archive actions, and
+    // the archived view's rows offer Delete.
     const rowMenu = h("button", {
       type: "button",
       class: "chat-row-menu-button icon-only",
@@ -258,14 +257,11 @@ function createChatListModule(deps) {
       const queued = next.queuedCount || 0;
       queueBadge.textContent = String(queued);
       queueBadge.hidden = queued <= 0;
-      // The flyout button and the drag affordance follow the view
-      // mode: non-live rows are not draggable, and archived-view rows
-      // are plain (no menu either).
+      // The flyout button is present in every view mode (its menu's
+      // options follow the mode); only the drag affordance is
+      // live-mode-only.
       const mode = state.viewMode;
-      const showMenu = mode === "live" || mode === "do_later";
-      if (!showMenu && rowMenu.parentNode) {
-        rowMenu.parentNode.removeChild(rowMenu);
-      } else if (showMenu && !rowMenu.parentNode) {
+      if (!rowMenu.parentNode) {
         li.appendChild(rowMenu);
       }
       li.draggable = mode === "live";

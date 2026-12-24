@@ -2,8 +2,9 @@
 
 // View-mode tests for the chat sidebar's status machinery: the header
 // cluster's three buttons, the do-later / archive toggles (heading +
-// list swap and back), the non-live views' row shapes (no drag; the
-// do-later view keeps the flyout, the archived view does not), the
+// list swap and back), the non-live views' row shapes (no drag; every
+// view keeps the flyout trigger — the archived view's flyout offers
+// only Delete), the
 // do-later view's Restore-to-live action, the empty states, the
 // send-on-non-live local promotion, and the status-change propagation
 // (chat_do_later / chat_archived / chat_undolater / chat_unarchived)
@@ -184,7 +185,7 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     expect(li.children[1].hasClass("chat-row-menu-button")).toBeTruthy();
   });
 
-  it("archived-mode rows have no flyout and are not draggable", async () => {
+  it("archived-mode rows keep the flyout trigger (Delete-only menu) and are not draggable", async () => {
     await setup([
       { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
@@ -198,13 +199,18 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     const li = items[0];
     expect(li.dataset.chatId).toBe("c1");
     expect(li.draggable).toBeFalsy();
-    // No three-dots button: only the item button.
-    expect(li.children).toHaveLength(1);
+    // The three-dots trigger is present alongside the item button
+    // (the archived view's rows were trigger-less before this product
+    // change), and its flyout offers exactly one action: Delete.
+    expect(li.children).toHaveLength(2);
     expect(li.children[0].hasClass("item-button")).toBeTruthy();
-    expect(li.querySelector(".chat-row-menu-button")).toBe(null);
+    expect(li.children[1].hasClass("chat-row-menu-button")).toBeTruthy();
+    li.children[1].click();
+    await flush();
+    expect(optionLabels()).toEqual(["Delete"]);
   });
 
-  it("a do-later view row's flyout offers Restore to live and exits the view", async () => {
+  it("a do-later view row's flyout offers Restore to live (first item) and exits the view", async () => {
     await setup([
       { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
@@ -224,11 +230,13 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     dom.getElementById("btn-toggle-do-later").click();
     await H.drain();
     expect(H.rowIds()).toEqual(["c1"]);
-    // The row's flyout offers exactly the restore action.
+    // The row's flyout offers the restore action first, then Archive
+    // and the destructive Delete (last).
     dom.getElementById("chat-list").children[0].children[1].click();
     await flush();
-    expect(optionLabels()).toEqual(["Restore to live"]);
-    panel().querySelector(".chat-row-menu-item").click();
+    expect(optionLabels())
+      .toEqual(["Restore to live", "Archive", "Delete"]);
+    panel().querySelectorAll(".chat-row-menu-item")[0].click();
     await H.drain();
     // The POST landed and the view exited: the live list (restored
     // from the stash, which never held the moved chat) shows only
