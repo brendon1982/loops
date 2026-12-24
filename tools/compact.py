@@ -20,16 +20,18 @@ The loop variant
 ------------------
 
 The v2 loop (``ralphman/loop``) offers a loop-flavoured spec
-(:data:`LOOP_COMPACT_TOOL_SPEC`): same ``summary`` parameter, a
+:func:`loop_compact_spec_for` (the static :data:`LOOP_COMPACT_TOOL_SPEC`
+is its module-level default): same ``summary`` parameter, a
 description adapted to the loop context, and a wiring whose callable
 operates on the iteration's in-memory message list (keep-recent
 collapse via ``shared.context_pressure.collapse_tool_results``) instead
 of the chat's store. The chat registry keeps :data:`TOOL_SPEC` and the
 all-or-nothing semantics unchanged. The v1 loop registry
-(``tools/loop_registry.py``) never sees either variant. The loop
-variant's summary cap is the :data:`MAX_SUMMARY_CHARS` default: its
-description stays static until the cap becomes configurable for the
-loop (the chat variants interpolate the effective cap instead).
+(``tools/loop_registry.py``) never sees either variant. Both spec
+variants interpolate the effective summary cap (the
+``compactSummaryMaxChars`` setting, :data:`MAX_SUMMARY_CHARS` default)
+into the ``summary`` parameter description, so the description and the
+enforcement can never disagree.
 
 Validation (the tool must never half-apply):
 
@@ -364,6 +366,50 @@ def compact(chat_id: str | None, compact_fn, arguments: dict,
                   else " (no net character savings)")
     return f"compacted {len(ids)} tool result(s){saved_note}"
 
+#: The loop variant's summary parameter description wording: the same
+#: "stays in context via this tool call" contract as the static spec,
+#: with the effective cap interpolated into the "a few KB max" slot.
+_LOOP_SUMMARY_DESCRIPTION_TEMPLATE = (
+    "A short summary (at most {cap} characters) of what the "
+    "dropped tool results contained. It stays in "
+    "context via this tool call; it is not copied "
+    "into the dropped rows."
+)
+
+
+def loop_compact_spec_for(max_chars: int | None = None) -> dict:
+    """The v2 loop's compact spec carrying the effective summary cap.
+
+    Built per turn by the loop engine (``ralphman.loop.engine``) so the
+    ``summary`` parameter description shows the number the tool
+    function actually enforces: ``max_chars`` is the cap resolved from
+    the loop ``Settings`` (``compact_summary_max_chars``), and ``None``
+    keeps :data:`MAX_SUMMARY_CHARS`. The static
+    :data:`LOOP_COMPACT_TOOL_SPEC` (the registry's module-level default)
+    is never mutated: the returned dict is a fresh copy.
+    """
+    return {
+        "type": LOOP_COMPACT_TOOL_SPEC["type"],
+        "function": {
+            "name": LOOP_COMPACT_TOOL_SPEC["function"]["name"],
+            "description": (
+                LOOP_COMPACT_TOOL_SPEC["function"]["description"]),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "summary": {
+                        "type": "string",
+                        "description": (
+                            _LOOP_SUMMARY_DESCRIPTION_TEMPLATE.format(
+                                cap=resolve_summary_cap(max_chars))),
+                    },
+                },
+                "required": ["summary"],
+            },
+        },
+    }
+
+
 def loop_compact(loop_compact_fn, arguments: dict,
                  max_chars: int | None = None) -> str:
     """The v2 loop's compact branch: collapse in-memory tool results.
@@ -373,10 +419,9 @@ def loop_compact(loop_compact_fn, arguments: dict,
     in-memory message list (keep-recent collapse via
     ``shared.context_pressure.collapse_tool_results``). The record it
     returns carries ``{"collapsed", "stripped_chars"}``. ``max_chars``
-    is the effective summary cap (``None`` keeps the
-    :data:`MAX_SUMMARY_CHARS` default — the v2 loop engine does not
-    plumb the setting through its loop ``Settings`` dataclass, so the
-    loop path runs on the default cap). Returns a small confirmation
+    is the effective summary cap the loop engine resolves from its
+    ``compact_summary_max_chars`` setting (``None`` keeps the
+    :data:`MAX_SUMMARY_CHARS` default). Returns a small confirmation
     result, or an ``error:`` string. The chat's store-backed path
     (:func:`compact`) is untouched by this branch.
     """

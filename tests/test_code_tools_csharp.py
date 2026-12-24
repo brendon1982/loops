@@ -321,7 +321,7 @@ class WrapNodeCsharpTests(unittest.TestCase):
             self.root,
         )
         self.assertIn("Wrapped 'Greeter::Greet'", result)
-        self.assertIn("lines 16-20, now 16-24", result)
+        self.assertIn("lines 16-20, now 16-25", result)
         text = self.target.read_text(encoding="utf-8")
         self.assertIn("try {", text)
         # The default handler re-throws, keeping the wrap

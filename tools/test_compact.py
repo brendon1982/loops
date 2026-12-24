@@ -41,7 +41,10 @@ def tearDownModule():
 from tools.chat_registry import TOOLS as CHAT_TOOLS
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
-from tools.compact import MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC, compact
+from tools.compact import (
+    LOOP_COMPACT_TOOL_SPEC, MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC,
+    compact, loop_compact, loop_compact_spec_for,
+)
 from tools.db_template import PathsTemplateMixin
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
@@ -161,6 +164,47 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertEqual(set(parameters["properties"]), {"summary"})
         self.assertEqual(parameters["required"], ["summary"])
         self.assertNotIn("tool_call_ids", parameters["properties"])
+
+    def test_loop_compact_enforces_the_supplied_cap(self):
+        # The loop branch enforces the caller-resolved cap the same
+        # way the chat's does: over it is refused (naming the cap),
+        # at it is accepted; ``None`` keeps the default.
+        result = loop_compact(lambda s: {}, {"summary": "x" * 101},
+                              max_chars=100)
+        self.assertIn("error", result)
+        self.assertIn("the cap is 100", result)
+        result = loop_compact(lambda s: {"collapsed": 0, "stripped_chars": 0},
+                              {"summary": "x" * 100}, max_chars=100)
+        self.assertNotIn("error", result)
+        result = loop_compact(lambda s: {},
+                              {"summary": "x" * (MAX_SUMMARY_CHARS + 1)},
+                              max_chars=None)
+        self.assertIn("error", result)
+        self.assertIn(str(MAX_SUMMARY_CHARS), result)
+
+
+class LoopCompactSpecTests(unittest.TestCase):
+    """The per-turn loop spec builder: cap interpolation."""
+
+    def test_spec_carries_the_configured_cap(self):
+        spec = loop_compact_spec_for(100)
+        description = spec["function"]["parameters"]["properties"][
+            "summary"]["description"]
+        self.assertIn("at most 100 characters", description)
+        self.assertNotIn("a few KB", description)
+        # The description keeps the loop variant's collapse contract.
+        self.assertIn("this tool call", description)
+
+    def test_spec_defaults_to_the_module_cap(self):
+        description = loop_compact_spec_for()["function"][
+            "parameters"]["properties"]["summary"]["description"]
+        self.assertIn(str(MAX_SUMMARY_CHARS), description)
+
+    def test_static_spec_is_never_mutated(self):
+        loop_compact_spec_for(100)
+        description = LOOP_COMPACT_TOOL_SPEC["function"][
+            "parameters"]["properties"]["summary"]["description"]
+        self.assertIn("a few KB max", description)
 
 
 class CompactFnTests(PathsTemplateMixin, unittest.TestCase):

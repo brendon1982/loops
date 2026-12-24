@@ -56,6 +56,8 @@ class ChannelParityTest(unittest.TestCase):
                            "RALPH_CONTEXT_WINDOW"),
         "compact_at_percent": ("compactAtPercent", None,
                                None),
+        "compact_summary_max_chars": ("compactSummaryMaxChars", None,
+                                      None),
         "poll_interval": ("pollInterval", "--poll-interval",
                           "RALPH_POLL_INTERVAL"),
         "kill_grace_timeout": ("killGraceTimeout", "--kill-grace-timeout",

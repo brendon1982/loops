@@ -131,6 +131,30 @@ class DefaultChatToolGatingTests(unittest.TestCase):
         self.assertNotIn("read_image", names)
         self.assertIn("progress_update", names)
 
+    def _compact_summary_description(self, sent: list) -> str:
+        for tool in sent:
+            function = tool.get("function") or tool
+            if function.get("name") == "compact":
+                return function["parameters"]["properties"]["summary"][
+                    "description"]
+        self.fail("no compact tool in the sent tool list")
+
+    def test_compact_spec_description_shows_the_configured_cap(self):
+        """The per-turn compact spec carries the configured summary
+        cap in its ``summary`` description — the number the compact
+        branch enforces."""
+        sent = self._run_and_capture_sent_tools(
+            self.settings(compact_summary_max_chars=100))
+        description = self._compact_summary_description(sent)
+        self.assertIn("at most 100 characters", description)
+        self.assertNotIn("a few KB", description)
+
+    def test_compact_spec_description_defaults_to_the_module_cap(self):
+        """Unset cap: the description shows the 8000 default."""
+        sent = self._run_and_capture_sent_tools(self.settings())
+        description = self._compact_summary_description(sent)
+        self.assertIn("at most 8000 characters", description)
+
     def test_unknown_provider_is_conservative(self):
         """A stale/unrecognised provider value gets the safest list."""
         sent = self._run_and_capture_sent_tools(

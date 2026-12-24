@@ -241,6 +241,55 @@ class CompactToolTests(EngineTestBase):
         self.assertEqual(len(_compact_events(sink)), 1)
 
 
+class CompactCapSettingsTests(EngineTestBase):
+    """The ``compact_summary_max_chars`` setting reaches the compact
+    branch end to end, and its default leaves the loop unchanged."""
+
+    def test_configured_cap_rejects_an_over_long_summary(self):
+        # A 100-char cap rejects a 150-char summary and names the cap;
+        # the default (8000) would accept it.
+        sink = MemorySink()
+        chat = FakeChat([
+            _read_turn("c1", 1),
+            _read_turn("c2", 2),
+            _read_turn("c3", 3),
+            _compact_turn("c4", "x" * 150),
+            dict(DONE),
+        ])
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(compact_summary_max_chars=100),
+                          chat=chat)
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(_compact_events(sink), [])
+        results = [e["payload"]["result"] for e in sink.events
+                   if e["kind"] == "tool_result"
+                   and e["payload"]["name"] == "compact"]
+        self.assertEqual(len(results), 1)
+        self.assertIn("error", results[0])
+        self.assertIn("the cap is 100", results[0])
+
+    def test_default_cap_unchanged(self):
+        # Unset: the loop runs on the 8000 default — a 150-char
+        # summary compacts as before.
+        sink = MemorySink()
+        chat = FakeChat([
+            _read_turn("c1", 1),
+            _read_turn("c2", 2),
+            _read_turn("c3", 3),
+            _compact_turn("c4", "x" * 150),
+            dict(DONE),
+        ])
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(), chat=chat)
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(len(_compact_events(sink)), 1)
+        results = [e["payload"]["result"] for e in sink.events
+                   if e["kind"] == "tool_result"
+                   and e["payload"]["name"] == "compact"]
+        self.assertEqual(len(results), 1)
+        self.assertNotIn("error", results[0])
+
+
 class NoCompactionUnchangedTests(EngineTestBase):
     def test_iteration_without_pressure_changes_nothing(self):
         # Cool usage throughout: no nudge, no compact event, no extra
