@@ -176,6 +176,62 @@ describe("Prompts screen: tabs", () => {
         .toEqual(H.chatSectionTexts());
     });
 
+  it("a long unrecognized provenance renders its full label, no truncation",
+    async () => {
+      // An unrecognized provenance string (no vocabulary match) used
+      // to render truncated with a "..." suffix; the badge now
+      // carries the full raw string (it wraps inside its pill), and
+      // the title keeps the full string as before.
+      const longProvenance = "drafted by the team during the "
+        + "quarterly offsite retreat";
+      expect(longProvenance.length > 24).toBeTruthy();
+      const routes = H.defaultRoutes();
+      const sections = H.chatSections();
+      sections[2] = Object.assign({}, sections[2],
+        { provenance: longProvenance });
+      const catalog = H.catalogFixture();
+      catalog.kinds.chat.sections = sections;
+      // The Structure tab renders the catalog's sections, but the
+      // chat render payload also carries per-section metadata; both
+      // routes get the overridden provenance so the fixtures stay
+      // consistent.
+      // Replace the fixture's chat render routes (identity match on
+      // the route objects) with copies carrying the overridden
+      // provenance; everything else (the catalog, the loop routes)
+      // stays as-is.
+      const chatRoutes = routes.map((route) => {
+        if (route.url === "/api/prompts") {
+          return Object.assign({}, route, { body: catalog });
+        }
+        // Match the chat render routes on the stable fragments of
+        // their URL (plain substring checks — no regex escaping).
+        const urlText = route.url instanceof RegExp
+          ? route.url.source : route.url;
+        if (!urlText.includes("prompts") || !urlText.includes("chat")
+            || !urlText.includes("variant=")) {
+          return route;
+        }
+        if (!urlText.includes("/api")) {
+          return route;
+        }
+        const variant = urlText.includes("variant=current")
+          ? "current" : "default";
+        const render = H.chatRender(variant);
+        render.messages[0].sections[2].provenance = longProvenance;
+        render.messages[0].text = render.messages[0].sections
+          .map((s) => s.text).join("\n\n");
+        return { method: "GET", url: route.url, body: render };
+      });
+      const h = H.setup(chatRoutes);
+      await h.settle();
+      const rows = h.dom.getElementById("prompts-tab-body")
+        .querySelectorAll(".prompts-section-row");
+      const badge = rows[2].querySelector(".prompts-provenance");
+      expect(badge.textContent).toBe(longProvenance);
+      expect(badge.getAttribute("title")).toBe(longProvenance);
+      expect(badge.textContent).not.toContain("...");
+    });
+
   it("the first section starts expanded; the second lazy-loads on expand",
     async () => {
       await boot();
