@@ -1,7 +1,8 @@
 "use strict";
 
-// Tests for the Prompts screen's left column: the kind list rows and
-// their base-status chips. Shared boot/fixtures live in
+// Tests for the Prompts screen's left column (the kind list rows,
+// which carry only the kind name) and the base-status chips in the
+// detail header. Shared boot/fixtures live in
 // prompts-view-test-helpers.js.
 
 const { describe, it, expect, run } = require("./harness.js");
@@ -17,10 +18,15 @@ describe("Prompts screen: kind list", () => {
     await settle();
   }
 
-  // The base chip (a .prompts-chip that is not the stale chip) of one
-  // rendered kind row.
-  function baseChipOf(row) {
-    return row.querySelectorAll(".prompts-chip")
+  // The header chip container next to the detail title.
+  function headerChips() {
+    return dom.getElementById("prompts-detail-chips");
+  }
+
+  // The base chip (a .prompts-chip that is not the stale chip) in the
+  // header container.
+  function baseChipOf(container) {
+    return container.querySelectorAll(".prompts-chip")
       .find((chip) => !chip.hasClass("prompts-chip-stale")) || null;
   }
 
@@ -67,40 +73,58 @@ describe("Prompts screen: kind list", () => {
     }
   });
 
-  it("chips configured bases amber and builder-only kinds have none", async () => {
+  it("chips configured bases amber in the header and rows carry none", async () => {
     await boot();
-    const chatChip = baseChipOf(rowFor("Chat turn"));
+    // The first kind (Chat turn) is selected, so its amber chip renders
+    // in the detail header.
+    const chatChip = baseChipOf(headerChips());
     expect(chatChip.textContent).toBe("base: setting");
     expect(chatChip.hasClass("prompts-chip-custom")).toBeTruthy();
-    const loopChip = baseChipOf(rowFor("Loop iteration"));
+    // The kind rows show only the kind name: no chips anywhere in the
+    // list.
+    for (const row of H.kindRows()) {
+      expect(row.querySelector(".prompts-chip")).toBe(null);
+    }
+    // Switching selection updates the header chips: Loop iteration is
+    // also a configured setting (amber chip).
+    rowFor("Loop iteration").querySelector("button.item-button").click();
+    const loopChip = baseChipOf(headerChips());
     expect(loopChip.textContent).toBe("base: setting");
     expect(loopChip.hasClass("prompts-chip-custom")).toBeTruthy();
     // Kinds whose base is built entirely by their builder render no
     // base chip at all.
     for (const name of ["Subagent run", "Classifier / title"]) {
-      expect(rowFor(name).querySelector(".prompts-chip")).toBe(null);
+      rowFor(name).querySelector("button.item-button").click();
+      expect(baseChipOf(headerChips())).toBe(null);
+      expect(headerChips().querySelector(".prompts-chip")).toBe(null);
     }
   });
 
-  it("a default-resolved base renders the neutral chip", async () => {
-    H.setup([{ method: "GET", url: "/api/prompts",
+  it("a default-resolved base renders the neutral chip in the header", async () => {
+    const h = H.setup([{ method: "GET", url: "/api/prompts",
       body: { kinds: { chat: { sections: [],
         base: { source: "default", configured: false,
           chars: 0, stale: false }, total_chars: 0, joined_chars: 0 } } } }]);
+    // Rebind the helpers to this boot's DOM (the previous boot's
+    // settle must not drain into the new boot's state).
+    dom = h.dom; ctx = h.ctx; mod = h.mod; settle = h.settle;
     await settle();
-    const chip = baseChipOf(H.kindRows()[0]);
+    // Only the chat kind is in the catalog, so it is selected first.
+    const chip = baseChipOf(headerChips());
     expect(chip.textContent).toBe("base: default");
     expect(chip.hasClass("prompts-chip-default")).toBeTruthy();
   });
 
   it("a known-stale configured base renders a distinct stale chip", async () => {
-    H.setup([{ method: "GET", url: "/api/prompts",
+    const h = H.setup([{ method: "GET", url: "/api/prompts",
       body: { kinds: { loop: { sections: [],
         base: { source: "setting", configured: true, chars: 60,
           stale: true },
         total_chars: 0, joined_chars: 0 } } } }]);
+    dom = h.dom; ctx = h.ctx; mod = h.mod; settle = h.settle;
     await settle();
-    const chips = H.kindRows()[0].querySelectorAll(".prompts-chip");
+    // Loop is the only kind in the catalog, so it is selected first.
+    const chips = headerChips().querySelectorAll(".prompts-chip");
     const stale = chips.find((chip) => chip.hasClass("prompts-chip-stale"));
     expect(stale).toBeTruthy();
     expect(stale.textContent).toBe("stale");

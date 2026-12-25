@@ -1,21 +1,21 @@
-/* prompts.css — the Prompts screen: kind-list chips, the tab
+/* prompts.css — the Prompts screen: header chips, the tab
    cluster, the Structure rows, the rendered-text tab,
    and the word-level diff colors. Shared chrome (panels, the tab
    body's container well, item lists, status badges) comes from
    components.css / layout.css / status.css; this file owns only the
    screen's own pieces. */
 
-/* -- left column: kind rows and base-status chips ------------------------- */
+/* -- base-status chips ------------------------------------------------------ */
 
 /* Kind rows use the shared selectable-list pattern (lists.css:
    li > button.item-button with an .item-stack column, .selected on the
-   li) — no row-level rules here. The chip cluster is the stack's
-   second line; each chip is a .status badge (status.css palette) with
-   a prompts modifier for the base-status colors: default = neutral,
-   custom = amber, stale = red. */
+   li) and show only the kind name — no row-level rules here. The
+   chips render in the detail header: each chip is a .status badge
+   (status.css palette) with a prompts modifier for the base-status
+   colors: default = neutral, custom = amber, stale = red. */
 .prompts-kind-name { font-weight: 600; }
 
-.prompts-kind-chips {
+.prompts-header-chips {
   display: flex;
   gap: 0.35rem;
   flex-wrap: wrap;
@@ -85,12 +85,19 @@
   flex-wrap: wrap;
 }
 
+/* The badges are unconstrained: a long label (a full condition
+   phrase, a truncated provenance string) uses the row's full width
+   and wraps inside the pill instead of being forced onto one
+   unbreakable nowrap line. The pill radius grows past the box's
+   half-height when the badge goes multi-line, so the radius is
+   capped at 1em; single-line badges render as before. */
 .prompts-badge {
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 1em;
   padding: 0 0.45rem;
   font-size: 0.78em;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .prompts-condition-met { color: var(--ok); border-color: var(--ok); }
