@@ -135,7 +135,8 @@ class LaunchManagerTest(unittest.TestCase):
         # against a frozen clock.
         self.manager = LaunchManager(
             spawner=self.spawner, clock=self.clock,
-            sleeper=self._fake_sleep)
+            sleeper=self._fake_sleep,
+            control_plane_host="127.0.0.1", control_plane_port=8100)
 
     def _fake_sleep(self, seconds):
         """Virtual-time sleeper: records the duration, advances the clock."""
@@ -172,7 +173,7 @@ class LaunchManagerTest(unittest.TestCase):
     # -- launch command construction -----------------------------------------
 
     def test_build_launch_command_all_flags(self):
-        argv = build_launch_command(ENTRY)
+        argv = build_launch_command(ENTRY, "http://127.0.0.1:8100")
         self.assertEqual(argv[0], "python")
         self.assertTrue(argv[1].endswith(os.path.join("ralphman", "server.py")),
                         argv[1])
@@ -180,7 +181,22 @@ class LaunchManagerTest(unittest.TestCase):
             "--root", "C:/workspaces/alpha",
             "--data-dir", "C:/workspaces/alpha-data",
             "--port", "8123",
+            "--control-plane-url",
+            "http://127.0.0.1:8100/api/workspaces/" + ENTRY["id"],
         ])
+
+    def test_control_plane_url_flag_omitted_when_address_unknown(self):
+        # Either half missing means the URL cannot exist: the flag is
+        # omitted (graceful), and the rest of the argv is unchanged.
+        for host, port in ((None, None), ("127.0.0.1", None),
+                           (None, 8100)):
+            with self.subTest(host=host, port=port):
+                manager = LaunchManager()
+                manager.control_plane_host = host
+                manager.control_plane_port = port
+                argv = launch.build_launch_command(
+                    ENTRY, manager._control_plane_base())
+                self.assertNotIn("--control-plane-url", argv)
 
     def test_build_launch_command_uses_registry_values(self):
         entry = dict(ENTRY, name="beta", workspace_directory="D:/b",
@@ -206,7 +222,10 @@ class LaunchManagerTest(unittest.TestCase):
         entry = dict(ENTRY,
                      launch_command="python C:/dist/ralphman/server.py "
                                     "--root C:/elsewhere --port 9999")
-        argv = launch.derive_launch_command(entry)
+        # Even with a control-plane address known, a template entry
+        # deliberately falls back: no derived flag is appended.
+        argv = launch.derive_launch_command(
+            entry, "http://127.0.0.1:8100")
         self.assertEqual(argv, [
             "python", "C:/dist/ralphman/server.py",
             "--root", "C:/elsewhere", "--port", "9999",
@@ -214,6 +233,7 @@ class LaunchManagerTest(unittest.TestCase):
         # The derived flags must NOT be appended on top of a template.
         self.assertNotIn("--data-dir", argv)
         self.assertNotIn("--instance", argv)
+        self.assertNotIn("--control-plane-url", argv)
 
     def test_blank_launch_command_falls_back_to_derivation(self):
         # Entries created before the field existed carry the empty
@@ -238,7 +258,13 @@ class LaunchManagerTest(unittest.TestCase):
     def test_launch_spawns_with_built_command_and_reports_running(self):
         proc = self._spawn()
         result = self.manager.launch(ENTRY)
-        self.assertEqual(self.spawner.argv, build_launch_command(ENTRY))
+        # The manager derives the argv with ITS control-plane address:
+        # same command as the module-level builder when handed the
+        # same base.
+        self.assertEqual(
+            self.spawner.argv,
+            build_launch_command(ENTRY,
+                                 self.manager._control_plane_base()))
         self.assertEqual(result["status"], "running")
         self.assertTrue(result["managed"])
         self.assertEqual(result["pid"], proc.pid)

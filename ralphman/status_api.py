@@ -27,7 +27,10 @@ def instance_status(server=None) -> dict:
     net). ``instance`` is ``None`` for the default (unsuffixed)
     instance. ``host`` and ``port`` are the values the server bound
     to listen on; when no server object is handed in (or it carries
-    no recorded address) they fall back to ``None``.
+    no recorded address) they fall back to ``None``. ``control_plane``
+    is the URL of this workspace's control-plane registry entry
+    (``--control-plane-url``), stashed on the server by ``server.py``;
+    ``None`` when unset or when no server object is handed in.
     """
     import paths
 
@@ -38,6 +41,7 @@ def instance_status(server=None) -> dict:
         "instance": paths.INSTANCE,
         "host": host,
         "port": port,
+        "control_plane": getattr(server, "control_plane_url", None),
     }
 
 

@@ -12,7 +12,11 @@ on a real loopback HTTP server:
 * board/chat/scheduler/settings/events/health endpoints are 404 —
   the control plane never serves them;
 * ``/`` and ``/index.html`` serve the assembled control-plane shell;
-* a plain workspace server answers no registry path on any verb.
+* the identity back-channel (``GET /api/workspaces/<id>``) is the only
+  CORS route: it answers ``Access-Control-Allow-Origin: *`` while every
+  other control-plane route stays header-free;
+* a plain workspace server answers no registry path on any verb — and
+  leaks no CORS header anywhere.
 
 The ``main()`` entry-point behavior is covered separately in
 ``control_plane_main_test.py``.
@@ -62,20 +66,20 @@ from server_helpers import TEST_POLL_INTERVAL  # noqa: E402
 
 
 def _request(url, method="GET", body=None):
-    """Perform an HTTP request; returns (status, body_bytes)."""
+    """Perform an HTTP request; returns (status, headers, body_bytes)."""
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
-            return resp.status, resp.read()
+            return resp.status, resp.headers, resp.read()
     except urllib.error.HTTPError as exc:
         # Read AND close the error response: an unclosed HTTPError keeps
         # its socket open (ResourceWarning) and, with a body pending,
         # can make Windows reset the connection on close.
         with exc:
-            return exc.code, exc.read()
+            return exc.code, exc.headers, exc.read()
 
 
 class _FakeProc:
@@ -197,7 +201,7 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
     # -- helpers -------------------------------------------------------------
 
     def _json(self, path, method="GET", body=None):
-        status, raw = _request(self.base + path, method, body)
+        status, _headers, raw = _request(self.base + path, method, body)
         try:
             parsed = json.loads(raw.decode("utf-8"))
         except ValueError:
@@ -346,7 +350,7 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
 
     def test_index_serves_the_control_plane_shell(self):
         for path in ("/", "/index.html"):
-            status, raw = _request(self.base + path)
+            status, _headers, raw = _request(self.base + path)
             self.assertEqual(status, 200, path)
             html = raw.decode("utf-8")
             # The shell carries the switcher view and its bootstrap,
@@ -363,8 +367,42 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
                 self.assertNotIn(name, html)
             self.assertNotIn("js/instance-indicator.js", html)
 
+    # -- CORS on the identity back-channel only --------------------------------
+
+    def test_identity_get_is_cross_origin_readable(self):
+        entry = self._create()
+        status, headers, raw = _request(
+            self.base + "/api/workspaces/" + entry["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw.decode("utf-8"))["name"], "alpha")
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "*")
+
+    def test_cors_header_is_absent_everywhere_else(self):
+        entry = self._create()
+        probes = [
+            ("GET", "/api/workspaces", None),
+            ("GET", "/api/workspaces/drift", None),
+            ("GET", "/api/workspaces/%s/status" % entry["id"], None),
+            ("GET", "/api/workspaces/%s/drift" % entry["id"], None),
+            ("GET", "/api/workspaces-status", None),
+            ("GET", "/", None),
+            ("GET", "/js/workspaces.js", None),
+        ]
+        writes = [
+            ("POST", "/api/workspaces", {"name": "beta"}),
+            ("POST", "/api/workspaces/%s/stop" % entry["id"], None),
+            ("PUT", "/api/workspaces/%s" % entry["id"], {"name": "gamma"}),
+            ("DELETE", "/api/workspaces/%s" % entry["id"], None),
+        ]
+        for method, path, body in probes + writes:
+            with self.subTest(method=method, path=path):
+                _status, headers, _raw = _request(
+                    self.base + path, method, body)
+                self.assertNotIn("Access-Control-Allow-Origin", headers,
+                                 "%s %s" % (method, path))
+
     def test_static_assets_are_served(self):
-        status, raw = _request(self.base + "/js/workspaces.js")
+        status, _headers, raw = _request(self.base + "/js/workspaces.js")
         self.assertEqual(status, 200)
         self.assertIn(b"createWorkspacesModule", raw)
 
@@ -418,8 +456,13 @@ class WorkspaceServerRetiresRegistryRoutesTest(PathsTemplateMixin,
         for method, path in probes:
             with self.subTest(method=method, path=path):
                 body = {} if method in ("POST", "PUT") else None
-                status, _raw = _request(self.base + path, method, body)
+                status, headers, _raw = _request(
+                    self.base + path, method, body)
                 self.assertEqual(status, 404,
+                                 "%s %s" % (method, path))
+                # No CORS header may leak out of the workspace server:
+                # the identity back-channel is control-plane-only.
+                self.assertNotIn("Access-Control-Allow-Origin", headers,
                                  "%s %s" % (method, path))
 
 

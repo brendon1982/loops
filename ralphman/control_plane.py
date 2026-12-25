@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import json
 import logging
 import os
 import signal
@@ -71,6 +72,13 @@ CONTROL_PLANE_SKELETON = "control_plane.html"
 
 #: URL path of the aggregated per-instance status the switcher fetches.
 STATUS_ALL_PATH = "/api/workspaces-status"
+
+#: The back-channel identity GET (``/api/workspaces/<id>``) answers any
+#: origin: workspace ids are uuid4 and are treated as non-secret
+#: capabilities, and the desktop loopback threat model means ``*`` is
+#: acceptable for these read-only id-scoped GETs. Every other route on
+#: this handler stays same-origin and emits no CORS headers.
+CORS_ALLOW_ORIGIN = ("Access-Control-Allow-Origin", "*")
 
 
 class ControlPlaneHandler(server_handler.RalphManHandler):
@@ -133,6 +141,11 @@ class ControlPlaneHandler(server_handler.RalphManHandler):
                     registry_routes.handle_workspace_instance_get(
                         self, path, None)
                     return True
+            if remainder and remainder != "drift":
+                # The identity back-channel: a page from another origin
+                # reads one entry's ``name``. Gate the CORS header to
+                # this exact route (see CORS_ALLOW_ORIGIN).
+                self._cors_identity = True
             registry_routes.handle_registry_get(self, path, None)
             return True
         if self.command == "POST":
@@ -161,9 +174,32 @@ class ControlPlaneHandler(server_handler.RalphManHandler):
             return False
         return False
 
+    def _send_json(self, obj, status=200):
+        """``RalphManHandler._send_json`` plus the identity-route CORS header.
+
+        The header is emitted only while ``_cors_identity`` is set (the
+        single-id GET branch in :meth:`_registry_or_404`) and only for a
+        successful response, so list/CRUD/drift/status and every error
+        stay header-free. The base class is untouched: the workspace
+        servers keep sending no CORS headers.
+        """
+        body = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        if getattr(self, "_cors_identity", False) and status == 200:
+            self.send_header(*CORS_ALLOW_ORIGIN)
+        self.end_headers()
+        self.wfile.write(body)
+
     # -- verb methods --------------------------------------------------------
 
     def do_GET(self):
+        # Reset per request: the flag may only be set by this request's
+        # own routing (connections are normally per-request, but a
+        # keep-alive client must not inherit the previous response's
+        # CORS state).
+        self._cors_identity = False
         if self.path in ("/", "/index.html"):
             return self._serve_control_plane_index()
         if self._registry_or_404():
@@ -275,6 +311,15 @@ def main(argv=None):
         data_dir_lock.release_data_dir_lock(dir_lock)
         return 1
     server.bound_host, server.bound_port = args.host, args.port
+    # Hand the bound address to the launch manager so every launched
+    # instance gets its ``--control-plane-url``. The manager may
+    # already exist (a lazily-constructed one stashed by an earlier
+    # request); set the attribute either way — it drives argv at
+    # launch time, and the control plane's address cannot change
+    # between construction and the first launch.
+    launch_manager = registry_routes.get_launch_manager()
+    launch_manager.control_plane_host = args.host
+    launch_manager.control_plane_port = args.port
     install_shutdown_handlers(dir_lock)
     log.info("RalphMan control plane serving on http://%s:%d",
              args.host, args.port)
