@@ -37,6 +37,13 @@ logger = logging.getLogger("ralphman.chats.subagent-projection")
 #: subagents dialog patches in place; a reconnect refetches).
 SUBAGENT_MESSAGE_EVENT = "subagent_message"
 
+#: The chat-channel event type carrying one terminal run-status
+#: transition. Published from ``ChatStore.finish_subagent_run`` (the
+#: single terminal funnel every finish path passes through) after the
+#: catalogue commit — push hint only, never a durable row; clients
+#: reconcile by refetching the run record.
+SUBAGENT_RUN_STATUS_EVENT = "subagent_run_status"
+
 #: Role -> event kind for the roles with no richer shaping below.
 _NOTE_KINDS = {"user": "user_message", "system": "system_prompt"}
 
@@ -155,6 +162,35 @@ def publish_subagent_message(store, chat_id: str, run_id: str,
         })
     except Exception:  # noqa: BLE001 - publishing is best-effort
         logger.debug("subagent_message publish failed", exc_info=True)
+
+
+def publish_subagent_run_status(store, chat_id: str, run_id: str,
+                                status: str) -> None:
+    """Best-effort live push of one terminal run-status transition.
+
+    Called by :meth:`chats.store.ChatStore.finish_subagent_run` after
+    the catalogue commit (the row is the single record; this is a push
+    hint only — clients reconcile by refetching). A failed publish is
+    logged at debug and never breaks the finish.
+    """
+    try:
+        try:
+            import events as event_bus_module
+        except ImportError:  # running with ralphman/ on sys.path
+            from ralphman import events as event_bus_module
+    except ImportError:
+        # Publishing is best-effort: log, do not break the finish.
+        logger.debug("subagent status publish: event bus unavailable",
+                     exc_info=True)
+        return
+    try:
+        event_bus_module.bus.publish(chat_id, SUBAGENT_RUN_STATUS_EVENT, {
+            "chatId": chat_id,
+            "runId": run_id,
+            "status": status,
+        })
+    except Exception:  # noqa: BLE001 - publishing is best-effort
+        logger.debug("subagent_run_status publish failed", exc_info=True)
 
 
 def _iteration_for(seq, model_seqs: list[int]) -> int:

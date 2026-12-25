@@ -35,7 +35,8 @@ import time
 import uuid
 
 from .base import _compaction_from_row, _message_from_row
-from .subagent_projection import publish_subagent_message
+from .subagent_projection import (publish_subagent_message,
+                                  publish_subagent_run_status)
 
 #: The run status vocabulary. ``running`` is the state a freshly
 #: created run starts in; the terminal states are what a finished run
@@ -281,6 +282,12 @@ class SubagentRunOperations:
         Same validation as
         :meth:`update_subagent_run_status` (``ValueError`` for a bad
         status, ``KeyError`` for an unknown run).
+
+        After the commit, a best-effort ``subagent_run_status`` event
+        is published on the run's chat channel (the terminal-finish
+        seam of the live subagents dialog: push hint only — clients
+        reconcile by refetching; a failed publish never breaks the
+        finish).
         """
         self._ensure_open()
         if status not in ("complete", "failed", "cancelled"):
@@ -311,7 +318,9 @@ class SubagentRunOperations:
             if cursor.rowcount == 0:
                 raise KeyError("Unknown subagent run: %r" % run_id)
         self._flush_now()
-        return self.get_subagent_run(run_id)
+        run = self.get_subagent_run(run_id)
+        publish_subagent_run_status(self, run["chat_id"], run_id, status)
+        return run
 
     # -- transcripts (parent chat's per-chat database) -----------------------
 

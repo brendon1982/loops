@@ -37,6 +37,9 @@ from chats_helpers import (  # noqa: E402
     ChatStore,
     ChatTemplateMixin,
 )
+from ralphman.chats.subagent_projection import (  # noqa: E402
+    SUBAGENT_RUN_STATUS_EVENT,
+)
 from ralphman.chats.subagent_runs import RUN_STATUSES  # noqa: E402
 
 
@@ -304,3 +307,106 @@ class SubagentTranscriptTests(ChatTemplateMixin, unittest.TestCase):
         self.assertEqual([r["content"] for r in rows], ["task", "working"])
         self.assertEqual(self.store.get_subagent_run(run_id)["brief"],
                          "brief")
+
+
+class SubagentRunStatusPublishTests(ChatTemplateMixin, unittest.TestCase):
+    """The terminal-finish publish seam: ``finish_subagent_run`` is the
+    single funnel every finish path passes through, so one publish site
+    there covers complete/failed/cancelled from every caller.
+
+    The bus is captured by replacing ``events.bus.publish`` with a
+    recorder (the same monkeypatch pattern the board-publish tests use);
+    the recorder stamps the committed row so the publish-after-commit
+    ordering is asserted, not assumed.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.chat_id = self.store.create_chat("A")["id"]
+        self.published: list[tuple] = []
+        self._install_capture()
+
+    def _install_capture(self):
+        # Same lazy import the production publisher uses: the bus
+        # module may be top-level ``events`` or the ``ralphman`` twin
+        # depending on sys.path layout (see subagent_projection).
+        try:
+            import events as event_bus_module
+        except ImportError:  # running with ralphman/ on sys.path
+            from ralphman import events as event_bus_module
+        store = self.store
+        published = self.published
+
+        def _capture(chat_id, event_type, payload):
+            # Read the committed row at publish time: an event that
+            # fires before the commit would see the old status.
+            published.append(
+                (chat_id, event_type, dict(payload),
+                 store.get_subagent_run(payload["runId"])["status"]))
+
+        self._orig_publish = event_bus_module.bus.publish
+        event_bus_module.bus.publish = _capture
+        self.addCleanup(self._restore_publish)
+
+    def _restore_publish(self):
+        try:
+            import events as event_bus_module
+        except ImportError:  # running with ralphman/ on sys.path
+            from ralphman import events as event_bus_module
+        event_bus_module.bus.publish = self._orig_publish
+
+    def test_every_terminal_status_publishes_once_after_commit(self):
+        for status in ("complete", "failed", "cancelled"):
+            with self.subTest(status=status):
+                self.published.clear()
+                run = self.store.create_subagent_run(self.chat_id, "brief")
+                finished = self.store.finish_subagent_run(
+                    run["id"], status, error="boom" if status == "failed"
+                    else None)
+                self.assertEqual(finished["status"], status)
+                self.assertEqual(len(self.published), 1)
+                chat_id, event_type, payload, committed = (
+                    self.published[0])
+                self.assertEqual(event_type, SUBAGENT_RUN_STATUS_EVENT)
+                self.assertEqual(chat_id, self.chat_id)
+                self.assertEqual(payload, {"chatId": self.chat_id,
+                                           "runId": run["id"],
+                                           "status": status})
+                # The row was already terminal when the publish ran.
+                self.assertEqual(committed, status)
+
+    def test_plain_status_update_publishes_nothing(self):
+        """Only the terminal funnel publishes; ``update_subagent_run_status``
+        stays a plain column update with no event side effect."""
+        run = self.store.create_subagent_run(self.chat_id, "brief")
+        self.store.update_subagent_run_status(run["id"], "complete",
+                                              finished=True)
+        self.assertEqual(self.published, [])
+
+    def test_publish_failure_never_breaks_the_finish(self):
+        """Best-effort contract: an exploding publish still leaves the
+        terminal row committed and returned intact."""
+        def _explode(chat_id, event_type, payload):
+            raise RuntimeError("bus is down")
+
+        try:
+            import events as event_bus_module
+        except ImportError:  # running with ralphman/ on sys.path
+            from ralphman import events as event_bus_module
+        event_bus_module.bus.publish = _explode
+        run = self.store.create_subagent_run(self.chat_id, "brief")
+        finished = self.store.finish_subagent_run(
+            run["id"], "complete", report={"summary": "done"})
+        self.assertEqual(finished["status"], "complete")
+        self.assertEqual(finished["report"], {"summary": "done"})
+        self.assertEqual(self.store.get_subagent_run(run["id"])["status"],
+                         "complete")
+
+    def test_finish_validations_publish_nothing(self):
+        """A rejected finish (bad status, unknown run) never publishes."""
+        run = self.store.create_subagent_run(self.chat_id, "brief")
+        with self.assertRaises(ValueError):
+            self.store.finish_subagent_run(run["id"], "running")
+        with self.assertRaises(KeyError):
+            self.store.finish_subagent_run("no-such-run", "complete")
+        self.assertEqual(self.published, [])
