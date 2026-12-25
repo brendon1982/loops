@@ -62,6 +62,56 @@ class NavigateTests(unittest.TestCase):
         self.assertIn("1 leases active", exhausted.error)
 
 
+class ResizeTests(unittest.TestCase):
+    def test_resize_sets_viewport_size_and_reports_applied_size(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        result = tools.resize(800, 600)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.lease_id, "lease-1")
+        self.assertGreater(result.ttl_remaining_seconds, 0)
+        page = manager.get("chat-a").page
+        self.assertIn(("set_viewport_size", {"width": 800,
+                                             "height": 600}),
+                      page.actions)
+        self.assertEqual(page.viewport_size, {"width": 800, "height": 600})
+        self.assertIn("800x600", result.content)
+
+    def test_resize_without_lease_returns_prescribed_envelope(self):
+        tools, manager, pool, clock = make_tools()
+        result = tools.resize(800, 600)
+        self.assertFalse(result.ok)
+        self.assertEqual(result.error, LEASE_EXPIRED_ERROR)
+        self.assertFalse(result.retryable)
+
+    def test_resize_with_expired_lease_returns_prescribed_envelope(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        clock.advance(100.0)  # the lease lapses
+        result = tools.resize(800, 600)
+        self.assertFalse(result.ok)
+        self.assertIn(LEASE_EXPIRED_ERROR, result.error)
+        self.assertIn("lease-1", result.error)
+        self.assertFalse(result.retryable)
+
+    def test_resize_rejects_invalid_dimensions_with_error_envelope(self):
+        tools, manager, pool, clock = make_tools()
+        tools.navigate("https://example.com")
+        page = manager.get("chat-a").page
+        for bad in (0, -5, 3.5, "800", True):
+            with self.subTest(dim=bad):
+                result = tools.resize(bad, 600)
+                self.assertFalse(result.ok)
+                self.assertIn("width", result.error)
+                self.assertIn("positive integer", result.error)
+        result = tools.resize(800, 0)
+        self.assertFalse(result.ok)
+        self.assertIn("height", result.error)
+        # Nothing was applied to the page for the bad input.
+        self.assertEqual(
+            [a for a in page.actions if a[0] == "set_viewport_size"], [])
+
+
 class ActionLeaseTests(unittest.TestCase):
     """Every action tool requires a live owned lease."""
 
@@ -70,6 +120,7 @@ class ActionLeaseTests(unittest.TestCase):
         for call in (
             lambda: tools.click("#btn"),
             lambda: tools.click_at(10, 20),
+            lambda: tools.resize(800, 600),
             lambda: tools.type_text("#input", "hi"),
             lambda: tools.press_key("Enter"),
             lambda: tools.evaluate("1 + 1"),

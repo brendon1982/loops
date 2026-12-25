@@ -3,8 +3,10 @@
 Extracted from ``ralphman/browser/tools.py`` (mechanical split to keep
 the modules within the file-size limit): the defaults ``BrowserTools``
 falls back to (page factory, clock), the result-building helpers every
-tool method uses, and the page-state resolution the lease-resolving
-and action tools share.
+tool method uses, the page-state resolution the lease-resolving and
+action tools share, and :data:`RELEASE_REMINDER` — the reminder line
+``navigate`` appends so the agent never forgets that leases are bounded
+and explicitly releasable.
 """
 
 from __future__ import annotations
@@ -22,6 +24,10 @@ from ralphman.browser.types import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: The reminder every navigate response ends with, so the agent never
+#: forgets that leases are bounded and explicitly releasable.
+RELEASE_REMINDER = "Session lease active. Call browser_release when done, or let the TTL lapse."
 
 
 def default_page_factory(context: Any) -> Any:
@@ -120,6 +126,7 @@ def action_envelope(
 
 
 __all__ = [
+    "RELEASE_REMINDER",
     "action_envelope",
     "default_clock",
     "default_page_factory",

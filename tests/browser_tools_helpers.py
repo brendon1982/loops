@@ -9,7 +9,8 @@ modules within the file-size limit). The test module drives
 * ``FakePage`` — a fake page that answers the state-summary probe with a
   canned payload and records every action (``click``, ``mouse_click``,
   ``mouse_move``/``mouse_down``/``mouse_up``, ``goto``, ``screenshot``,
-  ...); ``click_raises`` simulates a selector or coordinate that never
+  ``set_viewport_size``, ...); ``click_raises`` simulates a selector or
+  coordinate that never
   succeeds;
 * ``make_tools`` / ``_counter_id_factory`` — build a ``BrowserTools``
   instance wired entirely to fakes and a deterministic clock.
@@ -42,6 +43,7 @@ class FakePage:
 
     def __init__(self, url: str = "about:blank") -> None:
         self.url = url
+        self.viewport_size: dict | None = None
         self.title_text = "fake page"
         self.actions: list = []
         self.click_raises: Exception | None = None
@@ -89,6 +91,12 @@ class FakePage:
     def screenshot(self, path: str, **kwargs) -> None:
         self.actions.append(("screenshot", path, kwargs))
         _write_png(path)
+
+    def set_viewport_size(self, size: dict) -> None:
+        if self.click_raises is not None:
+            raise self.click_raises
+        self.actions.append(("set_viewport_size", size))
+        self.viewport_size = dict(size)
 
 
 class _FakeKeyboard:

@@ -12,13 +12,14 @@ from tools.loop_registry_v2 import TOOLS as LOOP_TOOLS
 from tools.loop_registry_v2 import execute_tool as loop_execute_tool
 from tools.tools_helpers import detect_test_shell
 
-#: The eleven browser tools every host registry now exposes (chat,
+#: The twelve browser tools every host registry now exposes (chat,
 #: loop). ``session_id`` is the lease identity;
 #: each host maps its unit of work onto it (see the registry specs).
 BROWSER_NAMES = [
     "browser_navigate", "browser_click", "browser_click_at", "browser_drag",
-    "browser_scroll", "browser_type", "browser_press_key", "browser_evaluate",
-    "browser_screenshot", "browser_release", "browser_status",
+    "browser_scroll", "browser_resize", "browser_type", "browser_press_key",
+    "browser_evaluate", "browser_screenshot", "browser_release",
+    "browser_status",
 ]
 
 

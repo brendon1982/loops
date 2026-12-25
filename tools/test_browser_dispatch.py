@@ -1,7 +1,7 @@
 """Dispatcher-level tests for the browser tool wiring.
 
 Every registry's ``execute_tool`` (built by ``make_execute_tool``) must
-route the 9 browser tools through the tool-layer seam
+route the browser tools through the tool-layer seam
 (``ralphman.browser.tools.default_tools``) with the host's session
 identity: chat -> ``chat_id``, loop -> the explicit ``session_id``.
 The tool layer itself is faked (a fake module injected at the
@@ -69,6 +69,9 @@ class _FakeInstance:
     def scroll(self, delta_x, delta_y, x=None, y=None):
         return self._record("scroll", delta_x=delta_x, delta_y=delta_y,
                             x=x, y=y)
+
+    def resize(self, width, height):
+        return self._record("resize", width=width, height=height)
 
     def type_text(self, selector, text, clear_first=False):
         return self._record("type", selector=selector, text=text,
@@ -239,6 +242,17 @@ class TestChatSessionMapping(_BrowserDispatchTestBase):
                   chat_id="chat-7")
         self.assertEqual(self.last_call()[2]["x"], None)
         self.assertEqual(self.last_call()[2]["y"], None)
+
+    def test_resize_routes_dimensions_to_the_tool_layer(self):
+        out = self.call("browser_resize",
+                        {"width": 800, "height": 600},
+                        chat_id="chat-7")
+        self.assertEqual(out.result, "fake ok")
+        session, method, kwargs = self.last_call()
+        self.assertEqual(session, "chat-7")
+        self.assertEqual(method, "resize")
+        self.assertEqual(kwargs["width"], 800)
+        self.assertEqual(kwargs["height"], 600)
 
 
 class TestLoopSessionMapping(_BrowserDispatchTestBase):

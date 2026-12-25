@@ -117,7 +117,7 @@ def _ok_response(payload: dict):
 #: therefore never carry a ``short_description``. The v2 loop registry
 #: offers the in-memory ``compact`` tool and ``read_skill`` alongside
 #: its nudge-rendering specs; both are exempt like the chat registry's
-#: extras. The eleven browser tools are exempt the same way: they are
+#: extras. The twelve browser tools are exempt the same way: they are
 #: session tools whose documentation lives in their own spec
 #: descriptions, not in the tool-precedence nudge.
 SHORT_DESCRIPTION_EXEMPT = {
@@ -128,6 +128,7 @@ SHORT_DESCRIPTION_EXEMPT = {
     ("v2", "browser_click_at"),
     ("v2", "browser_drag"),
     ("v2", "browser_scroll"),
+    ("v2", "browser_resize"),
     ("v2", "browser_type"),
     ("v2", "browser_press_key"),
     ("v2", "browser_evaluate"),

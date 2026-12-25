@@ -1,26 +1,20 @@
-"""Tool implementations for the eleven browser tools.
+"""Tool implementations for the twelve browser tools.
 
 The contracts live in :mod:`ralphman.browser.types`; this module turns
 them into behavior on top of the session layer
-(:mod:`ralphman.browser.session`).
-
-How it fits together
---------------------
-:class:`BrowserTools` is the injection seam: the session manager, the
-artifact base directory, the page factory, and the clock all come in
-through the constructor. The module-level functions below are thin wrappers over a
-lazily built default instance (``default_tools()``).
-
-The lease semantics (navigate as implicit acquire, expired-lease
-remedies, idempotent release, status without a lease) are the contract
-from :mod:`ralphman.browser.types`; each method below implements them.
+(:mod:`ralphman.browser.session`). :class:`BrowserTools` is the
+injection seam (session manager, artifact base, page factory, clock);
+the module-level wrappers and ``RELEASE_REMINDER`` live in
+:mod:`ralphman.browser.module_tools` and are re-exported here. The
+lease semantics (navigate as implicit acquire, expired-lease remedies,
+idempotent release, status without a lease) are the contract from
+:mod:`ralphman.browser.types`; each method below implements them.
 """
 
 from __future__ import annotations
 
 import logging
-import os
-from typing import Any, Optional
+from typing import Any
 from collections.abc import Callable
 
 from ralphman.browser.module_tools import (
@@ -31,6 +25,7 @@ from ralphman.browser.module_tools import (
     browser_navigate,
     browser_press_key,
     browser_release,
+    browser_resize,
     browser_scroll,
     browser_screenshot,
     browser_status,
@@ -59,6 +54,7 @@ from ralphman.browser.tool_helpers import (
     default_page_factory as _default_page_factory,
     ensure_page as _ensure_page,
     expired_result as _expired_result,
+    RELEASE_REMINDER,
     serialize_result as _serialize_result,
     timeout_ms as _timeout_ms,
     unhealthy_result as _unhealthy_result,
@@ -66,8 +62,6 @@ from ralphman.browser.tool_helpers import (
 from ralphman.browser.types import (
     BrowserLease,
     ToolResult,
-    browser_unhealthy_error,
-    lease_expired_error,
     pool_exhausted_error,
 )
 
@@ -81,6 +75,7 @@ __all__ = [
     "browser_navigate",
     "browser_press_key",
     "browser_release",
+    "browser_resize",
     "browser_scroll",
     "browser_screenshot",
     "browser_status",
@@ -89,13 +84,9 @@ __all__ = [
     "shutdown_browser",
 ]
 
-#: The reminder every navigate response ends with, so the agent never
-#: forgets that leases are bounded and explicitly releasable.
-RELEASE_REMINDER = "Session lease active. Call browser_release when done, or let the TTL lapse."
-
 
 class BrowserTools:
-    """The eleven browser tools, wired to an injectable session layer.
+    """The twelve browser tools, wired to an injectable session layer.
 
     Parameters
     ----------
@@ -177,15 +168,12 @@ class BrowserTools:
                 # The pooled process (or driver) died under the call:
                 # report the retryable envelope, never a raw Playwright
                 # traceback; the pool heals on the next acquire.
-                logger.warning(
-                    "browser connection died during navigation to %s "
-                    "for chat %s", url, self._chat_id, exc_info=True,
-                )
+                logger.warning("browser connection died during navigation "
+                               "to %s for chat %s", url, self._chat_id,
+                               exc_info=True)
                 return _unhealthy_result(lease.lease_id)
-            logger.warning(
-                "navigation to %s failed for chat %s", url, self._chat_id,
-                exc_info=True,
-            )
+            logger.warning("navigation to %s failed for chat %s",
+                           url, self._chat_id, exc_info=True)
             return ToolResult(
                 ok=False,
                 content="navigation failed: %s" % exc,
@@ -283,8 +271,7 @@ class BrowserTools:
 
         Move-to-start, press, stepped move, release: the interpolated
         pointermove events are what canvas apps tracking drag deltas
-        need. Like the mouse API this wraps, the calls are non-waiting
-        and take no timeout.
+        need. Like the mouse API this wraps, the calls take no timeout.
         """
         lease = self._resolve_live()
         if isinstance(lease, ToolResult):
@@ -297,6 +284,33 @@ class BrowserTools:
             page.mouse.up()
 
         return self._act(lease, _drag)
+
+    def resize(self, width: int, height: int) -> ToolResult:
+        """Resize the lease's page viewport to ``width`` x ``height``.
+
+        Dimensions are validated before the lease is touched, so bad
+        input reports a plain error envelope without disturbing a
+        live session.
+        """
+        for name, value in (("width", width), ("height", height)):
+            if not isinstance(value, int) or isinstance(value, bool) \
+                    or value <= 0:
+                return ToolResult(
+                    ok=False,
+                    content="invalid %s: %r (must be a positive integer)"
+                            % (name, value),
+                    error="invalid %s: %r (must be a positive integer)"
+                          % (name, value),
+                )
+        lease = self._resolve_live()
+        if isinstance(lease, ToolResult):
+            return lease
+
+        def _resize(page: Any) -> str:
+            page.set_viewport_size({"width": width, "height": height})
+            return "viewport resized to %dx%d" % (width, height)
+
+        return self._act(lease, _resize, summarize=False)
 
     def type_text(
         self,

@@ -13,7 +13,12 @@ from typing import Optional
 from ralphman.browser.runtime import default_tools
 from ralphman.browser.types import ToolResult
 
+#: The reminder every navigate response ends with, so the agent never
+#: forgets that leases are bounded and explicitly releasable.
+RELEASE_REMINDER = "Session lease active. Call browser_release when done, or let the TTL lapse."
+
 __all__ = [
+    "RELEASE_REMINDER",
     "browser_click",
     "browser_click_at",
     "browser_drag",
@@ -21,6 +26,7 @@ __all__ = [
     "browser_navigate",
     "browser_press_key",
     "browser_release",
+    "browser_resize",
     "browser_scroll",
     "browser_screenshot",
     "browser_status",
@@ -56,6 +62,11 @@ def browser_drag(
 ) -> ToolResult:
     """Drag between two viewport coordinate pairs on the active page."""
     return default_tools().drag(x1, y1, x2, y2, steps=steps)
+
+
+def browser_resize(width: int, height: int) -> ToolResult:
+    """Resize the active page's viewport to ``width`` x ``height``."""
+    return default_tools().resize(width, height)
 
 
 def browser_scroll(
