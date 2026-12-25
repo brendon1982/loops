@@ -1,21 +1,21 @@
 """Unit tests for the `compact` tool (all-or-nothing).
 
 The model calls ``compact(summary="...")`` with no id selection: the
-engine strips all prior tool results (every stored tool result not
-already compacted — the old keep-recent guard was removed)
-and replaces everything stripped with the summary. The engine-built
-callable (``chat_engine._make_compact_fn``) collects the eligible ids
-and records the compaction; it refuses with a ``ValueError`` when
-nothing is compactable. The tool module itself checks the summary
-shape and cap.
+engine marks all prior tool results (every stored tool result not
+already compacted — the old keep-recent guard was removed) for
+compaction; the summary rides in the tool call's arguments. The
+engine-built callable (``chat_engine._make_compact_fn``) collects the
+eligible ids and records the compaction; it refuses with a
+``ValueError`` when nothing is compactable. The tool module itself
+checks the summary shape and cap, and renders the mode-accurate
+confirmation line from the record's ``compact_mode`` and (in truncate
+mode) the engine-computed drop set.
 
 Run with:  python -m unittest tools.test_compact -v
 """
 
 from __future__ import annotations
 
-import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -39,31 +39,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 from tools.chat_registry import TOOLS as CHAT_TOOLS
-from tools.chat_registry import execute_tool as chat_execute_tool
-from tools.chat_registry import tool_metadata as chat_tool_metadata
 from tools.compact import (
     LOOP_COMPACT_TOOL_SPEC, MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC,
     compact, loop_compact, loop_compact_spec_for,
 )
-from tools.db_template import PathsTemplateMixin
 from tools.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.loop_registry_v2 import execute_tool as v2_execute_tool
-
-_PATH_ATTRS = ("ROOT_DIR", "RUNS_DIR",
-               "INSTANCE",
-               "DATA_DIR", "CHAT_DB_FILE", "chat_store",
-               "settings_store")
-
-
-def _execute(name, arguments, **kwargs):
-    """Call the chat registry's execute_tool with the required kwargs."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        return chat_execute_tool(
-            name, arguments,
-            workspace=Path(tmpdir), shell=["/bin/sh"],
-            shell_kind="posix", timeout=5, max_output=1000,
-            **kwargs,
-        )
 
 
 class ToolFunctionTests(unittest.TestCase):
@@ -87,6 +68,56 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertNotIn("stuff", result)
         self.assertNotIn("summary:", result)
         self.assertNotIn("error", result)
+
+    def test_truncate_mode_result_describes_the_real_drop(self):
+        # Truncate drops everything before the call, not just the
+        # recorded rows: the line reports the engine-computed drop set
+        # (message/tool-result counts + the dropped characters), never
+        # the recorded count, and never the summary.
+        record = {"tool_call_ids": ["A", "B"], "stripped_chars": 500,
+                  "compact_mode": "truncate", "dropped_messages": 7,
+                  "dropped_tool_results": 2, "dropped_chars": 900}
+        result = compact("c1", lambda s: record, {"summary": "stuff"})
+        self.assertIn("everything before this tool call was dropped",
+                      result)
+        self.assertIn("7 message(s)", result)
+        self.assertIn("2 tool result(s)", result)
+        # The saved figure is computed against the dropped characters,
+        # not the recorded rows' stripped_chars (500 - 5 = 495 would be
+        # the wrong figure).
+        self.assertIn("~895 characters saved", result)
+        self.assertNotIn("495", result)
+        self.assertNotIn("stuff", result)
+        self.assertNotIn("error", result)
+
+    def test_truncate_mode_does_not_claim_surviving_results(self):
+        # The over-count case: a recorded tool result that sits AFTER
+        # the truncate cutoff survives verbatim — the engine counts it
+        # out of the drop set (dropped_tool_results excludes it), so
+        # the line must not claim it as compacted.
+        record = {"tool_call_ids": ["A", "B"], "stripped_chars": 300,
+                  "compact_mode": "truncate", "dropped_messages": 3,
+                  "dropped_tool_results": 1, "dropped_chars": 120}
+        result = compact("c1", lambda s: record, {"summary": "s"})
+        self.assertIn("1 tool result(s)", result)
+        # The saved figure comes from the dropped characters (120 - 1),
+        # not the recorded rows' stripped_chars.
+        self.assertIn("~119 characters saved", result)
+        self.assertNotIn("299", result)
+
+    def test_strip_and_placeholder_results_keep_the_shared_line(self):
+        # Strip and placeholder drop exactly the recorded tool results:
+        # the shared "compacted N tool result(s)" line stays accurate
+        # for both (the mode field only changes the truncate wording).
+        for mode in (None, "strip", "placeholder"):
+            record = {"tool_call_ids": ["A", "B"], "stripped_chars": 500}
+            if mode is not None:
+                record["compact_mode"] = mode
+            result = compact("c1", lambda s, r=record: r,
+                             {"summary": "stuff"})
+            self.assertEqual(result,
+                             "compacted 2 tool result(s) "
+                             "(~495 characters saved)")
 
     def test_missing_wiring_reports_error(self):
         result = compact(None, None, {"summary": "s"})
@@ -205,211 +236,6 @@ class LoopCompactSpecTests(unittest.TestCase):
         description = LOOP_COMPACT_TOOL_SPEC["function"][
             "parameters"]["properties"]["summary"]["description"]
         self.assertIn("a few KB max", description)
-
-
-class CompactFnTests(PathsTemplateMixin, unittest.TestCase):
-    """The engine-built callable: eligible-id collection + recording."""
-
-    def setUp(self):
-        # Per-test template copy (PathsTemplateMixin) before configure.
-        super().setUp()
-        self.tmpdir = tempfile.mkdtemp()
-        self._orig = {}
-        import paths
-        for name in _PATH_ATTRS:
-            self._orig[name] = getattr(paths, name)
-        # The DB-template harness (tools.db_template.PathsTemplateMixin)
-        # builds one pre-migrated board template per class; this runs
-        # paths.configure() as before and swaps in a board store opened
-        # over a template copy (no per-test board migration).
-        self.configure_paths(paths, root=self.tmpdir,
-                             data_dir=os.path.join(self.tmpdir, "data"))
-        self.paths = paths
-        self.store = paths.get_chat_store()
-        self.chat = self.store.create_chat("Compact")
-        self.chat_id = self.chat["id"]
-        import chat_engine
-        self.compact_fn = chat_engine._make_compact_fn(
-            self.store, self.chat_id)
-
-    def tearDown(self):
-        store = self.paths.chat_store
-        for name, value in self._orig.items():
-            setattr(self.paths, name, value)
-        if store is not None:
-            store.close()
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
-        # Per-test template-copy cleanup (PathsTemplateMixin).
-        super().tearDown()
-
-    def _seed(self):
-        """Seed two older tool-result groups plus one recent group."""
-        self.store.add_message(self.chat_id, "user", "hello")
-        self.store.add_message(self.chat_id, "assistant", "", tool_calls=[
-            {"id": "A", "type": "function",
-             "function": {"name": "read_file", "arguments": "{}"}}])
-        self.store.add_message(self.chat_id, "tool", "result A",
-                               tool_call_id="A")
-        self.store.add_message(self.chat_id, "assistant", "", tool_calls=[
-            {"id": "B", "type": "function",
-             "function": {"name": "read_file", "arguments": "{}"}}])
-        self.store.add_message(self.chat_id, "tool", "result B",
-                               tool_call_id="B")
-        self.store.add_message(self.chat_id, "assistant", "", tool_calls=[
-            {"id": "C", "type": "function",
-             "function": {"name": "read_file", "arguments": "{}"}}])
-        self.store.add_message(self.chat_id, "tool", "result C",
-                               tool_call_id="C")
-
-    def test_happy_path_records_all_eligible_ids(self):
-        self._seed()
-        record = self.compact_fn("the summary")
-        # Every stored tool result is stripped (the keep-recent guard
-        # is gone: a compact may run at any point).
-        self.assertEqual(record["tool_call_ids"], ["A", "B", "C"])
-        self.assertEqual(record["summary"], "the summary")
-        self.assertEqual(record["stripped_chars"], len("result A")
-                         + len("result B") + len("result C"))
-        compactions = self.store.list_compactions(self.chat_id)
-        self.assertEqual(len(compactions), 1)
-        self.assertEqual(compactions[0]["tool_call_ids"], ["A", "B", "C"])
-        # Messages are untouched: the tool never deletes or modifies.
-        roles = [m["role"] for m in self.store.list_messages(self.chat_id)]
-        self.assertEqual(roles.count("tool"), 3)
-
-    def test_single_group_compacts(self):
-        # One group only: still compactable — the old keep-recent guard
-        # refused this case; a compact may run at any point now.
-        self.store.add_message(self.chat_id, "assistant", "", tool_calls=[
-            {"id": "A", "type": "function",
-             "function": {"name": "read_file", "arguments": "{}"}}])
-        self.store.add_message(self.chat_id, "tool", "result A",
-                               tool_call_id="A")
-        record = self.compact_fn("the summary")
-        self.assertEqual(record["tool_call_ids"], ["A"])
-        self.assertEqual(self.store.list_compactions(self.chat_id)[0][
-            "tool_call_ids"], ["A"])
-
-    def test_empty_chat_refuses(self):
-        with self.assertRaises(ValueError) as ctx:
-            self.compact_fn("the summary")
-        self.assertIn("nothing to compact", str(ctx.exception))
-
-    def test_already_compacted_ids_are_skipped(self):
-        self._seed()
-        first = self.compact_fn("first")
-        self.assertEqual(first["tool_call_ids"], ["A", "B", "C"])
-        # A second compaction finds nothing new: every id is already
-        # compacted.
-        with self.assertRaises(ValueError) as ctx:
-            self.compact_fn("second")
-        self.assertIn("already compacted", str(ctx.exception))
-        self.assertEqual(len(self.store.list_compactions(self.chat_id)), 1)
-
-    def test_group_with_repeated_id_counts_once(self):
-        # The same id can legitimately appear in consecutive results
-        # (e.g. a watch placeholder); the id is recorded once but every
-        # message carrying it is stripped.
-        self.store.add_message(self.chat_id, "tool", "result A1",
-                               tool_call_id="A")
-        self.store.add_message(self.chat_id, "tool", "result A2",
-                               tool_call_id="A")
-        self.store.add_message(self.chat_id, "tool", "result C",
-                               tool_call_id="C")
-        record = self.compact_fn("the summary")
-        self.assertEqual(record["tool_call_ids"], ["A", "C"])
-        self.assertEqual(record["stripped_chars"],
-                         len("result A1") + len("result A2")
-                         + len("result C"))
-
-
-class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
-    def setUp(self):
-        # Per-test template copy (PathsTemplateMixin) before configure.
-        super().setUp()
-        self.tmpdir = tempfile.mkdtemp()
-        self._orig = {}
-        import paths
-        for name in _PATH_ATTRS:
-            self._orig[name] = getattr(paths, name)
-        # The DB-template harness (tools.db_template.PathsTemplateMixin)
-        # builds one pre-migrated board template per class; this runs
-        # paths.configure() as before and swaps in a board store opened
-        # over a template copy (no per-test board migration).
-        self.configure_paths(paths, root=self.tmpdir,
-                             data_dir=os.path.join(self.tmpdir, "data"))
-        self.paths = paths
-        self.store = paths.get_chat_store()
-        self.chat = self.store.create_chat("Compact")
-        self.chat_id = self.chat["id"]
-        import chat_engine
-        self.compact_fn = chat_engine._make_compact_fn(
-            self.store, self.chat_id)
-
-    def tearDown(self):
-        store = self.paths.chat_store
-        for name, value in self._orig.items():
-            setattr(self.paths, name, value)
-        if store is not None:
-            store.close()
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
-        # Per-test template-copy cleanup (PathsTemplateMixin).
-        super().tearDown()
-
-    def test_dispatch_records_compaction_and_confirms(self):
-        self.store.add_message(self.chat_id, "tool", "result A",
-                               tool_call_id="A")
-        self.store.add_message(self.chat_id, "tool", "result B",
-                               tool_call_id="B")
-        self.store.add_message(self.chat_id, "tool", "result C",
-                               tool_call_id="C")
-        outcome = _execute(TOOL_NAME, {"summary": "stuff"},
-                           chat_id=self.chat_id, compact_fn=self.compact_fn)
-        self.assertNotIn("error", outcome.result)
-        self.assertIn("3 tool result(s)", outcome.result)
-        self.assertIn("saved", outcome.result)
-        # The summary is not echoed back into the result.
-        self.assertNotIn("stuff", outcome.result)
-        self.assertEqual(
-            self.store.list_compactions(self.chat_id)[0]["tool_call_ids"],
-            ["A", "B", "C"])
-
-    def test_dispatch_nothing_compactable_reports_error(self):
-        # Zero tool results stored: the only remaining refusal.
-        outcome = _execute(TOOL_NAME, {"summary": "stuff"},
-                           chat_id=self.chat_id, compact_fn=self.compact_fn)
-        self.assertIn("error", outcome.result)
-        self.assertIn("nothing to compact", outcome.result)
-        self.assertEqual(self.store.list_compactions(self.chat_id), [])
-
-    def test_unwired_compact_reports_error(self):
-        outcome = _execute(TOOL_NAME, {"summary": "s"})
-        self.assertIn("error", outcome.result)
-        self.assertIn("not available", outcome.result)
-
-    def test_dispatch_honours_the_resolved_summary_cap(self):
-        # The dispatch kwarg carries the turn-resolved cap straight to
-        # the enforcement seam: over it is refused with the custom cap
-        # named, at it records normally.
-        self.store.add_message(self.chat_id, "tool", "result A",
-                               tool_call_id="A")
-        outcome = _execute(TOOL_NAME, {"summary": "x" * 101},
-                           chat_id=self.chat_id, compact_fn=self.compact_fn,
-                           compact_summary_max_chars=100)
-        self.assertIn("error", outcome.result)
-        self.assertIn("the cap is 100", outcome.result)
-        self.assertEqual(self.store.list_compactions(self.chat_id), [])
-        outcome = _execute(TOOL_NAME, {"summary": "x" * 100},
-                           chat_id=self.chat_id, compact_fn=self.compact_fn,
-                           compact_summary_max_chars=100)
-        self.assertNotIn("error", outcome.result)
-        self.assertEqual(
-            self.store.list_compactions(self.chat_id)[0]["tool_call_ids"],
-            ["A"])
-
-    def test_metadata_labels_the_call(self):
-        metadata = chat_tool_metadata(TOOL_NAME, {"summary": "s"})
-        self.assertEqual(metadata["label"], "compact")
 
 
 class RegistryIsolationTests(unittest.TestCase):

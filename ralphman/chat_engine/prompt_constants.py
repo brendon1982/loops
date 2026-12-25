@@ -57,7 +57,8 @@ COMPACT_TOOL_NOTE = (
 #: wording, but it describes the placeholder view exactly — every
 #: message keeps its place, stripped tool results carry a pointer
 #: placeholder, and the summary survives once in the compact call's
-#: own arguments and result. Appended by ``build_chat_messages`` on
+#: own arguments (the result is a confirmation line). Appended by
+#: ``build_chat_messages`` on
 #: every system message in placeholder mode (same append pattern).
 COMPACT_TOOL_NOTE_PLACEHOLDER = (
     "A compact tool is available for managing context: when the user "
@@ -65,7 +66,7 @@ COMPACT_TOOL_NOTE_PLACEHOLDER = (
     "nudge arrives, call it with a short summary. It replaces every "
     "prior tool result with a pointer placeholder in place — your "
     "summary is NOT copied into those rows; it survives exactly once "
-    "in this tool call's own arguments and result, and the assistant "
+    "in this tool call's own arguments, and the assistant "
     "messages that issued the calls stay intact."
 )
 
@@ -73,8 +74,9 @@ COMPACT_TOOL_NOTE_PLACEHOLDER = (
 #: selects it instead of :data:`COMPACT_TOOL_NOTE`): same trigger
 #: wording, but it describes the truncate view exactly — everything
 #: before the compact call is dropped from context (user turns,
-#: assistant turns, images, prior summaries), the call, its summary
-#: result, and everything after survive, and a new summary supersedes
+#: assistant turns, images, prior summaries), the call (with its
+#: summary arguments), its confirmation result, and everything after
+#: survive, and a new summary supersedes
 #: any prior summaries dropped by this compact. Appended by
 #: ``build_chat_messages`` on every system message in truncate mode
 #: (same append pattern).
@@ -84,7 +86,8 @@ COMPACT_TOOL_NOTE_TRUNCATE = (
     "nudge arrives, call it with a short summary. It drops EVERYTHING "
     "before the call from the model context — user messages, "
     "assistant replies, images, and any prior summaries — while this "
-    "call, its summary result, and everything after them survive. "
+    "call (with its summary arguments), its confirmation result, and "
+    "everything after them survive. "
     "Your new summary supersedes any prior summaries the compact "
     "drops, so make it self-contained: write into it anything you "
     "may still need later."
