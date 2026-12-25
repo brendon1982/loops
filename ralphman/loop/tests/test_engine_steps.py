@@ -85,10 +85,10 @@ class TestBoardPathPlumbing(EngineTestBase):
 
     def test_board_path_flows_into_execute_tool(self):
         # ``run_loop`` calls the ``execute_tool`` name bound in
-        # ``ralphman.loop.steps`` (``from tools.loop_registry_v2 import
-        # execute_tool``), so the spy must replace that module attribute,
-        # not the one on ``tools.loop_registry_v2``.
-        import ralphman.loop.steps as engine_module
+        # ``ralphman.loop.tool_calls`` (``from tools.loop_registry_v2
+        # import execute_tool``), so the spy must replace that module
+        # attribute, not the one on ``tools.loop_registry_v2``.
+        import ralphman.loop.tool_calls as engine_module
 
         captured: dict = {}
         real_execute = engine_module.execute_tool

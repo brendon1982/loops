@@ -139,6 +139,49 @@ def budget_threshold(last_prompt_tokens, context_window, max_tokens,
     return last_prompt_tokens > window - cap - keep
 
 
+def budget_limit(context_window, max_tokens) -> int | None:
+    """The hard token ceiling one request must stay under.
+
+    The cliff is ``context_window - max_tokens``: the request's prompt
+    plus its response reservation must fit the window, and servers never
+    truncate — crossing the cliff is a 400 that kills the run. Unlike
+    :func:`budget_threshold` this carries no reserve: the reserve covers
+    the advisory nudge's early-warning band, while the pre-flight check
+    in :mod:`ralphman.loop.context_recovery` refuses only requests that
+    provably cross the cliff itself.
+
+    Malformed inputs (a window or cap that is not usable, a window below
+    one) resolve to ``None`` — never a ceiling computed from garbage.
+    """
+    try:
+        window = int(context_window)
+    except (TypeError, ValueError):
+        return None
+    try:
+        cap = int(max_tokens)
+    except (TypeError, ValueError):
+        return None
+    if window < 1 or cap < 0:
+        return None
+    return window - cap
+
+
+def exceeds_budget(tokens, context_window, max_tokens) -> bool:
+    """Whether ``tokens`` provably crosses the hard budget cliff.
+
+    ``tokens`` is a prompt-token estimate; the cliff is
+    :func:`budget_limit` (``context_window - max_tokens``). Missing or
+    malformed inputs resolve to ``False`` — never a refusal over
+    garbage data.
+    """
+    if tokens is None:
+        return False
+    limit = budget_limit(context_window, max_tokens)
+    if limit is None:
+        return False
+    return tokens > limit
+
+
 def nudge_text(room_tokens: int) -> str:
     """The nudge wording for one remaining-room value."""
     return COMPACT_NUDGE_TEXT.format(room=room_tokens)
@@ -181,18 +224,24 @@ class NudgeDecision:
         self.last_prompt_tokens: int | None = None
         self.nudged: bool = False
 
-    def observe(self, usage, context_window=None) -> None:
+    def observe(self, usage, context_window=None) -> int | None:
         """Record one model call's raw usage dict.
 
         Usable usage updates :attr:`last_prompt_tokens`; unusable usage
         is skipped — the last known count is never zeroed (the
-        skip-don't-zero convention). ``context_window`` is accepted for
-        call compatibility: the budget comparison happens at nudge
-        time, where the engine's real window and response cap are known.
+        skip-don't-zero convention). Returns the recorded prompt-token
+        count when the usage was usable and ``None`` when it was
+        skipped, so a caller that needs to know *whether* this call
+        moved the anchor (the loop's recovery estimate) can tell the
+        two apart without re-reading state. ``context_window`` is
+        accepted for call compatibility: the budget comparison happens
+        at nudge time, where the engine's real window and response cap
+        are known.
         """
         tokens = prompt_tokens(usage)
         if tokens is not None:
             self.last_prompt_tokens = tokens
+        return tokens
 
     def should_nudge(self, messages, *, context_window, max_tokens,
                      reserve=NUDGE_RESERVE_TOKENS) -> bool:

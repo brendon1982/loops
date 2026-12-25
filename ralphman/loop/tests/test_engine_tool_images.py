@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-import ralphman.loop.steps as steps_module  # noqa: E402
+import ralphman.loop.tool_calls as steps_module  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
 from tools.core.outcome import ToolOutcome  # noqa: E402
@@ -140,7 +140,7 @@ class ToolImagesDroppedTest(_ToolImagesBase):
     PROVIDER = "openai-compatible"
 
     def test_images_dropped_with_debug_log(self):
-        with self.assertLogs("ralphman.loop.steps", level="DEBUG") as logs:
+        with self.assertLogs("ralphman.loop.tool_calls", level="DEBUG") as logs:
             _result, sink, chat = self._run()
         self.assertTrue(
             any("dropping" in r.getMessage() and "image" in r.getMessage()
@@ -162,7 +162,7 @@ class ToolImagesDefaultProviderTest(_ToolImagesBase):
     def test_default_provider_drops_images(self):
         # Re-run with the settings helper's default provider (not
         # overridden) to pin the default behaviour.
-        with self.assertLogs("ralphman.loop.steps", level="DEBUG") as logs:
+        with self.assertLogs("ralphman.loop.tool_calls", level="DEBUG") as logs:
             sink = MemorySink()
             chat = FakeChat([
                 {"content": "", "tool_calls": [READ_IMAGE_CALL]},

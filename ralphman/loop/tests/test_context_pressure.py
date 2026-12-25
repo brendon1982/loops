@@ -34,7 +34,13 @@ from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
 WINDOW = 1000
 CAP = 20
 
-#: Over the budget line (468): 500 prompt tokens.
+#: Over the budget line (468) but under the cliff (window - cap =
+#: 980): 500 prompt tokens. The gap between the line and the cliff is
+#: the advisory band — the nudge fires there, and the pre-flight check
+#: (``ralphman.loop.context_recovery``) only refuses requests that
+#: provably cross the cliff. Past the cliff the ladder (collapse,
+#: then rewind) owns the recovery instead; see
+#: ``ralphman/loop/tests/test_context_recovery.py``.
 HOT_USAGE = {"prompt_tokens": 500, "completion_tokens": 10}
 
 #: Under the budget line: 100 prompt tokens.
@@ -250,6 +256,48 @@ class CompactToolTests(EngineTestBase):
         self.assertEqual(result.status, "complete")
         self.assertEqual(len(_nudge_events(sink)), 2)
         self.assertEqual(len(_compact_events(sink)), 1)
+
+
+class ForcedCollapseInteractionTests(EngineTestBase):
+    """The engine-driven collapse must not touch the model's nudge.
+
+    The pre-flight ladder collapses older tool results without a
+    model-written summary, so the model's once-per-iteration nudge
+    guard is NOT re-armed by it (only the model-initiated compact tool
+    re-arms). Pinned here because the ladder and the nudge share the
+    same usage observations: a forced collapse that re-armed the guard
+    would let the nudge fire twice per iteration.
+    """
+
+    def test_forced_collapse_does_not_rearm_the_nudge(self):
+        # max_steps=6 keeps the working phase at 5 steps, so the
+        # scripted call 6 completes inside it (same shape as the
+        # passing re-arm test above).
+        # Hot usage (past the line, under the cliff) nudges once at
+        # step 2; the model compacts at step 4 (re-arming), and a hot
+        # crossing at step 5 nudges again. Two nudges total — the
+        # engine-driven collapse never runs in this script (the
+        # estimate stays under the cliff), so the second nudge is
+        # purely the compact tool's re-arm.
+        sink = MemorySink()
+        chat = FakeChat([
+            _read_turn("c1", 1, usage=HOT_USAGE),
+            _read_turn("c2", 2, usage=HOT_USAGE),
+            _read_turn("c3", 3, usage=HOT_USAGE),
+            _compact_turn("c4", "summary", usage=HOT_USAGE),
+            _read_turn("c5", 5, usage=HOT_USAGE),
+            dict(DONE, usage=HOT_USAGE),
+        ])
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
+                                        max_steps=6, progress_steps=1),
+                          chat=chat)
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(len(_nudge_events(sink)), 2)
+        # And no engine-driven collapse event exists: the estimate
+        # never crossed the cliff.
+        self.assertEqual([e for e in sink.events
+                          if e["kind"] == "context_collapse_forced"], [])
 
 
 class CompactCapSettingsTests(EngineTestBase):
