@@ -36,13 +36,13 @@ describe("Settings view: rendering", () => {
       "Loop budget",
       "Loop progress record",
       "Loop prompt",
+      "Chat",
       "Prompt injection",
       "Tool limits",
       "Search",
       "Code tools",
       "Skills",
       "Command tool execution",
-      "Chat",
     ];
   
   

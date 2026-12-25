@@ -336,6 +336,17 @@ function createSettingsModule(deps) {
       if (event && event.preventDefault) event.preventDefault();
       save();
     });
+    // The top-edge fade (css/forms.css) only paints while content is
+    // scrolled above the viewport: toggle data-scrolled on the scroll
+    // region from its scroll position.
+    const scroll = el.settingsForm.parentNode;
+    if (scroll) {
+      const syncScrolled = () => {
+        scroll.dataset.scrolled = scroll.scrollTop > 0 ? "true" : "false";
+      };
+      scroll.addEventListener("scroll", syncScrolled);
+      syncScrolled();
+    }
     // The markers are owned by the fields themselves: each <stylized-
     // field> re-evaluates its baseline on its control's input/change.
   }

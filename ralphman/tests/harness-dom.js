@@ -321,6 +321,20 @@ class FakeElement extends FakeNode {
     const index = list.indexOf(handler);
     if (index !== -1) list.splice(index, 1);
   }
+  // Node.contains semantics, like a browser: true for self and for any
+  // descendant in this element's subtree. The harness tree is element-
+  // only (text lives in _text), so a _children walk covers the whole
+  // subtree. (The base ShimNode.contains in dom-shim-core.js walks
+  // _childNodes instead — a model the harness elements do not use.)
+  contains(other) {
+    if (other === this) return true;
+    for (const child of this._children) {
+      if (typeof child.contains === "function" && child.contains(other)) {
+        return true;
+      }
+    }
+    return false;
+  }
   get firstChild() { return this.children[0] || null; }
   get nextSibling() {
     const parent = this.parentNode;

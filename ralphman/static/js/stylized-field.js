@@ -4,6 +4,14 @@
 // control, prose hint, and an optional example line, all inside the
 // element's shadow DOM, plus a baseline-tracked "modified" marker.
 //
+// Layout by kind: every kind stacks (label block, control beneath,
+// hint below); kind="checkbox" instead renders the control and its
+// label on one row — box first, label after — the control placed
+// before the label in the shadow template's label-row element
+// (which carries a `checkbox` class; the non-checkbox row is
+// `display: contents`, a transparent box, so the stacked flow is
+// unchanged).
+//
 // The marker is the standard form effect: when the current value
 // drifts from the stored baseline, the control gains a warn-coloured
 // outline and the hint gains a "• modified" suffix.
@@ -31,11 +39,12 @@
 // above (attributes are present at upgrade). The fake test harness
 // constructs the class before attributes are attached, so the tests
 // build the instance, transplant the parsed attributes, and call
-// configure() — the component's public seam, which stays
-// reconfigurable until it has actually seen a configuration
-// attribute. A field whose upgrade happens with no document available
-// yet (the harness's buildDom walk) defers the same way: configure()
-// builds nothing until an owner document exists.
+// configure() — the component's public seam, which builds nothing
+// until it has actually seen a configuration attribute (an
+// attribute-blind construct never builds, so a real build never
+// carries a throwaway control). A field whose upgrade happens with no
+// document available yet (the harness's buildDom walk) defers the same
+// way: configure() builds nothing until an owner document exists.
 //
 // The inner control is exposed for forms to read/write and listen on:
 //   value        getter/setter — checkbox reads/writes `checked`,
@@ -68,9 +77,39 @@ const STYLIZED_FIELD_TEMPLATE = `
   label { display: block; }
   .hint { display: block; }
   .hint-example { display: block; }
+  /* The label row is the field's flow container: the control and the
+     label are its children (configure() inserts the built control).
+     Every kind flows as blocks — the control in its own box, the
+     label above it (the row itself is a transparent box so the outer
+     sheet's ::part(label)/::part(control) rules keep owning their
+     spacing). For kind="checkbox" the configure() step adds the
+     checkbox class and places the control before the label: the box
+     first, then the label, on one row. */
+  /* Controls size border-box: the outer sheet's width rules
+     (::part(control)) set width: 100%, and the UA default
+     content-box would add padding + border on top, overflowing the
+     grid column by that much. */
+  .control { box-sizing: border-box; }
+  .label-row { display: contents; }
+  .label-row.checkbox {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .label-row.checkbox label {
+    display: inline;
+    margin-bottom: 0;
+  }
+  /* The checkbox control sizes to its native box: the outer sheet's
+     width rules (settings, workspaces) target ::part(control), and an
+     outer-tree ::part() rule outranks this shadow rule for the same
+     property regardless of specificity — the flag is what wins the
+     cascade, keeping the box at its native size as a flex item. */
+  .label-row.checkbox input[type="checkbox"] { width: auto !important; }
 </style>
-<label part="label"></label>
-<slot name="control"></slot>
+<div class="label-row" part="label-row">
+  <label part="label"></label>
+</div>
 <span part="hint" class="hint" hidden></span>
 <span part="example" class="hint-example" hidden></span>
 `;
@@ -83,6 +122,11 @@ class StylizedFieldElement extends HTMLElement {
     // loaded before this file, so setTemplate is available here.
     setTemplate(root, STYLIZED_FIELD_TEMPLATE);
     this._label = root.querySelector("label");
+    // The shadow label row (label; configure() inserts the control as
+    // its second child): `display: contents` for every kind (a
+    // transparent box — the stacked flow is unchanged), flex row once
+    // the `checkbox` class is added.
+    this._labelRow = root.querySelector(".label-row");
     this._hint = root.querySelector(".hint");
     this._example = root.querySelector(".hint-example");
 
@@ -100,29 +144,46 @@ class StylizedFieldElement extends HTMLElement {
     this._touched = false;
 
     // In a browser the configuration attributes are present at
-    // construction, so configure() runs here and _built latches: the
-    // field is built once. The fake test harness constructs the class
-    // before any attributes are attached (its upgrade swaps node
-    // identity afterwards), so the tests call configure() again once
-    // the attributes are transplanted — the latch only sticks when a
-    // call actually saw configuration, never for the attribute-blind
-    // harness construct.
+    // construction, so configure() runs here, builds, and _built
+    // latches: the field is built once. The fake test harness
+    // constructs the class before any attributes are attached (its
+    // upgrade swaps node identity afterwards), so the tests call
+    // configure() again once the attributes are transplanted — an
+    // attribute-blind construct builds nothing, and the real build
+    // waits for that call.
     this.configure();
   }
 
   // Reads the light-DOM configuration attributes and builds the field
-  // package from them. Safe to call again after an attribute-blind
-  // construction (the harness seam): the latch only sticks when a call
-  // actually saw a configuration attribute, so a field built from
-  // nothing reconfigures when its attributes arrive, and a real
-  // browser's populated construction is never rebuilt.
+  // package from them. Safe to call again after a document-blind or
+  // attribute-blind construction (the harness seam): the latch only
+  // sticks when a call actually built from seen configuration — an
+  // attribute-blind construct never builds, and the real build waits
+  // for the documented post-attribute configure() call — so a field
+  // never carries a control it was not configured with.
   configure() {
     if (this._built) return;
+
+    // Build nothing until the element's configuration has actually
+    // been seen: an attribute-blind construct (the harness's upgrade
+    // walk) has no attributes to read, and building from that
+    // emptiness would carry a throwaway control into the real build.
+    // Both deferral reasons are symmetric — no configuration seen, or
+    // no document to build against — and either leaves the field
+    // reconfigurable for the documented post-attribute call.
+    if (!this._sawConfigAttr()) return;
+    const doc = this._ownerDocument || document;
+    if (!doc || typeof doc.createElement !== "function") return;
 
     const kindAttr = this.getAttribute("kind") || "text";
     const kind = kindAttr === "number" || kindAttr === "checkbox" ||
       kindAttr === "select" || kindAttr === "textarea" ? kindAttr : "text";
+    // A checkbox reads better inline: the box first, then the label,
+    // on one row (the shadow .label-row flex layout). The layout
+    // class is set here and latched with _built, so a field never
+    // flips layout after it has been configured.
     this._kind = kind;
+    if (kind === "checkbox") this._labelRow.classList.add("checkbox");
     const passThrough = ["type", "min", "max", "step", "autocomplete",
       "rows", "placeholder"];
     const passthrough = {};
@@ -133,13 +194,7 @@ class StylizedFieldElement extends HTMLElement {
 
     // Build the control for this kind against the element's owner
     // document (the fake test harness installs its document before
-    // upgrading; a browser always has one). With neither available —
-    // the harness's attribute-blind upgrade walk, where the class is
-    // constructed before any document exists — defer the whole build:
-    // _built stays unset and the documented post-attribute
-    // configure() call does the real build once a document is set.
-    const doc = this._ownerDocument || document;
-    if (!doc || typeof doc.createElement !== "function") return;
+    // upgrading; a browser always has one).
     const control = this._buildControl(doc, kind);
     control.classList.add("control");
     // The stylesheet's theming rules target ::part(control) (background,
@@ -155,12 +210,19 @@ class StylizedFieldElement extends HTMLElement {
     // select/checkbox/blur-commit.
     control.addEventListener("input", () => { this._touched = true; this._evaluate(); });
     control.addEventListener("change", () => { this._touched = true; this._evaluate(); });
-    control.slot = "control";
-    // Place the control where the template's <slot name="control"> sits —
-    // between the label and the hint — so the shadow children order is
-    // label -> control -> hint -> example (the visual order the sheet
-    // assumes), not appended after the hint/example spans.
-    this.shadowRoot.insertBefore(control, this._hint);
+    // Place the control inside the row — first for a checkbox (box
+    // first, then the label, on one line), after the label for the
+    // stacked kinds (control beneath the label). The control is a
+    // direct shadow child either way, so its position comes from plain
+    // DOM placement — no slot assignment. The row is a transparent box
+    // (display: contents) for the stacked kinds, so the control flows
+    // beneath the label and the hint/example stay the root's last
+    // children.
+    if (kind === "checkbox") {
+      this._labelRow.insertBefore(control, this._label);
+    } else {
+      this._labelRow.insertBefore(control, this._label.nextSibling);
+    }
     this._control = control;
 
     // The initial value (from markup) lands before any baseline is
@@ -188,12 +250,10 @@ class StylizedFieldElement extends HTMLElement {
     const initialBaseline = this.getAttribute("baseline");
     if (initialBaseline !== null) this.setBaseline(initialBaseline);
 
-    // Latch only when configuration was actually seen: an
-    // attribute-blind construction (the harness's) leaves the field
-    // reconfigurable, so the explicit post-upgrade call does the real
-    // build; a populated construction (a browser) is never rebuilt.
-    this._built = this._sawConfigAttr();
+    // The build is complete: latch so a later call never rebuilds.
+    this._built = true;
   }
+
 
   // True when any configuration attribute is present.
   _sawConfigAttr() {

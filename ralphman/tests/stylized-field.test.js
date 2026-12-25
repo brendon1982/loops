@@ -237,8 +237,10 @@ describe("<stylized-field>", () => {
       const el = makeField('kind="text" baseline="x"');
       const control = el.control;
       expect(control).toBeTruthy();
-      // The control is inside the shadow root, not the light DOM.
-      expect(control.parentNode).toBe(el.shadowRoot);
+      // The control is inside the shadow root, not the light DOM
+      // (as a child of the label row).
+      expect(control.parentNode).toBeTruthy();
+      expect(el.shadowRoot.contains(control)).toBeTruthy();
       el.value = "written";
       expect(control.value).toBe("written");
       control.value = "typed";
@@ -256,24 +258,96 @@ describe("<stylized-field>", () => {
       }
     });
 
-    // The template positions <slot name="control"> between the label and
-    // the hint; the built control must sit at that position in the shadow
-    // children (order: label -> control -> hint -> example), not be
-    // appended after the hint/example spans.
-    it("places the control between the label and the hint", () => {
+    // The built control is a direct shadow child of the label row,
+    // placed after the <label> for the stacked kinds (transparent row:
+    // it flows beneath the label); the checkbox kind places it before
+    // the label so the flex row shows the box first (its own test).
+    it("places the control inside the label row, after the label", () => {
       const el = makeField('label="Base URL" hint="The API endpoint." '
         + 'example="https://api.example.com" baseline=""');
       const root = el.shadowRoot;
-      const order = [...root.children].map((c) => c.tagName.toLowerCase());
-      const labelIdx = order.indexOf("label");
-      const hintIdx = order.indexOf("span"); // first span is the hint
+      const row = root.querySelector(".label-row");
       const control = el.control;
-      const controlIdx = [...root.children].indexOf(control);
-      expect(labelIdx !== -1).toBeTruthy();
-      expect(hintIdx !== -1).toBeTruthy();
-      expect(controlIdx !== -1).toBeTruthy();
-      expect(controlIdx > labelIdx).toBeTruthy();
-      expect(controlIdx < hintIdx).toBeTruthy();
+      const label = row.querySelector("label");
+      expect(row).toBeTruthy();
+      expect(el.shadowRoot.contains(control)).toBe(true);
+      expect(control.getAttribute("part")).toBe("control");
+      // Plain DOM placement (insertBefore), not a slot assignment: a
+      // slotted child's position is engine-dependent, the control's
+      // own box position is not.
+      expect(control.getAttribute("slot")).toBe(null);
+      // The row's element children are the label and the control —
+      // the control directly after the label (the whitespace text
+      // nodes between them come from the template's formatting and
+      // the element-only `children` view skips them).
+      const kids = [...row.children];
+      expect(kids[0] === label).toBe(true);
+      expect(kids[1] === control).toBe(true);
+      // The root keeps the stacked flow order: style, row, hint,
+      // example.
+      expect([...root.children].indexOf(row)
+        < [...root.children].indexOf(root.querySelector(".hint"))).toBe(true);
+    });
+
+    // Checkbox layout: the label row carries a `checkbox` class (and
+    // only checkboxes do) so the shadow flex rule puts the control and
+    // its label on one row, box first. The other kinds keep the
+    // transparent row (`display: contents`).
+    describe("checkbox row layout", () => {
+      it("marks the label row with the checkbox class for checkbox fields", () => {
+        const cb = makeField('kind="checkbox" label="Verbose" baseline="false"');
+        const row = cb.shadowRoot.querySelector(".label-row");
+        expect(row.hasClass("checkbox")).toBe(true);
+      });
+
+      it("leaves the label row unclassed for every other kind", () => {
+        const kinds = ["text", "number", "select", "textarea"];
+        for (const kind of kinds) {
+          const el = makeField(`kind="${kind}" options='["a", "b"]' baseline=""`);
+          const row = el.shadowRoot.querySelector(".label-row");
+          expect(row.hasClass("checkbox")).toBe(false);
+        }
+      });
+
+      it("lays the control and the label out on one row, box first", () => {
+        // Box first, label after: the control is inserted directly
+        // BEFORE the <label> in the row, and the checkbox flex rule
+        // puts them on one line.
+        const el = makeField('kind="checkbox" label="Verbose" baseline="false"');
+        const row = el.shadowRoot.querySelector(".label-row");
+        const kids = [...row.children];
+        expect(kids[0] === el.control).toBe(true);
+        // The label sits directly after the control (the row's
+        // element children are exactly those two; the whitespace
+        // text nodes between them are template formatting, which the
+        // element-only `children` view skips).
+        expect(kids.length).toBe(2);
+        expect(kids[1].tagName === "LABEL").toBe(true);
+        expect(el.shadowRoot.contains(el.control)).toBe(true);
+      });
+
+      it("keeps the hint below the label row", () => {
+        // The one-row layout applies to box + label only; the hint
+        // stays a separate shadow block under the row.
+        const el = makeField('kind="checkbox" label="Verbose" '
+          + 'hint="Print full output." baseline="false"');
+        const root = el.shadowRoot;
+        const row = root.querySelector(".label-row");
+        const hint = root.querySelector(".hint");
+        expect([...root.children].indexOf(row)
+          < [...root.children].indexOf(hint)).toBe(true);
+      });
+
+      it("ships the flex row rule for the checkbox class", () => {
+        const js = fs.readFileSync(
+          path.join(STATIC_DIR, "js", "stylized-field.js"), "utf-8");
+        expect(js).toContain(".label-row.checkbox {");
+        expect(js).toContain("display: flex;");
+        // The outer sheet's width rules would stretch the checkbox
+        // across the row as a flex item; the shadow rule keeps it at
+        // its native box size.
+        expect(js).toContain('.label-row.checkbox input[type="checkbox"]');
+      });
     });
 
     it("passes control attributes through to the inner control", () => {

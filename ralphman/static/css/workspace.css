@@ -152,11 +152,12 @@
 
 /* The fields are <stylized-field> elements (each one a complete field
    package — label, control, hint, example line — inside its shadow
-   DOM). Inside the sections' two-column grid a field spans the full
-   width and the control keeps the .settings-form input sizing, so the
-   form reads as one column of full-width fields like the rest of the
-   settings forms. The modified marker and the example-line styling
-   live in the component's own sheet (css/stylized-field.css). */
+   DOM). Inside the sections' wrapping field grid (the shared
+   .settings-form idiom — see forms.css) a field spans the full row
+   and its control caps at a comfortable measure, so the form reads
+   as one column of field-width controls. The modified marker and
+   the example-line styling live in the component's own sheet
+   (css/stylized-field.css). */
 .workspace-form .settings-section stylized-field {
   grid-column: 1 / -1;
 }
