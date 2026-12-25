@@ -195,15 +195,22 @@ A session's lease persists across the host's work units:
 
 ## Dispatch plumbing (host side)
 
-The registries (`tools/chat_registry.py`, `tools/loop_registry_v2.py`)
-append the twelve browser specs from `tools/browser_tools.py`. The
-dispatcher branch in `tools/core/host_dispatch.py` accepts a
-`session_id` keyword (falling back to `chat_id` for the chat engine's
-historic argument name) and routes to `_browser_outcome`, which calls
-the lazily-imported tool implementations and converts the envelope to
-a `ToolOutcome`, carrying `lease_id`, TTL, and the retryable flag in
-the outcome metadata. When a host supplies no identity at all, the
-call returns a structural error rather than guessing a lease owner.
+The registries (`tools/chat_registry.py`, `tools/loop_registry_v2.py`,
+`tools/subagent_registry.py`) append the twelve browser specs from
+`tools/browser_tools.py`. The dispatcher branch in
+`tools/core/host_dispatch.py` accepts a `session_id` keyword (falling
+back to `chat_id` for the chat engine's historic argument name) and
+routes to `_browser_outcome`, which calls the lazily-imported tool
+implementations and converts the envelope to a `ToolOutcome`, carrying
+`lease_id`, TTL, and the retryable flag in the outcome metadata. When
+a host supplies no identity at all, the call returns a structural error
+rather than guessing a lease owner.
+
+Each host maps its own identity onto `session_id`: the chat engine
+passes its chat id, the loop engine the scheduler-mapped goal id, and
+the subagent runner the per-run `subagent:<run_id>` string (built in
+`ralphman/subagent/tools_exec.py` and forwarded by `registry_kwargs`
+into every dispatch) — so concurrent subagent runs never share a lease.
 
 Best-effort failures inside the browser layer (a failed publish, a
 teardown hiccup) are logged at debug per the repo's failure-logging

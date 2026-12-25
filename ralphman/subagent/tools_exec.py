@@ -54,19 +54,33 @@ def make_read_skill_fn(context):
     return read_skill_fn
 
 
+def session_identity(run_id: str) -> str:
+    """The per-run browser lease identity handed to tool dispatch.
+
+    The ``run_id`` is durable and unique per run, so ``subagent:<run_id>``
+    is a stable, unique host identity — concurrent subagent runs never
+    share a lease, and the prefix makes the owner readable in lease
+    listings. The tool layer treats it as an opaque string.
+    """
+    return "subagent:%s" % run_id
+
+
 def registry_kwargs(context) -> dict:
     """The registry ``execute_tool`` keyword surface, from settings.
 
     Every knob the shared tool layer accepts (the loop's execution
     call passes the same list from its own settings): process/timeout,
-    output caps, write guards, and the code-tool surface. The compact
-    callable is the run-scoped one (:func:`.compaction.make_run_compact_fn`).
+    output caps, write guards, the code-tool surface, and the per-run
+    host session identity (:func:`session_identity`) so browser tools
+    bind a lease owned by this run. The compact callable is the
+    run-scoped one (:func:`.compaction.make_run_compact_fn`).
     ``read_skill_fn`` is built from the run's settings with the
     ``subagent`` consumer (the loop gates it per-turn; the subagent
     kwargs surface passes it with the rest).
     """
     settings = context.settings
     return dict(
+        session_id=session_identity(context.run_id),
         workspace=context.workspace,
         shell=context.shell,
         shell_kind=context.shell_kind,
