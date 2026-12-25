@@ -2,11 +2,11 @@
 
 // Prompts screen: a read-only inventory of every prompt the server
 // composes. The left column lists the prompt kinds (chat, loop,
-// subagent, classifier) with a base-status chip from the catalog
-// endpoint; the right pane shows the selected kind through four tabs
-// — Structure, Current, Default, Diff (see prompts-text.js /
-// prompts-diff.js for the tab renderers, prompts-view-helpers.js for
-// the shared bits).
+// subagent, classifier) by name; the right pane shows the selected
+// kind through four tabs — Structure, Current, Default, Diff — with
+// the selected kind's base-status chips in the header (see
+// prompts-text.js / prompts-diff.js for the tab renderers,
+// prompts-view-helpers.js for the shared bits).
 //
 // Load-once + manual Refresh only: no SSE, no polling. The catalog is
 // fetched on first show and on every Refresh click; the full renders
@@ -39,6 +39,7 @@ function createPromptsViewModule(deps) {
   const el = {
     kindList: byId("prompts-kind-list"),
     detailTitle: byId("prompts-detail-title"),
+    detailChips: byId("prompts-detail-chips"),
     generated: byId("prompts-generated"),
     refresh: byId("btn-refresh-prompts"),
     tabs: byId("prompts-tabs"),
@@ -111,18 +112,10 @@ function createPromptsViewModule(deps) {
   // One kind row: the shared selectable-list pattern — an <li> holding
   // a real <button class="item-button"> (keyboard-focusable and
   // activatable with Enter/Space natively; the li keeps the hover and
-  // .selected styling from lists.css). The button stacks the kind
-  // label and the base-status chips (default = neutral, custom =
-  // amber, plus a distinct stale chip when the catalog reports a
-  // known-stale configured base).
+  // .selected styling from lists.css). The row is just the kind name;
+  // the base-status chips live in the detail header (renderDetail).
   function buildKindRow(kind) {
-    const entry = (state.catalog && state.catalog.kinds[kind]) || {};
-    const base = promptsBaseInfo(kind, entry);
     const selected = kind === state.selected;
-    const chip = baseChip(base);
-    const chips = chip ? [chip] : [];
-    if (base && base.stale) chips.push(h("span",
-      { class: "status prompts-chip prompts-chip-stale", text: "stale" }));
     const button = h("button", {
       type: "button",
       class: "item-button",
@@ -130,9 +123,7 @@ function createPromptsViewModule(deps) {
     },
       h("span", { class: "item-stack" },
         h("span", { class: "prompts-kind-name",
-          text: promptsKindLabel(kind) }),
-        chips.length
-          ? h("span", { class: "prompts-kind-chips" }, ...chips) : null));
+          text: promptsKindLabel(kind) })));
     return h("li", { class: selected ? "selected" : "" }, button);
   }
 
@@ -142,12 +133,32 @@ function createPromptsViewModule(deps) {
     const kind = state.selected;
     if (!kind) {
       el.detailTitle.textContent = "Prompt";
+      clear(el.detailChips);
       clear(el.body);
       return;
     }
     el.detailTitle.textContent = promptsKindLabel(kind);
+    renderHeaderChips(kind);
     renderTabs(kind);
     renderTabBody(kind);
+  }
+
+  // The base-status chips in the detail header for the selected kind:
+  // the base chip (default = neutral, custom = amber) plus a distinct
+  // stale chip when the catalog reports a known-stale configured base.
+  // Kinds with no base (builder-built) render none.
+  function renderHeaderChips(kind) {
+    clear(el.detailChips);
+    const entry = (state.catalog && state.catalog.kinds[kind]) || {};
+    const base = promptsBaseInfo(kind, entry);
+    if (!base) return;
+    const chip = baseChip(base);
+    if (chip) el.detailChips.appendChild(chip);
+    if (base.stale) {
+      el.detailChips.appendChild(h("span",
+        { class: "status prompts-chip prompts-chip-stale",
+          text: "stale" }));
+    }
   }
 
   // The tab cluster: one button per tab; the selected one carries the

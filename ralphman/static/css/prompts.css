@@ -1,21 +1,21 @@
-/* prompts.css — the Prompts screen: kind-list chips, the tab
+/* prompts.css — the Prompts screen: header chips, the tab
    cluster, the Structure rows, the rendered-text tab,
    and the word-level diff colors. Shared chrome (panels, the tab
    body's container well, item lists, status badges) comes from
    components.css / layout.css / status.css; this file owns only the
    screen's own pieces. */
 
-/* -- left column: kind rows and base-status chips ------------------------- */
+/* -- base-status chips ------------------------------------------------------ */
 
 /* Kind rows use the shared selectable-list pattern (lists.css:
    li > button.item-button with an .item-stack column, .selected on the
-   li) — no row-level rules here. The chip cluster is the stack's
-   second line; each chip is a .status badge (status.css palette) with
-   a prompts modifier for the base-status colors: default = neutral,
-   custom = amber, stale = red. */
+   li) and show only the kind name — no row-level rules here. The
+   chips render in the detail header: each chip is a .status badge
+   (status.css palette) with a prompts modifier for the base-status
+   colors: default = neutral, custom = amber, stale = red. */
 .prompts-kind-name { font-weight: 600; }
 
-.prompts-kind-chips {
+.prompts-header-chips {
   display: flex;
   gap: 0.35rem;
   flex-wrap: wrap;
