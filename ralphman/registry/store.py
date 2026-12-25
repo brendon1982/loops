@@ -33,7 +33,12 @@ the store resolves them through :mod:`ralphman.registry.defaults`
 and the smallest port at or above the scan base that is both free in
 the registry and passes a best-effort OS availability probe) BEFORE
 validation, so the resolved values pass the normal checks above and
-are stored like any explicit value. Updates are untouched.
+are stored like any explicit value. Because the resolution scan and
+the insert are not one atomic transaction, a default-resolved value
+that loses a uniqueness race against a concurrent writer triggers a
+bounded re-resolve-and-retry (see ``create_entry``). Explicit values
+never retry — a caller-supplied collision stays the normal 400/409.
+Updates are untouched.
 
 Timestamps come from the clock seam (``clock.now()``); tests inject a
 ``FakeClock`` instead of asserting on real wall-clock values.
@@ -41,6 +46,7 @@ Timestamps come from the clock seam (``clock.now()``); tests inject a
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import sqlite3
@@ -80,9 +86,15 @@ DEFAULT_DB_FILENAME = "registry.db"
 MIN_PORT = 1
 MAX_PORT = 65535
 
+logger = logging.getLogger(__name__)
+
 #: Registry entry ids are uuid4 hex (like card ids); anything else on a
 #: lookup path is treated as "not found".
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+#: Attempts for a create whose default-resolved field lost a race
+#: against a concurrent writer (see ``create_entry``).
+_CREATE_MAX_ATTEMPTS = 3
 
 #: The launch-command template is split into argv with shlex (POSIX
 #: rules), so quote characters would be re-interpreted as shell-style
@@ -194,35 +206,89 @@ class RegistryStore:
                      launch_command=None, port=None) -> dict:
         """Validate and insert one registry entry; returns the record.
 
+        Default resolution (``data_dir`` / ``port`` omitted) is not one
+        atomic step with the insert: a concurrent writer can commit a
+        row between the resolution scan and the INSERT. When a
+        DEFAULT-resolved value therefore violates a unique index, the
+        defaults are re-resolved against the fresh registry state and
+        the insert retried, up to :data:`_CREATE_MAX_ATTEMPTS` total
+        attempts; exhausting them re-raises the last error. Explicit
+        values are never retried — a caller-supplied collision is a
+        user-facing 400/409, not a race.
+
         Raises:
             RegistryError: on any validation failure (see module
                 docstring), including name/data_dir collisions
                 (:class:`DuplicateEntryError`).
         """
-        if data_dir is None or port is None:
-            data_dir, port = self._resolve_defaults(
-                workspace_directory, data_dir, port)
+        # Only default-resolved fields participate in the race retry:
+        # a caller-supplied collision stays the existing 400/409 error.
+        # The per-attempt None-ness of each field drives re-resolution:
+        # after a raced attempt resets them below, the next attempt
+        # resolves against the fresh registry state instead of
+        # re-inserting values known to be stale.
+        omitted_data_dir = data_dir is None
+        omitted_port = port is None
+        retryable = omitted_data_dir or omitted_port
+        for attempt in range(1, _CREATE_MAX_ATTEMPTS + 1):
+            if omitted_data_dir or omitted_port:
+                data_dir, port = self._resolve_defaults(
+                    workspace_directory, data_dir, port)
+            try:
+                return self._insert_entry(
+                    name, workspace_directory, data_dir, worktree_root,
+                    dist_dir, launch_command, port)
+            except (sqlite3.IntegrityError,
+                    DuplicateEntryError) as exc:
+                # A race on a default-resolved field can surface as
+                # either error: the pre-write uniqueness check catching
+                # the competitor's committed row, or the unique-index
+                # backstop at the INSERT itself. Both are retryable
+                # while a default-resolved value could still change;
+                # an explicit value's collision is never retried.
+                if not retryable or attempt == _CREATE_MAX_ATTEMPTS:
+                    if isinstance(exc, sqlite3.IntegrityError):
+                        raise DuplicateEntryError(
+                            "A workspace with that name or data dir "
+                            "already exists.") from exc
+                    raise
+                if omitted_data_dir:
+                    data_dir = None
+                if omitted_port:
+                    port = None
+                logger.debug(
+                    "create raced on defaults (attempt %d of %d); "
+                    "re-resolving", attempt, _CREATE_MAX_ATTEMPTS,
+                    exc_info=True, extra={"workspace_name": name})
+        # Unreachable: the final attempt always raises. Defensive so a
+        # future loop rewrite cannot fall off the end returning None.
+        raise DuplicateEntryError(
+            "A workspace with that name or data dir already exists.")
+
+    def _insert_entry(self, name, workspace_directory, data_dir,
+                      worktree_root, dist_dir, launch_command, port) -> dict:
+        """Validate one create's fields and insert it; returns the record.
+
+        Raises whatever ``_validate`` and the insert raise, verbatim
+        (``RegistryError`` / ``sqlite3.IntegrityError``) — translating
+        the insert's uniqueness violation is :meth:`create_entry`'s job,
+        because it owns the race-retry policy.
+        """
         values = self._validate(name, workspace_directory, data_dir,
                                 worktree_root, dist_dir, launch_command,
                                 port, exclude_id=None)
         entry_id = uuid.uuid4().hex
         now = self._clock.now()
-        try:
-            with self._db() as conn:
-                conn.execute(
-                    "INSERT INTO workspaces (id, name, workspace_directory, "
-                    "data_dir, worktree_root, dist_dir, launch_command, "
-                    "port, created, updated) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (entry_id, values["name"], values["workspace_directory"],
-                     values["data_dir"], values["worktree_root"],
-                     values["dist_dir"], values["launch_command"],
-                     values["port"], now, now))
-        except sqlite3.IntegrityError as exc:
-            # The store-level pre-write checks normally catch this;
-            # the unique indexes are the backstop for a raced writer.
-            raise DuplicateEntryError(
-                "A workspace with that name or data dir already exists.") from exc
+        with self._db() as conn:
+            conn.execute(
+                "INSERT INTO workspaces (id, name, workspace_directory, "
+                "data_dir, worktree_root, dist_dir, launch_command, "
+                "port, created, updated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (entry_id, values["name"], values["workspace_directory"],
+                 values["data_dir"], values["worktree_root"],
+                 values["dist_dir"], values["launch_command"],
+                 values["port"], now, now))
         return self.get_entry(entry_id)
 
     def update_entry(self, workspace_id: str, name=None,

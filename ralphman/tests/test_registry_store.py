@@ -12,7 +12,10 @@ permissive fake probe; explicit values still win). The probe's own
 behavior (real bind, skip-on-error semantics) is tested directly in
 ``test_registry_defaults``. The
 ``workspace-registry`` schema migration step-ups live in the sibling
-module ``test_registry_migrations_store`` (extracted for cohesion).
+module ``test_registry_migrations_store`` (extracted for cohesion),
+and the create-time race retry lives in
+``test_registry_store_race`` (extracted for cohesion). The shared
+temp-dir base lives in ``registry_store_helpers.py``.
 
 Every database lives in a per-test temp dir; the real data directory
 is never touched.
@@ -23,9 +26,7 @@ Run with:  python -m unittest ralphman.tests.test_registry_store -v
 from __future__ import annotations
 
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 
 sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -33,11 +34,10 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
-from shared.testing import FakeClock  # noqa: E402
 
 from ralphman.registry import defaults as registry_defaults  # noqa: E402
+from ralphman.registry import store as store_module  # noqa: E402
 from ralphman.registry.store import (  # noqa: E402
-    DEFAULT_DB_FILENAME,
     DuplicateEntryError,
     RegistryError,
     RegistryStore,
@@ -47,36 +47,11 @@ from ralphman.registry.store import (  # noqa: E402
 #: A syntactically valid but nonexistent registry entry id.
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"
 
+from registry_store_helpers import RegistryStoreTestCase  # noqa: E402
 
-class RegistryStoreTestCase(unittest.TestCase):
-    """Shared temp-dir registry database lifecycle."""
 
-    def setUp(self):
-        self.tmpdir = tempfile.mkdtemp(prefix="ralphman-registry-test-")
-        self.db_path = os.path.join(self.tmpdir, DEFAULT_DB_FILENAME)
-        self.clock = FakeClock(1000.0)
-        self.store = RegistryStore(self.db_path, journal_mode="OFF",
-                                   clock=self.clock)
-        # Port resolution in these tests is about the registry scan,
-        # not the OS probe: inject a permissive fake probe so the
-        # assertions never depend on the machine's port usage.
-        self._orig_probe = registry_defaults.probe_port_free
-        registry_defaults.probe_port_free = lambda port: True
-
-    def tearDown(self):
-        registry_defaults.probe_port_free = self._orig_probe
-        shutil.rmtree(self.tmpdir, ignore_errors=True)
-
-    def _entry(self, **overrides):
-        """Create a registry entry with sensible defaults."""
-        values = {
-            "name": "alpha",
-            "workspace_directory": os.path.join(self.tmpdir, "alpha"),
-            "data_dir": os.path.join(self.tmpdir, "alpha-data"),
-            "port": 8100,
-        }
-        values.update(overrides)
-        return self.store.create_entry(**values)
+class RegistryStorePublicCRUDTestCase(RegistryStoreTestCase):
+    """Public CRUD / validation / default-resolution surface."""
 
     # -- CRUD round-trip -----------------------------------------------------
 
