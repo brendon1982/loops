@@ -75,11 +75,12 @@ surface composes those classes instead of restating their patterns.
 
 `stylized-field.css` (the `<stylized-field>` custom element's sheet,
 loaded right after `components.css`) owns the element's shadow DOM
-internals via `::part()` selectors and the modified marker (host
-`modified` class + warn outline + hint suffix); see
-`docs/css-components.md`. Form fields that want the marker are
-`<stylized-field>` elements — no form sheet carries its own `.modified`
-rule.
+internals via `::part()` selectors, the modified marker (host
+`modified` class + warn outline + hint suffix), and the error state
+(host `invalid` class + danger outline, rules ordered after the marker
+rules so invalid wins); see `docs/css-components.md`. Form fields that
+want the marker are `<stylized-field>` elements — no form sheet carries
+its own `.modified` rule.
 
 Later links win ties at equal specificity. `tests/css.test.js` reads
 the assembled page's stylesheet list, so a change to link order is

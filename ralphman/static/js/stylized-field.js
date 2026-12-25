@@ -18,6 +18,15 @@
 // The marker is pure CSS + a host class (see css/stylized-field.css) —
 // the words "modified" never appear in the light DOM.
 //
+// The error state is the field's more urgent signal: setError(message)
+// carries the host's `invalid` class and swaps the hint slot's
+// content to the message, while the sheet puts a danger-coloured
+// outline on the control. A real input/change on the control clears it
+// (the form code may also clear it explicitly); clearing restores the
+// field's own hint text verbatim. Precedence: while invalid, the
+// modified presentation stands down — the invalid rules outrank the
+// marker rules in the sheet regardless of the class combination.
+//
 // Light-DOM configuration (attributes; also settable as properties
 // where natural):
 //   label        the field label
@@ -50,6 +59,15 @@
 //   value        getter/setter — checkbox reads/writes `checked`,
 //                select reads/writes the option value, else `value`
 //   control      the inner control element itself
+//   error        the currently displayed error message ("" when the
+//                field is not in the error state)
+//   modified     whether the field currently shows the marker
+//   setError(message)  enter the error state with `message`
+//   clearError()       leave the error state, restoring the hint
+//
+// The error state is presentation only: the component displays
+// whatever message it is handed and clears on the next user input on
+// the control. Validation belongs to the form code.
 //
 // Baseline + modified tracking: the baseline is set at construction
 // (baseline attribute/property) and via setBaseline(value). On input/
@@ -143,6 +161,14 @@ class StylizedFieldElement extends HTMLElement {
     // from its defaults does not flash marks.
     this._touched = false;
 
+    // The error state: the host `invalid` class plus the message the
+    // hint slot shows in place of the field's own hint. The hint text
+    // is read at configure() time and kept here so clearing restores
+    // it verbatim (the hint slot's text is the only place the message
+    // lives — nothing of the error reaches the light DOM).
+    this._error = "";
+    this._hintText = "";   // filled in by configure() from the attribute
+
     // In a browser the configuration attributes are present at
     // construction, so configure() runs here, builds, and _built
     // latches: the field is built once. The fake test harness
@@ -164,13 +190,9 @@ class StylizedFieldElement extends HTMLElement {
   configure() {
     if (this._built) return;
 
-    // Build nothing until the element's configuration has actually
-    // been seen: an attribute-blind construct (the harness's upgrade
-    // walk) has no attributes to read, and building from that
-    // emptiness would carry a throwaway control into the real build.
-    // Both deferral reasons are symmetric — no configuration seen, or
-    // no document to build against — and either leaves the field
-    // reconfigurable for the documented post-attribute call.
+    // Both deferral reasons leave the field reconfigurable for the
+    // documented post-attribute call: no configuration attribute seen
+    // yet, or no document to build against.
     if (!this._sawConfigAttr()) return;
     const doc = this._ownerDocument || document;
     if (!doc || typeof doc.createElement !== "function") return;
@@ -205,11 +227,19 @@ class StylizedFieldElement extends HTMLElement {
       control.setAttribute(attr, value);
     }
     // Input and change are the only places the user interacts with the
-    // control, so they are the only places that mark the field touched
-    // (and re-evaluate the marker): input covers typing, change covers
-    // select/checkbox/blur-commit.
-    control.addEventListener("input", () => { this._touched = true; this._evaluate(); });
-    control.addEventListener("change", () => { this._touched = true; this._evaluate(); });
+    // control, so they are the only places that mark the field touched,
+    // clear a displayed error, and re-evaluate the marker: input covers
+    // typing, change covers select/checkbox/blur-commit.
+    control.addEventListener("input", () => {
+      this._touched = true;
+      this._clearErrorState();
+      this._evaluate();
+    });
+    control.addEventListener("change", () => {
+      this._touched = true;
+      this._clearErrorState();
+      this._evaluate();
+    });
     // Place the control inside the row — first for a checkbox (box
     // first, then the label, on one line), after the label for the
     // stacked kinds (control beneath the label). The control is a
@@ -234,6 +264,9 @@ class StylizedFieldElement extends HTMLElement {
     // Label / hint / example from attributes.
     const labelText = this.getAttribute("label");
     if (labelText) this._label.textContent = labelText;
+    // The error state restores the field's own hint verbatim, so the
+    // hint is cached here rather than re-read from the slot.
+    this._hintText = this.getAttribute("hint") || "";
     const hintText = this.getAttribute("hint");
     if (hintText) {
       this._hint.textContent = hintText;
@@ -394,6 +427,48 @@ class StylizedFieldElement extends HTMLElement {
 
   // True when the field currently shows the modified marker.
   get modified() { return this._modified; }
+
+  // -- error state ---------------------------------------------------------
+
+  // The displayed error message, "" when the field is not invalid.
+  get error() { return this._error; }
+
+  // Enters the error state: the host `invalid` class (the sheet paints
+  // the control's danger outline) and the message in the hint slot in
+  // place of the field's own hint. The next user input on the control
+  // clears it; clearError() is the explicit seam for a form that clears
+  // on its own terms. A falsy message is not an error state.
+  setError(message) {
+    const text = message === null || message === undefined
+      ? "" : String(message);
+    if (!text) return;
+    this._error = text;
+    this.classList.add("invalid");
+    this._renderHint();
+  }
+
+  // Leaves the error state, restoring the field's own hint text.
+  clearError() { this._clearErrorState(); }
+
+  // Shared by the public seam and the control's input/change listeners:
+  // no-op while the field is already clean, so a stray clear cannot
+  // disturb a hint the error state never touched.
+  _clearErrorState() {
+    if (!this._error) return;
+    this._error = "";
+    this.classList.remove("invalid");
+    this._renderHint();
+  }
+
+  // Renders the hint slot: the error message while invalid, the
+  // field's own hint otherwise. The slot is hidden only when there is
+  // nothing to show (no hint and no error), matching configure()'s
+  // hidden-when-empty presentation.
+  _renderHint() {
+    const text = this._error || this._hintText;
+    this._hint.textContent = text;
+    this._hint.hidden = !text;
+  }
 
   // Stores a new baseline (same shape as the value setter accepts) and
   // resets the field to pristine before re-evaluating. Re-arming a
