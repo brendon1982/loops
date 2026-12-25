@@ -242,12 +242,20 @@ it("quick-add validation covers only name and folder", async () => {
   dom.getElementById("btn-workspace-save").click();
   await flush();
   expect(visibleMessage().textContent).toContain("Name");
+  // The failure also toasts and marks the name field (the same
+  // three-channel answer the full form gives).
+  expect(acc.toastTexts).toEqual(["Name must not be empty."]);
+  expect(dom.getElementById("workspace-name").error)
+    .toBe("Name must not be empty.");
   dom.getElementById("workspace-name").value = "gamma";
   // A relative folder is rejected in quick mode.
   dom.getElementById("workspace-directory").value = "relative/dir";
   dom.getElementById("btn-workspace-save").click();
   await flush();
   expect(visibleMessage().textContent).toContain("absolute path");
+  expect(dom.getElementById("workspace-name").error).toBe("");
+  expect(dom.getElementById("workspace-directory").error)
+    .toContain("absolute path");
   expect(postCreates()).toHaveLength(0);
   // Hidden full-control fields with invalid values do NOT block: the
   // create posts.
@@ -263,6 +271,22 @@ it("quick-add validation covers only name and folder", async () => {
   await flush(); await flush();
   expect(postCreates()).toHaveLength(1);
   expect(visibleMessage().textContent).not.toContain("Dist directory");
+  // The earlier deliberate marks cleared on the way: a re-submit
+  // clears every field before marking the new offender (the name
+  // mark is gone), and the fake DOM's .value setter does not fire
+  // input events, so the workspaceDirectory mark needs an explicit
+  // input dispatch — what fixing the value means in a real browser.
+  const dirHost = dom.getElementById("workspace-directory");
+  dirHost.control.dispatchEvent({ type: "input" });
+  expect(dirHost.error).toBe("");
+  // The hidden fields were never flagged: this create added no field
+  // error, and its fetch failure toasts nothing (the status line only).
+  expect(acc.toastTexts).toHaveLength(2);
+  for (const id of ["workspace-name", "workspace-directory",
+                    "workspace-data-dir", "workspace-port",
+                    "workspace-dist-dir", "workspace-launch-command"]) {
+    expect(dom.getElementById(id).error).toBe("");
+  }
 });
 
 });

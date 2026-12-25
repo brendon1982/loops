@@ -71,7 +71,7 @@ function statusFixture(overrides) {
 // <toast-host> tag that upgrades only when the class is registered.
 const CONTROL_SCRIPTS = ["api.js", "dom.js", "stylized-field.js", "icons.js", "format.js",
   "registry.js", "tool-bubble.js", "confirm.js", "toast.js", "nav.js",
-  "workspaces-form.js", "workspaces.js"];
+  "workspaces-form-validation.js", "workspaces-form.js", "workspaces.js"];
 
 function setup(options) {
   const opts = options || {};

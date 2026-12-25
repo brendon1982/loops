@@ -1,27 +1,22 @@
 "use strict";
 
-// The workspaces add/edit form screen: the form open/close/submit
-// lifecycle, unsaved-change tracking (the modified markers and the
-// discard confirmation), the client-side validation, the add-mode
-// suggestions and the payload collection. Extracted from workspaces.js
-// so the shell keeps the list screen, the status fetch, the supervision
-// actions and the wiring. Loaded before workspaces.js in
-// control_foot.html / the tests' explicit file list (control-plane
-// only, like workspaces.js itself).
+// The workspaces add/edit form screen: the open/close/submit
+// lifecycle, unsaved-change tracking, the validation failure surfaces
+// (toast + field error state + status line; the rules live in
+// workspaces-form-validation.js), the add-mode suggestions and the
+// payload collection. Extracted from workspaces.js so the shell keeps
+// the list screen, the status fetch, the supervision actions and the
+// wiring. Loaded before workspaces.js in control_foot.html and the
+// tests' explicit file list (control-plane only).
 //
 // Closure dependencies are explicit (createWorkspacesFormModule(deps)):
 //   el, state — the shell's element map and module state (state.form /
 //               state.formSnapshot are the form's own fields;
 //               state.addMode is the add form's quick/full mode).
-//   api        — the workspaces API client (same object workspaces.js
-//                uses).
-//   confirmFn  — the in-app confirmation dialogue (workspaces.js's deps).
-//   buildField — the shell's labelled key/value field builder, used to
-//                render the quick-add create's resolved values into
-//                the resolved-values block.
-// After a quick-add create the form stays open in a "created" state:
-// the block shows the server-resolved values and a Done button
-// returns to the list.
+//   api        — the workspaces API client.
+//   confirmFn  — the in-app confirmation dialogue.
+//   buildField — the shell's labelled field builder (the quick-add
+//                create's resolved-values rows).
 //   callbacks  — the shell functions the form drives: setMessage (the
 //                active message span) and refresh (the registry refetch
 //                after a successful save).
@@ -30,8 +25,8 @@ function createWorkspacesFormModule(deps) {
   const { el, state, api, confirm: confirmFn, buildField, callbacks } = deps;
 
   // True while the form shows a completed quick-add create (the
-  // "created" state): the resolved-values block holds the values,
-  // the fields are inert, and the only exits (Done/Escape) skip the
+  // "created" state): the resolved-values block holds the values, the
+  // fields are inert, and the exits (Done/Escape) skip the
   // unsaved-changes confirmation.
   let formCreated = false;
 
@@ -44,16 +39,14 @@ function createWorkspacesFormModule(deps) {
   const PORT_SCAN_LIMIT = 65535;
 
   // A suggested data directory for one workspace directory: a "data"
-  // segment appended with the directory's own separator ("\\" or "/"),
-  // or "\\data" when the directory carries no separator (a drive root
-  // like "C:" must stay an absolute path).
+  // segment appended with the directory's own separator, or "\\data"
+  // when it carries none (a drive root like "C:" must stay absolute).
   function suggestDataDir(workspaceDirectory) {
     const trimmed = (workspaceDirectory || "").trim();
     const dir = trimmed.replace(/[\\/]+$/, "");
     if (!dir) return "";
-    // A trailing separator carries the user's own style forward;
-    // without one, the default Windows separator keeps "C:\\ws\\x" ->
-    // "C:\\ws\\x\\data" absolute on every platform.
+    // A trailing separator carries the user's own style forward; the
+    // Windows default keeps "C:\\ws\\x" -> "C:\\ws\\x\\data" absolute.
     const trailing = /[\\/]$/.test(trimmed) ? trimmed.slice(-1) : "\\";
     return dir + trailing + "data";
   }
@@ -71,9 +64,8 @@ function createWorkspacesFormModule(deps) {
     return "";
   }
 
-  // Fill one EMPTY field with a suggestion: suggestions are a starting
-  // point only — user input is never overwritten, and the field's own
-  // content always wins.
+  // Fill one EMPTY field with a suggestion: user input is never
+  // overwritten — the field's own content always wins.
   function fillIfEmpty(field, value) {
     if (!value || String(field.value).trim()) return;
     field.value = value;
@@ -123,19 +115,18 @@ function createWorkspacesFormModule(deps) {
     clearResolved();
   }
 
-  // Clear the resolved-values block and hide it.
+  // Clear and hide the resolved-values block.
   function clearResolved() {
-    if (el.resolved) el.resolved.textContent = "";
-    if (el.resolved) el.resolved.hidden = true;
+    if (el.resolved) {
+      el.resolved.textContent = "";
+      el.resolved.hidden = true;
+    }
   }
 
-  // Leave the "created" state and return the form elements to a fresh
-  // add/edit: every field re-enabled, the save button back to Add/Save,
-  // Cancel visible. The disclosure content is cleared by the next
-  // openForm/mode change, not here. A field is a <stylized-field>, so
-  // its host carries the disabled flag (the form's own read-back) and
-  // the inner control must be disabled too (the browser's actual
-  // interaction surface).
+  // Leave the "created" state: every field re-enabled (host and inner
+  // control — the browser's actual interaction surface), the save
+  // button back to Add/Save, Cancel visible. The resolved content is
+  // cleared by the next openForm/mode change, not here.
   function exitCreatedState() {
     for (const field of FORM_FIELDS) {
       if (field.el()) field.el().disabled = false;
@@ -147,9 +138,8 @@ function createWorkspacesFormModule(deps) {
   }
 
   // Render the create response's server-resolved values (data dir,
-  // port) as labelled field rows. The block shows directly in the
-  // "created" state — no disclosure wrapper: the values are the
-  // result of the create, readable without any click.
+  // port) as labelled field rows, directly in the "created" state —
+  // readable without any click.
   function renderResolved(entry) {
     if (!el.resolved) return;
     el.resolved.textContent = "";
@@ -164,9 +154,8 @@ function createWorkspacesFormModule(deps) {
   // The add form's suggestion pass: once the workspace directory has a
   // value, an empty data-dir field takes "<workspace directory>\\data"
   // and an empty port field takes a free port. Runs on the directory
-  // field's change and blur; both entry points funnel through here.
-  // Skipped in quick-add mode: the fields it fills are hidden and the
-  // server derives them.
+  // field's change and blur. Skipped in quick-add mode: the fields it
+  // fills are hidden and the server derives them.
   function applyAddSuggestions() {
     if (state.form !== NEW_FORM || isQuickAdd()) return;
     const dir = el.workspaceDirectory.value.trim();
@@ -186,9 +175,8 @@ function createWorkspacesFormModule(deps) {
     el.formView.hidden = false;
     if (el.listScreen) el.listScreen.hidden = true;
     el.form.hidden = false;
-    // The form opens with an EMPTY message line (the shell's
-    // setMessage blanks both spans; the form's is now the visible
-    // one), so no message survives into a freshly opened form.
+    // Open with an EMPTY message line: no message survives into a
+    // freshly opened form.
     callbacks.setMessage("");
     // The snapshot is the modified-marker baseline: a field is marked
     // when its value differs from this snapshot (edit: the entry being
@@ -285,17 +273,6 @@ function createWorkspacesFormModule(deps) {
     { key: "port", el: () => el.port, control: () => el.port.control },
   ];
 
-  // True while any tracked field differs from its baseline snapshot.
-  // The "created" state is never dirty: the form shows the finished
-  // create's result (its fields are disabled), and its exits go
-  // straight back to the list.
-  function formIsDirty() {
-    if (formCreated) return false;
-    if (state.form == null || !state.formSnapshot) return false;
-    return FORM_FIELDS.some((field) =>
-      field.el().value !== state.formSnapshot[field.key]);
-  }
-
   // Close the form, confirming first when there are unsaved changes
   // (the deps' in-app confirmation): Cancel and Escape funnel through
   // here. A declined confirm leaves the form open. The "created" state
@@ -333,6 +310,17 @@ function createWorkspacesFormModule(deps) {
     openForm(entry.id, entry);
   }
 
+  // True while any tracked field differs from its baseline snapshot.
+  // The "created" state is never dirty: the form shows the finished
+  // create's result (its fields are disabled), and its exits go
+  // straight back to the list.
+  function formIsDirty() {
+    if (formCreated) return false;
+    if (state.form == null || !state.formSnapshot) return false;
+    return FORM_FIELDS.some((field) =>
+      field.el().value !== state.formSnapshot[field.key]);
+  }
+
   function closeForm(message) {
     state.form = null;
     // Leaving the "created" state: the next open re-enables everything
@@ -346,35 +334,40 @@ function createWorkspacesFormModule(deps) {
     callbacks.setMessage(message || "");
   }
 
-  // Client-side validation mirroring the server's rules: a name and
-  // both directories are required, the directories must be absolute
-  // paths, and the port must be an integer.
-  function validateForm() {
-    const name = el.name.value.trim();
-    if (!name) return "Name must not be empty.";
-    const workspaceDirectory = el.workspaceDirectory.value.trim();
-    if (!workspaceDirectory) return "Workspace directory must not be empty.";
-    if (!/^\//.test(workspaceDirectory) && !/^[A-Za-z]:/.test(workspaceDirectory)) {
-      return "Workspace directory must be an absolute path.";
+  // The first validation problem as { key, message } (key = the
+  // offending field's FORM_FIELDS key), or null when valid. The rules
+  // live in workspaces-form-validation.js.
+  function findFormProblem() {
+    return findWorkspaceFormProblem({
+      name: el.name.value.trim(),
+      workspaceDirectory: el.workspaceDirectory.value.trim(),
+      dataDir: el.dataDir.value.trim(),
+      distDir: el.distDir.value.trim(),
+      launchCommand: el.launchCommand.value, port: el.port.value,
+      quick: isQuickAdd(),
+    });
+  }
+
+  // The field-level answer to a failure: clear every field's error
+  // state (a re-submit marks only the current offender), mark the
+  // offender, scroll it into view and focus its control. An unknown
+  // key falls back to the status line alone.
+  function markProblem(problem) {
+    for (const field of FORM_FIELDS) {
+      if (field.el() && typeof field.el().clearError === "function") {
+        field.el().clearError();
+      }
     }
-    // Quick add validates only name + workspace folder: the
-    // full-control fields are hidden and the server derives them, so
-    // their values must never block the create.
-    if (isQuickAdd()) return "";    const dataDir = el.dataDir.value.trim();
-    if (!dataDir) return "Data directory must not be empty.";
-    if (!/^\//.test(dataDir) && !/^[A-Za-z]:/.test(dataDir)) {
-      return "Data directory must be an absolute path.";
+    const field = problem && problem.key
+      ? FORM_FIELDS.find((f) => f.key === problem.key) : null;
+    if (!field || typeof field.el().setError !== "function") return;
+    field.el().setError(problem.message);
+    if (typeof field.el().scrollIntoView === "function") {
+      field.el().scrollIntoView({ block: "center" });
     }
-    const distDir = el.distDir.value.trim();
-    if (distDir && !/^\//.test(distDir) && !/^[A-Za-z]:/.test(distDir)) {
-      return "Dist directory must be an absolute path.";
+    if (field.control() && typeof field.control().focus === "function") {
+      field.control().focus();
     }
-    if (el.launchCommand.value.includes('"')) {
-      return "Launch command must not contain double-quote characters.";
-    }
-    const port = Number(el.port.value);
-    if (!Number.isInteger(port)) return "Port must be an integer.";
-    return "";
   }
 
   function collectForm() {
@@ -420,9 +413,12 @@ function createWorkspacesFormModule(deps) {
       closeForm();
       return;
     }
-    const problem = validateForm();
+    const problem = findFormProblem();
     if (problem) {
-      callbacks.setMessage(problem, true);
+      // Three channels: toast, field error + focus, status line.
+      toast(problem.message, "error");
+      markProblem(problem);
+      callbacks.setMessage(problem.message, true);
       return;
     }
     const payload = collectForm();
@@ -439,6 +435,11 @@ function createWorkspacesFormModule(deps) {
     } catch (err) {
       callbacks.setMessage(err.message, true);
       return;
+    }
+    // A successful save clears every field error (a mark from an
+    // earlier failed submit must not survive into the result).
+    for (const field of FORM_FIELDS) {
+      if (field.el()) field.el().clearError();
     }
     // Capture the mode BEFORE closing: closeForm() resets state.form,
     // so the success line (full add mode only) must be decided while
@@ -470,12 +471,10 @@ function createWorkspacesFormModule(deps) {
   }
 
   // Put the form into the quick-add create's "created" state: the
-  // resolved data dir and port render into the resolved-values block
-  // (readable without any click), the fields go inert, and the save
-  // button becomes "Done" — the single action that
-  // returns to the list (the title/back affordance works too).
-  // The add-mode switch retires with the input form: it has no role
-  // on a result screen, and the next open restores it.
+  // resolved values render into the resolved-values block, the fields
+  // go inert, and the save button becomes "Done" — the single exit
+  // (the title/back affordance works too). The add-mode switch
+  // retires with the input form; the next open restores it.
   function enterCreatedState(entry) {
     formCreated = true;
     el.formTitle.textContent = "Workspace added";
@@ -494,6 +493,6 @@ function createWorkspacesFormModule(deps) {
   return { NEW_FORM, FORM_FIELDS, suggestDataDir, suggestPort,
            applyAddSuggestions, formIsDirty,
            cancelForm, onFormKeydown, openAddForm, openEditForm,
-           closeForm, validateForm, collectForm, submitForm,
+           closeForm, findFormProblem, collectForm, submitForm,
            isQuickAdd, setAddMode, updateAddModeVisibility };
 }

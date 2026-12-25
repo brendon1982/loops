@@ -100,8 +100,11 @@ function createWorkspacesModule(deps) {
   // screens swap), and the single-visible-message invariant lives in
   // setMessage: a write lands on the visible span and blanks the
   // hidden sibling, so a message can never bleed across a screen
-  // transition. Supervision failures (start/stop/delete) toast
-  // (toast.js) instead — they are outcomes, not form validation.
+  // transition. A validation failure answers on three channels: an
+  // error toast (toast.js), the offending field's own error state
+  // (workspaces-form.js), and this status line. Supervision failures
+  // (start/stop/delete) toast alone — they are outcomes, not form
+  // validation.
   function activeMessageSpan() {
     return el.formView && !el.formView.hidden
       ? el.formMessage : el.message;
@@ -359,7 +362,7 @@ function createWorkspacesModule(deps) {
   });
   const { suggestDataDir, suggestPort, applyAddSuggestions, formIsDirty,
           cancelForm, onFormKeydown, openAddForm, openEditForm,
-          closeForm, validateForm, collectForm, submitForm, isQuickAdd,
+          closeForm, findFormProblem, collectForm, submitForm, isQuickAdd,
           setAddMode, updateAddModeVisibility } = form;
 
   // -- wiring --------------------------------------------------------------------
