@@ -25,6 +25,9 @@ const KNOWN_EVENTS = [
   // One projected subagent-transcript row, published at append time
   // on the chat's own channel (the subagents dialog patches in place).
   "subagent_message",
+  // One terminal run-status transition ({chatId, runId, status}), a
+  // push hint only — the subagents dialog refetches the run list.
+  "subagent_run_status",
 ];
 
 // Event types the server publishes on the global "chats" channel:

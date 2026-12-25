@@ -392,7 +392,8 @@ describe("Event stream", () => {
                         "chat_updated", "context_usage",
                         "compaction_recorded", "watch_parked",
                         "subagent_parked", "subagent_resumed",
-                        "queued", "queue_removed", "queue_drained"]) {
+                        "queued", "queue_removed", "queue_drained",
+                        "subagent_message", "subagent_run_status"]) {
       expect(source.listeners[type]).toBeTruthy();
       expect(source.listeners[type].length > 0).toBeTruthy();
     }

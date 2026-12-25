@@ -34,7 +34,8 @@
 //               (chat_updated rename handling); chat.js passes
 //               list.updateListItemTitle through.
 //   subagents — the chat-subagents module (the `subagent_message`
-//               live path + the reconnect run-list refresh).
+//               live path, the `subagent_run_status` terminal-status
+//               refresh, and the reconnect run-list refresh).
 //
 // sortChats lives in chat-helpers.js; renderContextMeter lives in
 // chat-helpers.js (all loaded before this file).
@@ -136,6 +137,19 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       const handled = subagents && subagents.appendLiveEvent(payload);
       if (!handled && subagents) subagents.refreshRuns();
+    });
+    // Terminal run-status transitions: the server publishes
+    // `subagent_run_status` ({chatId, runId, status}) when a run
+    // reaches a terminal status. The run RECORD is the source of
+    // truth (the event is a push hint), so the handler refetches the
+    // run list — while the dialog is open that re-renders the rail,
+    // the header, and the Result view (the delivered report replaces
+    // the placeholder); while it is closed the refetch keeps the
+    // header button's run list in sync. The module's refreshRuns
+    // owns the chat/generation guards and the failed-fetch fallback.
+    stream.subscribe("subagent_run_status", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      if (subagents) subagents.refreshRuns();
     });
     // Duplicate-ladder events: toast notices so the user can see why
     // the turn stalled on repeated tool calls (rare statuses belong in

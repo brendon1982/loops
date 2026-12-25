@@ -5,16 +5,17 @@
 // button's close-icon paint, the run-rail selection (the goal
 // dialog's iteration-rail control), the Log / Result / Prompt view
 // switch (the brief rides the Prompt view, the error the Log view,
-// the delivered report or the placeholder the Result view), the
-// open/close lifecycle, and the live `subagent_message` patch path.
-// The header button's visibility rule lives in
-// chat-subagents.test.js; both files share
+// the delivered report or the placeholder the Result view), and the
+// open/close lifecycle. The live event paths (`subagent_message`
+// patches, `subagent_run_status` terminal-status refreshes) live in
+// chat-subagents-live.test.js; the header button's visibility rule
+// lives in chat-subagents.test.js; all three files share
 // chat-subagents-test-helpers.js.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const acc = require("./chat-subagents-test-helpers.js");
-const { CHAT_C1, chatsFixture, runFixture, eventFixture, setup,
-        openChat1, countRunFetches, subagentRoutes } = acc;
+const { CHAT_C1, chatsFixture, runFixture, setup, openChat1,
+        countRunFetches, subagentRoutes } = acc;
 
 describe("Chat subagents: dialog tabs, views, live transcript", () => {
   it("the dialog's close button carries the x-mark icon and its labels", async () => {
@@ -195,9 +196,8 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
   it("the Result view shows the placeholder while the run has no result", async () => {
     // A result-less run (status running, no report yet): the Result
     // view shows the centered placeholder, never the report. The
-    // emit path cannot swap the run in place by design — the open
-    // dialog patches known runs in place and refetches only when the
-    // dialog is closed or the chat changed — so the placeholder is
+    // live swap from placeholder to report is covered by the
+    // subagent_run_status test below; here the placeholder is
     // exercised through the run's own state.
     const running = runFixture({ status: "running", report: null,
       finished: null });
@@ -307,38 +307,6 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
     expect(acc.dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
   });
 
-  it("a subagent_message event patches the open tab in place without a refetch", async () => {
-    await setup(subagentRoutes({ runs: [runFixture({
-      id: "r2", status: "running", brief: "Second run", report: null })] }));
-    await openChat1();
-    acc.dom.getElementById("btn-subagents-chat").click();
-    await flush();
-    const events = acc.dom.getElementById("subagent-events");
-    const before = events.children.length;
-    expect(before).toBe(1);
-    const callsBefore = acc.fetchMock.calls.length;
-    // The runner appended a row to the running run and published it
-    // on the chat's channel: the open tab's thread grows in place —
-    // no events refetch, no run-list refetch.
-    acc.streamStub.emit("subagent_message", {
-      chatId: "c1", runId: "r2",
-      event: eventFixture({ seq: 2, run_id: "r2", iteration: 2,
-        kind: "tool_result", payload: { result: "ran the tests" } }),
-    });
-    await flush();
-    expect(events.children.length).toBe(2);
-    expect(acc.fetchMock.calls.length).toBe(callsBefore);
-    // A duplicate seq (overlap between the paged replay and the live
-    // channel) is dropped, not appended twice.
-    acc.streamStub.emit("subagent_message", {
-      chatId: "c1", runId: "r2",
-      event: eventFixture({ seq: 2, run_id: "r2", iteration: 2,
-        kind: "tool_result", payload: { result: "dupe" } }),
-    });
-    await flush();
-    expect(events.children.length).toBe(2);
-  });
-
   it("the Prompt view shows the selected run's brief and follows rail selection", async () => {
     await setup(subagentRoutes({ runs: [runFixture({}),
       runFixture({ id: "r2", brief: "Second run" })] }));
@@ -355,83 +323,6 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
     tabs.children[0].click();
     await flush();
     expect(prompt.textContent).toBe("Investigate the flaky test");
-  });
-
-  it("a subagent_message event for another chat never touches the dialog", async () => {
-    await setup(subagentRoutes({ runs: [runFixture({
-      id: "r2", status: "running", brief: "Second run", report: null })] }));
-    await openChat1();
-    acc.dom.getElementById("btn-subagents-chat").click();
-    await flush();
-    const events = acc.dom.getElementById("subagent-events");
-    const callsBefore = acc.fetchMock.calls.length;
-    acc.streamStub.emit("subagent_message", {
-      chatId: "c2", runId: "r9",
-      event: eventFixture({ seq: 7, run_id: "r9" }),
-    });
-    await flush();
-    expect(events.children.length).toBe(1);
-    expect(acc.fetchMock.calls.length).toBe(callsBefore);
-  });
-
-  it("a subagent_message for a non-selected run is consumed without touching the open tab or refetching", async () => {
-    // The live discipline is patch-in-place with refetch only on
-    // reconnect: an event for a run the dialog is NOT showing keeps
-    // that run's cached transcript in sync (so a later tab switch
-    // renders from cache) without touching the open tab and without
-    // any refetch.
-    await setup(subagentRoutes({ runs: [runFixture({}),
-      runFixture({ id: "r2", label: null, status: "running",
-        brief: "Second run", report: null, started: 1500 })] }));
-    await openChat1();
-    acc.dom.getElementById("btn-subagents-chat").click();
-    await flush();
-    const tabs = acc.dom.getElementById("subagents-tabs");
-    const events = acc.dom.getElementById("subagent-events");
-    // Visit r1's tab so its transcript is cached, then return to the
-    // latest run (r2) — the dialog's default selection.
-    tabs.children[0].click();
-    await flush();
-    tabs.children[1].click();
-    await flush();
-    expect(events.children).toHaveLength(1);
-    const callsBefore = acc.fetchMock.calls.length;
-    // The background run appended a row: the open tab is untouched
-    // and nothing refetches (the row rides the cache instead).
-    acc.streamStub.emit("subagent_message", {
-      chatId: "c1", runId: "r1",
-      event: eventFixture({ seq: 2, run_id: "r1", iteration: 2,
-        kind: "tool_result", payload: { result: "done" } }),
-    });
-    await flush();
-    expect(events.children).toHaveLength(1);
-    expect(acc.fetchMock.calls.length).toBe(callsBefore);
-    // The cached transcript carries the live row: switching to r1's
-    // tab renders both rows without a refetch.
-    tabs.children[0].click();
-    await flush();
-    expect(events.children).toHaveLength(2);
-    expect(events.textContent).toContain("done");
-    expect(acc.fetchMock.calls.length).toBe(callsBefore);
-  });
-
-  it("a subagent_message event for the selected chat while the dialog is closed keeps the button in sync", async () => {
-    // A run is created while the dialog is closed: the event's run
-    // refresh makes the header button appear without a chat switch.
-    await setup(subagentRoutes({ runs: [] }));
-    await openChat1();
-    expect(acc.dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
-    const before = countRunFetches();
-    acc.streamStub.emit("subagent_message", {
-      chatId: "c1", runId: "r1",
-      event: eventFixture({ seq: 1, kind: "tool_result",
-        payload: { result: "first row" } }),
-    });
-    await flush();
-    // The refresh path refetches the (still empty) run list — the
-    // button stays hidden.
-    expect(acc.dom.getElementById("btn-subagents-chat").hidden).toBeTruthy();
-    expect(countRunFetches()).toBe(before + 1);
   });
 });
 

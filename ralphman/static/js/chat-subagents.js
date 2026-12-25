@@ -17,12 +17,17 @@
 // Live discipline matches the goal dialog: the server publishes
 // `subagent_message` (payload {chatId, runId, event}) on the chat's
 // own channel at append time; the dialog patches the open tab in
-// place (deduped by seq) and refetches only on tab render / dialog
-// open / reconnect. An event for a known run that is not the open
-// tab keeps that run's cached transcript in sync (a later tab switch
+// place (deduped by seq) and refetches the run list on a terminal
+// `subagent_run_status` event ({chatId, runId, status} — the run's
+// record is the source of truth, the event a push hint), on tab
+// render / dialog open / reconnect, and for an event the dialog did
+// not handle. An event for a known run that is not the open tab
+// keeps that run's cached transcript in sync (a later tab switch
 // renders from cache); events that arrive while the dialog is closed
 // refresh the run list so the header button's visibility follows the
-// runs' status changes.
+// runs' status changes. A terminal-status refresh re-renders the
+// rail, the header, and the Result view (the delivered report
+// replaces the placeholder) without closing the dialog.
 //
 // Plain browser script (no modules): loaded after chat-actions.js and
 // before chat.js in foot.html / tests/load.js, so its top-level
