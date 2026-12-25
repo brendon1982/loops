@@ -8,7 +8,8 @@
 
 // Provenance badges: a short label per known provenance shape, with
 // the full provenance string kept as the badge's title. Unknown
-// provenance renders with a truncated raw string as the label.
+// provenance renders with the full raw string as the label (the
+// badge wraps inside its pill).
 function promptsProvenanceBadge(section) {
   const provenance = section.provenance || "";
   return h("span",
@@ -36,17 +37,16 @@ const PROVENANCE_VOCABULARY = [
 
 // The short badge label for a provenance string. The builders'
 // provenance values are human-readable strings; a recognized
-// settings:/key reference or vocabulary match becomes the badge, and
-// anything else renders truncated (the full string stays in the
-// title).
+// settings:/key reference or vocabulary match becomes the badge,
+// and anything else renders the full raw string (the badge wraps
+// inside its pill; the full string also stays in the title).
 function provenanceLabel(provenance) {
   if (!provenance) return "unknown";
   for (const [pattern, label] of PROVENANCE_VOCABULARY) {
     const match = pattern.exec(provenance);
     if (match) return label(match);
   }
-  return provenance.length <= 24 ? provenance
-    : provenance.slice(0, 24) + "...";
+  return provenance;
 }
 
 // One Structure row: the head carries the section name, provenance

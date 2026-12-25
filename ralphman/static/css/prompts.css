@@ -67,7 +67,14 @@
   padding: 0.25rem 0;
 }
 
+/* The head is a <button>, which shrink-to-fits its content by
+   default and would cap the meta line (and every badge in it) at
+   the label's width. display: block + width: 100% makes it a
+   block-level box that fills the row, so the badges can use the
+   full row width. */
 .prompts-section-head {
+  display: block;
+  width: 100%;
   background: none;
   color: var(--text);
   border: none;
@@ -86,11 +93,14 @@
 }
 
 /* The badges are unconstrained: a long label (a full condition
-   phrase, a truncated provenance string) uses the row's full width
-   and wraps inside the pill instead of being forced onto one
-   unbreakable nowrap line. The pill radius grows past the box's
-   half-height when the badge goes multi-line, so the radius is
-   capped at 1em; single-line badges render as before. */
+   phrase, a full provenance string) uses the row's full width and
+   wraps inside the pill instead of being forced onto one
+   unbreakable nowrap line. min-width: 0 lets a badge shrink below
+   its content width when it shares a flex line, and max-width: 100%
+   keeps it inside the row so a long label wraps instead of
+   overflowing. The pill radius grows past the box's half-height
+   when the badge goes multi-line, so the radius is capped at 1em;
+   single-line badges render as before. */
 .prompts-badge {
   border: 1px solid var(--border);
   border-radius: 1em;
@@ -98,6 +108,8 @@
   font-size: 0.78em;
   white-space: normal;
   overflow-wrap: break-word;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .prompts-condition-met { color: var(--ok); border-color: var(--ok); }
