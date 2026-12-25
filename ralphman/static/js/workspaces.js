@@ -95,19 +95,23 @@ function createWorkspacesModule(deps) {
     addMode: "quick",
   };
 
-  // The visible message span: the form screen carries its own header
-  // message area, so validation messages surface there while the form
-  // is open and in the list panel otherwise. Supervision failures
-  // (start/stop/delete) toast (toast.js) instead — they are outcomes,
-  // not form validation.
+  // The message spans: the list panel's header line and the form
+  // screen's own header line. Exactly one is ever visible (the two
+  // screens swap), and the single-visible-message invariant lives in
+  // setMessage: a write lands on the visible span and blanks the
+  // hidden sibling, so a message can never bleed across a screen
+  // transition. Supervision failures (start/stop/delete) toast
+  // (toast.js) instead — they are outcomes, not form validation.
   function activeMessageSpan() {
     return el.formView && !el.formView.hidden
       ? el.formMessage : el.message;
   }
 
   function setMessage(text, isError) {
-    domSetMessage(activeMessageSpan(), text,
-      isError ? "error" : undefined);
+    const active = activeMessageSpan();
+    const inactive = active === el.formMessage ? el.message : el.formMessage;
+    domSetMessage(active, text, isError ? "error" : undefined);
+    domSetMessage(inactive, "");
   }
 
   // -- rendering ---------------------------------------------------------

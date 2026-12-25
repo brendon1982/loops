@@ -186,6 +186,10 @@ function createWorkspacesFormModule(deps) {
     el.formView.hidden = false;
     if (el.listScreen) el.listScreen.hidden = true;
     el.form.hidden = false;
+    // The form opens with an EMPTY message line (the shell's
+    // setMessage blanks both spans; the form's is now the visible
+    // one), so no message survives into a freshly opened form.
+    callbacks.setMessage("");
     // The snapshot is the modified-marker baseline: a field is marked
     // when its value differs from this snapshot (edit: the entry being
     // edited; add: blank fields).
