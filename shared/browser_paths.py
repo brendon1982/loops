@@ -16,8 +16,13 @@ both can reach without a circular dependency. The module stays pure
 module trap) can never move the artifact root away from the capture
 root.
 
-No cleanup/reaping of temp artifacts exists yet; whether the temp
-root needs a sweeper is a deliberate follow-up decision, out of scope
+Cleanup: the session layer (``ralphman.browser.session``)
+deletes a lease's per-lease directory when the lease ends -- release,
+TTL reaping, and lapsed-lease discard all funnel through one
+best-effort hook (``ralphman/browser/artifact_cleanup.py``); a failed
+deletion is logged and never changes the release/reap outcome.
+Whether the temp root itself ever needs a sweeper for dirs left by
+crashed processes remains an open follow-up decision, out of scope
 for this resolver.
 """
 

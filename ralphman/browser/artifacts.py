@@ -11,6 +11,11 @@ Layout
 location (never a real-data path baked into tests); callers inject it
 via :class:`BrowserTools` ``artifact_base`` or the module default.
 
+The per-lease directory is deleted when the lease ends (release or
+reaping): :class:`~ralphman.browser.session.SessionManager` runs the
+best-effort removal (``ralphman/browser/artifact_cleanup.py``) on
+every teardown path, so no lease's files outlive its lease.
+
 The default base lives under the OS temp directory (``tempfile.
 gettempdir()``, resolved by :func:`shared.browser_paths.
 browser_artifact_base` -- the same resolver ``tools/read_image.py``

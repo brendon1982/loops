@@ -126,6 +126,11 @@ class SessionManager:
     lease_id_factory:
         Zero-arg callable producing the opaque lease id; injectable in
         tests for determinism.
+    artifact_base:
+        Root of the per-lease screenshot directories. When set, every
+        lease teardown (release, reap, lapsed-lease discard) deletes
+        that lease's directory best-effort; ``None`` (default) leaves
+        artifacts in place.
     """
 
     def __init__(
@@ -136,6 +141,7 @@ class SessionManager:
         clock: Clock | None = None,
         acquire_timeout: float = DEFAULT_ACQUIRE_TIMEOUT_SECONDS,
         lease_id_factory: Callable[[], str] | None = None,
+        artifact_base: str | None = None,
     ) -> None:
         if ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be positive")
@@ -146,6 +152,7 @@ class SessionManager:
         self._lease_id_factory = lease_id_factory or (
             lambda: uuid.uuid4().hex
         )
+        self._artifact_base = artifact_base
         self._lock = threading.Lock()
         #: chat_id -> live (or lapsed-but-unreaped) lease.
         self._leases: dict[str, BrowserLease] = {}
@@ -389,12 +396,31 @@ class SessionManager:
         return LeaseExpiredError(lease_id, lease_expired_error(lease_id))
 
     def _discard_locked(self, lease: BrowserLease) -> None:
-        """Close the lease's context and return its process to the pool."""
+        """Close the lease's context, free its process, drop its artifacts.
+
+        Every teardown path funnels through here (release, reap, and
+        the lapsed-lease discard in ``acquire``), so artifact cleanup
+        lives here and nowhere else: one seam, every path covered.
+        """
         self._discard_context_locked(lease)
         proc = lease.extra.get("process")
         if proc is not None:
             lease.extra.pop("process", None)
             self._pool.release_process(proc)
+        self._cleanup_artifacts_locked(lease)
+
+    def _cleanup_artifacts_locked(self, lease: BrowserLease) -> None:
+        """Delete the ending lease's artifact dir; best-effort, never raises.
+
+        Only this lease's directory is removed -- never the artifact
+        root or a sibling lease's directory. Failures are logged at
+        debug with the lease id; the teardown outcome is unchanged.
+        """
+        if self._artifact_base is None:
+            return
+        from ralphman.browser.artifact_cleanup import remove_lease_artifacts
+
+        remove_lease_artifacts(self._artifact_base, lease.lease_id)
 
     def _discard_context_locked(self, lease: BrowserLease) -> None:
         """Close only the context handle; best-effort, logged on failure."""

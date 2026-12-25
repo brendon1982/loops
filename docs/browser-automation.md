@@ -80,7 +80,10 @@ same for every host: a chat agent's "turn" and a loop agent's
   under `<OS temp dir>/browser-artifacts/<lease_id>/...` (the root
   comes from the shared `shared/browser_paths.py` resolver, which
   `tools/read_image.py` exempts from its workspace-escape guard).
-  Cleanup/reaping of temp artifacts is a deliberate follow-up.
+  A lease's directory is deleted when the lease ends (release or
+  reaping) via a best-effort hook in the session teardown path;
+  sweeping the temp root for dirs left by crashed processes is a
+  deliberate follow-up decision.
 - **`tools/browser_tools.py` + `tools/core/host_dispatch.py`.** The
   dispatch boundary: registry specs (JSON schemas), the
   session-id/chat-id argument plumbing, and the translation of the

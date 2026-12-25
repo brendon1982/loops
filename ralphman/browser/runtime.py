@@ -131,7 +131,11 @@ def _ensure_shared():
         _shared_pool = BrowserPool()
     if _shared_manager is None:
         from ralphman.browser.session import SessionManager
-        _shared_manager = SessionManager(_shared_pool)
+        from ralphman.browser.artifacts import default_artifact_base
+
+        _shared_manager = SessionManager(
+            _shared_pool, artifact_base=default_artifact_base()
+        )
 
 
 def shutdown_browser() -> None:
