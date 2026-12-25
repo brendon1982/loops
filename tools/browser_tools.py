@@ -1,4 +1,4 @@
-"""The eleven browser tool specs and their dispatch/label helpers.
+"""The twelve browser tool specs and their dispatch/label helpers.
 
 Registered in every agent registry (chat, v2 loop). The
 browser package stays registry-agnostic: it receives an opaque
@@ -138,6 +138,26 @@ SCROLL_SPEC = _fn(
      },
      "required": ["delta_x", "delta_y"]})
 
+RESIZE_SPEC = _fn(
+    "browser_resize",
+    "Resize the session's active page viewport to the given ``width`` "
+    "and ``height`` in CSS pixels (Playwright's ``set_viewport_size``) "
+    "and report the applied size. Coordinates for "
+    "``browser_click_at``/``browser_drag`` are viewport-relative, so "
+    "they shift with the resize — recompute rects with "
+    "``browser_evaluate`` after resizing. Requires a live lease "
+    "(navigate first).",
+    {"type": "object",
+     "properties": {
+         "width": {"type": "integer",
+                   "description": "New viewport width, in CSS pixels "
+                   "(positive integer)."},
+         "height": {"type": "integer",
+                    "description": "New viewport height, in CSS pixels "
+                    "(positive integer)."},
+     },
+     "required": ["width", "height"]})
+
 TYPE_SPEC = _fn(
     "browser_type",
     "Type ``text`` into the first element matching ``selector`` on the "
@@ -217,8 +237,9 @@ STATUS_SPEC = _fn(
 
 #: The browser tool specs, in the order the registries append them.
 BROWSER_TOOL_SPECS = [NAVIGATE_SPEC, CLICK_SPEC, CLICK_AT_SPEC, DRAG_SPEC,
-                      SCROLL_SPEC, TYPE_SPEC, PRESS_KEY_SPEC, EVALUATE_SPEC,
-                      SCREENSHOT_SPEC, RELEASE_SPEC, STATUS_SPEC]
+                      SCROLL_SPEC, RESIZE_SPEC, TYPE_SPEC, PRESS_KEY_SPEC,
+                      EVALUATE_SPEC, SCREENSHOT_SPEC, RELEASE_SPEC,
+                      STATUS_SPEC]
 
 #: The browser tool names, for dispatch/metadata routing.
 BROWSER_TOOLS = frozenset(spec["function"]["name"]
@@ -300,6 +321,9 @@ def _invoke(instance, name: str, arguments: dict):
         return instance.scroll(
             float(arguments["delta_x"]), float(arguments["delta_y"]),
             x=arguments.get("x"), y=arguments.get("y"))
+    if name == "browser_resize":
+        return instance.resize(int(arguments["width"]),
+                               int(arguments["height"]))
     if name == "browser_type":
         return instance.type_text(
             str(arguments.get("selector", "")),
@@ -337,6 +361,9 @@ def browser_label(name: str, arguments: dict) -> str:
     if name == "browser_scroll":
         return "browser_scroll (%s, %s)" % (arguments.get("delta_x", "?"),
                                             arguments.get("delta_y", "?"))
+    if name == "browser_resize":
+        return "browser_resize (%s, %s)" % (arguments.get("width", "?"),
+                                            arguments.get("height", "?"))
     if name == "browser_press_key":
         return "browser_press_key %s" % (arguments.get("key", ""))
     if name == "browser_evaluate":

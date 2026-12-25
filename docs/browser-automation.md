@@ -1,7 +1,8 @@
 # Browser Automation — architecture, leases, and the session identity contract
 
-Eleven browser tools (`browser_navigate`, `browser_click`, `browser_click_at`,
-`browser_drag`, `browser_scroll`, `browser_type`, `browser_press_key`,
+Twelve browser tools (`browser_navigate`, `browser_click`, `browser_click_at`,
+`browser_drag`, `browser_scroll`, `browser_resize`, `browser_type`,
+`browser_press_key`,
 `browser_evaluate`,
 `browser_screenshot`, `browser_release`, `browser_status`) are registered
 in every agent
@@ -21,7 +22,7 @@ imports nor references the chat or loop modules.
 **A session holds one lease.** A *lease* is a bounded claim on one
 dedicated browser context for a window of time, created by
 `browser_navigate` and ended by `browser_release` or by TTL expiry.
-All eleven tools act under the caller's lease; the lease id rides along
+All twelve tools act under the caller's lease; the lease id rides along
 in every response envelope.
 
 ### Per-host session-id mapping
@@ -69,7 +70,7 @@ same for every host: a chat agent's "turn" and a loop agent's
   pooled process. Enforces ownership (a lease is visible and releasable
   only by the session id that acquired it), the sliding TTL, and
   expiry/reaping of lapsed leases.
-- **`ralphman/browser/tools.py` — `BrowserTools`.** The eleven tool
+- **`ralphman/browser/tools.py` — `BrowserTools`.** The twelve tool
   implementations, one cached instance per session id.
 - **`ralphman/browser/runtime.py`.** The process-wide lifecycle: one
   shared pool and session manager per process, built lazily on first
@@ -192,7 +193,7 @@ A session's lease persists across the host's work units:
 ## Dispatch plumbing (host side)
 
 The registries (`tools/chat_registry.py`, `tools/loop_registry_v2.py`)
-append the eleven browser specs from `tools/browser_tools.py`. The
+append the twelve browser specs from `tools/browser_tools.py`. The
 dispatcher branch in `tools/core/host_dispatch.py` accepts a
 `session_id` keyword (falling back to `chat_id` for the chat engine's
 historic argument name) and routes to `_browser_outcome`, which calls

@@ -217,6 +217,7 @@ class PackageSurfaceTests(unittest.TestCase):
             "browser_click_at",
             "browser_drag",
             "browser_scroll",
+            "browser_resize",
             "browser_type",
             "browser_press_key",
             "browser_evaluate",

@@ -322,7 +322,7 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
                 spec = compact_spec_for("strip")
             expected.append(spec)
         self.assertEqual(seen[0], expected)
-        self.assertEqual(len(TOOLS), 52)
+        self.assertEqual(len(TOOLS), 53)
         names = [tool["function"]["name"] for tool in TOOLS]
         self.assertIn("subagent_transcript", names)
         self.assertIn("goal_list", names)
