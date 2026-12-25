@@ -10,8 +10,8 @@
 // Logs view and the board dialogs alike. The board feeds it canonical
 // events and its per-seq expansion Set through the deps contract.
 
-// truncate and formatDate live in format.js; setMessage, isAtBottom,
-// scrollBottom, textNode, renderEmpty, makeToggle, setHidden,
+// truncate and formatDate live in format.js; isAtBottom, scrollBottom,
+// textNode, renderEmpty, makeToggle, setHidden, domSetMessage,
 // createSeqTracker and loadGuarded live in dom.js (loaded before this
 // file).
 
@@ -152,9 +152,21 @@ function positionedDialogHost(dialog) {
 }
 
 // Thin board wrapper: resolves the #board-message element itself so
-// board.js and the dialog modules keep calling setMessage(text, severity).
+// board.js and the board-level modules keep calling setMessage(text,
+// severity). The dialogs do NOT use this for their own messages: the
+// overlay covers the board panel, so the board line is invisible from an
+// open dialog (setDialogMessage writes the dialog's own line instead).
 function setMessage(text, severity) {
   domSetMessage(byId("board-message"), text, severity);
+}
+
+// Thin dialog wrapper: resolves the dialog's own status line (#goal-
+// message / #feature-message) so each dialog module keeps a single
+// local setMessage(text, severity) call for its messages. The board
+// wrapper above stays for board-level events; a dialog message must
+// never land on the board line, which the overlay hides.
+function setDialogMessage(id, text, severity) {
+  domSetMessage(byId(id), text, severity);
 }
 
 // createBoardPopoverRegistry() — the board's single active-popover

@@ -81,6 +81,12 @@
             <div id="feature-description" class="board-feature-description inset-card" hidden></div>
             <div id="feature-goals" class="board-dialog-section inset-card"></div>
             <div id="feature-history" class="board-dialog-section inset-card" hidden></div>
+            <!-- The dialog's own status line: this dialog's messages
+                 (edit-form validation, save failures). The board-level
+                 #board-message sits under the board panel, which the
+                 fixed dialog overlay covers, so it is invisible from an
+                 open dialog. -->
+            <p id="feature-message" class="board-message-line status-line"></p>
           </div>
         </div>
 
@@ -141,6 +147,10 @@
               <div id="goal-events" class="board-events inset-card"></div>
             </div>
             <div id="goal-history" class="board-history inset-card" hidden></div>
+            <!-- The dialog's own status line: this dialog's messages
+                 (edit-form validation, save failures), visible above the
+                 dialog overlay the board-level #board-message sits under. -->
+            <p id="goal-message" class="board-message-line status-line"></p>
             <p id="goal-thinking" class="board-thinking status-line" hidden>Thinking...</p>
           </div>
         </div>

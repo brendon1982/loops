@@ -24,12 +24,20 @@
 //             openGoal(cardId). Everything else (the edit-form flag,
 //             the tab state) is private to this module.
 //
-// The shared builders (setMessage, buildGoalRow, buildHistoryRow,
+// The shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
 // wireTabs) live in board-helpers.js and are read as shared globals,
-// like textNode, clear and renderList from dom.js.
+// like textNode, clear and renderList from dom.js. The dialog's own
+// messages go to its status line (#feature-message), not the board-wide
+// #board-message the overlay hides.
 
 function createFeatureDialogModule(deps) {
   const { api, el, shared } = deps;
+
+  // This dialog's own status line. The board-wide #board-message sits
+  // under the board panel, which this dialog's fixed overlay covers, so
+  // every message the dialog owns is written here instead.
+  const dialogMessage = (text, severity) =>
+    setDialogMessage("feature-message", text, severity);
 
   // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
   // Used to label the history rows.
@@ -65,14 +73,15 @@ function createFeatureDialogModule(deps) {
       state.editingFeature = false;
       render(feature);
       setFeatureTab("goals");
-      setMessage("");
+      dialogMessage("");
       // The per-feature channel follows the feature dialog (the server
       // multiplexes the board base layer onto it, so lifecycle events
       // keep arriving while the dialog is open).
       shared.attachStreams();
     } catch (err) {
       logClientError("feature dialog render", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 
@@ -80,6 +89,7 @@ function createFeatureDialogModule(deps) {
     if (el.featureDialog) setHidden(el.featureDialog, true);
     shared.setSelectedFeature(null);
     state.editingFeature = false;
+    dialogMessage("");
     // The Edit button's label belongs to the editing state: reset it
     // with the flag so a reopened dialog never shows a stale "Cancel".
     renderEditButton();
@@ -170,7 +180,7 @@ function createFeatureDialogModule(deps) {
   async function resolveAttention(featureId) {
     try {
       await api.moveFeature(featureId, "running");
-      setMessage("");
+      dialogMessage("");
       await shared.refresh();
       if (shared.getSelectedFeature() === featureId) {
         const feature = await api.getFeature(featureId);
@@ -178,7 +188,8 @@ function createFeatureDialogModule(deps) {
       }
     } catch (err) {
       logClientError("feature dialog attention resolve", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 
@@ -301,7 +312,9 @@ function createFeatureDialogModule(deps) {
     if (!shared.getSelectedFeature()) return;
     const title = el.featureEditTitle.value.trim();
     if (!title) {
-      setMessage("Feature title must not be empty.", "error");
+      toast("Feature title must not be empty.", "error");
+      dialogMessage("Feature title must not be empty.", "error");
+      el.featureEditTitle.focus();
       return;
     }
     try {
@@ -311,11 +324,12 @@ function createFeatureDialogModule(deps) {
       });
       state.editingFeature = false;
       el.featureDialogTitle.textContent = title;
-      setMessage("");
+      dialogMessage("");
       await shared.refresh();
     } catch (err) {
       logClientError("feature dialog save edit", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 
@@ -351,7 +365,7 @@ function createFeatureDialogModule(deps) {
   async function moveGoal(cardId, column) {
     try {
       await api.moveCard(cardId, column);
-      setMessage("");
+      dialogMessage("");
       await shared.refresh();
       if (shared.getSelectedFeature()) {
         const feature = await api.getFeature(shared.getSelectedFeature());
@@ -359,7 +373,8 @@ function createFeatureDialogModule(deps) {
       }
     } catch (err) {
       logClientError("feature dialog move goal", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 
