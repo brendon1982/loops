@@ -29,8 +29,12 @@ alone schedules nothing: a goal in todo under a draft feature is
 stranded, not queued.
 
 Every goal belongs to a feature (`feature_id` is required on
-`goal_create`). Features track the bigger lifecycle: draft -> running
--> complete, with attention for trouble.
+`goal_create`). `feature_create` returns the new feature's id — that
+id is the only valid `feature_id` for `goal_create`. Never invent or
+guess one. Because `goal_create` depends on `feature_create`'s
+return value, the two calls are not independent and must not be
+batched in the same tool block. Features track the bigger lifecycle:
+draft -> running -> complete, with attention for trouble.
 
 ## Feature composition choreography
 
