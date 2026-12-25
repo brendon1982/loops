@@ -99,6 +99,28 @@ class StatusApiTest(unittest.TestCase):
         self.assertEqual(status["host"], "127.0.0.1")
         self.assertEqual(status["port"], 8123)
 
+    def test_reports_control_plane_url_when_configured(self):
+        # ``server.py`` stashes the ``--control-plane-url`` value on the
+        # server object; the status dict reads it at request time.
+        class FakeServer:
+            bound_host = "127.0.0.1"
+            bound_port = 8123
+            control_plane_url = "http://127.0.0.1:8100/api/workspaces/xyz"
+
+        status = status_api.instance_status(FakeServer())
+        self.assertEqual(status["control_plane"],
+                         "http://127.0.0.1:8100/api/workspaces/xyz")
+
+    def test_control_plane_key_is_none_when_unset(self):
+        # A server carrying no recorded control-plane URL (or no server
+        # object at all) reports ``None`` — the key is always present.
+        class FakeServer:
+            bound_host = "127.0.0.1"
+            bound_port = 8123
+
+        self.assertIsNone(status_api.instance_status(FakeServer())["control_plane"])
+        self.assertIsNone(status_api.instance_status(None)["control_plane"])
+
     def test_falls_back_to_server_address_tuple(self):
         # A plain stdlib server (or a test server) carries no recorded
         # bound address; the stdlib's own ``server_address`` wins.

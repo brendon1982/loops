@@ -275,6 +275,15 @@ def main(argv=None):
         data_dir_lock.release_data_dir_lock(dir_lock)
         return 1
     server.bound_host, server.bound_port = args.host, args.port
+    # Hand the bound address to the launch manager so every launched
+    # instance gets its ``--control-plane-url``. The manager may
+    # already exist (a lazily-constructed one stashed by an earlier
+    # request); set the attribute either way — it drives argv at
+    # launch time, and the control plane's address cannot change
+    # between construction and the first launch.
+    launch_manager = registry_routes.get_launch_manager()
+    launch_manager.control_plane_host = args.host
+    launch_manager.control_plane_port = args.port
     install_shutdown_handlers(dir_lock)
     log.info("RalphMan control plane serving on http://%s:%d",
              args.host, args.port)

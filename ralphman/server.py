@@ -153,6 +153,10 @@ def main():
     parser.add_argument("--worktree-root", default=None,
                         help="Directory the feature git worktrees are "
                              "created under (default: <root>/.worktrees).")
+    parser.add_argument("--control-plane-url", default=None,
+                        help="URL of this workspace's control-plane "
+                             "registry entry; /api/status reports it "
+                             "(None when unset).")
     args = parser.parse_args()
     paths.configure(root=args.root, instance=args.instance,
                     data_dir=args.data_dir,
@@ -199,8 +203,10 @@ def main():
         data_dir_lock.release_data_dir_lock(dir_lock)
         _close_log_handlers()
         return 1
-    # Remember the bound address: /api/status reports it.
+    # Remember the bound address and the control-plane URL: /api/status
+    # reports both.
     server.bound_host, server.bound_port = args.host, args.port
+    server.control_plane_url = args.control_plane_url
     install_shutdown_handlers()
     log.info("RalphMan serving on http://%s:%d", args.host, args.port)
     try:

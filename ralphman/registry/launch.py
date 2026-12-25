@@ -66,17 +66,26 @@ def _timestamp() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
-def derive_launch_command(entry: dict) -> list:
+def derive_launch_command(entry: dict, control_plane_base: str = None) -> list:
     """Derive the argv that launches one workspace server from its entry.
 
     The command template the entry declares (``launch_command``, a
     space-separated token string, split with shlex POSIX rules) wins
-    when set. Empty (the default for entries created before the field
-    existed) falls back to the derived final-layout command:
+    when set. Template entries deliberately fall back: the derived
+    flags below (including ``--control-plane-url``) are NOT appended
+    on top of a template. Empty (the default for entries created
+    before the field existed) falls back to the derived final-layout
+    command:
     ``python <server.py> --root <workspace directory> --data-dir <data
     location> --port <port>``. The server script comes from the entry's
     dist location when set, else from the control plane's own checkout
     (the directory holding ``server.py``).
+
+    ``control_plane_base`` is the base of the control plane's bound
+    address (e.g. ``http://127.0.0.1:8100``); when set, the derived
+    command also passes ``--control-plane-url`` pointing at this
+    entry's registry record (``<base>/api/workspaces/<entry-id>``).
+    When unavailable the flag is omitted (graceful).
 
     The derived command deliberately does NOT pass ``--instance``: the
     instance flag suffixes the data-dir filenames (settings/chats/board/
@@ -92,12 +101,17 @@ def derive_launch_command(entry: dict) -> list:
         import shlex
         return shlex.split(declared)
     server_py = os.path.join(default_server_root(entry), "server.py")
-    return [
+    argv = [
         "python", server_py,
         "--root", entry["workspace_directory"],
         "--data-dir", entry["data_dir"],
         "--port", str(entry["port"]),
     ]
+    base = (control_plane_base or "").strip().rstrip("/")
+    if base:
+        argv += ["--control-plane-url",
+                 "%s/api/workspaces/%s" % (base, entry["id"])]
+    return argv
 
 
 def default_server_root(entry: dict) -> str:
@@ -112,9 +126,9 @@ def default_server_root(entry: dict) -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def build_launch_command(entry: dict) -> list:
+def build_launch_command(entry: dict, control_plane_base: str = None) -> list:
     """Build the argv that launches one workspace server (see above)."""
-    return derive_launch_command(entry)
+    return derive_launch_command(entry, control_plane_base)
 
 
 def spawn_detached(argv: list) -> subprocess.Popen:
@@ -186,10 +200,19 @@ class LaunchManager:
     rather than adopting them.
     """
 
-    def __init__(self, spawner=None, clock=None, sleeper=None):
+    def __init__(self, spawner=None, clock=None, sleeper=None,
+                 control_plane_host=None, control_plane_port=None):
         self._spawner = spawner if spawner is not None else spawn_detached
         self._clock = clock if clock is not None else RealClock()
         self._sleeper = sleeper if sleeper is not None else time.sleep
+        # The control plane's own bound address: the base of every
+        # launched instance's ``--control-plane-url``. Both halves
+        # must be set for the URL to exist; otherwise the flag is
+        # omitted. Set via the constructor or attribute assignment
+        # (mirrors how control_plane.py stashes bound_host/bound_port
+        # on its server object).
+        self.control_plane_host = control_plane_host
+        self.control_plane_port = control_plane_port
         # Reentrant: the public methods call ``status()`` while already
         # holding this lock, and ``status()`` re-acquires it. A plain
         # Lock would deadlock on that nested acquisition.
@@ -214,7 +237,7 @@ class LaunchManager:
                 raise RuntimeError(
                     "Instance %r is already running (pid %s)."
                     % (entry["name"], running.pid))
-            argv = build_launch_command(entry)
+            argv = build_launch_command(entry, self._control_plane_base())
             self._write_launch_log(entry, argv)
             proc = self._spawner(argv)
             self._procs[entry["id"]] = proc
@@ -311,6 +334,14 @@ class LaunchManager:
                                exc_info=True)
 
     # -- internals ----------------------------------------------------------
+
+    def _control_plane_base(self):
+        """The control plane's URL base for ``--control-plane-url``, or None."""
+        host = self.control_plane_host
+        port = self.control_plane_port
+        if host is None or port is None:
+            return None
+        return "http://%s:%s" % (host, port)
 
     def _running_proc(self, entry_id: str):
         """The live process for one entry (caller holds the lock); or None.
