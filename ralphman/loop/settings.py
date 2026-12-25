@@ -62,12 +62,6 @@ class Settings:
     #: is a user setting; the chat uses it to compute context pressure
     #: (the ``context_usage`` event).
     context_window: int = 128000
-    #: Context-pressure threshold (``compactAtPercent``): when a run's
-    #: last known context usage reaches this percent of
-    #: ``context_window``, the engine nudges the model to compact.
-    #: The chat engine uses the same key; loops and agents follow it
-    #: via ``shared/context_pressure.py``.
-    compact_at_percent: int = 80
     #: Character cap for the compact tool's summary
     #: (``compactSummaryMaxChars``). The loop's compact branch
     #: enforces it and the per-turn compact spec description shows it.

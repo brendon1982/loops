@@ -1,21 +1,21 @@
 """Shared context-pressure arithmetic for loop and agent runs.
 
-The chat engine grew its own context-pressure machinery (the
-``compactAtPercent`` threshold, the once-per-turn nudge, the compaction
-tool) inside ``ralphman/chat_engine``. The loop engine and the agent
-runner need the same *concepts* — how full is the context window, when
-to nudge the model, and how to shrink tool results — without the chat's
-store-backed compaction. This module is the single source of truth for
-the shared concepts:
+The chat engine grew its own context-pressure machinery (the nudge
+threshold, the once-per-turn nudge, the compaction tool) inside
+``ralphman/chat_engine``. The loop engine and the subagent runner need
+the same *concepts* — how much usable room is left in the context
+window, when to nudge the model, and how to shrink tool results —
+without the chat's store-backed compaction. This module is the single
+source of truth for the shared concepts:
 
-- :func:`context_percent` — the percent of the window one call's
-  prompt fills (never zeros, never garbage).
-- :func:`resolve_compact_at_percent` — the validated threshold with
-  the chat's fallback semantics (default 80; malformed/missing/<1
-  falls back).
+- :func:`prompt_tokens` — the prompt-token count of one call (never
+  zeros, never garbage).
+- :func:`budget_threshold` — the derived token-budget trigger: a
+  nudge is due when the last prompt exceeds
+  ``context_window - max_tokens - reserve``.
 - :class:`NudgeDecision` — the once-per-run nudge state machine:
-  track the last known percent, nudge at most once, skip when nothing
-  is compactable.
+  track the last known prompt tokens, nudge at most once, skip when
+  nothing is compactable.
 - :func:`nudge_text` — the nudge wording (generalised from the chat's
   ``COMPACT_NUDGE_TEXT``).
 - :func:`collapse_tool_results` — the within-run compaction primitive:
@@ -26,14 +26,32 @@ the shared concepts:
   the collapse (its argument/result survive in the conversation), so
   repeating it into every collapsed row would duplicate it.
 
+Why a token budget instead of a percent of the window
+-----------------------------------------------------
+
+The hard cliff is ``prompt + max_tokens > context_window``: the model
+must fit its prompt AND its response reservation into the window, and
+servers never truncate the request — crossing the cliff is a 400 that
+kills the run. A fixed percent-of-window trigger is blind to the
+response cap: at 80% of a 128k window there is ~25k tokens of runway,
+but a 16,384 ``max_tokens`` reservation puts the real cliff at ~89%, so
+one advisory nudge fired far too early relative to the cliff. The
+budget trigger keys on what the engines actually know — the window, the
+response cap, and the last observed prompt — so the warning scales with
+the usable headroom.
+
+The reserve (:data:`NUDGE_RESERVE_TOKENS`) sits between the trigger
+line and the cliff: it covers the injected nudge message itself plus
+one turn's growth, so the nudge fires while there is still room to act
+on it.
+
 Design notes
 ------------
 
-Percent math reuses :func:`shared.token_usage.call_usage` for parsing
+Token math reuses :func:`shared.token_usage.call_usage` for parsing
 the raw OpenAI-style usage dict, so the skip-don't-zero convention
 (missing or malformed usage -> ``None``, never ``0``) is shared, not
-duplicated. ``context_percent`` also returns ``None`` for a missing,
-zero, or negative window.
+duplicated.
 
 The nudge decision is a small stateful helper the callers drive; its
 contract (call order, reset per run) is documented on
@@ -42,21 +60,25 @@ contract (call order, reset per run) is documented on
 
 from shared.token_usage import call_usage
 
-#: Fallback threshold when the ``compactAtPercent`` setting is missing
-#: or invalid — the same fallback the chat engine uses.
-COMPACT_AT_PERCENT_DEFAULT = 80
-
 #: Default number of most-recent tool results kept verbatim by
 #: :func:`collapse_tool_results`.
 DEFAULT_KEEP_RECENT = 2
 
+#: The reserve between the trigger line and the response cap's cliff
+#: (see the module docstring). A few hundred tokens is plenty: it
+#: covers the injected nudge message plus one turn's growth before the
+#: next observation.
+NUDGE_RESERVE_TOKENS = 512
+
 #: The context-pressure nudge, generalised from the chat's
-#: ``COMPACT_NUDGE_TEXT``. Loops and the agent have no compact tool, so
-#: the wording points at dropping old tool results instead of calling
-#: one. The chat keeps its own wording intact.
+#: ``COMPACT_NUDGE_TEXT``: the loop and the subagent share it — their
+#: wording states the computed room and that older tool results will be
+#: compacted. The chat keeps its own wording intact (it names its
+#: compact tool call).
 COMPACT_NUDGE_TEXT = (
-    "Context is at {percent}% of the window. Older tool results will be "
-    "summarized and dropped before continuing."
+    "Context has roughly {room} tokens of room left before the "
+    "response cap. Older tool results will be compacted before "
+    "continuing."
 )
 
 #: The placeholder content a collapsed tool result carries. It is a
@@ -65,58 +87,61 @@ COMPACT_NUDGE_TEXT = (
 #: (its argument and confirmation result are never collapsed), so
 #: duplicating it into every collapsed row would put it into context
 #: once per row.
-COLLAPSED_PLACEHOLDER = (
-    "[Earlier tool result dropped to save context. "
-    "See the compact tool call's summary.]"
-)
+COLLAPSED_PLACEHOLDER = "[Earlier tool result dropped to save context.]"
 
 
-def context_percent(usage, context_window) -> int | None:
-    """Rounded percent of ``context_window`` the call's prompt fills.
+def prompt_tokens(usage) -> int | None:
+    """The prompt-token count one model call reported.
 
-    ``usage`` is one model call's raw OpenAI-style usage dict (or None);
-    ``context_window`` is the configured window size in tokens. Returns
-    ``None`` — never a zero or a garbage number — when either side is
-    missing or unusable:
-
-    - usage missing/malformed/no prompt-token count (see
-      :func:`shared.token_usage.call_usage` for the parsing rules);
-    - window missing, non-numeric, or smaller than 1 token.
-
-    Otherwise returns ``round(prompt_tokens * 100 / context_window)``.
+    ``usage`` is one model call's raw OpenAI-style usage dict (or
+    None). Returns ``None`` — never a zero or a garbage number — when
+    the usage is missing, malformed, or carries no usable
+    prompt-token count (see :func:`shared.token_usage.call_usage` for
+    the parsing rules). A genuine zero-prompt call is not garbage: it
+    returns ``0``.
     """
     call = call_usage(usage)
     if call is None:
         return None
+    return call["prompt"]
+
+
+def budget_threshold(last_prompt_tokens, context_window, max_tokens,
+                     reserve=NUDGE_RESERVE_TOKENS) -> bool:
+    """Whether the token budget says a pressure nudge is due.
+
+    The trigger line is ``context_window - max_tokens - reserve``: the
+    window minus the response reservation the next call must fit, minus
+    the reserve covering the nudge message and one turn's growth. The
+    nudge is due when ``last_prompt_tokens`` is not None and exceeds
+    the line.
+
+    Malformed inputs (missing/non-numeric counts, a window or cap that
+    is not usable) resolve to ``False`` — never a nudge over garbage
+    data, and never a crash in a best-effort advisory path.
+    """
+    if last_prompt_tokens is None:
+        return False
     try:
         window = int(context_window)
     except (TypeError, ValueError):
-        return None
-    if window < 1:
-        return None
-    return round(call["prompt"] * 100 / window)
-
-
-def resolve_compact_at_percent(settings) -> int:
-    """Return the validated ``compactAtPercent`` threshold.
-
-    Falls back to :data:`COMPACT_AT_PERCENT_DEFAULT` when the setting
-    is missing, malformed, or below 1 — the same fallback semantics as
-    the chat engine's threshold lookup: a caller must never break over
-    a settings value. ``settings`` may be ``None``.
-    """
+        return False
     try:
-        value = int((settings or {}).get("compactAtPercent"))
+        cap = int(max_tokens)
     except (TypeError, ValueError):
-        return COMPACT_AT_PERCENT_DEFAULT
-    if value < 1:
-        return COMPACT_AT_PERCENT_DEFAULT
-    return value
+        return False
+    try:
+        keep = int(reserve)
+    except (TypeError, ValueError):
+        return False
+    if window < 1 or cap < 0 or keep < 0:
+        return False
+    return last_prompt_tokens > window - cap - keep
 
 
-def nudge_text(percent: int) -> str:
-    """The nudge wording for one percent value."""
-    return COMPACT_NUDGE_TEXT.format(percent=percent)
+def nudge_text(room_tokens: int) -> str:
+    """The nudge wording for one remaining-room value."""
+    return COMPACT_NUDGE_TEXT.format(room=room_tokens)
 
 
 def _has_tool_results(messages) -> bool:
@@ -132,66 +157,91 @@ class NudgeDecision:
 
     Mirrors the chat engine's turn loop: the caller feeds each model
     call's raw usage dict through :meth:`observe` and asks
-    :meth:`should_nudge` (with the current message list and settings)
-    before the next call. The contract:
+    :meth:`should_nudge` (with the current message list and the budget
+    inputs) before the next call. The contract:
 
     - **Per run.** Construct one instance per loop/agent run; the
       "at most once" guard is per instance. A new run gets a new
       instance (a fresh iteration is a new run for the loops).
     - **Nudge at most once.** ``should_nudge`` returns ``True`` at
       most once per instance, ever.
-    - **Threshold check.** A nudge is only due when the last known
-      percent reaches ``resolve_compact_at_percent(settings)``.
+    - **Budget check.** A nudge is only due when the last known prompt
+      tokens exceed :func:`budget_threshold` — the window minus the
+      response cap minus the reserve.
     - **Nothing compactable -> skip.** When the message list carries no
       tool results at all there is nothing to collapse and the nudge
       stays suppressed (not consumed) — a later call with tool results
       can still trigger it.
-    - **Percent tracking.** ``observe`` remembers the percent from the
-      most recent call whose usage was usable; calls with missing or
-      malformed usage leave the last known percent unchanged.
+    - **Token tracking.** ``observe`` remembers the prompt-token count
+      from the most recent call whose usage was usable; calls with
+      missing or malformed usage leave the last known count unchanged.
     """
 
     def __init__(self) -> None:
-        self.last_percent: int | None = None
+        self.last_prompt_tokens: int | None = None
         self.nudged: bool = False
 
-    def observe(self, usage, context_window) -> None:
-        """Record one model call's raw usage dict and window.
+    def observe(self, usage, context_window=None) -> None:
+        """Record one model call's raw usage dict.
 
-        Usable usage with a usable window updates :attr:`last_percent`;
-        unusable usage or window is skipped — the last known percent is
-        never zeroed (the skip-don't-zero convention).
+        Usable usage updates :attr:`last_prompt_tokens`; unusable usage
+        is skipped — the last known count is never zeroed (the
+        skip-don't-zero convention). ``context_window`` is accepted for
+        call compatibility: the budget comparison happens at nudge
+        time, where the engine's real window and response cap are known.
         """
-        percent = context_percent(usage, context_window)
-        if percent is not None:
-            self.last_percent = percent
+        tokens = prompt_tokens(usage)
+        if tokens is not None:
+            self.last_prompt_tokens = tokens
 
-    def should_nudge(self, messages, settings) -> bool:
+    def should_nudge(self, messages, *, context_window, max_tokens,
+                     reserve=NUDGE_RESERVE_TOKENS) -> bool:
         """Whether to inject the nudge message before the next call.
 
         ``messages`` is the current in-memory API message list (only
         its shape is inspected: whether anything is compactable).
-        Returns ``True`` at most once per instance; the guard is
-        consumed only when a nudge is actually due, so a suppressed
-        (nothing-compactable) check does not burn the one nudge.
+        ``context_window`` and ``max_tokens`` are the engine's budget
+        inputs (see :func:`budget_threshold`). Returns ``True`` at most
+        once per instance; the guard is consumed only when a nudge is
+        actually due, so a suppressed (nothing-compactable) check does
+        not burn the one nudge.
         """
         if self.nudged:
             return False
-        if self.last_percent is None:
-            return False
-        if self.last_percent < resolve_compact_at_percent(settings):
+        if not budget_threshold(self.last_prompt_tokens, context_window,
+                                max_tokens, reserve=reserve):
             return False
         if not _has_tool_results(messages):
             return False
         self.nudged = True
         return True
 
+    def room_left(self, context_window, max_tokens,
+                  reserve=NUDGE_RESERVE_TOKENS) -> int | None:
+        """Tokens between the last prompt and the budget trigger line.
+
+        The nudge wording interpolates this number, so it is the value
+        the decision was made against. ``None`` when the last prompt
+        is unknown or the budget inputs are unusable.
+        """
+        if self.last_prompt_tokens is None:
+            return None
+        try:
+            window = int(context_window)
+            cap = int(max_tokens)
+            keep = int(reserve)
+        except (TypeError, ValueError):
+            return None
+        if window < 1 or cap < 0 or keep < 0:
+            return None
+        return max(0, window - cap - keep - self.last_prompt_tokens)
+
 
 def collapse_tool_results(messages, summary=None,
                           keep_recent=DEFAULT_KEEP_RECENT):
     """Collapse older tool results in ``messages``, returning a new list.
 
-    The within-run compaction primitive for loops and the agent — the
+    The within-run compaction primitive for loops and the subagent — the
     analogue of the chat's store-based stripping. Every tool-result
     message except the most recent ``keep_recent`` has its ``content``
     replaced by the pointer placeholder (:data:`COLLAPSED_PLACEHOLDER`);

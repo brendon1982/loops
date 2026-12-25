@@ -51,7 +51,7 @@ def make_loop_compact_fn(state: _RunState, iteration: int, step: int,
         count = total - DEFAULT_KEEP_RECENT
         messages[:] = collapsed
         nudge.nudged = False
-        nudge.last_percent = None
+        nudge.last_prompt_tokens = None
         state.emit(iteration, "compact", step, {
             "collapsed": count,
             "stripped_chars": stripped_chars,

@@ -111,7 +111,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     # Context-pressure nudge state for this iteration (mirrors the
     # chat's turn loop): one NudgeDecision per iteration — "at most
     # once" is per iteration — fed each model call's usage and asked
-    # before the next call whether the threshold was crossed.
+    # before the next call whether the token budget was crossed.
     nudge = NudgeDecision()
 
     for step in range(1, settings.max_steps + 1):
@@ -132,17 +132,19 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
 
         # Context-pressure nudge (advisory only, at most once per
         # iteration, mirrored from the chat's turn loop): when the last
-        # known context pressure crossed the ``compactAtPercent``
-        # threshold and the message list has collapsible tool results,
-        # inject one user-style nudge message before the next call.
-        # The event keeps the message log diagnosable; the model
-        # decides what (if anything) to do about it.
-        if nudge.should_nudge(messages, {"compactAtPercent":
-                                         settings.compact_at_percent}):
-            text = nudge_text(nudge.last_percent)
+        # known prompt exceeded the token budget (window minus the
+        # response cap minus the reserve) and the message list has
+        # collapsible tool results, inject one user-style nudge message
+        # before the next call; the model decides what to do about it.
+        if nudge.should_nudge(messages, context_window=settings.context_window,
+                              max_tokens=settings.max_tokens):
+            room = nudge.room_left(settings.context_window,
+                                   settings.max_tokens)
+            text = nudge_text(room)
             messages.append({"role": "user", "content": text})
             state.emit(iteration, "context_nudge", step, {
-                "percent": nudge.last_percent,
+                "prompt_tokens": nudge.last_prompt_tokens,
+                "room_tokens": room,
                 "content": text,
             })
 
@@ -152,9 +154,9 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
         finish_reason = message.get("finish_reason")
 
         usage = message.get("usage")
-        # Track the percent for the nudge state machine (skip-don't-zero:
-        # unusable usage leaves the last known percent unchanged).
-        nudge.observe(usage, settings.context_window)
+        # Track the prompt tokens for the nudge state machine (skip-
+        # don't-zero: unusable usage leaves the last known count unchanged).
+        nudge.observe(usage)
         state.emit(iteration, "model_message", step, {
             "content": content,
             "tool_calls": calls,

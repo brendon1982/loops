@@ -48,8 +48,9 @@ def _usage(prompt_tokens, completion_tokens=10):
 
 
 def _is_nudge(message):
+    content = message.get("content") or ""
     return (message.get("role") == "user"
-            and "compact tool" in (message.get("content") or ""))
+            and "room left before the response cap" in content)
 
 
 def _call(summary, call_id):
@@ -79,11 +80,12 @@ class NudgeReArmTest(ChatEngineTestCase):
             {"content": "seeded"},
         ])
         self._turn(chat_fn1, text="seed turn")
-        # Turn 2, all calls over the default 80% threshold: the nudge
+        # Turn 2, every call over the budget line (128000 window minus
+        # the 16384 response cap minus the reserve = 111104): the nudge
         # fires before call 2, the model compacts call1's result, the
-        # context re-grows past the threshold over a fresh tool result,
-        # and the turn nudges a second time before call 4.
-        high = _usage(115200)  # 90% of the 128000-token window
+        # context re-grows over a fresh tool result, and the turn
+        # nudges a second time before call 4.
+        high = _usage(115200)  # past the 111104-token budget line
         responses = [
             _read_file_call("call2", "missing2.txt"),   # call 1
             _call("the files were missing", "callc1"),  # call 2 (nudged)
@@ -94,6 +96,7 @@ class NudgeReArmTest(ChatEngineTestCase):
             [{**response, "usage": high} for response in responses])
         events = []
         result = self._turn(chat_fn2, text="second turn",
+                            max_tokens=16384,
                             emit=lambda event_type, payload: events.append(
                                 (event_type, payload)))
         self.assertEqual(result["reply"], "done")
@@ -102,9 +105,9 @@ class NudgeReArmTest(ChatEngineTestCase):
         compactions = self.store.list_compactions(self.chat["id"])
         self.assertEqual([c["tool_call_ids"] for c in compactions],
                          [["call1", "call2"]])
-        # Two nudges, injected at the loop top: one before call 2 (90%
-        # pressure, call1 compactable) and one before call 4 (the guard
-        # was re-armed by the compaction; call3 is compactable again).
+        # Two nudges, injected at the loop top: one before call 2 (over
+        # the budget line, call1 compactable) and one before call 4 (the
+        # guard was re-armed by the compaction; call3 is compactable again).
         # The compaction strips call1 from the in-memory API view, so
         # call 2's snapshot shows the first nudge; call 3's snapshot
         # shows neither (the view was rebuilt from the stored history
@@ -127,7 +130,7 @@ class NudgeReArmTest(ChatEngineTestCase):
     def test_failed_compact_does_not_rearm_the_nudge(self):
         # Nothing is compactable in this turn: the compact is refused
         # and the spent guard stays spent — every call over the
-        # threshold, but the nudge appears once.
+        # budget line, but the nudge appears once.
         high = _usage(115200)
         responses = [
             _call("nothing to strip", "callc1"),        # refused
@@ -135,7 +138,7 @@ class NudgeReArmTest(ChatEngineTestCase):
         ]
         chat_fn, calls = fake_chat_fn(
             [{**response, "usage": high} for response in responses])
-        result = self._turn(chat_fn, text="only turn")
+        result = self._turn(chat_fn, text="only turn", max_tokens=16384)
         self.assertEqual(result["reply"], "done")
         # The refusal recorded nothing.
         self.assertEqual(self.store.list_compactions(self.chat["id"]), [])

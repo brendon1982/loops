@@ -59,7 +59,7 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "chatDuplicateStopAt", "chatImageMaxSizeMB",
                "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
-               "searchLineMaxChars", "compactAtPercent",
+               "searchLineMaxChars",
                "compactSummaryMaxChars", "promptFileLimit",
                "codeToolsMaxFileSize", "codeOutlineMaxEntries",
                "codeSearchDefMaxResults", "codeSearchDefMaxBytes",
@@ -352,8 +352,6 @@ def validate_settings(data) -> dict:
     # minimums live in ``_MIN_FIELD_LIMITS``; the ranged percentages
     # stay inline.
     _check_min_limits(result)
-    if result["compactAtPercent"] < 1 or result["compactAtPercent"] > 100:
-        raise ValueError("Compact at percent must be between 1 and 100.")
     if result["compactSummaryMaxChars"] < 1000:
         raise ValueError("Compact summary max chars must be at least 1000.")
     return result

@@ -333,10 +333,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         workspace=workspace, tool_specs=_CHAT_TOOL_SPECS,
         compact_mode=compact_mode)
 
-    # The shared nudge-decision helper tracks the last known percent
-    # against ``compactAtPercent``: at most one nudge per
-    # threshold-crossing segment; a mid-turn compaction re-arms the
-    # guard through ``nudge_cell``.
+    # The shared nudge-decision helper tracks the last known prompt
+    # tokens against the token budget (window minus this turn's cap
+    # minus the reserve): one nudge per segment, re-armed on compact.
     nudge_decision = NudgeDecision()
     nudge_cell["nudge"] = nudge_decision
 
@@ -400,10 +399,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         if drain_queued is not None and not dangling_parkable_calls(history):
             if _inject_queued():
                 _rebind_api_view()
-        # The advisory compact nudge (:func:`tools_fn.
-        # _maybe_nudge_compact`): the model decides — no force-compact.
-        _maybe_nudge_compact(messages, history, compactions,
-                             nudge_decision, settings, emit, chat_id)
+        # The advisory compact nudge (:func:`tools_fn._maybe_nudge_compact`):
+        # the model decides; budget input is this turn's ``max_tokens`` cap.
+        _maybe_nudge_compact(messages, history, compactions, nudge_decision,
+                             settings, emit, chat_id, max_tokens=max_tokens)
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
@@ -417,7 +416,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # check — from fresh usage, so after a mid-turn compaction the
         # meter recovers.
         usage = message.get("usage") or None
-        nudge_decision.observe(usage, settings.get("contextWindow"))
+        nudge_decision.observe(usage)
         _emit_context_usage(emit, chat_id, usage, settings)
         if tool_calls:
             # A length-truncated reply whose tool calls came through is

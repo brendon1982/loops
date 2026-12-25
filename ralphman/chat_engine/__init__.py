@@ -32,7 +32,6 @@ from .context import (
     CHAT_DUPLICATE_STOP_AT_DEFAULT,
     CHAT_DUPLICATE_WARN_AT,
     CHAT_SYSTEM_PROMPT,
-    COMPACT_AT_PERCENT_DEFAULT,
     BOARD_GUIDANCE_NOTE,
     BULK_KILL_NOTE,
     COMPACT_NUDGE_TEXT,
@@ -61,7 +60,6 @@ from .tools_fn import (
     _maybe_nudge_compact,
     _make_compact_fn,
     _make_workspace_scope_fn,
-    _resolve_compact_at_percent,
     make_nudge_rearm_cell,
 )
 from .length_retry import (
@@ -78,7 +76,6 @@ __all__ = [
     "CHAT_DUPLICATE_STOP_AT_DEFAULT",
     "CHAT_DUPLICATE_WARN_AT",
     "CHAT_SYSTEM_PROMPT",
-    "COMPACT_AT_PERCENT_DEFAULT",
     "COMPACT_NUDGE_TEXT",
     "COMPACT_TOOL_NOTE",
     "COMPACT_TOOL_NOTE_PLACEHOLDER",
@@ -97,7 +94,6 @@ __all__ = [
     "_make_chat_rename_fn",
     "_make_compact_fn",
     "_make_workspace_scope_fn",
-    "_resolve_compact_at_percent",
     "length_retry_text",
     "make_nudge_rearm_cell",
     "api_key_from_env",

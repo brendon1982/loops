@@ -303,8 +303,9 @@ def compact_spec_for(mode: str, max_chars: int | None = None) -> dict:
 #: (keep-recent) instead of hiding stored messages.
 #: The description must match the loop engine's real collapse rules
 #: exactly (see ``shared.context_pressure.collapse_tool_results``):
-#: keep-recent collapse, and the dropped rows carry a pointer that
-#: does NOT embed the summary — the summary reaches later context only
+#: keep-recent collapse, and the dropped rows carry a plain pointer —
+#: engine-driven collapses have no model-written summary to point at —
+#: while a summary the model wrote still reaches later context once
 #: through this tool call's own argument and confirmation result.
 LOOP_COMPACT_TOOL_SPEC = {
     "type": "function",
@@ -314,9 +315,9 @@ LOOP_COMPACT_TOOL_SPEC = {
             "Compact this iteration's context: drop older tool "
             "results from the current message list while keeping the "
             "most recent ones verbatim. The dropped rows are replaced "
-            "by a pointer to your summary, not by the summary itself — "
-            "later model calls in this iteration see the summary "
-            "through this tool call (its argument and result stay in "
+            "by a short placeholder — your summary is not copied into "
+            "them; later model calls in this iteration see it through "
+            "this tool call (its argument and result stay in "
             "context), exactly once. So write a self-contained "
             "summary: anything you may need later must be in it, "
             "because the dropped results are otherwise gone."

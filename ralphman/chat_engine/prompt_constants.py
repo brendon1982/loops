@@ -182,12 +182,15 @@ SUBAGENT_NOTE = (
 )
 
 #: The context-pressure nudge. Injected as a user-style message
-#: when the last known context usage reaches ``compactAtPercent`` of the
-#: window and something is compactable. Advisory only: the model decides
-#: whether to call the compact tool; the engine never force-compacts.
+#: when the last known prompt exceeded the token budget (the window
+#: minus the turn's response cap minus the reserve — see
+#: ``shared.context_pressure.budget_threshold``) and something is
+#: compactable. Advisory only: the model decides whether to call the
+#: compact tool; the engine never force-compacts.
 COMPACT_NUDGE_TEXT = (
-    "Context is at {percent}% of the window. Call the compact tool to "
-    "summarize and drop old tool results before continuing."
+    "Context has roughly {room} tokens of room left before the "
+    "response cap. Call the compact tool to summarize and drop old "
+    "tool results before continuing."
 )
 
 #: The post-compact nudge (strip mode only). Appended to the in-memory
@@ -200,10 +203,6 @@ POST_COMPACT_NUDGE_TEXT = (
     "by calling the tool for the next step directly — describing a step "
     "is not performing it."
 )
-
-#: Fallback threshold when the ``compactAtPercent`` setting is missing or
-#: invalid (the engine reads settings dicts that tests build by hand).
-COMPACT_AT_PERCENT_DEFAULT = 80
 
 # Chat duplicate ladder: warn/block match the loop, but the stop count is
 # much higher so a user who legitimately repeats a command is not cut off.

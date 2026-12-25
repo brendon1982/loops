@@ -229,17 +229,18 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
     # compactable, so the transcript check here only feeds the shape.
     if context.nudge.should_nudge(
             api_messages,
-            {"compactAtPercent":
-                context.settings.compact_at_percent}):
-        nudge_message = nudge_text(context.nudge.last_percent)
+            context_window=context.settings.context_window,
+            max_tokens=context.settings.max_tokens):
+        nudge_message = nudge_text(context.nudge.room_left(
+            context.settings.context_window, context.settings.max_tokens))
         store.append_subagent_message(run_id, "user", nudge_message)
         api_messages.append({"role": "user", "content": nudge_message})
 
     message = context.chat(api_messages)
-    # Track the pressure for the nudge state machine (skip-don't-zero:
-    # unusable usage leaves the last known percent unchanged).
-    context.nudge.observe(message.get("usage"),
-                          context.settings.context_window)
+    # Track the prompt tokens for the nudge state machine
+    # (skip-don't-zero: unusable usage leaves the last known count
+    # unchanged).
+    context.nudge.observe(message.get("usage"))
     content = (message.get("content") or "").strip()
     # Snapshot the tool_calls list before normalizing: a chat client
     # may keep appending to the very list it returned, which would make
@@ -402,7 +403,7 @@ def _run_compact(context: _RunContext, raw_arguments: str) -> str:
     # re-arm; avoids the chat's first-nudge-disarms-forever bug).
     if context.nudge is not None:
         context.nudge.nudged = False
-        context.nudge.last_percent = None
+        context.nudge.last_prompt_tokens = None
     return "compacted %d tool result(s)" % len(ids)
 
 

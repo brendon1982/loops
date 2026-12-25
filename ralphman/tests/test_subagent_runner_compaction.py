@@ -178,15 +178,16 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
     # -- context-pressure nudges ----------------------------------------------
 
     def test_nudge_persists_and_rearms_after_compact(self):
-        # Window small enough that the scripted usage stays above the
-        # threshold. The first nudge fires before call 2 (the view
-        # carries call 1's tool result; the suppression rule never
-        # applies). Call 2 is the compact — the successful compaction
-        # re-arms the guard (nudged=False, last_percent=None). The view
-        # then carries the first confirmation's tool result, so the
+        # Window 100 with a zero response cap puts the budget line at
+        # 100 - 0 - 512 < 0, so every scripted usage crosses it. The
+        # first nudge fires before call 2 (the view carries call 1's
+        # tool result; the suppression rule never applies). Call 2 is
+        # the compact — the successful compaction re-arms the guard
+        # (nudged=False, last_prompt_tokens=None). The view then
+        # carries the first confirmation's tool result, so the
         # re-crossing nudges again before call 4.
         run = self.new_run()
-        settings = SubagentSettings(context_window=100)
+        settings = SubagentSettings(context_window=100, max_tokens=0)
         chat = FakeChat([
             {"content": "", "usage": {"prompt_tokens": 95}, "tool_calls": [
                 tool_call("c1", "read_file", {"path": "marker.txt"})]},
@@ -205,26 +206,28 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
         rows = self.store.list_subagent_messages(run["id"])
         nudges = [r["content"] for r in rows
                   if r["role"] == "user"
-                  and r["content"].startswith("Context is at")]
+                  and r["content"].startswith("Context has roughly")]
         self.assertEqual(len(nudges), 2)
-        self.assertEqual(nudges[0], nudge_text(95))
-        self.assertEqual(nudges[1], nudge_text(97))
+        # Room is floored at 0 (both prompts are past the line).
+        self.assertEqual(nudges[0], nudge_text(0))
+        self.assertEqual(nudges[1], nudge_text(0))
         # The first nudge rode into call 2 (the call right after it
         # fired, last message): the persisted transcript rebuilds it.
         second_view = chat.calls[1]
         self.assertEqual(second_view[-1]["role"], "user")
-        self.assertEqual(second_view[-1]["content"], nudge_text(95))
+        self.assertEqual(second_view[-1]["content"], nudge_text(0))
         # The second nudge appears in the call AFTER it fired (call 4):
         # the successful compact re-armed the guard, and the view is
         # rebuilt from the persisted transcript every iteration.
         fourth_view = chat.calls[3]
         self.assertEqual(fourth_view[-1]["role"], "user")
-        self.assertEqual(fourth_view[-1]["content"], nudge_text(97))
+        self.assertEqual(fourth_view[-1]["content"], nudge_text(0))
 
-    def test_no_nudge_below_threshold(self):
+    def test_no_nudge_below_budget_line(self):
         run = self.new_run()
-        # 30% of the window every call: the nudge never fires.
-        settings = SubagentSettings(context_window=100)
+        # A huge window and a big response cap keep the trigger line far
+        # above the scripted usage: the nudge never fires.
+        settings = SubagentSettings(context_window=128000, max_tokens=16384)
         chat = FakeChat([
             {"content": "", "usage": {"prompt_tokens": 30}, "tool_calls": [
                 tool_call("c1", "read_file", {"path": "marker.txt"})]},
@@ -237,7 +240,7 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
         rows = self.store.list_subagent_messages(run["id"])
         self.assertEqual(
             [r for r in rows if r["role"] == "user"
-             and r["content"].startswith("Context is at")], [])
+             and r["content"].startswith("Context has roughly")], [])
 
     def test_nudge_not_rearmed_by_a_failed_compact(self):
         # Usage crosses on the first call, but nothing is compactable
@@ -248,7 +251,7 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
         # guard is NOT re-armed by the failure — no second nudge ever
         # fires.
         run = self.new_run()
-        settings = SubagentSettings(context_window=100)
+        settings = SubagentSettings(context_window=100, max_tokens=0)
         chat = FakeChat([
             {"content": "", "usage": {"prompt_tokens": 95},
              "tool_calls": [
@@ -270,16 +273,17 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
         self.assertTrue(second.startswith("error:"), second)
         # Exactly one nudge fired (the re-arm is for successful
         # compacts only); it is not repeated after the failure. The
-        # nudge carries the last OBSERVED percent — 95 from call 1 —
-        # because the check runs before call 2's usage is seen.
+        # nudge carries the room computed against the last OBSERVED
+        # prompt (95 from call 1, floored to 0) because the check runs
+        # before call 2's usage is seen.
         nudges = [r for r in rows if r["role"] == "user"
-                  and r["content"].startswith("Context is at")]
+                  and r["content"].startswith("Context has roughly")]
         self.assertEqual(len(nudges), 1)
-        self.assertEqual(nudges[0]["content"], nudge_text(95))
+        self.assertEqual(nudges[0]["content"], nudge_text(0))
 
     def test_no_nudge_without_usable_window(self):
-        # A zero/negative window makes the percent unusable (skip-don't-
-        # zero): even huge usage never nudges.
+        # A zero/negative window makes the budget unusable: even huge
+        # usage never nudges.
         run = self.new_run()
         settings = SubagentSettings(context_window=0)
         chat = FakeChat([
@@ -294,7 +298,7 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
         rows = self.store.list_subagent_messages(run["id"])
         self.assertEqual(
             [r for r in rows if r["role"] == "user"
-             and r["content"].startswith("Context is at")], [])
+             and r["content"].startswith("Context has roughly")], [])
 
 
 if __name__ == "__main__":
