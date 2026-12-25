@@ -288,10 +288,13 @@ python control_plane.py [--port 8100] [--data-dir DIR]
 ```
 
 - Serves only the registry API (`/api/workspaces` CRUD + drift +
-  instance supervision `/start|stop|status`), the aggregated instance
-  status (`/api/workspaces-status`), and a minimal UI shell hosting
-  the switcher view. Board/chat/logs/events/health/settings paths are
-  404 by construction.
+  instance supervision `/start|stop|status`), the cross-origin
+  workspace-page back-channel (`/api/workspaces/<id>/peers` plus the
+  peers SSE stream `/api/workspaces/<id>/events` — full peers
+  snapshots on connect and on every registry/supervision change), the
+  aggregated instance status (`/api/workspaces-status`), and a minimal
+  UI shell hosting the switcher view. Board/chat/logs/workspace
+  events/health/settings paths are 404 by construction.
 - The registry DB and launcher logs live in the control plane's own
   data dir (`--data-dir` relocates both, like any server's) — never
   inside a workspace's data location.

@@ -98,6 +98,13 @@
   // static heading untouched.
   createWorkspaceNameModule({ api }).refresh();
 
+  // Workspace switcher flyout: when launched through the control plane
+  // with peers, a chevron next to the header title opens a popover of
+  // the peer workspaces (live via the control plane's peers stream).
+  // Best-effort like the two above: any failure path leaves the header
+  // exactly as it is today — no button, no stream.
+  createWorkspaceSwitcherModule({ api }).boot();
+
   // Per-tool icon catalog: fetched once and installed into the shared
   // tool-call summary (setToolIconCatalog, tool-bubble.js). Best-effort
   // by contract: until it lands (or if it fails) every tool-call summary

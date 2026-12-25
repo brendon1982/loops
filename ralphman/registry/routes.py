@@ -15,7 +15,12 @@ so reconfiguring the data dir (``paths.configure()``) is honoured — the
 same resolution discipline the board/chat routes follow.
 
 Instance supervision lives in :mod:`~ralphman.registry.launch` and is
-exposed under ``/api/workspaces/<id>/start|stop|status``. The drift
+exposed under ``/api/workspaces/<id>/start|stop|status``. The
+workspace page back-channel — ``/api/workspaces/<id>/peers`` (the other
+registry entries) and the SSE stream ``/api/workspaces/<id>/events``
+— lives in :mod:`~ralphman.registry.backchannel`; a successful
+create/update/delete or instance start/stop broadcasts a fresh peers
+snapshot to every open stream. The drift
 check (``/api/workspaces/<id>/drift``, and the registry-wide
 ``/api/workspaces/drift``) compares an entry's declared layout against
 the filesystem — see :mod:`~ralphman.registry.drift`. Deleting an
@@ -38,6 +43,7 @@ logger = logging.getLogger(__name__)
 # writes to the real data directory instead of the configured one.
 import paths
 
+from . import backchannel
 from .drift import check_entry_drift, check_registry_drift
 from .store import (
     DuplicateEntryError,
@@ -56,6 +62,8 @@ __all__ = [
     "handle_workspace_instance_get",
     "handle_workspace_instance_post",
     "handle_registry_drift_get",
+    "handle_peers_get",
+    "handle_peers_events_get",
 ]
 
 #: URL prefixes of the instance-supervision sub-routes.
@@ -63,6 +71,7 @@ _STATUS_SUBPATH = "/status"
 _START_SUBPATH = "/start"
 _STOP_SUBPATH = "/stop"
 _DRIFT_SUBPATH = "/drift"
+_PEERS_SUBPATH = "/peers"
 
 #: Fields a create/update body may carry. ``id``, ``created`` and
 #: ``updated`` are store-owned and never accepted from a request body.
@@ -106,6 +115,73 @@ def get_registry_store() -> RegistryStore:
             journal_mode=paths.registry_journal_mode)
         paths.registry_store = store
     return store
+
+
+def _peers_snapshot(exclude_id: str) -> list:
+    """The registry entries other than ``exclude_id``, as peer records.
+
+    Each peer is ``{"id", "name", "port", "running"}``; ``running`` is
+    the launch manager's pid-liveness answer for the entry.
+    """
+    store = get_registry_store()
+    manager = get_launch_manager()
+    peers = []
+    for entry in store.list_entries():
+        if entry["id"] == exclude_id:
+            continue
+        peers.append({"id": entry["id"],
+                      "name": entry["name"],
+                      "port": entry["port"],
+                      "running": manager.status(entry)["status"] == "running"})
+    return peers
+
+
+def _publish_peers_updated() -> None:
+    """Broadcast a fresh full peers snapshot to every open stream.
+
+    Best-effort: an in-memory bus publish failure must never break the
+    registry mutation that already succeeded.
+    """
+    try:
+        backchannel.publish_peers_updated(_peers_snapshot)
+    except Exception:  # noqa: BLE001 - publishing is best-effort
+        logger.debug("peers snapshot publish failed", exc_info=True)
+
+
+def handle_peers_get(handler, path: str, parsed) -> None:
+    """Serve GET /api/workspaces/<id>/peers (the back-channel peer list).
+
+    Returns ``{"peers": [...]}`` for every registry entry except the
+    caller's; an unknown/invalid id 404s like the rest of the prefix.
+    The cross-origin header is emitted by the control plane router.
+    """
+    store = get_registry_store()
+    workspace_id, subpath = _split_instance_subpath(path)
+    if subpath != _PEERS_SUBPATH:
+        return handler._send_error_json("Not found", 404)
+    try:
+        store.get_entry(workspace_id)
+    except WorkspaceNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    return handler._send_json({"peers": _peers_snapshot(workspace_id)})
+
+
+def handle_peers_events_get(handler, path: str, parsed) -> None:
+    """Serve GET /api/workspaces/<id>/events (the back-channel SSE stream).
+
+    Unknown/invalid ids 404 like the rest of the prefix; a valid id
+    streams peers snapshots until the client disconnects or the control
+    plane shuts down (see :mod:`~ralphman.registry.backchannel`).
+    """
+    store = get_registry_store()
+    workspace_id, subpath = _split_instance_subpath(path)
+    if subpath != "/events":
+        return handler._send_error_json("Not found", 404)
+    try:
+        store.get_entry(workspace_id)
+    except WorkspaceNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    backchannel.serve_peers_events(handler, workspace_id, _peers_snapshot)
 
 
 def _body_dict(handler) -> dict:
@@ -188,6 +264,7 @@ def handle_registry_post(handler, path: str, parsed) -> None:
             dist_dir=body.get("dist_dir"),
             launch_command=body.get("launch_command"),
             port=body.get("port"))
+        _publish_peers_updated()
         return handler._send_json(entry, 201)
     except DuplicateEntryError as exc:
         return handler._send_error_json(str(exc), 409)
@@ -205,6 +282,7 @@ def handle_registry_put(handler, path: str, parsed) -> None:
         kwargs = {field: body[field] for field in _UPDATABLE_FIELDS
                   if field in body}
         entry = store.update_entry(workspace_id, **kwargs)
+        _publish_peers_updated()
         return handler._send_json(entry)
     except WorkspaceNotFoundError as exc:
         return handler._send_error_json(str(exc), 404)
@@ -256,6 +334,7 @@ def handle_registry_delete(handler, path: str, parsed) -> None:
     except WorkspaceNotFoundError as exc:
         # Lost a race against a concurrent delete; same 404 as above.
         return handler._send_error_json(str(exc), 404)
+    _publish_peers_updated()
     return handler._send_json({"ok": True})
 
 
@@ -301,10 +380,13 @@ def handle_workspace_instance_post(handler, path: str, parsed) -> None:
             "Failed to launch instance %r: %s" % (entry["name"], exc),
             409)
     if subpath == _STOP_SUBPATH:
+        _publish_peers_updated()
         return handler._send_json(result)
     # Start: the manager raises on a failed spawn, so a returned
     # result means the process was spawned; "stopped" here would mean
     # the process died between spawn and the status probe — report it
     # as a 500 with the manager's status payload rather than hiding it.
+    if result["status"] == "running":
+        _publish_peers_updated()
     return handler._send_json(result,
                               200 if result["status"] == "running" else 500)
