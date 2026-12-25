@@ -7,7 +7,8 @@ omitted; see ``test_chat_engine_builder.py``) and the new
 ``"placeholder"``, where every message keeps its place: a compacted
 tool result's content is swapped for a pointer placeholder (never the
 summary text — the summary survives once in the compact tool call's
-own arguments and result), and the assistant message keeps its
+own arguments; the result is a confirmation line), and the assistant
+message keeps its
 ``tool_calls`` entry intact, so pairing is preserved by construction.
 
 This module pins the placeholder view at the builder level, the

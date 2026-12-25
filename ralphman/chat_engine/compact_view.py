@@ -23,9 +23,9 @@ from __future__ import annotations
 #: keeps every message in place and swaps each stripped tool result's
 #: content for a pointer placeholder (the summary is NOT copied into
 #: the rows — it survives once in the compact tool call's own
-#: arguments and result); ``"truncate"`` drops every message before
+#: arguments); ``"truncate"`` drops every message before
 #: the latest compact tool call from the API view (the call, its
-#: summary result, and everything after them survive verbatim —
+#: confirmation result, and everything after them survive verbatim —
 #: images included in the drop). Resolved from the ``compactMode``
 #: setting; missing/malformed values resolve to :data:`COMPACT_MODE_STRIP`.
 COMPACT_MODE_STRIP = "strip"
@@ -35,7 +35,7 @@ COMPACT_MODE_TRUNCATE = "truncate"
 #: The pointer content a placeholder-mode tool result carries. A
 #: pointer, not a carrier: it deliberately does NOT embed the summary
 #: (the summary already survives once in the compact tool call's own
-#: arguments and result, which are never placeholdered).
+#: arguments, which are never placeholdered).
 PLACEHOLDER_CONTENT = (
     "[Earlier tool result replaced by compaction. "
     "See the compact tool call's summary.]"

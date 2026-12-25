@@ -212,7 +212,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         # (the compact call's own result is never in the compacted set
         # — record-before-exists — and every later tool call travels
         # with its persisted result). The summary survives verbatim in
-        # the kept call's arguments and result — never dropped, never
+        # the kept call's arguments — never dropped, never
         # placeholdered. Messages without a ``seq`` cannot be ordered
         # against the cutoff and are kept (defensive: stored rows
         # always carry one).
@@ -238,7 +238,7 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         # Placeholder mode: every message keeps its place. A compacted
         # tool result's content becomes the pointer placeholder (never
         # the summary text — the summary survives once in the compact
-        # tool call's own arguments and result), and assistant messages
+        # tool call's own arguments), and assistant messages
         # keep their ``tool_calls`` entries untouched, so pairing is
         # preserved by construction and no group rule applies.
         keep_seq = newest_attachment_seq(history)

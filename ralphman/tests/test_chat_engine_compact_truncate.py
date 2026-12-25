@@ -6,8 +6,8 @@ EVERYTHING before the latest compact tool call's assistant message
 from the API view — user messages, assistant text, tool results, and
 image parts all included (the newest-attachment keep exemption does
 NOT apply in truncate mode). The compact call's assistant message,
-its summary result, and every message after them survive verbatim;
-the summary rides in the call's own arguments and result (never
+its confirmation result, and every message after them survive
+verbatim; the summary rides in the call's own arguments (never
 dropped, never placeholdered). The stored transcript stays whole.
 
 This module pins the truncate view at the builder level, the setting
@@ -378,9 +378,16 @@ class TruncateTurnTest(ChatEngineTestCase):
                 and m.get("tool_calls")][0]
         self.assertIn("the file was missing",
                       call["tool_calls"][0]["function"]["arguments"])
-        self.assertIn("tool result(s)",
-                      next(m for m in second_call if m["role"] == "tool"
-                           and m["tool_call_id"] == "callc1")["content"])
+        compact_content = next(
+            m for m in second_call if m["role"] == "tool"
+            and m["tool_call_id"] == "callc1")["content"]
+        self.assertIn("tool result(s)", compact_content)
+        # The mode-accurate line: truncate reports the real drop (the
+        # messages before the call, of which the seed turn's one tool
+        # result is the only tool result), not the recorded count.
+        self.assertIn("everything before this tool call was dropped",
+                      compact_content)
+        self.assertIn("1 tool result(s)", compact_content)
         # Well-formedness: no orphan tool_calls entry, no orphan tool
         # message in the next model call.
         self.assertEqual(_wellformed_errors(second_call), [])

@@ -1,15 +1,18 @@
 """The `compact` tool: all-or-nothing compaction with a summary.
 
 The model calls ``compact(summary="...")`` with no id selection: the
-engine strips **all** prior tool results (every stored tool result not
+engine marks **all** prior tool results (every stored tool result not
 already compacted — the old keep-recent guard was removed: a compact
-may run at any point) and replaces everything stripped with
-the summary. The tool never deletes
-or modifies stored messages: it records the compaction through the
-store API (``chats.ChatStore.record_compaction``). The API view is
-wired to drop the recorded tool results; the summary rides in
-this tool's own result message, anchored at the right point in the
-conversation.
+may run at any point) for compaction. The tool never deletes or
+modifies stored messages: it records the compaction through the store
+API (``chats.ChatStore.record_compaction``). What the model sees
+afterwards depends on the ``compactMode`` setting's view mode
+(strip/placeholder/truncate — see ``ralphman/chat_engine/context.py``):
+strip drops the recorded rows, placeholder keeps them in place as
+pointers, truncate drops everything before the compact call. The
+summary rides in this tool call's own arguments — never in the result
+tool message, which is a mode-accurate confirmation line describing
+what the mode actually dropped.
 
 Why all-or-nothing: the model cannot see the tool_call_ids it would
 need to select (they are API pairing metadata not surfaced back into
@@ -153,8 +156,9 @@ TOOL_SPEC = {
                         "compaction that you may still need later: "
                         "file paths, decisions, test results, the "
                         "current state of the work, errors. It "
-                        "replaces the dropped results in later "
-                        "context, so anything missing from it is gone "
+                        "survives in this tool call's arguments — "
+                        "the only copy later context keeps — so "
+                        "anything missing from it is gone "
                         "for good."
                     ),
                 },
@@ -171,8 +175,9 @@ TOOL_SPEC = {
 #: branch in ``ralphman/chat_engine/context.py``): every message keeps
 #: its place, the stripped rows carry a pointer that does NOT embed the
 #: summary, and the summary survives exactly once in this tool call's
-#: own arguments and result — so the model must not expect the summary
-#: to reach the stripped rows, and compacting early is still safer.
+#: own arguments (the result is a confirmation line, never the summary)
+#: — so the model must not expect the summary to reach the stripped
+#: rows, and compacting early is still safer.
 TOOL_SPEC_PLACEHOLDER_DESCRIPTION = (
     "Compact the conversation context. Nothing is deleted from "
     "storage: the user still sees the full transcript in the UI. In "
@@ -182,7 +187,7 @@ TOOL_SPEC_PLACEHOLDER_DESCRIPTION = (
     "calls intact — and image parts of older user messages are "
     "stripped (only the newest message with images keeps its images). "
     "Your summary is NOT copied into the placeholder rows: it survives "
-    "exactly once, in this tool call's own arguments and result, so "
+    "exactly once, in this tool call's own arguments, so "
     "make it self-contained — write into it anything you may still "
     "need later: file paths, decisions, test results, the current "
     "state of the work, errors — because the dropped results are "
@@ -197,16 +202,17 @@ TOOL_SPEC_PLACEHOLDER_DESCRIPTION = (
 #: branch in ``ralphman/chat_engine/context.py``): everything before
 #: the compact tool call is dropped from the model context — user
 #: turns, assistant turns, images, and prior summaries — while the
-#: call, its summary result, and everything after them survive
-#: verbatim, and a new summary supersedes any prior summaries the
-#: compact drops.
+#: call (with its summary arguments), its confirmation result, and
+#: everything after them survive verbatim, and a new summary
+#: supersedes any prior summaries the compact drops.
 TOOL_SPEC_TRUNCATE_DESCRIPTION = (
     "Compact the conversation context. Nothing is deleted from "
     "storage: the user still sees the full transcript in the UI. In "
     "every future model call, EVERYTHING before this compact tool "
     "call is dropped from the context — user messages, assistant "
-    "messages, images, and any prior summaries — while this call, "
-    "its summary result, and everything after them survive. Your "
+    "messages, images, and any prior summaries — while this call "
+    "(with its summary arguments), its confirmation result, and "
+    "everything after them survive. Your "
     "summary supersedes any prior summaries this compact drops, so "
     "it must be self-contained: write into it anything you may still "
     "need later — file paths, decisions, test results, the current "
@@ -359,8 +365,23 @@ def compact(chat_id: str | None, compact_fn, arguments: dict,
         return f"error: {type(exc).__name__}: {exc}"
     record = record or {}
     ids = [str(t) for t in (record.get("tool_call_ids") or [])]
-    stripped_chars = int(record.get("stripped_chars") or 0)
     summary_chars = len(summary)
+    # The engine's record carries the resolved mode (``compact_mode``):
+    # strip and placeholder drop exactly the recorded tool results, so
+    # one line covers both; truncate drops everything before this call
+    # from the model context, so its line reports the mode-aware drop
+    # set the engine computed instead of the recorded count.
+    if record.get("compact_mode") == "truncate":
+        dropped = int(record.get("dropped_messages") or 0)
+        dropped_tools = int(record.get("dropped_tool_results") or 0)
+        dropped_chars = int(record.get("dropped_chars") or 0)
+        saved = dropped_chars - summary_chars
+        saved_note = (f" (~{saved} characters saved)" if saved > 0
+                      else " (no net character savings)")
+        return (f"compacted: everything before this tool call was "
+                f"dropped from context ({dropped} message(s), "
+                f"{dropped_tools} tool result(s)){saved_note}")
+    stripped_chars = int(record.get("stripped_chars") or 0)
     saved = stripped_chars - summary_chars
     saved_note = (f" (~{saved} characters saved)" if saved > 0
                   else " (no net character savings)")
