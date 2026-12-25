@@ -40,6 +40,19 @@ button.icon-only {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* Scroll affordance: scrolled content fades into the backdrop before
+     it reaches the pinned panel header, so a half-cut row never sits
+     flush against the heading with no separation. The opaque panel-
+     colored backdrop lets the fade blend into the card. The fade only
+     paints while content is scrolled above the viewport: settings.js
+     toggles data-scrolled from the scroll position. */
+  background: var(--panel);
+  scrollbar-gutter: stable;
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+}
+
+.settings-scroll:not([data-scrolled="true"]) {
+  mask-image: none;
 }
 
 .settings-form {
@@ -64,6 +77,9 @@ button.icon-only {
 }
 
 .settings-section h3 {
+  /* Span every grid column: the heading is a full-width section title,
+     not a field in the first column. */
+  grid-column: 1 / -1;
   margin: 0;
   font-size: 0.95rem;
   color: var(--text);
@@ -96,7 +112,10 @@ button.icon-only {
 
 /* Skills section: one row per skill (name + origin badge +
    description + Chat/Loop/Subagent enable checkboxes), spanning the
-   full grid row like a hint. */
+   full grid row like a hint. The name column is a fixed minimum so
+   every row's badge starts at the same x — ragged badge positions
+   read as broken. Names are kebab-case English words with hyphens,
+   so a long name wraps at a hyphen rather than breaking a word. */
 .skills-list {
   grid-column: 1 / -1;
   display: flex;
@@ -108,6 +127,11 @@ button.icon-only {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.skill-name {
+  flex: 0 0 auto;
+  min-width: 11rem;
 }
 
 /* The consumer labels cluster at the right end of the row: the
@@ -125,11 +149,14 @@ button.icon-only {
 .skill-row label:first-of-type { margin-left: auto; }
 
 .skill-origin {
+  flex: 0 0 auto;
   font-size: 0.7rem;
   color: var(--muted);
   border: 1px solid var(--muted);
   border-radius: 0.4rem;
   padding: 0 0.35rem;
+  /* Keep "built-in" on one line: a broken badge reads as garbage. */
+  white-space: nowrap;
 }
 
 /* The description yields space first: it takes the leftover row

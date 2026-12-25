@@ -55,6 +55,21 @@ describe("Settings view layout", () => {
     expect(buttons[1].attributes.id).toBe("btn-reset-settings");
   });
 
+  it("marks the scroll region as scrolled from its scroll position", () => {
+    // The top-edge fade (css/forms.css) only paints in the scrolled
+    // state: settings.js syncs data-scrolled on the scroll region from
+    // scrollTop (initial sync + scroll events).
+    boot();
+    const scroll = dom.querySelector(".settings-scroll");
+    expect(scroll.dataset.scrolled).toBe("false");
+    scroll.scrollTop = 300;
+    scroll.dispatchEvent({ type: "scroll" });
+    expect(scroll.dataset.scrolled).toBe("true");
+    scroll.scrollTop = 0;
+    scroll.dispatchEvent({ type: "scroll" });
+    expect(scroll.dataset.scrolled).toBe("false");
+  });
+
   it("has no apply-note in the assembled settings view", () => {
     // The "Changes apply to the next loop" note is gone: save outcome
     // surfaces as a toast (settings.js), and the header stays clean.
