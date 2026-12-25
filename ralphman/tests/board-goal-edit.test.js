@@ -6,6 +6,7 @@ const { feature, goal, FEATURES, CARD_G1, EVENTS, ITERATIONS, HISTORY,
   FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage, bootBoard } =
   require("./board-fixtures.js");
 const helpers = require("./board-goal-dialog-test-helpers.js");
+const { toastCards, toastTexts } = helpers;
 
 describe("Board view: goal dialog", () => {
   // Per-boot handles; setup()/setupTwoRuns() capture them so the test
@@ -18,6 +19,12 @@ describe("Board view: goal dialog", () => {
 
   function setup(routes) {
     capture(helpers.setup(routes));
+  }
+
+  // The dialog's own status line (the board-wide #board-message sits
+  // under the overlay the dialog covers, so it is invisible here).
+  function dialogLine() {
+    return dom.getElementById("goal-message");
   }
 
   function setupTwoRuns() {
@@ -196,8 +203,59 @@ it("saving an empty goal title shows a client-side error", async () => {
   dom.getElementById("btn-goal-save").click();
   await flush();
   expect(calls("PUT", "/api/board/cards/g1")).toHaveLength(0);
-  expect(dom.getElementById("board-message").textContent)
+  // The message lands on the dialog's own line (visible above the
+  // overlay), not the board line the overlay hides.
+  expect(dialogLine().textContent)
     .toContain("title must not be empty");
+  expect(dialogLine().hasClass("error")).toBeTruthy();
+  // An error toast fires alongside it, and the title input is focused.
+  expect(toastTexts()).toEqual(["Goal title must not be empty."]);
+  expect(toastCards()[0].hasClass("error")).toBeTruthy();
+  expect(dom.getElementById("goal-edit-title").focused).toBeTruthy();
+});
+
+it("a successful goal save clears the dialog line and fires no toast", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+    { method: "PUT", url: "/api/board/cards/g1", body: CARD_G1 },
+  ]);
+  await board.refresh();
+  await board.openGoal("g1");
+  dom.getElementById("btn-goal-edit").click();
+  // A previous failure left the line marked; the successful save clears it.
+  dom.getElementById("goal-edit-title").value = "   ";
+  dom.getElementById("btn-goal-save").click();
+  await flush();
+  expect(dialogLine().hasClass("error")).toBeTruthy();
+  dom.getElementById("goal-edit-title").value = "Renamed";
+  dom.getElementById("btn-goal-save").click();
+  await flush();
+  expect(calls("PUT", "/api/board/cards/g1")).toHaveLength(1);
+  expect(dialogLine().hidden).toBeTruthy();
+  expect(dialogLine().hasClass("error")).toBeFalsy();
+  // The only toast is the empty-title failure above; the save itself is silent.
+  expect(toastCards()).toHaveLength(1);
+});
+
+it("a failing goal save toasts the server's message on the dialog line", async () => {
+  setup([
+    { method: "GET", url: "/api/board/features", body: FEATURES },
+    { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
+    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
+    { method: "PUT", url: "/api/board/cards/g1", status: 500,
+      body: { error: "store is read-only" } },
+  ]);
+  await board.refresh();
+  await board.openGoal("g1");
+  dom.getElementById("btn-goal-edit").click();
+  dom.getElementById("btn-goal-save").click();
+  await flush();
+  expect(calls("PUT", "/api/board/cards/g1")).toHaveLength(1);
+  expect(toastTexts()).toContain("store is read-only");
+  expect(dialogLine().textContent).toContain("store is read-only");
+  expect(dialogLine().hasClass("error")).toBeTruthy();
 });
 
 });

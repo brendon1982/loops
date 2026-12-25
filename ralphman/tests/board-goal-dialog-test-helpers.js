@@ -45,6 +45,18 @@ const RUN_ITERATIONS = { iterations: [
 
 let dom, ctx, board, confirmDialog, fetchMock, streamStub;
 
+// The toast cards in the host's shadow stack (oldest first) and their
+// texts — the assertion surface for the dialogs' error toasts.
+function toastCards() {
+  const host = dom && dom.querySelector("toast-host");
+  return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+}
+
+function toastTexts() {
+  return Array.prototype.map.call(toastCards(), (card) =>
+    card.querySelector(".toast-text").textContent);
+}
+
 // Boot the board and return the per-boot handles; each test module
 // captures them so the test bodies keep their original names.
 function setup(routes) {
@@ -111,5 +123,5 @@ module.exports = {
   get fetchMock() { return fetchMock; },
   get streamStub() { return streamStub; },
   setup, calls, featureDiv, goalRow, setupTwoRuns, railEntries,
-  pagedEvents, RUN_EVENTS, RUN_ITERATIONS,
+  pagedEvents, RUN_EVENTS, RUN_ITERATIONS, toastCards, toastTexts,
 };

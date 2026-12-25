@@ -31,14 +31,22 @@
 //             the iteration rail, the Goal-tab blocks, the edit form)
 //             is delegated to the sub-modules.
 //
-// The shared builders (setMessage, buildHistoryRow, GOAL_COLUMN_LABELS,
-// wireTabs, anchorEditFormToHeader) live in board-helpers.js and the
-// shared log-event renderer (buildLogEventNode) in log-renderer.js; the
-// generic helpers (createSeqTracker, loadGuarded) live in dom.js, all
-// read as shared globals. The duration formatter lives in format.js.
+// The shared builders (setDialogMessage, buildHistoryRow,
+// GOAL_COLUMN_LABELS, wireTabs, anchorEditFormToHeader) live in
+// board-helpers.js and the shared log-event renderer
+// (buildLogEventNode) in log-renderer.js; the generic helpers
+// (createSeqTracker, loadGuarded) live in dom.js, all read as shared
+// globals. The duration formatter lives in format.js.
 
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
+
+  // This dialog's own status line. The board-wide #board-message sits
+  // under the board panel, which this dialog's fixed overlay covers, so
+  // every message the dialog owns is written here instead (visible, and
+  // cleared when the dialog closes).
+  const dialogMessage = (text, severity) =>
+    setDialogMessage("goal-message", text, severity);
 
   // Dialog-local state: the event thread (replay/dedupe),
   // the Events tab's iteration rail, the Goal tab's blocks, and the
@@ -151,6 +159,7 @@ function createGoalDialogModule(deps) {
       clear(el.goalEventsRail);
       clear(el.goalEvents);
       clear(el.goalHistory);
+      dialogMessage("");
       shared.setRunning(false);
     }
   }
@@ -194,10 +203,11 @@ function createGoalDialogModule(deps) {
       setGoalTab("goal");
       shared.attachStreams();
       sync();
-      setMessage("");
+      dialogMessage("");
     } catch (err) {
       logClientError("goal dialog render", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 
@@ -226,7 +236,9 @@ function createGoalDialogModule(deps) {
     if (!shared.getSelectedGoal()) return;
     const title = el.goalEditTitle.value.trim();
     if (!title) {
-      setMessage("Goal title must not be empty.", "error");
+      toast("Goal title must not be empty.", "error");
+      dialogMessage("Goal title must not be empty.", "error");
+      el.goalEditTitle.focus();
       return;
     }
     try {
@@ -246,11 +258,12 @@ function createGoalDialogModule(deps) {
       el.goalDialogTitle.textContent = title;
       edit.renderGoalEditForm(updated);
       detail.renderGoalDetail();
-      setMessage("");
+      dialogMessage("");
       await shared.refresh();
     } catch (err) {
       logClientError("goal dialog save edit", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 

@@ -90,9 +90,11 @@ function createSettingsModule(deps) {
       + elKey.slice("setting".length + 1);
   }
 
-  // The inline status line carries validation problems and load
-  // failures; action outcomes (saved, defaults loaded) surface as
-  // toasts (toast.js).
+  // A failed save answers on three channels: an error toast (the loud
+  // one, always visible), the offending field's own error state, and the
+  // inline status line (for narrow windows / keyboard users). Load
+  // failures keep the status line alone; action outcomes (saved,
+  // defaults loaded) surface as toasts only (toast.js).
   function setMessage(text, isError) {
     domSetMessage(el.settingsMessage, text, isError ? "error" : undefined);
   }
@@ -279,16 +281,49 @@ function createSettingsModule(deps) {
     }
   }
 
+  // Clears every field's error state: a failed save marks only the
+  // offending field, but a re-save after fixing a different field must
+  // not leave the earlier mark behind.
+  function clearFieldErrors() {
+    for (const key of Object.keys(el)) {
+      const field = el[key];
+      if (field && typeof field.clearError === "function") field.clearError();
+    }
+  }
+
+  // Marks the offending field: its error state carries the message, and
+  // the field is scrolled into view and focused so the failure is seen
+  // even when the field sits far below the fold (the status line alone
+  // is invisible there). A key with no <stylized-field> (none today) or
+  // a key with no field falls back to the status line alone.
+  function markProblem(problem) {
+    clearFieldErrors();
+    if (!problem.key) return;
+    const field = el["setting" + problem.key.slice(0, 1).toUpperCase()
+      + problem.key.slice(1)];
+    if (!field || typeof field.setError !== "function") return;
+    field.setError(problem.message);
+    if (typeof field.scrollIntoView === "function") {
+      field.scrollIntoView({ block: "center" });
+    }
+    if (field.control && typeof field.control.focus === "function") {
+      field.control.focus();
+    }
+  }
+
   async function save() {
     const data = collect();
-    const problem = validateSettings(data);
+    const problem = findSettingsProblem(data);
     if (problem) {
-      setMessage(problem, true);
+      toast(problem.message, "error");
+      setMessage(problem.message, true);
+      markProblem(problem);
       return false;
     }
     try {
       const result = await api.saveSettings(data);
       render(result.settings);
+      clearFieldErrors();
       // Clear the inline line: a previous validation problem must not
       // linger next to the success toast (the outcome itself is the toast).
       setMessage("");

@@ -178,8 +178,8 @@ function loadClientModules(files) {
     "createBoardModule", "createBoardActionMenuModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createPromptsViewModule",
     "wordDiff", "splitWords", "splitSections", "renderPromptsDiff", "renderPromptsStructure",
     "renderPromptsRendered", "promptsBaseInfo", "promptsTabLabel", "promptsKindLabel",
-    "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings",
-    "createWorkspacesFormModule",
+    "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings", "findSettingsProblem",
+    "createWorkspacesFormModule", "findWorkspaceFormProblem",
     "createChatActionsModule", "createChatPanelsModule", "createChatStatusModule", "createChatStatusListModule", "createChatSubagentsModule",
     "registerView", "getViewRegistry", "createInstanceIndicatorModule",
     "createWorkspaceNameModule", "createWorkspaceSwitcherModule"];

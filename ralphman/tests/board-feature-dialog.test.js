@@ -32,6 +32,24 @@ function goalRow(container, id) {
   return Array.from(container.children).find((c) => c.dataset.goalId === id);
 }
 
+// The dialog's own status line (the board-wide #board-message sits under
+// the overlay the dialog covers, so it is invisible from an open dialog).
+function dialogLine() {
+  return dom.getElementById("feature-message");
+}
+
+// The toast cards in the host's shadow stack and their texts — the
+// assertion surface for the dialog's error toasts.
+function toastCards() {
+  const host = dom && dom.querySelector("toast-host");
+  return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+}
+
+function toastTexts() {
+  return Array.prototype.map.call(toastCards(), (card) =>
+    card.querySelector(".toast-text").textContent);
+}
+
 describe("feature dialog", () => {
   // -- feature dialog ---------------------------------------------------------
   
@@ -190,8 +208,62 @@ describe("feature dialog", () => {
     dom.getElementById("btn-feature-save").click();
     await flush();
     expect(calls("PUT", "/api/board/features/f1")).toHaveLength(0);
-    expect(dom.getElementById("board-message").textContent)
+    // The message lands on the dialog's own line (visible above the
+    // overlay), not the board line the overlay hides.
+    expect(dialogLine().textContent)
       .toContain("title must not be empty");
+    expect(dialogLine().hasClass("error")).toBeTruthy();
+    // An error toast fires alongside it, and the title input is focused.
+    expect(toastTexts()).toEqual(["Feature title must not be empty."]);
+    expect(toastCards()[0].hasClass("error")).toBeTruthy();
+    expect(dom.getElementById("feature-edit-title").focused).toBeTruthy();
+  });
+
+  it("a successful feature save clears the dialog line and fires no toast", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: FEATURE_HISTORY } },
+      { method: "PUT", url: "/api/board/features/f1",
+        body: Object.assign({}, FEATURES.features[0], { title: "Renamed" }) },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-edit").click();
+    // A previous failure left the line marked; the successful save clears it.
+    dom.getElementById("feature-edit-title").value = "   ";
+    dom.getElementById("btn-feature-save").click();
+    await flush();
+    expect(dialogLine().hasClass("error")).toBeTruthy();
+    dom.getElementById("feature-edit-title").value = "Renamed";
+    dom.getElementById("btn-feature-save").click();
+    await flush();
+    expect(calls("PUT", "/api/board/features/f1")).toHaveLength(1);
+    expect(dialogLine().hidden).toBeTruthy();
+    expect(dialogLine().hasClass("error")).toBeFalsy();
+    // The only toast is the empty-title failure above; the save itself is silent.
+    expect(toastCards()).toHaveLength(1);
+  });
+
+  it("a failing feature save toasts the server's message on the dialog line", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: FEATURE_HISTORY } },
+      { method: "PUT", url: "/api/board/features/f1", status: 500,
+        body: { error: "store is read-only" } },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-edit").click();
+    dom.getElementById("btn-feature-save").click();
+    await flush();
+    expect(calls("PUT", "/api/board/features/f1")).toHaveLength(1);
+    expect(toastTexts()).toContain("store is read-only");
+    expect(dialogLine().textContent).toContain("store is read-only");
+    expect(dialogLine().hasClass("error")).toBeTruthy();
   });
   
   it("clicking Edit on a feature flips the label to Cancel and back", async () => {

@@ -19,7 +19,15 @@
    "• modified" suffix on the field's hint. The element toggles the
    `modified` class on its host as its value drifts from the stored
    baseline. The marker is rendered purely from CSS + a host class —
-   no "modified" text ever lands in the light DOM. */
+   no "modified" text ever lands in the light DOM.
+
+   The error state: a danger-coloured outline on the control. The
+   element toggles the `invalid` class on its host and writes the error
+   message into the hint slot itself (the slot's text, so no message
+   lands in the light DOM either). The invalid rules sit AFTER the
+   marker rules at equal-or-higher specificity, so an invalid field
+   shows the error, never the marker: the marker suffix is switched off
+   and the control's outline stays danger-coloured. */
 
 stylized-field {
   display: block;
@@ -75,4 +83,25 @@ stylized-field.modified::part(control) {
 stylized-field.modified::part(hint)::after {
   content: " \2022 modified";
   color: var(--warn);
+}
+
+/* -- the error state -------------------------------------------------------
+   The error is the more urgent signal: while `invalid` is on the host
+   the control keeps a danger outline and the "• modified" suffix stands
+   down (the hint slot already carries the error message). The rules
+   come after the marker rules and carry the same or a higher
+   specificity, so the invalid presentation wins whenever both host
+   classes are set. */
+stylized-field.invalid::part(control) {
+  outline: 1px solid var(--danger);
+  outline-offset: 1px;
+}
+
+stylized-field.invalid.modified::part(control) {
+  outline: 1px solid var(--danger);
+  outline-offset: 1px;
+}
+
+stylized-field.invalid::part(hint)::after {
+  content: none;
 }

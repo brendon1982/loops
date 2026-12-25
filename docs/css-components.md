@@ -226,6 +226,15 @@ workspace.css hold no marker CSS of their own).
   marker is pure CSS — a warn-coloured outline on the control and a
   warn "• modified" suffix on the hint. The words "modified" never
   land in the light DOM.
+- **The error state**: `setError(message)` toggles the `invalid` class
+  and shows the message in the hint slot in place of the field's own
+  hint; the next user input on the control (or an explicit
+  `clearError()`) restores the hint verbatim. `error` reads the
+  displayed message. The sheet paints a danger-coloured outline and
+  suppresses the marker's hint suffix — the invalid rules follow the
+  marker rules at equal-or-higher specificity, so an invalid field
+  never shows the marker. The component only presents: validation is
+  the form code's job.
 - **The control and the value API**: `kind` (text | number |
   checkbox | select | textarea) picks the control; `value`
   getter/setter reads/writes it (checkbox → boolean via explicit

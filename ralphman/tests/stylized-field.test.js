@@ -4,83 +4,19 @@
 // (static/js/stylized-field.js): the whole field package (label,
 // control, hint, example) lives in the shadow DOM, and the
 // baseline-tracked modified marker toggles per-kind without ever
-// leaking "modified" text into the light DOM.
+// leaking "modified" text into the light DOM. The error state has its
+// own module (stylized-field-error.test.js); the sheet wiring and the
+// page assemblies have theirs (stylized-field-css.test.js).
 
-const { describe, it, expect, buildDom, run } = require("./harness.js");
-const { loadClientModules } = require("./load.js");
-const fs = require("fs");
-const path = require("path");
-
-const STATIC_DIR = path.join(__dirname, "..", "static");
-
-let ctx, dom;
-
-// Loads the client modules (registers <stylized-field>) and builds a
-// document. The fake document must be installed BEFORE any field is
-// created: the element resolves the document global when it builds
-// its control.
-function setup(bodyHtml) {
-  ctx = loadClientModules();
-  dom = buildDom("<!DOCTYPE html><html><body></body></html>");
-  ctx.document = dom;
-  dom.body.innerHTML = bodyHtml || "";
-  return dom;
-}
-
-// Builds one <stylized-field> with the given attribute markup. The
-// fake harness's upgrade constructs the element class as a fresh
-// instance and copies the original node's own keys (including
-// `attributes`) onto it AFTERWARD — so the constructor runs before
-// any attributes are attached and attribute reads there always see
-// none. The element therefore exposes configure() as a public seam
-// that stays reconfigurable until it has actually seen a
-// configuration attribute: build the instance, transplant the parsed
-// attributes, then configure() — the same end state as a browser,
-// where the attributes exist at upgrade time and the constructor
-// reads them. A `value` in the markup is the initial value applied
-// before any baseline is taken (the in-test equivalent of setting
-// the control's value before the form arms its baseline).
-function makeField(attrMarkup) {
-  const attrs = {};
-  const attrRe = /([a-zA-Z0-9-]+)(?:=\s*(?:"([^"]*)"|'([^']*)'))?/g;
-  let m;
-  while ((m = attrRe.exec(attrMarkup)) !== null) {
-    const value = m[2] !== undefined ? m[2] : m[3];
-    attrs[m[1]] = value === undefined ? "" : value;
-  }
-  const el = new ctx.StylizedFieldElement("stylized-field");
-  el.tagName = "STYLIZED-FIELD";
-  el._ownerDocument = dom;
-  el.attributes = attrs;
-  el.configure();
-  dom.body.appendChild(el);
-  return el;
-}
-
-// The shadow-root internals of a field.
-function parts(el) {
-  const root = el.shadowRoot;
-  return {
-    label: root.querySelector("label"),
-    hint: root.querySelector(".hint"),
-    example: root.querySelector(".hint-example"),
-  };
-}
-
-// Simulates a real user interaction with the field's inner control:
-// dispatches the input event on the control (the surface the component's
-// own listener sits on). A programmatic `.value =` write is NOT an
-// interaction and never marks the field; tests that expect a marker must
-// call this after the write. This mirrors the established pattern in
-// settings-markers.test.js.
-function touch(el) {
-  el.control.dispatchEvent({ type: "input" });
-}
+const { describe, it, expect, run } = require("./harness.js");
+const { setup, makeField, parts, touch, readStatic } = require(
+  "./stylized-field-test-helpers.js");
+const { state } = require("./stylized-field-test-helpers.js");
 
 describe("<stylized-field>", () => {
   it("is registered as a custom element", () => {
     setup("");
-    expect(ctx.customElements.get("stylized-field")).toBeTruthy();
+    expect(state.ctx.customElements.get("stylized-field")).toBeTruthy();
   });
 
   describe("baseline tracking", () => {
@@ -339,8 +275,7 @@ describe("<stylized-field>", () => {
       });
 
       it("ships the flex row rule for the checkbox class", () => {
-        const js = fs.readFileSync(
-          path.join(STATIC_DIR, "js", "stylized-field.js"), "utf-8");
+        const js = readStatic("js/stylized-field.js");
         expect(js).toContain(".label-row.checkbox {");
         expect(js).toContain("display: flex;");
         // The outer sheet's width rules would stretch the checkbox
@@ -375,17 +310,17 @@ describe("<stylized-field>", () => {
       // configure() must defer, not throw. Both the construction and
       // the deferred configure() call must see a null document, so the
       // global is nulled for the whole sequence.
-      const savedDocument = ctx.document;
-      ctx.document = null;
+      const savedDocument = state.ctx.document;
+      state.ctx.document = null;
       try {
-        const el = new ctx.StylizedFieldElement("stylized-field");
+        const el = new state.ctx.StylizedFieldElement("stylized-field");
         el.tagName = "STYLIZED-FIELD";
         el.configure();
         expect(el.control).toBeFalsy();
         expect(el.shadowRoot.querySelector("label")).toBeTruthy();
         // The deferred build: attributes + owner document, then
         // configure() (the same seam makeField documents).
-        el._ownerDocument = dom;
+        el._ownerDocument = state.dom;
         el.attributes = { label: "Deferred", hint: "Built later."
           + "", kind: "number", min: "1" };
         el.configure();
@@ -396,7 +331,7 @@ describe("<stylized-field>", () => {
         expect(el.control.getAttribute("type")).toBe("number");
         expect(el.control.getAttribute("min")).toBe("1");
       } finally {
-        ctx.document = savedDocument;
+        state.ctx.document = savedDocument;
       }
     });
   });
@@ -413,49 +348,9 @@ describe("<stylized-field>", () => {
       // The light DOM holds no field content at all (everything lives
       // in the shadow root), so "modified" cannot leak from here.
       expect(el.textContent).not.toContain("modified");
-      const lightHtml = fs.readFileSync(
-        path.join(STATIC_DIR, "partials", "view-settings.html"), "utf-8");
+      const lightHtml = readStatic("partials/view-settings.html");
       expect(lightHtml).not.toContain("modified");
     });
-  });
-});
-
-describe("stylized-field.css wiring", () => {
-  it("both page assemblies load the sheet after components.css", () => {
-    const linkRe = /<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g;
-    for (const partial of ["head.html", "control_head.html"]) {
-      const html = fs.readFileSync(
-        path.join(STATIC_DIR, "partials", partial), "utf-8");
-      const hrefs = [];
-      let m;
-      while ((m = linkRe.exec(html)) !== null) hrefs.push(m[1]);
-      const idx = hrefs.indexOf("css/stylized-field.css");
-      // The sheet is present, and components.css sits right before it.
-      expect(idx !== -1).toBeTruthy();
-      expect(hrefs[idx - 1]).toBe("css/components.css");
-    }
-  });
-
-  it("both script lists load stylized-field.js", () => {
-    const scriptRe = /<script src="([^"]+)"><\/script>/g;
-    for (const partial of ["foot.html", "control_foot.html"]) {
-      const html = fs.readFileSync(
-        path.join(STATIC_DIR, "partials", partial), "utf-8");
-      const srcs = [];
-      let m;
-      while ((m = scriptRe.exec(html)) !== null) srcs.push(m[1]);
-      expect(srcs).toContain("js/stylized-field.js");
-    }
-  });
-
-  it("the marker rules mirror the in-place form effect with tokens", () => {
-    const css = fs.readFileSync(
-      path.join(STATIC_DIR, "css", "stylized-field.css"), "utf-8");
-    expect(css).toContain("stylized-field.modified::part(control)");
-    expect(css).toContain("outline: 1px solid var(--warn)");
-    expect(css).toContain("outline-offset: 1px");
-    expect(css).toContain('content: " \\2022 modified"');
-    expect(css).toContain("stylized-field.modified::part(hint)::after");
   });
 });
 
