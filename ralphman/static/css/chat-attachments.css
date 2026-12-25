@@ -1,9 +1,10 @@
 /* chat-attachments.css — image attachments: composer tray, chips, paperclip, drop overlay, lightbox, in-thread thumbs */
 /* Rule of thumb: selectors no deeper than two levels, no !important,
    no styling of elements owned by other components. */
-/* The pending tray: a horizontal strip of ~64px chips directly above
-   the composer. Hidden while empty (the hidden attribute rule keeps it
-   out of the layout). */
+/* The pending tray: a horizontal strip of chips directly above the
+   composer; each chip stacks the 64px thumbnail over the filename.
+   Hidden while empty (the hidden attribute rule keeps it out of the
+   layout). */
 .chat-attachment-tray {
   display: flex;
   gap: 8px;
@@ -12,12 +13,18 @@
   padding-bottom: 2px;
 }
 
-/* One chip: thumbnail, filename and a remove (×) button in a row. */
+/* One chip: the parts are stacked vertically — the 64px thumbnail on
+   top with the centered filename beneath it (the chip grows to the
+   filename width, capped by max-width so long names ellipsize).
+   position:relative anchors the remove button as a top-right corner
+   overlay so it stays out of the stacked look. */
 .chat-attachment-chip {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
+  position: relative;
   max-width: 180px;
   padding: 4px 6px;
   background: var(--bg);
@@ -35,21 +42,36 @@
 }
 
 .chat-attachment-name {
-  flex: 1;
+  max-width: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: center;
   font-size: 0.75rem;
   color: var(--muted);
 }
 
+/* Remove (×) button: a corner overlay pinned to the chip's top-right,
+   clear of the centered thumbnail (the thumbnail's centered column
+   never reaches the chip's edge, so the overlay sits over the chip's
+   own corner fill, not the image). Accent button chrome per the global
+   button rule; filter:none keeps the hover color shift (not the
+   brightness lift) as the affordance — the .chat-attach-button
+   precedent. */
 .chat-attachment-remove {
-  flex: 0 0 auto;
+  position: absolute;
+  top: 2px;
+  right: 2px;
   display: inline-flex;
   align-items: center;
   padding: 2px 4px;
   line-height: 1;
+  filter: none;
+}
+
+.chat-attachment-remove:hover {
+  color: var(--text);
 }
 
 /* The paperclip button: absolutely positioned INSIDE the input area,
