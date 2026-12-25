@@ -7,7 +7,10 @@ dist_dir / launch_command handling), the uniqueness rules (name
 case-insensitive, data dir via normcase) with the update-path
 exclusion, the not-found / malformed-id paths, and the create-time
 default resolution (omitted data_dir / port resolved under the OS
-application-data convention; explicit values still win). The
+application-data convention and the registry port scan under a
+permissive fake probe; explicit values still win). The probe's own
+behavior (real bind, skip-on-error semantics) is tested directly in
+``test_registry_defaults``. The
 ``workspace-registry`` schema migration step-ups live in the sibling
 module ``test_registry_migrations_store`` (extracted for cohesion).
 
@@ -54,8 +57,14 @@ class RegistryStoreTestCase(unittest.TestCase):
         self.clock = FakeClock(1000.0)
         self.store = RegistryStore(self.db_path, journal_mode="OFF",
                                    clock=self.clock)
+        # Port resolution in these tests is about the registry scan,
+        # not the OS probe: inject a permissive fake probe so the
+        # assertions never depend on the machine's port usage.
+        self._orig_probe = registry_defaults.probe_port_free
+        registry_defaults.probe_port_free = lambda port: True
 
     def tearDown(self):
+        registry_defaults.probe_port_free = self._orig_probe
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _entry(self, **overrides):

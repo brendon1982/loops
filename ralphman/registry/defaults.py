@@ -14,17 +14,24 @@ become ``-``). A collision with an existing entry's data dir gets a
 deterministic disambiguator (``-2``, ``-3``, ... until unique against
 the registry).
 
-The port is the smallest integer at or above :data:`PORT_SCAN_BASE` no
-existing entry claims — the same scan the client-side form suggestion
-performs — bounded by :data:`PORT_SCAN_LIMIT` so a pathological
-registry cannot loop.
+The port is the smallest integer at or above :data:`PORT_SCAN_BASE`
+that is both unclaimed by the registry AND passes a best-effort OS
+availability probe (a loopback bind succeeds) — bounded by
+:data:`PORT_SCAN_LIMIT` so a pathological registry cannot loop. The
+client-side form suggestion stays registry-only (browsers cannot
+probe ports); the probe is a create-time nicety — the TOCTOU window
+before the workspace actually launches is acceptable.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
+import socket
 import sys
+
+logger = logging.getLogger(__name__)
 
 #: The first port the scan tries (matches the client-side suggestion).
 PORT_SCAN_BASE = 8000
@@ -108,24 +115,67 @@ def default_data_dir(workspace_directory, existing_data_dirs=None,
     return candidate
 
 
-def default_port(existing_entries) -> int:
+def probe_port_free(port, host="127.0.0.1") -> bool:
+    """Best-effort OS availability probe for one candidate port.
+
+    Attempts an AF_INET SOCK_STREAM bind of ``host``:``port`` and
+    closes the socket immediately (no SO_REUSEADDR games, no holding
+    it). Returns ``True`` only when the bind succeeds. Any ``OSError``
+    — including ``PermissionError`` / WinError access-denied (a
+    privileged port on Unix, an excluded Hyper-V/WinNAT range on
+    Windows) — means "skip this port", never a hard error: a failed
+    probe is logged at debug (with ``exc_info``) and reported as ``False``.
+    The probe never raises.
+    """
+    sock = None
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind((host, port))
+        return True
+    except OSError:
+        logger.debug("port probe failed for port %s; skipping",
+                     port, exc_info=True)
+        return False
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                logger.debug("closing probe socket for port %s failed",
+                             port, exc_info=True)
+
+
+def default_port(existing_entries, probe=None) -> int:
     """Resolve the port for a new entry: the smallest free scan port.
 
     ``existing_entries`` is any iterable of registry entry dicts (or
     plain ports); the returned port is the smallest integer in
-    ``[PORT_SCAN_BASE, PORT_SCAN_LIMIT]`` that no entry claims. The
-    scan is bounded by :data:`PORT_SCAN_LIMIT`, so a registry dense
-    enough to exhaust the range raises ``ValueError`` (which the route
-    layer maps to 400) instead of looping.
+    ``[PORT_SCAN_BASE, PORT_SCAN_LIMIT]`` that both no entry claims and
+    passes ``probe``. ``probe`` is a ``port -> bool`` callable (test
+    seam); ``None`` means :func:`probe_port_free`, the real best-effort
+    bind probe. A port claimed in the registry is skipped WITHOUT
+    consulting the probe; any exception from ``probe`` is treated as a
+    skip (logged at debug with ``exc_info``), never fatal. The scan is
+    bounded by :data:`PORT_SCAN_LIMIT`, so a registry dense enough to
+    exhaust the range raises ``ValueError`` (which the route layer maps
+    to 400) instead of looping.
     """
+    if probe is None:
+        probe = probe_port_free
     taken = set()
     for entry in existing_entries or ():
         port = entry.get("port") if isinstance(entry, dict) else entry
         if isinstance(port, int) and not isinstance(port, bool):
             taken.add(port)
     for port in range(PORT_SCAN_BASE, PORT_SCAN_LIMIT + 1):
-        if port not in taken:
-            return port
+        if port in taken:
+            continue
+        try:
+            if probe(port):
+                return port
+        except Exception:  # probe contract broken; treat as skip, not fatal
+            logger.debug("port probe raised for port %s; skipping",
+                         port, exc_info=True)
     raise ValueError(
         "no free port between %d and %d for a new workspace"
         % (PORT_SCAN_BASE, PORT_SCAN_LIMIT))

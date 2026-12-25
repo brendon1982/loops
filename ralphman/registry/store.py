@@ -30,7 +30,8 @@ to HTTP 400/409 by the route layer):
 At create time ``data_dir`` and ``port`` may be omitted (``None``):
 the store resolves them through :mod:`ralphman.registry.defaults`
 (the OS application-data dir under ``RalphMan/workspaces/<slug>``,
-and the smallest free port at or above the scan base) BEFORE
+and the smallest port at or above the scan base that is both free in
+the registry and passes a best-effort OS availability probe) BEFORE
 validation, so the resolved values pass the normal checks above and
 are stored like any explicit value. Updates are untouched.
 
@@ -302,8 +303,9 @@ class RegistryStore:
         Resolution happens only when the caller omitted the value
         (``None``); explicit values flow through untouched. The data
         dir comes from the OS application-data convention with a
-        collision-checked slug; the port from the smallest free scan
-        port (see :mod:`ralphman.registry.defaults`).
+        collision-checked slug; the port from the smallest scan port
+        that is free in the registry AND passes a best-effort OS
+        availability probe (see :mod:`ralphman.registry.defaults`).
         """
         if data_dir is None:
             existing = [row["data_dir"]
