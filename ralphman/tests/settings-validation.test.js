@@ -3,7 +3,9 @@
 // Tests for the settings view's client-side validation rules and the
 // save payloads they guard: every field rule the client mirrors from
 // the server (see tests/test_settings_parity.py), the boundary
-// accepts, and the client-side error path that must not call the API.
+// accepts, the client-side error path that must not call the API, and
+// the failure's three visible channels (error toast, per-field error
+// state, focus on the offending field).
 //
 // Split from the former monolithic settings.test.js by surface area;
 // shared boot/fixtures live in settings-test-helpers.js. Every test
@@ -16,7 +18,7 @@ const { setup, afterEachHook, expectRejected, SETTINGS, SKILL_ENTRIES } = helper
 describe("Settings view: validation", () => {
   // Per-boot handles; the local setup() wrapper captures them so the
   // test bodies keep the exact names from the monolith.
-  let ctx, dom, el, mod, fetchMock;
+  let ctx, dom, el, mod, fetchMock, toastCards, toastTexts;
   afterEach(afterEachHook);
 
   function setup(routes) {
@@ -26,7 +28,101 @@ describe("Settings view: validation", () => {
     el = handles.el;
     mod = handles.mod;
     fetchMock = handles.fetchMock;
+    toastCards = handles.toastCards;
+    toastTexts = handles.toastTexts;
   }
+
+  // Every <stylized-field> in the built form, for the all-fields-clean
+  // assertions.
+  function allFields() {
+    return dom.querySelectorAll("stylized-field");
+  }
+
+  it("toasts the problem message when validation fails", async () => {
+    setup();
+    await mod.refresh();
+    // The concrete reported case: "16,384" pasted into Max tokens —
+    // Number() yields NaN, so the numeric rule rejects it.
+    el.settingMaxTokens.value = "16,384";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    const texts = toastTexts();
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("Max tokens must be at least 1.");
+    expect(toastCards()[0].hasClass("error")).toBeTruthy();
+    // The inline status line still carries the same message.
+    expect(el.settingsMessage.textContent)
+      .toContain("Max tokens must be at least 1.");
+  });
+
+  it("puts the offending field in its error state and focuses it", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxTokens.value = "16,384";
+    await mod.save();
+    // The field's error state carries the message verbatim.
+    expect(el.settingMaxTokens.error)
+      .toBe("Max tokens must be at least 1.");
+    expect(el.settingMaxTokens.hasClass("invalid")).toBeTruthy();
+    // The inner control is focused, so the field is visible in a browser.
+    expect(el.settingMaxTokens.control.focused).toBeTruthy();
+    // Other fields are untouched: only the offender is marked.
+    expect(el.settingMaxIterations.error).toBe("");
+    expect(el.settingMaxIterations.hasClass("invalid")).toBeFalsy();
+  });
+
+  it("clears a previous field error and the status line on the next save attempt", async () => {
+    setup();
+    await mod.refresh();
+    // First attempt: a bad max tokens value marks that field.
+    el.settingMaxTokens.value = "16,384";
+    expect(await mod.save()).toBe(false);
+    expect(el.settingMaxTokens.hasClass("invalid")).toBeTruthy();
+    // Second attempt: the tokens value is fixed, but another field is
+    // now bad — the previous mark must not linger, and the new one
+    // replaces it.
+    el.settingMaxTokens.value = "16384";
+    el.settingMaxIterations.value = "0";
+    expect(await mod.save()).toBe(false);
+    expect(el.settingMaxTokens.hasClass("invalid")).toBeFalsy();
+    expect(el.settingMaxTokens.error).toBe("");
+    expect(el.settingMaxIterations.hasClass("invalid")).toBeTruthy();
+    expect(el.settingMaxIterations.error)
+      .toBe("Max iterations must be at least 1.");
+  });
+
+  it("a valid save leaves no field in error state", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    // Fail once, then fix the value and save for real.
+    el.settingMaxTokens.value = "16,384";
+    expect(await mod.save()).toBe(false);
+    expect(el.settingMaxTokens.hasClass("invalid")).toBeTruthy();
+    el.settingMaxTokens.value = "16384";
+    expect(await mod.save()).toBe(true);
+    for (const field of allFields()) {
+      expect(field.hasClass("invalid")).toBeFalsy();
+      expect(field.error).toBe("");
+    }
+    // The status line is clear next to the success toast.
+    expect(el.settingsMessage.textContent).toBe("");
+  });
+
+  it("a user input on the field clears its error state", async () => {
+    setup();
+    await mod.refresh();
+    el.settingMaxTokens.value = "16,384";
+    expect(await mod.save()).toBe(false);
+    expect(el.settingMaxTokens.hasClass("invalid")).toBeTruthy();
+    // The component's own input listener clears the error (the form
+    // code does not re-validate on keystrokes).
+    el.settingMaxTokens.control.dispatchEvent({ type: "input" });
+    expect(el.settingMaxTokens.hasClass("invalid")).toBeFalsy();
+    expect(el.settingMaxTokens.error).toBe("");
+  });
 
   it("shows a client-side validation error without calling the API", async () => {
     setup();

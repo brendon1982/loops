@@ -2,10 +2,13 @@
 
 // The client-side validation rules for the settings form, mirroring the
 // server's validation. Extracted from settings.js so the view shell keeps
-// the element map, rendering and wiring. Pure rules, no DOM: validate()
-// takes the collected form data and returns the first problem message,
-// or "" when the data is valid. The rule text is pinned against the
-// server rules by tests/test_settings_parity.py — keep it byte-identical.
+// the element map, rendering and wiring. Pure rules, no DOM: the rule
+// table pairs each rule's settings key with its check, and
+// findSettingsProblem() returns the FIRST { key, message } (key is the
+// settings key of the offending field, or "" when the check does not map
+// to one field); validateSettings() keeps the plain first-message shape.
+// The rule text is pinned against the server rules by
+// tests/test_settings_parity.py — keep it byte-identical.
 //
 // Plain browser script (no modules): loaded before settings.js in
 // foot.html / tests/load.js, so its top-level declaration is visible to
@@ -18,137 +21,161 @@
 // ralphman/settings/validation.py.
 const COMPACT_MODES = ["strip", "placeholder", "truncate"];
 
-// Client-side validation mirroring the server rules.
+// The rule table: [settings key, check] in rule order. The key names the
+// field a failure marks ("" = no single field: the status line and toast
+// are the only channels); the check returns the problem message or "".
+// The checks mirror the server rules verbatim — see the file header.
+const SETTINGS_RULES = [
+  ["provider", (data) =>
+    ["openai-compatible", "anthropic", "openai-responses"].indexOf(data.provider) === -1
+      ? "API provider must be one of: openai-compatible, anthropic, openai-responses."
+      : ""],
+  ["baseUrl", (data) => !data.baseUrl ? "Base URL must not be empty." : ""],
+  ["baseUrl", (data) =>
+    !/^https?:\/\/.+/.test(data.baseUrl) ? "Base URL must be an http(s) URL." : ""],
+  ["maxIterations", (data) =>
+    !Number.isInteger(data.maxIterations) || data.maxIterations < 1
+      ? "Max iterations must be at least 1." : ""],
+  ["maxSteps", (data) =>
+    !Number.isInteger(data.maxSteps) || data.maxSteps < 1
+      ? "Max steps must be at least 1." : ""],
+  ["progressSteps", (data) =>
+    !Number.isInteger(data.progressSteps) || data.progressSteps < 1
+      ? "Progress steps must be at least 1." : ""],
+  ["progressPromptLimit", (data) =>
+    !Number.isInteger(data.progressPromptLimit) || data.progressPromptLimit < 1000
+      ? "Progress prompt limit must be at least 1000." : ""],
+  ["promptFiles", (data) => !Array.isArray(data.promptFiles)
+    ? "Prompt files must be a list of workspace-relative paths." : ""],
+  ["promptFiles", (data) => {
+    for (const entry of data.promptFiles) {
+      if (typeof entry !== "string" || !entry.trim()) {
+        return "Prompt files must be non-empty strings.";
+      }
+      if (entry.startsWith("/") || entry.startsWith("\\") || /^[A-Za-z]:/.test(entry)
+          || entry.split(/[\\/]/).includes("..")) {
+        return "Prompt files must be workspace-relative paths without '..' components.";
+      }
+    }
+    return "";
+  }],
+  ["promptFileLimit", (data) =>
+    !Number.isInteger(data.promptFileLimit) || data.promptFileLimit < 1000
+      ? "Prompt file limit must be at least 1000." : ""],
+  ["commandTimeout", (data) =>
+    !Number.isFinite(data.commandTimeout) || data.commandTimeout <= 0
+      ? "Command timeout must be positive." : ""],
+  ["maxOutput", (data) =>
+    !Number.isInteger(data.maxOutput) || data.maxOutput < 500
+      ? "Max output must be at least 500." : ""],
+  ["maxTokens", (data) =>
+    !Number.isInteger(data.maxTokens) || data.maxTokens < 1
+      ? "Max tokens must be at least 1." : ""],
+  ["contextWindow", (data) =>
+    !Number.isInteger(data.contextWindow) || data.contextWindow < 1
+      ? "Context window must be at least 1." : ""],
+  ["compactAtPercent", (data) =>
+    !Number.isInteger(data.compactAtPercent) || data.compactAtPercent < 1
+      || data.compactAtPercent > 100
+      ? "Compact at percent must be between 1 and 100." : ""],
+  ["compactSummaryMaxChars", (data) =>
+    !Number.isInteger(data.compactSummaryMaxChars) || data.compactSummaryMaxChars < 1000
+      ? "Compact summary max chars must be at least 1000." : ""],
+  ["compactMode", (data) =>
+    COMPACT_MODES.indexOf(data.compactMode) === -1
+      ? "Compact mode must be one of: " + COMPACT_MODES.join(", ") + "." : ""],
+  ["pollInterval", (data) =>
+    !Number.isFinite(data.pollInterval) || data.pollInterval <= 0
+      ? "Poll interval must be positive." : ""],
+  ["killGraceTimeout", (data) =>
+    !Number.isFinite(data.killGraceTimeout) || data.killGraceTimeout <= 0
+      ? "Kill grace timeout must be positive." : ""],
+  ["taskkillTimeout", (data) =>
+    !Number.isFinite(data.taskkillTimeout) || data.taskkillTimeout <= 0
+      ? "Taskkill timeout must be positive." : ""],
+  ["maxWriteSize", (data) =>
+    !Number.isInteger(data.maxWriteSize) || data.maxWriteSize < 1
+      ? "Max write size must be at least 1." : ""],
+  ["maxEditHunks", (data) =>
+    !Number.isInteger(data.maxEditHunks) || data.maxEditHunks < 1
+      ? "Max edit hunks must be at least 1." : ""],
+  ["readImageMaxSizeMB", (data) =>
+    !Number.isInteger(data.readImageMaxSizeMB) || data.readImageMaxSizeMB < 1
+      ? "Max read image size must be at least 1 MB." : ""],
+  ["boardQueryLimit", (data) =>
+    !Number.isInteger(data.boardQueryLimit) || data.boardQueryLimit < 1
+      ? "Board query limit must be at least 1." : ""],
+  ["boardSearchLimit", (data) =>
+    !Number.isInteger(data.boardSearchLimit) || data.boardSearchLimit < 1
+      ? "Board search limit must be at least 1." : ""],
+  ["searchSkipDirs", (data) => !Array.isArray(data.searchSkipDirs)
+    ? "Search skip dirs must be a list of directory names." : ""],
+  ["searchSkipDirs", (data) => {
+    for (const dir of data.searchSkipDirs) {
+      if (typeof dir !== "string" || !dir.trim()) {
+        return "Search skip dirs must be non-empty strings.";
+      }
+    }
+    return "";
+  }],
+  ["searchContextLines", (data) =>
+    !Number.isInteger(data.searchContextLines) || data.searchContextLines < 0
+      ? "Search context lines must be at least 0." : ""],
+  ["searchMaxMatches", (data) =>
+    !Number.isInteger(data.searchMaxMatches) || data.searchMaxMatches < 1
+      ? "Search max matches must be at least 1." : ""],
+  ["searchLineMaxChars", (data) =>
+    !Number.isInteger(data.searchLineMaxChars) || data.searchLineMaxChars < 50
+      ? "Search line max chars must be at least 50." : ""],
+  ["codeToolsMaxFileSize", (data) =>
+    !Number.isInteger(data.codeToolsMaxFileSize) || data.codeToolsMaxFileSize < 1
+      ? "Code tools max file size must be at least 1." : ""],
+  ["codeOutlineMaxEntries", (data) =>
+    !Number.isInteger(data.codeOutlineMaxEntries) || data.codeOutlineMaxEntries < 1
+      ? "Code outline max entries must be at least 1." : ""],
+  ["codeSearchDefMaxResults", (data) =>
+    !Number.isInteger(data.codeSearchDefMaxResults) || data.codeSearchDefMaxResults < 1
+      ? "Code find-def max results must be at least 1." : ""],
+  ["codeSearchDefMaxBytes", (data) =>
+    !Number.isInteger(data.codeSearchDefMaxBytes) || data.codeSearchDefMaxBytes < 500
+      ? "Code find-def max bytes must be at least 500." : ""],
+  ["codeSearchNodeMaxResults", (data) =>
+    !Number.isInteger(data.codeSearchNodeMaxResults) || data.codeSearchNodeMaxResults < 1
+      ? "Code find-node max results must be at least 1." : ""],
+  ["codeEditNodeMaxReplacements", (data) =>
+    !Number.isInteger(data.codeEditNodeMaxReplacements)
+      || data.codeEditNodeMaxReplacements < 1
+      ? "Code edit-node max replacements must be at least 1." : ""],
+  ["interval", (data) =>
+    !Number.isFinite(data.interval) || data.interval < 0
+      ? "Interval must be at least 0." : ""],
+  ["chatDuplicateStopAt", (data) =>
+    !Number.isInteger(data.chatDuplicateStopAt) || data.chatDuplicateStopAt < 1
+      ? "Chat duplicate stop threshold must be at least 1." : ""],
+  ["chatImageMaxSizeMB", (data) =>
+    !Number.isInteger(data.chatImageMaxSizeMB) || data.chatImageMaxSizeMB < 1
+      ? "Chat image max size must be at least 1 MB." : ""],
+  ["loopPrompt", (data) => !data.loopPrompt
+    ? "Loop prompt must not be empty." : ""],
+  ["loopPrompt", (data) =>
+    data.loopPrompt.length > 65536
+      ? "Loop prompt must be at most 65536 characters." : ""],
+];
+
+// The first failing rule as { key, message }, or null when the data is
+// valid. key is the settings key of the offending field, or "" when the
+// failure does not map to one field.
+function findSettingsProblem(data) {
+  for (const [key, check] of SETTINGS_RULES) {
+    const message = check(data);
+    if (message) return { key: key, message: message };
+  }
+  return null;
+}
+
+// Client-side validation mirroring the server rules: the first problem
+// message, or "" when the data is valid.
 function validateSettings(data) {
-  if (["openai-compatible", "anthropic", "openai-responses"].indexOf(data.provider) === -1) {
-    return "API provider must be one of: openai-compatible, anthropic, openai-responses.";
-  }
-  if (!data.baseUrl) return "Base URL must not be empty.";
-  if (!/^https?:\/\/.+/.test(data.baseUrl)) {
-    return "Base URL must be an http(s) URL.";
-  }
-  if (!Number.isInteger(data.maxIterations) || data.maxIterations < 1) {
-    return "Max iterations must be at least 1.";
-  }
-  if (!Number.isInteger(data.maxSteps) || data.maxSteps < 1) {
-    return "Max steps must be at least 1.";
-  }
-  if (!Number.isInteger(data.progressSteps) || data.progressSteps < 1) {
-    return "Progress steps must be at least 1.";
-  }
-  if (!Number.isInteger(data.progressPromptLimit) || data.progressPromptLimit < 1000) {
-    return "Progress prompt limit must be at least 1000.";
-  }
-  if (!Array.isArray(data.promptFiles)) {
-    return "Prompt files must be a list of workspace-relative paths.";
-  }
-  for (const entry of data.promptFiles) {
-    if (typeof entry !== "string" || !entry.trim()) {
-      return "Prompt files must be non-empty strings.";
-    }
-    if (entry.startsWith("/") || entry.startsWith("\\") || /^[A-Za-z]:/.test(entry)
-        || entry.split(/[\\/]/).includes("..")) {
-      return "Prompt files must be workspace-relative paths without '..' components.";
-    }
-  }
-  if (!Number.isInteger(data.promptFileLimit) || data.promptFileLimit < 1000) {
-    return "Prompt file limit must be at least 1000.";
-  }
-  if (!Number.isFinite(data.commandTimeout) || data.commandTimeout <= 0) {
-    return "Command timeout must be positive.";
-  }
-  if (!Number.isInteger(data.maxOutput) || data.maxOutput < 500) {
-    return "Max output must be at least 500.";
-  }
-  if (!Number.isInteger(data.maxTokens) || data.maxTokens < 1) {
-    return "Max tokens must be at least 1.";
-  }
-  if (!Number.isInteger(data.contextWindow) || data.contextWindow < 1) {
-    return "Context window must be at least 1.";
-  }
-  if (!Number.isInteger(data.compactAtPercent) || data.compactAtPercent < 1 || data.compactAtPercent > 100) {
-    return "Compact at percent must be between 1 and 100.";
-  }
-  if (!Number.isInteger(data.compactSummaryMaxChars) || data.compactSummaryMaxChars < 1000) {
-    return "Compact summary max chars must be at least 1000.";
-  }
-  if (COMPACT_MODES.indexOf(data.compactMode) === -1) {
-    return "Compact mode must be one of: " + COMPACT_MODES.join(", ") + ".";
-  }
-  if (!Number.isFinite(data.pollInterval) || data.pollInterval <= 0) {
-    return "Poll interval must be positive.";
-  }
-  if (!Number.isFinite(data.killGraceTimeout) || data.killGraceTimeout <= 0) {
-    return "Kill grace timeout must be positive.";
-  }
-  if (!Number.isFinite(data.taskkillTimeout) || data.taskkillTimeout <= 0) {
-    return "Taskkill timeout must be positive.";
-  }
-  if (!Number.isInteger(data.maxWriteSize) || data.maxWriteSize < 1) {
-    return "Max write size must be at least 1.";
-  }
-  if (!Number.isInteger(data.maxEditHunks) || data.maxEditHunks < 1) {
-    return "Max edit hunks must be at least 1.";
-  }
-  if (!Number.isInteger(data.readImageMaxSizeMB)
-      || data.readImageMaxSizeMB < 1) {
-    return "Max read image size must be at least 1 MB.";
-  }
-  if (!Number.isInteger(data.boardQueryLimit) || data.boardQueryLimit < 1) {
-    return "Board query limit must be at least 1.";
-  }
-  if (!Number.isInteger(data.boardSearchLimit) || data.boardSearchLimit < 1) {
-    return "Board search limit must be at least 1.";
-  }
-  if (!Array.isArray(data.searchSkipDirs)) {
-    return "Search skip dirs must be a list of directory names.";
-  }
-  for (const dir of data.searchSkipDirs) {
-    if (typeof dir !== "string" || !dir.trim()) {
-      return "Search skip dirs must be non-empty strings.";
-    }
-  }
-  if (!Number.isInteger(data.searchContextLines) || data.searchContextLines < 0) {
-    return "Search context lines must be at least 0.";
-  }
-  if (!Number.isInteger(data.searchMaxMatches) || data.searchMaxMatches < 1) {
-    return "Search max matches must be at least 1.";
-  }
-  if (!Number.isInteger(data.searchLineMaxChars) || data.searchLineMaxChars < 50) {
-    return "Search line max chars must be at least 50.";
-  }
-  if (!Number.isInteger(data.codeToolsMaxFileSize) || data.codeToolsMaxFileSize < 1) {
-    return "Code tools max file size must be at least 1.";
-  }
-  if (!Number.isInteger(data.codeOutlineMaxEntries) || data.codeOutlineMaxEntries < 1) {
-    return "Code outline max entries must be at least 1.";
-  }
-  if (!Number.isInteger(data.codeSearchDefMaxResults) || data.codeSearchDefMaxResults < 1) {
-    return "Code find-def max results must be at least 1.";
-  }
-  if (!Number.isInteger(data.codeSearchDefMaxBytes) || data.codeSearchDefMaxBytes < 500) {
-    return "Code find-def max bytes must be at least 500.";
-  }
-  if (!Number.isInteger(data.codeSearchNodeMaxResults) || data.codeSearchNodeMaxResults < 1) {
-    return "Code find-node max results must be at least 1.";
-  }
-  if (!Number.isInteger(data.codeEditNodeMaxReplacements) || data.codeEditNodeMaxReplacements < 1) {
-    return "Code edit-node max replacements must be at least 1.";
-  }
-  if (!Number.isFinite(data.interval) || data.interval < 0) {
-    return "Interval must be at least 0.";
-  }
-  if (!Number.isInteger(data.chatDuplicateStopAt) || data.chatDuplicateStopAt < 1) {
-    return "Chat duplicate stop threshold must be at least 1.";
-  }
-  if (!Number.isInteger(data.chatImageMaxSizeMB) || data.chatImageMaxSizeMB < 1) {
-    return "Chat image max size must be at least 1 MB.";
-  }
-  if (!data.loopPrompt) {
-    return "Loop prompt must not be empty.";
-  }
-  if (data.loopPrompt.length > 65536) {
-    return "Loop prompt must be at most 65536 characters.";
-  }
-  return "";
+  const problem = findSettingsProblem(data);
+  return problem ? problem.message : "";
 }
