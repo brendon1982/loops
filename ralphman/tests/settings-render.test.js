@@ -126,18 +126,17 @@ describe("Settings view: rendering", () => {
       (c) => c.hasClass("settings-section") && Array.from(c.children).some(
         (node) => node.tagName === "H3"
           && node.textContent.trim() === "Model & API"));
-    const ids = ["setting-compact-at-percent", "setting-compact-summary-max-chars",
+    const ids = ["setting-compact-summary-max-chars",
                  "setting-compact-mode"];
     const indexes = ids.map((id) => Array.from(modelApi.children).indexOf(
       dom.getElementById(id)));
-    // All three compact fields sit in the same section, in document
-    // order, with nothing wedged between them: each field is one
+    // Both compact fields sit in the same section, in document order,
+    // with nothing wedged between them: each field is one
     // <stylized-field> child of the section, so consecutive fields
     // step by 1. Adjacent grouping, the same structural invariant the
     // one-line-hint pin relies on.
     expect(indexes[0] >= 0).toBe(true);
     expect(indexes[1]).toBe(indexes[0] + 1);
-    expect(indexes[2]).toBe(indexes[1] + 1);
   });
 
   it("offers the three compact modes in the dropdown, strip first", () => {
@@ -436,7 +435,6 @@ describe("Settings view: rendering", () => {
     await mod.refresh();
     el.settingMaxTokens.value = "4096";
     el.settingContextWindow.value = "64000";
-    el.settingCompactAtPercent.value = "75";
     el.settingPollInterval.value = "0.5";
     el.settingKillGraceTimeout.value = "2";
     el.settingTaskkillTimeout.value = "3";
@@ -450,7 +448,6 @@ describe("Settings view: rendering", () => {
     await flush();
     expect(fetchMock.lastBody.maxTokens).toBe(4096);
     expect(fetchMock.lastBody.contextWindow).toBe(64000);
-    expect(fetchMock.lastBody.compactAtPercent).toBe(75);
     expect(fetchMock.lastBody.pollInterval).toBe(0.5);
     expect(fetchMock.lastBody.killGraceTimeout).toBe(2);
     expect(fetchMock.lastBody.taskkillTimeout).toBe(3);

@@ -54,8 +54,6 @@ class ChannelParityTest(unittest.TestCase):
         "max_tokens": ("maxTokens", "--max-tokens", "RALPH_MAX_TOKENS"),
         "context_window": ("contextWindow", "--context-window",
                            "RALPH_CONTEXT_WINDOW"),
-        "compact_at_percent": ("compactAtPercent", None,
-                               None),
         "compact_summary_max_chars": ("compactSummaryMaxChars", None,
                                       None),
         "poll_interval": ("pollInterval", "--poll-interval",

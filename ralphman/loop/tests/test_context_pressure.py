@@ -19,6 +19,7 @@ import unittest
 
 from shared.context_pressure import (
     DEFAULT_KEEP_RECENT,
+    NUDGE_RESERVE_TOKENS,
     nudge_text,
 )
 from ralphman.loop.engine import run_loop  # noqa: E402
@@ -27,15 +28,27 @@ from ralphman.loop.sinks import MemorySink  # noqa: E402
 from ralphman.loop.tests.engine_test_base import GOAL, EngineTestBase  # noqa: E402
 from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
 
-#: Small window so scripted usages land squarely above the threshold
-#: (``compact_at_percent`` defaults to 80).
+#: Window plus a small response cap so the scripted usages sit on
+#: either side of the budget trigger line: window 1,000 - cap 20 -
+#: reserve 512 = 468.
 WINDOW = 1000
+CAP = 20
 
-#: 90% of the window — above the default threshold.
-HOT_USAGE = {"prompt_tokens": 900, "completion_tokens": 10}
+#: Over the budget line (468) but under the cliff (window - cap =
+#: 980): 500 prompt tokens. The gap between the line and the cliff is
+#: the advisory band — the nudge fires there, and the pre-flight check
+#: (``ralphman.loop.context_recovery``) only refuses requests that
+#: provably cross the cliff. Past the cliff the ladder (collapse,
+#: then rewind) owns the recovery instead; see
+#: ``ralphman/loop/tests/test_context_recovery.py``.
+HOT_USAGE = {"prompt_tokens": 500, "completion_tokens": 10}
 
-#: 10% of the window — below the default threshold.
+#: Under the budget line: 100 prompt tokens.
 COOL_USAGE = {"prompt_tokens": 100, "completion_tokens": 10}
+
+#: 468 - 500 = -32, floored to 0: the hot usage is already past the
+#: line, which is what the nudge wording interpolates.
+HOT_ROOM = max(0, WINDOW - CAP - NUDGE_RESERVE_TOKENS - 500)
 
 # Every scripted turn ends with the completion marker in the working
 # phase (progress_steps=1 -> work_steps = max_steps - 1, so a script
@@ -90,19 +103,21 @@ class NudgeInjectionTests(EngineTestBase):
             dict(DONE, usage=HOT_USAGE),
         ])
         result = run_loop(GOAL, self.workspace, sink,
-                          self.settings(context_window=WINDOW,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
                                         max_steps=4, progress_steps=1),
                           chat=chat)
 
         self.assertEqual(result.status, "complete")
         nudges = _nudge_events(sink)
         self.assertEqual(len(nudges), 1)
-        self.assertEqual(nudges[0]["payload"]["percent"], 90)
-        self.assertEqual(nudges[0]["payload"]["content"], nudge_text(90))
+        self.assertEqual(nudges[0]["payload"]["prompt_tokens"], 500)
+        self.assertEqual(nudges[0]["payload"]["room_tokens"], HOT_ROOM)
+        self.assertEqual(nudges[0]["payload"]["content"],
+                         nudge_text(HOT_ROOM))
         # The nudge message is in the conversation from call 2 onward
         # (the nudge fires before the next call once the first usage
         # crosses) and appears exactly once in each later call's list.
-        expected = nudge_text(90)
+        expected = nudge_text(HOT_ROOM)
         self.assertNotIn(expected, chat.user_snapshots[0])
         self.assertEqual(chat.user_snapshots[1].count(expected), 1)
         self.assertEqual(chat.user_snapshots[2].count(expected), 1)
@@ -121,7 +136,7 @@ class NudgeInjectionTests(EngineTestBase):
             dict(DONE, usage=HOT_USAGE),
         ])
         result = run_loop(GOAL, self.workspace, sink,
-                          self.settings(context_window=WINDOW,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
                                         max_steps=2, progress_steps=1),
                           chat=chat)
         self.assertEqual(result.status, "complete")
@@ -129,7 +144,8 @@ class NudgeInjectionTests(EngineTestBase):
         # No advisory text ever reached the conversation.
         for snapshot in chat.user_snapshots:
             for content in snapshot:
-                self.assertNotIn("Context is at", content)
+                self.assertNotIn("room left before the response cap",
+                                 content)
 
     def test_nudge_fires_when_results_arrive_after_high_usage(self):
         # The suppression does not burn the nudge: usage crosses at
@@ -144,12 +160,12 @@ class NudgeInjectionTests(EngineTestBase):
             dict(DONE, usage=HOT_USAGE),
         ])
         result = run_loop(GOAL, self.workspace, sink,
-                          self.settings(context_window=WINDOW,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
                                         max_steps=3, progress_steps=1),
                           chat=chat)
         self.assertEqual(result.status, "complete")
         self.assertEqual(len(_nudge_events(sink)), 1)
-        self.assertIn(nudge_text(90), chat.user_snapshots[1])
+        self.assertIn(nudge_text(HOT_ROOM), chat.user_snapshots[1])
 
 
 class CompactToolTests(EngineTestBase):
@@ -200,7 +216,8 @@ class CompactToolTests(EngineTestBase):
         after = _tool_contents(chat.conversation_snapshots[4])
         self.assertEqual(len(after), 4)
         self.assertIn("Earlier tool result dropped", after[0])
-        self.assertIn("compact tool call's summary", after[0])
+        # The placeholder is a plain pointer now: no summary reference.
+        self.assertNotIn("summary", after[0].lower())
         self.assertNotIn("read three lines of GOAL.md", after[0])
         for recent in after[1:3]:
             self.assertNotIn("Earlier tool result dropped", recent)
@@ -233,12 +250,54 @@ class CompactToolTests(EngineTestBase):
             dict(DONE, usage=HOT_USAGE),
         ])
         result = run_loop(GOAL, self.workspace, sink,
-                          self.settings(context_window=WINDOW,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
                                         max_steps=6, progress_steps=1),
                           chat=chat)
         self.assertEqual(result.status, "complete")
         self.assertEqual(len(_nudge_events(sink)), 2)
         self.assertEqual(len(_compact_events(sink)), 1)
+
+
+class ForcedCollapseInteractionTests(EngineTestBase):
+    """The engine-driven collapse must not touch the model's nudge.
+
+    The pre-flight ladder collapses older tool results without a
+    model-written summary, so the model's once-per-iteration nudge
+    guard is NOT re-armed by it (only the model-initiated compact tool
+    re-arms). Pinned here because the ladder and the nudge share the
+    same usage observations: a forced collapse that re-armed the guard
+    would let the nudge fire twice per iteration.
+    """
+
+    def test_forced_collapse_does_not_rearm_the_nudge(self):
+        # max_steps=6 keeps the working phase at 5 steps, so the
+        # scripted call 6 completes inside it (same shape as the
+        # passing re-arm test above).
+        # Hot usage (past the line, under the cliff) nudges once at
+        # step 2; the model compacts at step 4 (re-arming), and a hot
+        # crossing at step 5 nudges again. Two nudges total — the
+        # engine-driven collapse never runs in this script (the
+        # estimate stays under the cliff), so the second nudge is
+        # purely the compact tool's re-arm.
+        sink = MemorySink()
+        chat = FakeChat([
+            _read_turn("c1", 1, usage=HOT_USAGE),
+            _read_turn("c2", 2, usage=HOT_USAGE),
+            _read_turn("c3", 3, usage=HOT_USAGE),
+            _compact_turn("c4", "summary", usage=HOT_USAGE),
+            _read_turn("c5", 5, usage=HOT_USAGE),
+            dict(DONE, usage=HOT_USAGE),
+        ])
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
+                                        max_steps=6, progress_steps=1),
+                          chat=chat)
+        self.assertEqual(result.status, "complete")
+        self.assertEqual(len(_nudge_events(sink)), 2)
+        # And no engine-driven collapse event exists: the estimate
+        # never crossed the cliff.
+        self.assertEqual([e for e in sink.events
+                          if e["kind"] == "context_collapse_forced"], [])
 
 
 class CompactCapSettingsTests(EngineTestBase):
@@ -302,7 +361,7 @@ class NoCompactionUnchangedTests(EngineTestBase):
             dict(DONE, usage=COOL_USAGE),
         ])
         result = run_loop(GOAL, self.workspace, sink,
-                          self.settings(context_window=WINDOW,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
                                         max_steps=3, progress_steps=1),
                           chat=chat)
         self.assertEqual(result.status, "complete")
@@ -311,7 +370,8 @@ class NoCompactionUnchangedTests(EngineTestBase):
         # No advisory text anywhere in any user message.
         for snapshot in chat.user_snapshots:
             for content in snapshot:
-                self.assertNotIn("Context is at", content)
+                self.assertNotIn("room left before the response cap",
+                                 content)
         # Every model call received a well-formed list: tool results
         # are verbatim, ids aligned with the preceding assistant call.
         for messages in chat.calls:

@@ -234,11 +234,6 @@ describe("Settings view: validation", () => {
     await expectRejected("settingProgressPromptLimit", "999", "Progress prompt limit");
   });
 
-  it("rejects a compact at percent outside 1-100", async () => {
-    await expectRejected("settingCompactAtPercent", "101",
-      "Compact at percent must be between 1 and 100.");
-  });
-
   it("rejects a compact summary cap below 1000", async () => {
     await expectRejected("settingCompactSummaryMaxChars", "999",
       "Compact summary max chars must be at least 1000.");

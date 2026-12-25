@@ -41,11 +41,13 @@ from .length_retry import (
     should_retry_truncation,
     warn_length_truncation,
 )
-from .park import dangling_parkable_calls
-from .repair import (
-    INTERRUPTED_CALL_RESULT,
-    repair_orphan_tool_calls,
+from .overflow_guard import (
+    ContextOverflow,
+    TurnOverflowGuard,
 )
+from .park import dangling_parkable_calls
+from .repair import repair_orphan_tool_calls
+from .turn_wiring import make_turn_wiring
 from .tool_batch import make_batch_executor
 from .tools_fn import (  # noqa: F401 - re-exported via this module
 
@@ -122,6 +124,15 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     detected by the duplicate ladder (warn at 2, block at 3, stop at
     ``duplicate_stop_at``, default 8); the state is per-turn only and
     ``duplicate_detection_enabled`` is the kill switch.
+
+    The context window is guarded around every model call (see
+    :mod:`chat_engine.overflow_guard`): a request that provably exceeds
+    the window fails the turn with the legible
+    :class:`~chat_engine.overflow_guard.ContextOverflow` message (the
+    turn worker surfaces it as ``turn_error``) before any call is made,
+    and a provider context-exceeded 400 becomes the same failure. No
+    automatic recovery is attempted; the stored transcript is never
+    touched.
 
     ``user_messages`` is the batch-delivery seam: a list of
     ``{"text": str, "attachments": list|None}`` dicts persisted as
@@ -233,53 +244,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     if should_cancel is None:
         should_cancel = lambda: False  # noqa: E731
 
-    def _add(role, content, **kwargs):
-        """Persist one message and emit it as a ``message`` event
-        (the payload wraps the stored message with its ``chatId``).
-        """
-        message = store.add_message(chat_id, role, content, **kwargs)
-        emit("message", dict(message, chatId=chat_id))
-        return message
-
-    def _persist_cancellations(exc) -> None:
-        """Persist interrupted tool results when a turn is stopped.
-
-        The cancel context names the unanswered calls; each gets the
-        placeholder via ``store.add_message`` — not ``_add``, so no
-        extra ``message`` events go out (the cancel event already told
-        subscribers the turn ended). Watch calls are never touched —
-        they are the parking signal and never cancel.
-        """
-        interrupted = getattr(exc, "interrupted_ids", None) or []
-        for call_id in interrupted:
-            store.add_message(chat_id, "tool", INTERRUPTED_CALL_RESULT,
-                              tool_call_id=call_id)
-            logger.info(
-                "chat %s: persisted interruption placeholder for tool "
-                "call %s (turn cancelled mid-batch)", chat_id, call_id)
-
-    def _inject_queued() -> int:
-        """Deliver one batch of mid-turn queued messages. True if any.
-
-        Runs ONLY at the well-formed points (loop top after the
-        cancel check, after a complete tool batch): the queue is
-        drained, the stop flag cleared once for the whole batch, and
-        every record persisted as its own user message in insertion
-        order. Each drained row also publishes ``queue_removed`` (its
-        id) so the strip row the earlier ``queued`` event appended is
-        dropped in place.
-        """
-        items = drain_queued() or []
-        if not items:
-            return False
-        if clear_stop_flag is not None:
-            clear_stop_flag()
-        for item in items:
-            _add("user", item.get("text"),
-                 attachments=item.get("attachments"))
-            emit("queue_removed", {"chatId": chat_id,
-                                   "id": item.get("id")})
-        return True
+    # The per-turn wiring closures (message persistence, cancel-path
+    # placeholder persistence, mid-turn queue injection) live in
+    # :mod:`chat_engine.turn_wiring` (extracted to keep this module
+    # under the file-size guardrail); bound once for this turn.
+    _add, _persist_cancellations, _inject_queued = make_turn_wiring(
+        store, chat_id, emit,
+        drain_queued=drain_queued, clear_stop_flag=clear_stop_flag)
 
     base_url = str(settings.get("baseUrl", "")).rstrip("/")
     # An empty model is fine: ``shared.api_client.chat`` resolves the
@@ -333,12 +304,17 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         workspace=workspace, tool_specs=_CHAT_TOOL_SPECS,
         compact_mode=compact_mode)
 
-    # The shared nudge-decision helper tracks the last known percent
-    # against ``compactAtPercent``: at most one nudge per
-    # threshold-crossing segment; a mid-turn compaction re-arms the
-    # guard through ``nudge_cell``.
+    # The shared nudge-decision helper tracks the last known prompt
+    # tokens against the token budget (window minus this turn's cap
+    # minus the reserve): one nudge per segment, re-armed on compact.
     nudge_decision = NudgeDecision()
     nudge_cell["nudge"] = nudge_decision
+
+    # The context-overflow guard drives the pre-flight estimate and
+    # the reactive catch around each model call (extracted module; see
+    # :mod:`chat_engine.overflow_guard`). It rides the turn's nudge
+    # decision for the usage anchor.
+    overflow_guard = TurnOverflowGuard(nudge_decision, messages)
 
     # The compaction cell is SHARED with the batch executor: a compact
     # call mid-batch refreshes it in place; every API-view rebuild reads
@@ -400,15 +376,34 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         if drain_queued is not None and not dangling_parkable_calls(history):
             if _inject_queued():
                 _rebind_api_view()
-        # The advisory compact nudge (:func:`tools_fn.
-        # _maybe_nudge_compact`): the model decides — no force-compact.
-        _maybe_nudge_compact(messages, history, compactions,
-                             nudge_decision, settings, emit, chat_id)
+        # Pre-flight (see :mod:`chat_engine.overflow_guard`): never send
+        # a request that provably crosses the hard budget cliff
+        # (``contextWindow - max_tokens``); over budget the turn fails
+        # legibly (the error surfaces as the ``turn_error`` event; the
+        # stored transcript is untouched) and no model call is made.
+        try:
+            overflow_guard.preflight(
+                context_window=settings.get("contextWindow"),
+                max_tokens=max_tokens)
+        except ContextOverflow:
+            logger.warning(
+                "chat %s: pre-flight context overflow — stopping the "
+                "turn without sending the request", chat_id)
+            raise
+        # The advisory compact nudge (:func:`tools_fn._maybe_nudge_compact`):
+        # the model decides; budget input is this turn's ``max_tokens`` cap.
+        _maybe_nudge_compact(messages, history, compactions, nudge_decision,
+                             settings, emit, chat_id, max_tokens=max_tokens)
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
-        message = chat_fn(base_url, api_key, model, messages,
-                          tools=chat_tools, **chat_kwargs)
+        # The model call with the reactive catch: a mis-estimated
+        # request the provider still rejects as context-exceeded 400
+        # becomes the same legible failure; every other error
+        # propagates untouched.
+        message = overflow_guard.call(
+            chat_fn, base_url, api_key, model, messages,
+            tools=chat_tools, **chat_kwargs)
         content = (message.get("content") or "").strip()
         tool_calls = message.get("tool_calls") or []
         # Token usage, when carried: persisted on the assistant message
@@ -417,7 +412,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # check — from fresh usage, so after a mid-turn compaction the
         # meter recovers.
         usage = message.get("usage") or None
-        nudge_decision.observe(usage, settings.get("contextWindow"))
+        nudge_decision.observe(usage)
         _emit_context_usage(emit, chat_id, usage, settings)
         if tool_calls:
             # A length-truncated reply whose tool calls came through is

@@ -26,7 +26,6 @@ function createSettingsModule(deps) {
     settingMaxOutput: byId("setting-max-output"),
     settingMaxTokens: byId("setting-max-tokens"),
     settingContextWindow: byId("setting-context-window"),
-    settingCompactAtPercent: byId("setting-compact-at-percent"),
     settingCompactSummaryMaxChars: byId("setting-compact-summary-max-chars"),
     settingCompactMode: byId("setting-compact-mode"),
     settingPollInterval: byId("setting-poll-interval"),
@@ -121,7 +120,6 @@ function createSettingsModule(deps) {
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingMaxTokens.value = String(settings.maxTokens);
     el.settingContextWindow.value = String(settings.contextWindow);
-    el.settingCompactAtPercent.value = String(settings.compactAtPercent);
     el.settingCompactSummaryMaxChars.value = String(settings.compactSummaryMaxChars);
     el.settingCompactMode.value = settings.compactMode || "strip";
     el.settingPollInterval.value = String(settings.pollInterval);
@@ -221,7 +219,6 @@ function createSettingsModule(deps) {
       maxOutput: Number(el.settingMaxOutput.value),
       maxTokens: Number(el.settingMaxTokens.value),
       contextWindow: Number(el.settingContextWindow.value),
-      compactAtPercent: Number(el.settingCompactAtPercent.value),
       compactSummaryMaxChars: Number(el.settingCompactSummaryMaxChars.value),
       compactMode: el.settingCompactMode.value,
       pollInterval: Number(el.settingPollInterval.value),

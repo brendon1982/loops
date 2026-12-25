@@ -25,7 +25,6 @@ from .compact_fn import (  # noqa: F401
     _load_compactions,
     _make_compact_fn,
     _maybe_nudge_compact,
-    _resolve_compact_at_percent,
     _resolve_compact_summary_cap,
 )
 

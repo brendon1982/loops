@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-import ralphman.loop.steps as loop_steps  # noqa: E402
+import ralphman.loop.tool_calls as loop_steps  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
 from ralphman.loop.tests.engine_test_base import GOAL, EngineTestBase  # noqa: E402
@@ -26,7 +26,7 @@ from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
 
 
 class _RecordingOutcome:
-    """A ToolOutcome stand-in: only the fields steps.py consumes."""
+    """A ToolOutcome stand-in: only the fields tool_calls.py consumes."""
 
     def __init__(self, result="fake ok"):
         self.result = result

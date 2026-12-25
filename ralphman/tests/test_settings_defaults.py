@@ -136,29 +136,18 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["contextWindow"], 128000)
 
-    def test_compact_at_percent_default(self):
-        """The context-pressure nudge threshold defaults to 80 percent."""
+    def test_compact_at_percent_is_gone(self):
+        """The removed context-pressure threshold stays removed.
+
+        The trigger is now derived from the token budget (window minus
+        the response cap minus a reserve), so the key must not come
+        back through defaults; validation ignores unknown keys, so a
+        legacy payload carrying it cannot resurrect it either.
+        """
         defaults = loop_settings.default_settings()
-        self.assertEqual(defaults["compactAtPercent"], 80)
-
-    def test_compact_at_percent_must_be_int(self):
-        """compactAtPercent rejects non-int values."""
-        for bad in ("80", True, 1.5):
-            with self.assertRaises(ValueError):
-                loop_settings.validate_settings(
-                    {"compactAtPercent": bad})
-
-    def test_compact_at_percent_range(self):
-        """compactAtPercent must be between 1 and 100."""
-        for bad in (0, 101, -5):
-            with self.assertRaises(ValueError) as ctx:
-                loop_settings.validate_settings(
-                    {"compactAtPercent": bad})
-            self.assertIn("Compact at percent", str(ctx.exception))
-        for good in (1, 80, 100):
-            result = loop_settings.validate_settings(
-                {"compactAtPercent": good})
-            self.assertEqual(result["compactAtPercent"], good)
+        self.assertNotIn("compactAtPercent", defaults)
+        validated = loop_settings.validate_settings({"compactAtPercent": 80})
+        self.assertNotIn("compactAtPercent", validated)
 
     def test_compact_summary_max_chars_default(self):
         """The compact summary cap defaults to the tool module's cap."""

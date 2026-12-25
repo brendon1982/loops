@@ -89,7 +89,6 @@ def _build_loop_settings() -> _loop_settings.Settings:
         max_output=int(data["maxOutput"]),
         max_tokens=int(data["maxTokens"]),
         context_window=int(data["contextWindow"]),
-        compact_at_percent=int(data["compactAtPercent"]),
         compact_summary_max_chars=int(data["compactSummaryMaxChars"]),
         poll_interval=float(data["pollInterval"]),
         kill_grace_timeout=float(data["killGraceTimeout"]),

@@ -14,10 +14,6 @@ keep working.
 
 from __future__ import annotations
 
-from shared.context_pressure import (
-    resolve_compact_at_percent as shared_resolve_compact_at_percent,
-)
-
 from .compact_view import (
     COMPACT_MODE_TRUNCATE,
     resolve_compact_mode,
@@ -128,11 +124,12 @@ def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None,
         if nudge_cell is not None and nudge_cell.get("nudge") is not None:
             # The compaction relieved the pressure, so the turn's nudge
             # guard goes back to "not yet nudged" and the remembered
-            # percent is dropped (stale after the strip — the next model
-            # call re-observes fresh usage). A refused compact never
-            # reaches here, so a refusal never re-arms the guard.
+            # prompt-token count is dropped (stale after the strip — the
+            # next model call re-observes fresh usage). A refused
+            # compact never reaches here, so a refusal never re-arms
+            # the guard.
             nudge_cell["nudge"].nudged = False
-            nudge_cell["nudge"].last_percent = None
+            nudge_cell["nudge"].last_prompt_tokens = None
         record = store.record_compaction(chat_id, ids, summary)
         # Publish the moment the compaction is recorded so every
         # connected tab can flag the stripped rows in place — the
@@ -206,18 +203,20 @@ def _compactable_tool_call_ids(history: list[dict], compactions) -> list:
     return ids
 
 
-def _compact_nudge_text(percent: int) -> str:
-    """The nudge wording for one percent value."""
-    return COMPACT_NUDGE_TEXT.format(percent=percent)
+def _compact_nudge_text(room_tokens: int) -> str:
+    """The nudge wording for one remaining-room value."""
+    return COMPACT_NUDGE_TEXT.format(room=room_tokens)
 
 
 def _maybe_nudge_compact(messages, history, compactions, nudge_decision,
-                         settings, emit, chat_id) -> bool:
+                         settings, emit, chat_id, max_tokens=None) -> bool:
     """Inject the advisory compact nudge when one is due. True if so.
 
-    Advisory nudge toward the compact tool once the last known context
-    pressure reached ``compactAtPercent``: at most once per
-    threshold-crossing segment — a successful mid-turn compaction
+    Advisory nudge toward the compact tool once the last known prompt
+    exceeded the token budget (``contextWindow`` minus this turn's
+    ``max_tokens`` response cap minus the reserve — see
+    :func:`shared.context_pressure.budget_threshold`): at most once per
+    budget-crossing segment — a successful mid-turn compaction
     re-arms the guard (see :func:`make_nudge_rearm_cell`), so a later
     crossing over an un-compacted tool result nudges again — and
     skipped when nothing is compactable.
@@ -229,28 +228,20 @@ def _maybe_nudge_compact(messages, history, compactions, nudge_decision,
     lifecycle event emitted through the turn's ``emit`` when the nudge
     fires. The chat supplies its own wording (the shared helper's
     generic text is not the chat's contract); the shared helper owns
-    the guard, threshold, and tracking.
+    the guard, budget, and tracking.
     """
     if not (_compactable_tool_call_ids(history, compactions)
-            and nudge_decision.should_nudge(history, settings)):
+            and nudge_decision.should_nudge(
+                history,
+                context_window=settings.get("contextWindow"),
+                max_tokens=max_tokens)):
         return False
-    nudge_text = _compact_nudge_text(nudge_decision.last_percent)
+    room = nudge_decision.room_left(settings.get("contextWindow"),
+                                    max_tokens)
+    nudge_text = _compact_nudge_text(room)
     messages.append({"role": "user", "content": nudge_text})
     emit("compact_nudge_fired", {"chatId": chat_id})
     return True
-
-
-def _resolve_compact_at_percent(settings: dict) -> int:
-    """Return the validated ``compactAtPercent`` threshold.
-
-    Delegates to :func:`shared.context_pressure.resolve_compact_at_percent`
-    so the fallback semantics (missing, malformed, or below 1 falls back
-    to :data:`COMPACT_AT_PERCENT_DEFAULT`; the engine must never break a
-    turn over a settings value) live in one place. Re-exported here so
-    existing imports keep working.
-    """
-    return shared_resolve_compact_at_percent(settings)
-
 
 
 def _resolve_compact_summary_cap(settings: dict) -> int | None:

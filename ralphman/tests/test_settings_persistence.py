@@ -85,13 +85,6 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(saved["skillsDir"], "my-skills")
         self.assertEqual(store.load()["skillsDir"], "my-skills")
 
-    def test_compact_at_percent_roundtrip(self):
-        """compactAtPercent survives a save/load round-trip."""
-        store = loop_settings.SettingsStore(path=self.path)
-        saved = store.save({"compactAtPercent": 65})
-        self.assertEqual(saved["compactAtPercent"], 65)
-        self.assertEqual(store.load()["compactAtPercent"], 65)
-
     def test_compact_summary_max_chars_roundtrip(self):
         """compactSummaryMaxChars survives a save/load round-trip."""
         store = loop_settings.SettingsStore(path=self.path)

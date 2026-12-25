@@ -51,6 +51,7 @@ from shared.duplicates import (
     command_key,
     evaluate_call,
 )
+from shared.context_overflow import SUBAGENT_CONTEXT_OVERFLOW_ERROR
 from shared.context_pressure import NudgeDecision, nudge_text
 from shared.skills import build_skill_listing
 from shared.normalization import normalize_tool_calls, normalize_tool_result
@@ -74,8 +75,10 @@ from .runner_state import (
     _announced_without_result,
     _append_task_message,
     _cancel,
+    _call_model,
     _finish,
     _persist_pairs,
+    _preflight_overflow,
 )
 from .settings import SubagentSettings
 
@@ -221,6 +224,14 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
                                       system_prompt,
                                       compact_mode=context.settings.compact_mode)
 
+    # Pre-flight context-overflow check (see
+    # :mod:`shared.context_overflow`): over budget the run ends failed
+    # with the overflow error (the digest carries it) and no model call
+    # is made.
+    overflow_outcome = _preflight_overflow(run_id, context, api_messages)
+    if overflow_outcome is not None:
+        return overflow_outcome
+
     # The context-pressure nudge (the loop's pattern, the chat's
     # persisted-nudge rule): the nudge is a PERSISTED user message —
     # the API view is rebuilt from the transcript every iteration, so
@@ -229,17 +240,19 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
     # compactable, so the transcript check here only feeds the shape.
     if context.nudge.should_nudge(
             api_messages,
-            {"compactAtPercent":
-                context.settings.compact_at_percent}):
-        nudge_message = nudge_text(context.nudge.last_percent)
+            context_window=context.settings.context_window,
+            max_tokens=context.settings.max_tokens):
+        nudge_message = nudge_text(context.nudge.room_left(
+            context.settings.context_window, context.settings.max_tokens))
         store.append_subagent_message(run_id, "user", nudge_message)
         api_messages.append({"role": "user", "content": nudge_message})
 
-    message = context.chat(api_messages)
-    # Track the pressure for the nudge state machine (skip-don't-zero:
-    # unusable usage leaves the last known percent unchanged).
-    context.nudge.observe(message.get("usage"),
-                          context.settings.context_window)
+    # The model call: pre-flight + reactive overflow catch and the
+    # estimate re-anchor live in ``_call_model`` (runner_state).
+    message = _call_model(run_id, context, api_messages)
+    if message is None:
+        return {"status": "stop",
+                "error": SUBAGENT_CONTEXT_OVERFLOW_ERROR}
     content = (message.get("content") or "").strip()
     # Snapshot the tool_calls list before normalizing: a chat client
     # may keep appending to the very list it returned, which would make
@@ -402,7 +415,7 @@ def _run_compact(context: _RunContext, raw_arguments: str) -> str:
     # re-arm; avoids the chat's first-nudge-disarms-forever bug).
     if context.nudge is not None:
         context.nudge.nudged = False
-        context.nudge.last_percent = None
+        context.nudge.last_prompt_tokens = None
     return "compacted %d tool result(s)" % len(ids)
 
 

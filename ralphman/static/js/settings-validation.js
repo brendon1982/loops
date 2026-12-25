@@ -74,10 +74,6 @@ const SETTINGS_RULES = [
   ["contextWindow", (data) =>
     !Number.isInteger(data.contextWindow) || data.contextWindow < 1
       ? "Context window must be at least 1." : ""],
-  ["compactAtPercent", (data) =>
-    !Number.isInteger(data.compactAtPercent) || data.compactAtPercent < 1
-      || data.compactAtPercent > 100
-      ? "Compact at percent must be between 1 and 100." : ""],
   ["compactSummaryMaxChars", (data) =>
     !Number.isInteger(data.compactSummaryMaxChars) || data.compactSummaryMaxChars < 1000
       ? "Compact summary max chars must be at least 1000." : ""],

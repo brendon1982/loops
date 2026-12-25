@@ -292,6 +292,16 @@ def run_loop(
                     iterations=iteration,
                     final=outcome.get("final", ""),
                 )
+            if status == "context_exhausted":
+                # The context recovery ladder ran out of checkpoints:
+                # no request could be sent without crossing the window.
+                # The failure is legible (the event log and the error
+                # name the condition) rather than an escaped exception.
+                return LoopResult(
+                    STATUS_FAILED,
+                    error=outcome.get("error", "context budget exhausted"),
+                    iterations=iteration,
+                )
             if status == "stuck":
                 write_stuck_note(state, progress_path, iteration, outcome)
                 state.emit(iteration, "stuck", None, {
