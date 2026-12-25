@@ -166,9 +166,14 @@ class RalphManHandler(BaseHTTPRequestHandler):
         every failure would report "(unknown request)". A stale stash
         is harmless: ``parse_request`` overwrites it on the next
         request.
+
+        Also drains any request body the route left unread (see
+        :meth:`_drain_unread_request_body`), covering both the
+        close-after-response path and the HTTP/1.1 keep-alive loop.
         """
         result = super().handle_one_request()
         self.server._current_request = None
+        self._drain_unread_request_body()
         return result
 
     def _send_json(self, obj, status=200):
@@ -220,6 +225,44 @@ class RalphManHandler(BaseHTTPRequestHandler):
             length = 0
         if length > 0:
             self.rfile.read(length)
+
+    def _drain_unread_request_body(self):
+        """Discard a request body the route left unread, and log it.
+
+        Some routes answer without reading the body (the stop routes
+        treat the body as decoration): the client — the web UI and the
+        chat-endpoints test harness both POST a small JSON object —
+        has already sent it, and leaving it unread makes Windows RST
+        the connection on close (WinError 10053), which the client can
+        observe as a spurious connection abort on this or the next
+        request. This per-request drain (called from
+        :meth:`handle_one_request`) is the backstop: the 404 paths
+        drain explicitly (see :meth:`_discard_request_body`), and any
+        route that ignores a body gets the same treatment here.
+
+        A drain that fails (client already gone) is best-effort: the
+        connection is dying either way, so it is logged at debug and
+        never changes the response. Because the pending body is by
+        definition input the route ignored, a non-empty drain is also
+        logged as a diagnostic — a route silently ignoring a client's
+        payload deserves a record.
+        """
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return
+        try:
+            self.rfile.read(length)
+        except OSError:
+            logging.getLogger("ralphman.server.request").debug(
+                "request body drain failed (client gone); "
+                "connection will die on close", exc_info=True)
+            return
+        logging.getLogger("ralphman.server.request").debug(
+            "route did not read the %d-byte request body; discarded",
+            length)
 
     # -- static files ------------------------------------------------------
 
