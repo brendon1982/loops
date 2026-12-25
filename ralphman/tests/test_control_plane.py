@@ -12,9 +12,11 @@ on a real loopback HTTP server:
 * board/chat/scheduler/settings/events/health endpoints are 404 —
   the control plane never serves them;
 * ``/`` and ``/index.html`` serve the assembled control-plane shell;
-* the identity back-channel (``GET /api/workspaces/<id>``) is the only
-  CORS route: it answers ``Access-Control-Allow-Origin: *`` while every
-  other control-plane route stays header-free;
+* the CORS routes are the back-channel only — the identity GET
+  (``GET /api/workspaces/<id>``) and the peers pair (``<id>/peers``,
+  ``<id>/events``, covered in ``test_control_plane_backchannel.py``)
+  answer ``Access-Control-Allow-Origin: *`` while every other
+  control-plane route stays header-free;
 * a plain workspace server answers no registry path on any verb — and
   leaks no CORS header anywhere.
 
@@ -52,6 +54,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import control_plane  # noqa: E402
 import paths  # noqa: E402
+import registry.backchannel as backchannel  # noqa: E402
 import registry.launch as launch  # noqa: E402
 import server_handler  # noqa: E402
 from registry.launch import LaunchManager  # noqa: E402
@@ -167,6 +170,11 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
         # manager from a previous test.
         paths.registry_store = None
         paths.launch_manager = None
+        # A fresh shutdown flag per test: the module-level Event is
+        # process-wide, and a set flag from a previous test (or the
+        # main() path) would make every peers stream exit at once.
+        self._saved_shutdown = backchannel.peers_shutdown
+        backchannel.peers_shutdown = threading.Event()
         # Script the liveness probe and install the fake-spawner
         # manager. ``launch.py`` binds ``pid_is_alive`` into its own
         # module globals at import, so the double must be installed on
@@ -181,6 +189,7 @@ class ControlPlaneHandlerTest(PathsTemplateMixin, unittest.TestCase):
 
     def tearDown(self):
         launch.pid_is_alive = self._saved_probe
+        backchannel.peers_shutdown = self._saved_shutdown
         paths.registry_store = None
         paths.launch_manager = None
         if paths.chat_store is not None:

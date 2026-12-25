@@ -42,6 +42,8 @@ from .launch import (
 from .routes import (
     get_launch_manager,
     get_registry_store,
+    handle_peers_events_get,
+    handle_peers_get,
     handle_registry_delete,
     handle_registry_get,
     handle_registry_post,
@@ -71,6 +73,8 @@ __all__ = [
     "DuplicateEntryError",
     "get_launch_manager",
     "get_registry_store",
+    "handle_peers_events_get",
+    "handle_peers_get",
     "handle_registry_delete",
     "handle_registry_get",
     "handle_registry_post",

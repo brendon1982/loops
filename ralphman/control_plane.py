@@ -10,8 +10,11 @@ holding the registry + switcher). It serves ONLY:
   :mod:`registry.routes`;
 * the aggregated per-instance status (``/api/workspaces-status``) the
   switcher view fetches in one request;
+* a minimal cross-origin back-channel for workspace pages
+  (``/api/workspaces/<id>/peers`` + the peers SSE stream
+  ``/api/workspaces/<id>/events`` — :mod:`registry.backchannel`);
 * a minimal UI shell (``control_plane.html`` + the switcher view) —
-  no board, chat, logs, events, health or settings surface.
+  no board, chat, logs, workspace events, health or settings surface.
 
 It holds the LaunchManager (:mod:`registry.launch`), which launches one
 detached ``server.py`` per registry entry; the launcher logs land in
@@ -73,11 +76,15 @@ CONTROL_PLANE_SKELETON = "control_plane.html"
 #: URL path of the aggregated per-instance status the switcher fetches.
 STATUS_ALL_PATH = "/api/workspaces-status"
 
-#: The back-channel identity GET (``/api/workspaces/<id>``) answers any
-#: origin: workspace ids are uuid4 and are treated as non-secret
-#: capabilities, and the desktop loopback threat model means ``*`` is
-#: acceptable for these read-only id-scoped GETs. Every other route on
-#: this handler stays same-origin and emits no CORS headers.
+#: The back-channel routes answer any origin: workspace ids are uuid4
+#: and are treated as non-secret capabilities, and the desktop loopback
+#: threat model means ``*`` is acceptable for these read-only
+#: id-scoped GETs. This header is emitted on the identity GET
+#: (``/api/workspaces/<id>``) and on the peers back-channel
+#: (``/api/workspaces/<id>/peers``; the SSE peers stream
+#: ``/api/workspaces/<id>/events`` sends its own ``*`` header). Every
+#: other route on this handler stays same-origin and emits no CORS
+#: headers.
 CORS_ALLOW_ORIGIN = ("Access-Control-Allow-Origin", "*")
 
 
@@ -141,7 +148,21 @@ class ControlPlaneHandler(server_handler.RalphManHandler):
                     registry_routes.handle_workspace_instance_get(
                         self, path, None)
                     return True
-            if remainder and remainder != "drift":
+                if sub == "peers":
+                    # The back-channel peers list (see CORS_ALLOW_ORIGIN):
+                    # the workspace page reads the other registry entries
+                    # cross-origin.
+                    self._cors_identity = True
+                    registry_routes.handle_peers_get(self, path, None)
+                    return True
+                if sub == "events":
+                    # The back-channel peers SSE stream (see
+                    # registry/backchannel.py); it writes its own
+                    # response with the ``*`` header.
+                    registry_routes.handle_peers_events_get(
+                        self, path, None)
+                    return True
+            if remainder and remainder not in ("drift", "peers", "events"):
                 # The identity back-channel: a page from another origin
                 # reads one entry's ``name``. Gate the CORS header to
                 # this exact route (see CORS_ALLOW_ORIGIN).
@@ -234,6 +255,11 @@ def _shutdown_instances_and_release(lock):
     lock release or the shutdown itself.
     """
     log = logging.getLogger("ralphman.control_plane")
+    # Same plain-name binding discipline as the module's top-level
+    # imports: one ``registry.backchannel`` module object, so this flag
+    # is the one the open peers streams watch.
+    import registry.backchannel as backchannel
+    backchannel.request_shutdown()
     manager = getattr(paths, "launch_manager", None)
     store = getattr(paths, "registry_store", None)
     if manager is not None and store is not None:
