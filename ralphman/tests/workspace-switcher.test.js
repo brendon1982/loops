@@ -147,7 +147,11 @@ describe("workspace switcher", () => {
     // icon-only shared sizing plus title + aria-label (the svg is
     // aria-hidden and carries no accessible name).
     expect(title.nextSibling).toBe(trigger);
-    expect(trigger.hasClass("icon-only")).toBe(true);
+    // The trigger is a plain clickable icon (the chat three-dots
+    // idiom), not an icon button.
+    expect(trigger.tagName).toBe("SPAN");
+    expect(trigger.hasClass("icon-only")).toBe(false);
+    expect(trigger.hasClass("workspace-switcher-trigger")).toBe(true);
     expect(trigger.title).toBe("Switch workspace");
     expect(trigger.attributes["aria-label"]).toBe("Switch workspace");
     // The icon markup landed via innerHTML (not a text child).

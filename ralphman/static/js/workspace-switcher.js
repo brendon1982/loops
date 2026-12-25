@@ -100,20 +100,19 @@ function createWorkspaceSwitcherModule(deps) {
 
   // -- trigger + flyout rendering --------------------------------------------
 
-  // The chevron trigger next to the title (icon-only shared sizing;
-  // title + aria-label carry the accessible name). The flyout panel is
-  // built once, hidden, and toggled from here; it is appended to the
-  // header so its absolute position resolves against it. The boot
-  // snapshot seeds the rows.
+  // The chevron trigger next to the title: a plain clickable icon (the
+  // chat three-dots idiom — a span carrying the icon via the html: prop,
+  // muted at rest and lit on hover), not an icon button. The flyout
+  // panel is built once, hidden, and toggled from here; it is appended
+  // to the header so its absolute position resolves against it. The
+  // boot snapshot seeds the rows.
   function renderTrigger(peers) {
-    const trigger = h("button", {
-      class: "workspace-switcher-trigger icon-only",
+    const trigger = h("span", {
+      class: "workspace-switcher-trigger",
       title: "Switch workspace",
+      html: icon("chevron-down", { size: "sm" }),
       on: { click: togglePanel },
     });
-    // icon() returns trusted markup, so it goes through innerHTML —
-    // as an h() child it would render as visible text.
-    trigger.innerHTML = icon("chevron-down", { size: "sm" });
     trigger.setAttribute("aria-label", "Switch workspace");
     // The trigger lands directly after the title; the flyout is a
     // child of the header (positioned against it), not of the trigger.

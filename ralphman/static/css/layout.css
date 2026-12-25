@@ -29,12 +29,24 @@ header {
 }
 
 /* Workspace switcher (header left): the chevron trigger next to the
-   title (shared icon-only sizing from forms.css) and its flyout — a
+   title — a plain clickable icon (the chat three-dots idiom: muted at
+   rest, lit on hover), not an icon button — and its flyout, a
    .popover (components.css) anchored to the header, listing the peer
    workspaces. Both are only rendered when the server was launched
    through the control plane with at least one peer (js/
    workspace-switcher.js); otherwise the header carries only the title
    and the indicator. */
+.workspace-switcher-trigger {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.workspace-switcher-trigger:hover {
+  color: var(--text);
+}
+
 .workspace-switcher-flyout {
   position: absolute;
   /* Fallback anchor: clears the header row; the flyout floats just
