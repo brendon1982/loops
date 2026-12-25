@@ -26,7 +26,10 @@ tool results (``shared/provider_capabilities.py``). The module-level
 subagent runner should call ``tools_for``. The dispatch logic and tool
 implementations stay shared with the other registries via
 ``tools/core.py``; this module only decides which tools the subagent
-sees. No engine is registered against this registry yet.
+sees. ``ralphman/subagent/runner.py`` runs it: every dispatch carries
+the per-run host session identity (``subagent:<run_id>``, built in
+``ralphman/subagent/tools_exec.py``) so the browser tools bind a lease
+owned by that run.
 """
 
 from __future__ import annotations

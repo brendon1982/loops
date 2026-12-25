@@ -461,6 +461,9 @@ def _run_tool(context: _RunContext, name: str, raw_arguments: str,
             decision_state.blocked_count += 1
             context.duplicate_states[key] = decision_state
         return result
+    # ``registry_kwargs`` carries the per-run host session identity
+    # (``session_id`` — see ``tools_exec.session_identity``), so the
+    # browser tools bind a lease owned by this run.
     outcome = execute_tool(name, arguments,
                            **registry_kwargs(context))
     result = outcome.result
