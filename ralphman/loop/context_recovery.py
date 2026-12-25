@@ -12,8 +12,9 @@ around each ``chat(messages)`` call:
   size (the last observed prompt plus the content added since that
   observation), and the recovery ladder itself — collapse older tool
   results, then rewind to earlier checkpoints, then fail legibly.
-- :func:`is_context_exceeded` — the conservative classifier for a
-  provider's context-exceeded 400, so a mis-estimated request that the
+- :func:`is_context_exceeded` — re-exported from
+  :mod:`shared.context_pressure` (the conservative classifier for a
+  provider's context-exceeded 400): a mis-estimated request that the
   server still rejects triggers the same ladder once instead of the
   exception escaping and killing the run.
 
@@ -44,44 +45,30 @@ import re
 from shared.context_pressure import (
     DEFAULT_KEEP_RECENT,
     NUDGE_RESERVE_TOKENS,
+    CHARS_PER_TOKEN,
     NudgeDecision,
     collapse_tool_results,
     exceeds_budget,
+    estimate_tokens,
+    is_context_exceeded,
+    message_tokens,
+    messages_delta_tokens,
 )
+
+# Re-exported: these names lived in this module when the recovery
+# ladder landed; :mod:`shared.context_pressure` owns them now (the
+# chat engine and the subagent runner share the estimate math and the
+# classifier and must not import this package).
+__all__ = [
+    "CONTEXT_EXHAUSTED_ERROR",
+    "ContextRecovery",
+    "estimate_tokens",
+    "is_context_exceeded",
+    "message_tokens",
+    "messages_delta_tokens",
+]
 
 logger = logging.getLogger(__name__)
-
-#: The estimate's character-per-token ratio for content appended since
-#: the last usage observation. Coarse on purpose: the estimate is a
-#: pre-flight guard, not a tokenizer.
-CHARS_PER_TOKEN = 4
-
-#: The HTTP status a provider uses for an oversized request.
-_CONTEXT_HTTP_STATUS = 400
-
-#: Phrases providers use to name an oversized context window. Matched
-#: against the lowercased error text, combined with the 400 status (or
-#: unambiguous provider error codes) before classifying — a bare phrase
-#: match is not enough.
-_CONTEXT_PHRASES = (
-    "context window",
-    "context length",
-    "context_length",
-    "maximum context",
-    "exceeds the maximum length",
-    "prompt is too long",
-    "reduce the length of the prompt",
-    "input is too long",
-    "too many tokens",
-    "request too large",
-)
-
-#: Error codes some providers use for the same failure. These are
-#: specific enough to classify without the status.
-_CONTEXT_CODES = (
-    "context_length_exceeded",
-    "request_too_large",
-)
 
 #: The text a failed pre-flight check hands back to the engine. It
 #: names the condition so the event log and the run record explain why
@@ -91,67 +78,6 @@ CONTEXT_EXHAUSTED_ERROR = (
     "and rewinding the conversation, the next request would not fit the "
     "context window"
 )
-
-
-def estimate_tokens(text: str | None) -> int:
-    """The rough token count of one text blob (chars / 4)."""
-    if not text:
-        return 0
-    return len(text) // CHARS_PER_TOKEN
-
-
-def message_tokens(message) -> int:
-    """The rough token count of one message, best-effort.
-
-    Non-dict entries and tool-call argument payloads count as their
-    raw string length; anything without a usable string form counts as
-    zero (never a negative or garbage number).
-    """
-    if not isinstance(message, dict):
-        return 0
-    total = estimate_tokens(message.get("content"))
-    calls = message.get("tool_calls")
-    if isinstance(calls, (list, tuple)):
-        for call in calls:
-            if not isinstance(call, dict):
-                total += estimate_tokens(str(call))
-                continue
-            function = call.get("function") or {}
-            total += estimate_tokens(function.get("name"))
-            total += estimate_tokens(function.get("arguments"))
-    return total
-
-
-def messages_delta_tokens(messages) -> int:
-    """The rough token count of a message list."""
-    return sum(message_tokens(m) for m in messages)
-
-
-def is_context_exceeded(exc: BaseException) -> bool:
-    """Whether ``exc`` is a provider context-exceeded failure.
-
-    Conservative on purpose: a wrong "yes" swallows a real failure into
-    a pointless rewind, a wrong "no" loses a recoverable retry — but an
-    aggressive match would also relabel unrelated 400s (auth, bad
-    request shape) as context problems. Classification requires *both*
-    an unambiguous signal and a context signature:
-
-    - an HTTP 400 whose message mentions the context window or a
-      too-long prompt (the shared clients surface provider failures as
-      ``RuntimeError("HTTP 400 from <path>: <detail>")``); or
-    - an error code specific to this failure (``context_length_exceeded``
-      and friends), which is recognisable without the status.
-
-    Anything else — including a 400 without the signature — is not a
-    context failure and propagates untouched.
-    """
-    text = str(exc)
-    lowered = text.lower()
-    if any(code in lowered for code in _CONTEXT_CODES):
-        return True
-    if f"HTTP {_CONTEXT_HTTP_STATUS}" not in text:
-        return False
-    return any(phrase in lowered for phrase in _CONTEXT_PHRASES)
 
 
 class ContextRecovery:

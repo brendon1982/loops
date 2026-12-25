@@ -161,7 +161,11 @@ class ChatEngineCompactNudgeTest(ChatEngineTestCase):
         # Every call reports pressure over the budget line: the nudge
         # fires once (one lifecycle event), never per call.
         self._seed_tool_result()
-        usage = self._usage(115200)
+        # 111300 is inside the nudge band: over the line (111104) but
+        # under the hard cliff (128000 - 16384 = 111616) plus the
+        # appended growth, so the pre-flight check lets every call
+        # through.
+        usage = self._usage(111300)
         responses = [
             {"content": "", "tool_calls": [
                 {"id": "c1", "type": "function",
@@ -192,10 +196,13 @@ class ChatEngineCompactNudgeTest(ChatEngineTestCase):
 
     def test_response_cap_moves_the_trigger_line(self):
         # 64,000 tokens (50% of the window) is quiet against the
-        # default 16,384 cap, but a 64,000 response cap moves the line
-        # to 63,488 — the nudge fires at the same prompt.
+        # default 16,384 cap (line 111104), but a 64,000 response cap
+        # moves the line to 63,488 — the nudge fires. The scripted
+        # prompt (63,800) sits just over the moved line while the
+        # estimate (63,800 + appended growth, ~60) stays under the
+        # hard cliff (128000 - 64000 = 64000).
         self._seed_tool_result()
-        usage = self._usage(64000)
+        usage = self._usage(63800)
         responses = [
             {"content": "", "tool_calls": [
                 {"id": "c1", "type": "function",
@@ -217,7 +224,11 @@ class ChatEngineCompactNudgeTest(ChatEngineTestCase):
         # it (calls 2 and 3 carry it exactly once each, and nothing
         # persists it).
         self._seed_tool_result()
-        usage = self._usage(115200)
+        # 111300 is inside the nudge band: over the line (111104) but
+        # under the hard cliff (128000 - 16384 = 111616) plus the
+        # appended growth, so the pre-flight check lets every call
+        # through.
+        usage = self._usage(111300)
         responses = [
             {"content": "", "tool_calls": [
                 {"id": "c1", "type": "function",

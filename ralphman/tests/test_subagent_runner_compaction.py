@@ -178,25 +178,29 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
     # -- context-pressure nudges ----------------------------------------------
 
     def test_nudge_persists_and_rearms_after_compact(self):
-        # Window 100 with a zero response cap puts the budget line at
-        # 100 - 0 - 512 < 0, so every scripted usage crosses it. The
-        # first nudge fires before call 2 (the view carries call 1's
-        # tool result; the suppression rule never applies). Call 2 is
-        # the compact — the successful compaction re-arms the guard
-        # (nudged=False, last_prompt_tokens=None). The view then
-        # carries the first confirmation's tool result, so the
-        # re-crossing nudges again before call 4.
+        # Window 1000 with a zero response cap puts the budget line at
+        # 1000 - 0 - 512 = 488, so every scripted usage (~950) crosses
+        # it — while the estimate stays under the hard cliff
+        # (1000 - 0 = 1000; anchor ~950 + appended growth < 1000), so
+        # the pre-flight check lets every call through. The first
+        # nudge fires before call 2 (the view carries call 1's tool
+        # result; the suppression rule never applies). Call 2 is the
+        # compact — the successful compaction re-arms the guard
+        # (nudged=False, last_prompt_tokens=None, which also drops the
+        # overflow estimate's anchor). The view then carries the first
+        # confirmation's tool result, so the re-crossing nudges again
+        # before call 4.
         run = self.new_run()
-        settings = SubagentSettings(context_window=100, max_tokens=0)
+        settings = SubagentSettings(context_window=1000, max_tokens=0)
         chat = FakeChat([
-            {"content": "", "usage": {"prompt_tokens": 95}, "tool_calls": [
+            {"content": "", "usage": {"prompt_tokens": 950}, "tool_calls": [
                 tool_call("c1", "read_file", {"path": "marker.txt"})]},
-            {"content": "", "usage": {"prompt_tokens": 95}, "tool_calls": [
+            {"content": "", "usage": {"prompt_tokens": 950}, "tool_calls": [
                 tool_call("c2", "compact",
                           {"summary": "Read the marker."})]},
-            {"content": "", "usage": {"prompt_tokens": 97}, "tool_calls": [
+            {"content": "", "usage": {"prompt_tokens": 960}, "tool_calls": [
                 tool_call("c3", "read_file", {"path": "marker.txt"})]},
-            {"content": "Done.", "usage": {"prompt_tokens": 99},
+            {"content": "Done.", "usage": {"prompt_tokens": 970},
              "tool_calls": [
                  tool_call("c4", "subagent_report", REPORT_ARGS)]},
         ])
@@ -249,18 +253,23 @@ class SubagentRunnerCompactionTest(SubagentRunnerTemplateMixin,
         # nudge fires before call 2; call 2's compact FAILS (an empty
         # summary -> ``error:``); call 3's usage crosses again but the
         # guard is NOT re-armed by the failure — no second nudge ever
-        # fires.
+        # fires. Window 1000 / zero cap: the line is 488 (every usage
+        # crosses) while the estimate stays under the hard cliff of
+        # 1000, so the pre-flight check lets every call through. The
+        # nudge's room text still computes against the last OBSERVED
+        # prompt (950 from call 1, floored to 0) because the check runs
+        # before call 2's usage is seen.
         run = self.new_run()
-        settings = SubagentSettings(context_window=100, max_tokens=0)
+        settings = SubagentSettings(context_window=1000, max_tokens=0)
         chat = FakeChat([
-            {"content": "", "usage": {"prompt_tokens": 95},
+            {"content": "", "usage": {"prompt_tokens": 950},
              "tool_calls": [
                  tool_call("c1", "read_file", {"path": "marker.txt"})]},
-            {"content": "", "usage": {"prompt_tokens": 96}, "tool_calls": [
+            {"content": "", "usage": {"prompt_tokens": 955}, "tool_calls": [
                 tool_call("c2", "compact", {"summary": " "})]},
-            {"content": "", "usage": {"prompt_tokens": 97}, "tool_calls": [
+            {"content": "", "usage": {"prompt_tokens": 960}, "tool_calls": [
                 tool_call("c3", "read_file", {"path": "marker.txt"})]},
-            {"content": "Done.", "usage": {"prompt_tokens": 98},
+            {"content": "Done.", "usage": {"prompt_tokens": 965},
              "tool_calls": [
                  tool_call("c4", "subagent_report", REPORT_ARGS)]},
         ])

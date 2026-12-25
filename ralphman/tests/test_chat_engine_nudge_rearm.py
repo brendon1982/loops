@@ -84,8 +84,11 @@ class NudgeReArmTest(ChatEngineTestCase):
         # the 16384 response cap minus the reserve = 111104): the nudge
         # fires before call 2, the model compacts call1's result, the
         # context re-grows over a fresh tool result, and the turn
-        # nudges a second time before call 4.
-        high = _usage(115200)  # past the 111104-token budget line
+        # nudges a second time before call 4. The scripted prompt sits
+        # inside the nudge band — over the line (111104) but under the
+        # hard cliff (128000 - 16384 = 111616) plus the appended
+        # growth, so the pre-flight check lets every call through.
+        high = _usage(111300)
         responses = [
             _read_file_call("call2", "missing2.txt"),   # call 1
             _call("the files were missing", "callc1"),  # call 2 (nudged)
@@ -130,8 +133,10 @@ class NudgeReArmTest(ChatEngineTestCase):
     def test_failed_compact_does_not_rearm_the_nudge(self):
         # Nothing is compactable in this turn: the compact is refused
         # and the spent guard stays spent — every call over the
-        # budget line, but the nudge appears once.
-        high = _usage(115200)
+        # budget line, but the nudge appears once. The scripted prompt
+        # sits inside the nudge band (over the 111104 line, under the
+        # 111616 cliff plus appended growth).
+        high = _usage(111300)
         responses = [
             _call("nothing to strip", "callc1"),        # refused
             {"content": "done"},

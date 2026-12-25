@@ -13,6 +13,17 @@ import logging
 import threading
 from dataclasses import dataclass, field
 
+from shared.context_overflow import (
+    SUBAGENT_CONTEXT_OVERFLOW_ERROR,
+    over_budget,
+)
+from shared.context_pressure import (
+    NudgeDecision,
+    is_context_exceeded,
+    nudge_text,
+    prompt_tokens,
+)
+
 from .compaction import SUBAGENT_INTERRUPT_RESULT, dangling_call_ids
 from .prompt import split_brief
 from .settings import SubagentSettings
@@ -76,6 +87,13 @@ class _RunContext:
     #: "at most once" guard spans the run and is re-armed by a
     #: successful compact (the loop engine's re-arm pattern).
     nudge: object = None
+    #: The API-view length at the last usable usage observation — the
+    #: context-overflow estimate's marker (see
+    #: :mod:`shared.context_overflow`). The view is rebuilt from the
+    #: transcript every iteration, so the marker is the view length
+    #: at the observation; a successful compact drops the anchor and
+    #: the estimate is skipped until the next usable observation.
+    observed_len: int | None = None
 
     def cancelled(self) -> bool:
         return self.cancel_event.is_set()
@@ -91,6 +109,60 @@ def _persist_pairs(store, run_id: str,
 
 def _announced_without_result(store, run_id: str) -> list:
     return dangling_call_ids(store.list_subagent_messages(run_id))
+
+
+# -- context-overflow guard (pre-flight + reactive catch) -----------------------
+
+
+def _preflight_overflow(run_id: str, context: _RunContext,
+                        api_messages: list) -> dict | None:
+    """The run's pre-flight check; a ``stop`` outcome when over budget.
+
+    Never sends a request that provably crosses the hard budget cliff
+    (``context_window - max_tokens``; see
+    :mod:`shared.context_overflow`). Over budget the run ends failed
+    with the overflow error (the digest carries it to the parent chat)
+    and no model call is made. Skipped without a usable anchor — the
+    reactive catch in :func:`_call_model` covers that case.
+    """
+    if over_budget(context.nudge.last_prompt_tokens, api_messages,
+                   context.observed_len,
+                   context.settings.context_window,
+                   context.settings.max_tokens):
+        logger.warning(
+            "subagent run %s: pre-flight context overflow — stopping "
+            "the run without sending the request", run_id)
+        return {"status": "stop",
+                "error": SUBAGENT_CONTEXT_OVERFLOW_ERROR}
+    return None
+
+
+def _call_model(run_id: str, context: _RunContext, api_messages: list):
+    """One model call with the reactive catch and the estimate re-anchor.
+
+    A provider context-exceeded 400 the estimate missed becomes
+    ``None`` — the caller turns it into the same legible run failure;
+    every other error propagates to the run's top-level handler (the
+    run must never raise, but the error must not be mislabelled as an
+    overflow). A usable usage observation moves the overflow estimate's
+    marker (``context.observed_len``) to the current view and feeds the
+    nudge state machine (skip-don't-zero: unusable usage leaves the
+    last known count unchanged).
+    """
+    try:
+        message = context.chat(api_messages)
+    except Exception as exc:
+        if not is_context_exceeded(exc):
+            raise
+        logger.warning(
+            "subagent run %s: provider rejected the request as "
+            "context-exceeded", run_id, exc_info=True)
+        return None
+    usage = message.get("usage")
+    context.nudge.observe(usage)
+    if prompt_tokens(usage) is not None:
+        context.observed_len = len(api_messages)
+    return message
 
 
 # -- terminal transitions -------------------------------------------------------
