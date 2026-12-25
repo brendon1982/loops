@@ -147,7 +147,7 @@ function loadClientModules(files) {
                       "tool-bubble.js", "log-renderer.js", "nav.js", "events.js",
                       "chat-helpers.js", "chat-status-list.js", "chat-status.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-thinking.js", "chat-messages.js", "chat-message-menu.js", "chat-attachments.js", "chat-queue.js", "chat-panels.js", "chat-actions.js", "chat-subagents.js", "chat-subagents-header.js", "chat-subagents-result.js", "chat.js", "board-helpers.js", "board-action-menu.js", "board-goal-dialog.js",
                       "board-goal-events.js", "board-goal-detail.js", "board-goal-edit.js",
-                      "board-feature-dialog.js", "instance-indicator.js",
+                      "board-feature-dialog.js", "instance-indicator.js", "workspace-name.js",
                       "board-cards.js", "board-system.js", "board-stream.js",
                       "board.js",
                       "runs-list-items.js", "runs.js", "events-view.js",
@@ -180,7 +180,8 @@ function loadClientModules(files) {
     "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings",
     "createWorkspacesFormModule",
     "createChatActionsModule", "createChatPanelsModule", "createChatStatusModule", "createChatStatusListModule", "createChatSubagentsModule",
-    "registerView", "getViewRegistry", "createInstanceIndicatorModule"];
+    "registerView", "getViewRegistry", "createInstanceIndicatorModule",
+    "createWorkspaceNameModule"];
   const declared = new Set();
   const declRe = /^\s*(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/gm;
   for (const file of MODULES) {

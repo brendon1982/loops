@@ -92,6 +92,12 @@
   // the only DOM lookup here beyond the confirm dialog and nav.
   createInstanceIndicatorModule({ api }).refresh();
 
+  // Workspace name in the header: when launched through the control
+  // plane, swap the static "RalphMan" heading for the registry entry's
+  // name. Best-effort like the indicator: any failure path leaves the
+  // static heading untouched.
+  createWorkspaceNameModule({ api }).refresh();
+
   // Per-tool icon catalog: fetched once and installed into the shared
   // tool-call summary (setToolIconCatalog, tool-bubble.js). Best-effort
   // by contract: until it lands (or if it fails) every tool-call summary
