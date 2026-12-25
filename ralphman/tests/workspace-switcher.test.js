@@ -74,7 +74,7 @@ describe("workspace switcher", () => {
   function boot(extraRoutes) {
     fetchMock = installFetch([
       { method: "GET", url: "/api/status", body: status() },
-      { method: "GET", url: CP_BASE + "/peers", body: PEERS },
+      { method: "GET", url: CP_URL + "/peers", body: PEERS },
     ].concat(extraRoutes || []));
     return ctx.createWorkspaceSwitcherModule({ api: ctx.api }).boot();
   }
@@ -113,7 +113,7 @@ describe("workspace switcher", () => {
     setup();
     fetchMock = installFetch([
       { method: "GET", url: "/api/status", body: status() },
-      { method: "GET", url: CP_BASE + "/peers", body: { peers: [] } },
+      { method: "GET", url: CP_URL + "/peers", body: { peers: [] } },
     ]);
     await ctx.createWorkspaceSwitcherModule({ api: ctx.api }).boot();
     await flush();
@@ -194,16 +194,18 @@ describe("workspace switcher", () => {
     const assigned = ctx.window.location.assigned;
     expect(assigned).toHaveLength(0);
     rows()[1].click(); // gamma, port 8003
-    expect(assigned).toEqual(["http://127.0.0.1:8100:8003/"]);
+    // The peer listens on its own host (this server's bound host), not
+    // the control plane's; the navigation base is status.host.
+    expect(assigned).toEqual(["http://127.0.0.1:8003/"]);
   });
 
   it("opens the peers stream and replaces the rows on peers_updated", async () => {
     setup();
     await boot();
     await flush();
-    // The stream hangs off the control plane's origin.
+    // The stream hangs off the control-plane entry URL's /events path.
     expect(sources).toHaveLength(1);
-    expect(sources[0].url).toBe(CP_BASE + "/events");
+    expect(sources[0].url).toBe(CP_URL + "/events");
     sources[0].fire("peers_updated", { peers: [
       { id: "peer-d", name: "delta", port: 8004, running: true },
       { id: "peer-b", name: "beta", port: 8002, running: false },

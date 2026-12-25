@@ -18,15 +18,20 @@ function createWorkspaceSwitcherModule(deps) {
   const { api } = deps;
   const el = { title: document.getElementById("app-title") };
   const state = {
-    // The control plane's origin ("http://host:port"), or null until
-    // the boot fetch resolves it. Peers and the events stream hang off
-    // it; the row URLs are built as origin + ":port".
-    origin: null,
+    // The control plane's entry base URL
+    // ("<origin>/api/workspaces/<id>"), or null until the boot fetch
+    // resolves it. The peers GET and the events stream hang off it as
+    // sub-paths; the peer row URLs are built from state.host plus the
+    // peer's port.
+    entryUrl: null,
+    // The scheme://host of the control plane (from the entry URL),
+    // used as the navigation base for peer rows.
+    host: null,
     // The open popover panel node, or null when closed.
     panel: null,
     // The peers flyout's peers list container (lives in the panel).
     list: null,
-    // The EventSource on <origin>/events, or null when unopened.
+    // The EventSource on <entryUrl>/events, or null when unopened.
     stream: null,
     // The peers the rows were last rendered from.
     peers: [],
@@ -34,7 +39,7 @@ function createWorkspaceSwitcherModule(deps) {
 
   // -- boot -----------------------------------------------------------------
 
-  // One-shot boot: resolve the control-plane origin from the status
+  // One-shot boot: resolve the control-plane entry URL from the status
   // endpoint, fetch the peers, and only then touch the header. Every
   // early return leaves the static header untouched.
   async function boot() {
@@ -48,11 +53,16 @@ function createWorkspaceSwitcherModule(deps) {
     }
     const entryUrl = status && status.control_plane;
     if (!entryUrl) return; // standalone launch: no switcher, by design
-    const origin = entryOrigin(entryUrl);
-    if (!origin) return; // unexpected URL shape: leave the header static
+    // Each peer row navigates to the peer's own host. A peer workspace
+    // is launched by (and listens on the same machine as) the control
+    // plane, so the navigation base is the control plane URL's origin
+    // with its port stripped ("scheme://host"); status.host is bare
+    // (no scheme) and cannot be used directly.
+    const host = entryHost(entryUrl);
+    if (!host) return; // unexpected URL shape: leave the header static
     let peers;
     try {
-      const resp = await fetch(origin + "/peers");
+      const resp = await fetch(entryUrl + "/peers");
       if (!resp.ok) return;
       peers = (await resp.json()).peers;
     } catch (err) {
@@ -61,19 +71,31 @@ function createWorkspaceSwitcherModule(deps) {
     }
     // A solo workspace gets no affordance — no button, no stream.
     if (!Array.isArray(peers) || !peers.length) return;
-    state.origin = origin;
+    state.entryUrl = entryUrl;
+    state.host = host;
     renderTrigger(peers);
     openStream();
   }
 
-  // The origin ("scheme://host:port") part of the registry entry URL
-  // ("<origin>/api/workspaces/<id>"). Null when the URL does not have
-  // that shape (nothing to hang peers or the stream off).
-  function entryOrigin(entryUrl) {
+  // The scheme://host part of the registry entry URL
+  // ("<origin>/api/workspaces/<id>"), with the port stripped so peer
+  // rows can append their own port. Null when the URL does not have
+  // that shape (nothing to navigate peer rows to).
+  function entryHost(entryUrl) {
     const marker = "/api/workspaces/";
     const idx = entryUrl.indexOf(marker);
     if (idx === -1) return null;
-    return entryUrl.slice(0, idx);
+    const origin = entryUrl.slice(0, idx);
+    // Strip the port from "scheme://host:port" (leave "scheme://host"
+    // and any IPv6 bracketed host untouched).
+    const schemeEnd = origin.indexOf("://");
+    if (schemeEnd === -1) return origin;
+    const rest = origin.slice(schemeEnd + 3);
+    const hostEnd = rest.lastIndexOf(":");
+    if (hostEnd === -1) return origin;
+    const hostPart = rest.slice(0, hostEnd);
+    if (hostPart.includes("]")) return origin; // IPv6 literal: keep as-is
+    return origin.slice(0, schemeEnd + 3) + hostPart;
   }
 
   // -- trigger + flyout rendering --------------------------------------------
@@ -132,7 +154,7 @@ function createWorkspaceSwitcherModule(deps) {
       row.appendChild(h("span", { class: "workspace-switcher-stopped", text: "stopped" }));
     }
     row.addEventListener("click", () => {
-      window.location.assign(state.origin + ":" + peer.port + "/");
+      window.location.assign(state.host + ":" + peer.port + "/");
     });
     return row;
   }
@@ -146,7 +168,7 @@ function createWorkspaceSwitcherModule(deps) {
   // logic here.
   function openStream() {
     try {
-      state.stream = new EventSource(state.origin + "/events");
+      state.stream = new EventSource(state.entryUrl + "/events");
     } catch (err) {
       return; // a failed stream construction leaves the static list
     }
