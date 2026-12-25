@@ -31,31 +31,39 @@ button.icon-only {
   flex: 0 0 auto;
 }
 
-.settings-view .panel { overflow-y: auto; }
+/* The scroll region: the form and the message line scroll while the
+   panel header (heading + save/reset cluster) stays pinned above them
+   inside the card. The panel is a flex column (layout.css), so the
+   region takes the leftover height; min-height: 0 lets it shrink
+   instead of pushing the header out. */
+.settings-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 
 .settings-form {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
-  max-width: 34rem;
 }
 
-/* Each labelled section keeps its grid: a heading row, then one
-   <stylized-field> per row. The fields are <stylized-field> elements
-   (each one a complete field package — label, control, hint — inside
-   its shadow DOM); a field spans the full width and the control keeps
-   the input sizing below, so the section reads as one column of
-   full-width fields. The marker styling lives in the component's own
-   sheet (css/stylized-field.css). */
+/* Each labelled section is a wrapping grid of fixed-minimum
+   columns: the fields are <stylized-field> elements (each one a
+   complete field package — label, control, hint — inside its shadow
+   DOM) that grow with the window; the full-row children (heading,
+   textareas, skills, hints) span every column. The minimum is set
+   low enough that the longest checkbox label ("Chat duplicate
+   detection enabled") keeps its one line. The marker styling lives
+   in the component's own sheet (css/stylized-field.css). */
 .settings-section {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.5rem 1rem;
-  align-items: center;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.75rem 1.25rem;
+  align-items: start;
 }
 
 .settings-section h3 {
-  grid-column: 1 / -1;
   margin: 0;
   font-size: 0.95rem;
   color: var(--text);
@@ -68,16 +76,27 @@ button.icon-only {
   color: var(--muted);
 }
 
-.settings-section stylized-field { grid-column: 1 / -1; }
-
-.settings-section stylized-field::part(control) {
+/* Field-sized controls cap at a comfortable measure inside their
+   grid column, so a wide column does not stretch a short input. */
+.settings-section > stylized-field::part(control) {
   width: 100%;
-  max-width: 20rem;
+  max-width: 16rem;
+}
+
+/* Textareas are text-adjacent wide fields: they span the full row
+   (the grid child does) and the control fills it without the short-
+   control cap, so prompt editing gets the whole width. */
+.settings-section > stylized-field[kind="textarea"] {
+  grid-column: 1 / -1;
+}
+
+.settings-section > stylized-field[kind="textarea"]::part(control) {
+  max-width: none;
 }
 
 /* Skills section: one row per skill (name + origin badge +
-   description + Chat/Loop enable checkboxes), spanning both grid
-   columns like a hint. */
+   description + Chat/Loop/Subagent enable checkboxes), spanning the
+   full grid row like a hint. */
 .skills-list {
   grid-column: 1 / -1;
   display: flex;
@@ -87,17 +106,23 @@ button.icon-only {
 
 .skill-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem;
 }
 
+/* The consumer labels cluster at the right end of the row: the
+   first one takes the auto margin so the row's slack sits between
+   the (ellipsized) description and the checkboxes. */
 .skill-row label {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.4rem;
+  margin-left: 1rem;
   font-size: 0.75rem;
   white-space: nowrap;
 }
+
+.skill-row label:first-of-type { margin-left: auto; }
 
 .skill-origin {
   font-size: 0.7rem;
@@ -107,7 +132,12 @@ button.icon-only {
   padding: 0 0.35rem;
 }
 
+/* The description yields space first: it takes the leftover row
+   width and ellipsis-truncates, so the name, badge, and consumer
+   labels never wrap on a desktop width. */
 .skill-description {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 0.75rem;
   color: var(--muted);
   overflow: hidden;
