@@ -23,6 +23,7 @@ import time
 from shared.duration import format_waited_line
 
 from ._common import HISTORY_ROWS
+from .evaluation import ITERATION_COMPLETED
 
 #: The statuses a feature moves out of ``running`` for (the
 #: ``left_running`` terminal-ish set; mirrors the dispatcher's
@@ -139,10 +140,54 @@ def _trigger_line(target: dict, failed_cards) -> str:
             "(needs-attention flag set) %s" % (named, base))
 
 
+def _iteration_header(sub: dict) -> str:
+    """The header line of an ``iteration_completed`` fire (goal or feature)."""
+    if sub["target_kind"] == "goal":
+        return ("Watch fired: goal %s finished an iteration "
+                "(all times UTC)." % sub["target_id"])
+    return ("Watch fired: a goal of feature %s finished an iteration "
+            "(all times UTC)." % sub["target_id"])
+
+
+def _iteration_lines(sub: dict, target, event: dict) -> list:
+    """The iteration-context lines of an ``iteration_completed`` fire.
+
+    Goal identity (id + the re-read record's title when available),
+    the iteration number, the iteration's status, and the step count
+    (omitted when the event carries none). ``target`` may be ``None``
+    (the delivery path renders straight from the event).
+    """
+    lines = []
+    title = (target or {}).get("title")
+    if sub["target_kind"] == "goal":
+        lines.append("Goal: %s%s" % (
+            sub["target_id"],
+            ' ("%s")' % title if title else ""))
+    else:
+        lines.append("Feature: %s%s" % (
+            sub["target_id"],
+            ' ("%s")' % title if title else ""))
+        lines.append("Status: %s" % (target or {}).get("status", "-"))
+    lines.append("Iteration: %s" % (event.get("iteration") if
+                                    isinstance(event.get("iteration"), int)
+                                    else "-"))
+    lines.append("Iteration status: %s" % (event.get("status") or "-"))
+    steps = event.get("steps")
+    if isinstance(steps, int):
+        lines.append("Steps: %d" % steps)
+    return lines
+
+
 def format_result(sub: dict, target: dict, safe_history, *,
                   fire_ts=None, safe_iterations=None,
                   safe_feature_cards=None) -> str:
     """The bounded notification result (outcome + waited + history).
+
+    ``iteration_completed`` fire (goal or feature): an edge condition
+    — the durable event is the record — so the result renders from
+    the event context stamped on the subscription (``iteration``,
+    ``status``, ``steps``), with the re-read record supplying the
+    identity lines, the ``Waited:`` line, and the history.
 
     Goal fire: the header, then the outcome-led ``Goal:`` line
     (DONE/FAILED + iteration count), the extra-signal lines
@@ -172,7 +217,21 @@ def format_result(sub: dict, target: dict, safe_history, *,
     if safe_feature_cards is None:
         safe_feature_cards = lambda feature_id: None  # noqa: E731
     lines = []
-    if sub["target_kind"] == "goal":
+    if sub.get("condition") == ITERATION_COMPLETED:
+        event = sub.get("iteration_event") or {}
+        lines.append(_iteration_header(sub))
+        lines.extend(_iteration_lines(sub, target, event))
+        end_ts = sub.get("fired_at") or (
+            (target or {}).get("finished_at")
+            or (target or {}).get("updated"))
+        waited = format_waited_line(sub.get("created"), end_ts,
+                                    fire_ts if fire_ts is not None
+                                    else end_ts)
+        if waited:
+            lines.append(waited)
+        kind = "card" if sub["target_kind"] == "goal" else "feature"
+        history = safe_history(kind, sub["target_id"])
+    elif sub["target_kind"] == "goal":
         lines.append("Watch fired: goal %s reached '%s' "
                      "(all times UTC)."
                      % (sub["target_id"], target["column"]))

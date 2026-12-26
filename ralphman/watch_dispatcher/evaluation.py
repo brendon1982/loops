@@ -16,6 +16,14 @@ import time
 from ._common import watch_support
 
 
+#: The edge condition fired by the durable iteration-finished event
+#: (``goal.iteration``). The string is spelled here (not imported from
+#: ``tools.watch_support``) so the dispatcher package stays importable
+#: under both import styles; the vocabulary pin test keeps the two in
+#: sync.
+ITERATION_COMPLETED = "iteration_completed"
+
+
 class EvaluationMixin:
     """Condition evaluation, the idempotent fire, and the sweep backstop."""
 
@@ -64,6 +72,12 @@ class EvaluationMixin:
 
     def _goal_satisfied(self, condition: str, column: str) -> bool:
         """The goal condition vocabulary (tools.watch_support)."""
+        if condition == ITERATION_COMPLETED:
+            # Edge condition: only the event path fires it, never a
+            # state predicate — the explicit False guards against the
+            # 'any' fallthrough below silently firing the wrong
+            # condition on a misrouted call.
+            return False
         if condition == "done":
             return column == "done"
         if condition == "failed":
@@ -81,6 +95,11 @@ class EvaluationMixin:
         payload). A flagged feature is NOT complete: 'complete' stays
         a pure status condition.
         """
+        if condition == ITERATION_COMPLETED:
+            # Edge condition: only the event path fires it, never a
+            # state predicate (the explicit False guards the fallthrough
+            # below — see ``_goal_satisfied``).
+            return False
         status = feature["status"]
         flagged = bool(feature.get("needs_attention"))
         if condition == "complete":
@@ -199,6 +218,12 @@ class EvaluationMixin:
                 # condition would otherwise deliver a resume turn the
                 # user just stopped). They stay pending and are
                 # re-evaluated on a later sweep once the flag is cleared.
+                continue
+            if sub["condition"] == ITERATION_COMPLETED:
+                # Edge condition, no state predicate: the sweep
+                # re-evaluates by re-reading columns, which can never
+                # satisfy this condition — the event path is the only
+                # fire source, so pending rows are skipped here.
                 continue
             if sub["target_kind"] == "goal":
                 fired += self.evaluate_goal(sub["target_id"])

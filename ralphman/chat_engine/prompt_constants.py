@@ -108,8 +108,8 @@ COMPACT_TOOL_NOTE_TRUNCATE = (
 #: else. Every other fact lives at its natural point of contact:
 #: board mechanics, composition choreography, sequencing, and steering
 #: live in the ``working-with-the-board`` skill; goal writing in
-#: ``goal-drafting``; watch pause semantics and the completion trap in
-#: the watch tools' own descriptions. The gate makes the skills
+#: ``goal-drafting``; watch pause semantics and the re-arm guidance
+#: live in the watch tools' own descriptions. The gate makes the skills
 #: mandatory before any board action, so restating their content here
 #: would only duplicate and drift.
 BOARD_GUIDANCE_NOTE = (

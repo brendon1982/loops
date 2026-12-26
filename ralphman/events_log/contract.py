@@ -99,6 +99,7 @@ FeatureIdEventType = Literal["feature_created", "feature_updated",
                              "feature_unarchived"]
 
 GoalTransitionEventType = Literal["goal.transition"]
+GoalIterationEventType = Literal["goal.iteration"]
 FeatureTransitionEventType = Literal["feature.transition"]
 ChatClassifyEventType = Literal["chat.classify"]
 SubagentJobEventType = Literal["subagent.job"]
@@ -138,6 +139,20 @@ class GoalTransitionPayload(TypedDict, total=False):
     """The ``goal.transition`` topic payload."""
     type: GoalTransitionEventType
     cardId: str
+
+
+class GoalIterationPayload(TypedDict, total=False):
+    """The ``goal.iteration`` topic payload: one loop iteration finished.
+
+    ``steps`` is the iteration's step count or ``None`` when the
+    producer did not know it; the dispatcher renders it only when
+    present.
+    """
+    type: GoalIterationEventType
+    cardId: str
+    iteration: int
+    status: str
+    steps: int | None
 
 
 class FeatureTransitionPayload(TypedDict, total=False):
@@ -204,6 +219,13 @@ def make_goal_transition(card_id: str) -> GoalTransitionPayload:
     return {"type": "goal.transition", "cardId": card_id}
 
 
+def make_goal_iteration(card_id: str, iteration: int, status: str,
+                        steps: int | None = None) -> GoalIterationPayload:
+    """The ``goal.iteration`` topic payload for one finished iteration."""
+    return {"type": "goal.iteration", "cardId": card_id,
+            "iteration": iteration, "status": status, "steps": steps}
+
+
 def make_feature_transition(feature_id: str) -> FeatureTransitionPayload:
     """The ``feature.transition`` topic payload for one feature."""
     return {"type": "feature.transition", "featureId": feature_id}
@@ -264,6 +286,8 @@ def decode_event(row: dict) -> dict:
         _decode_board_event(row, payload, event_type)
     elif channel == "goal.transition":
         _require_id(row, payload, "cardId")
+    elif channel == "goal.iteration":
+        _decode_goal_iteration_event(row, payload)
     elif channel == "feature.transition":
         _require_id(row, payload, "featureId")
     elif channel == "chat.classify":
@@ -301,6 +325,26 @@ def _decode_board_event(row: dict, payload: dict, event_type: str) -> None:
         # The board mirror convention ({type, data}) and any other
         # board event: the type stamp is all we require.
         pass
+
+
+def _decode_goal_iteration_event(row: dict, payload: dict) -> None:
+    """Validate one ``goal.iteration`` payload against its contract.
+
+    The identifying card id is required; ``iteration`` and ``status``
+    are the event's content — a row without them is malformed (the
+    dispatcher has nothing to render), so they are required too.
+    ``steps`` is decoration: absent or ``None`` is valid.
+    """
+    _require_id(row, payload, "cardId")
+    iteration = payload.get("iteration")
+    if not isinstance(iteration, int):
+        _reject(row, "payload carries no iteration number")
+    status = payload.get("status")
+    if not isinstance(status, str) or not status:
+        _reject(row, "payload carries no status stamp")
+    steps = payload.get("steps")
+    if steps is not None and not isinstance(steps, int):
+        _reject(row, "payload carries a non-integer steps count")
 
 
 def _require_id(row: dict, payload: dict, key: str) -> None:
@@ -350,6 +394,18 @@ def decode_subagent_job(row: dict) -> str:
     """
     payload = decode_event(row)
     return payload["runId"]
+
+
+def decode_goal_iteration(row: dict) -> dict:
+    """Decode a ``goal.iteration`` row; return its payload.
+
+    The dispatcher reads ``cardId``, ``iteration``, ``status`` and
+    (optionally) ``steps`` from the result. Raises
+    :class:`ContractError` on a malformed row (the consumer loop turns
+    that into a retry, then dead-letter).
+    """
+    payload = decode_event(row)
+    return payload
 
 
 def decode_transition(row: dict, key: str) -> str:

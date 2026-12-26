@@ -55,6 +55,9 @@ class LiteralAliasMirrorTests(unittest.TestCase):
         self.assertEqual(typing.get_args(contract.GoalTransitionEventType),
                          ("goal.transition",))
         self.assertEqual(
+            typing.get_args(contract.GoalIterationEventType),
+            ("goal.iteration",))
+        self.assertEqual(
             typing.get_args(contract.FeatureTransitionEventType),
             ("feature.transition",))
         self.assertEqual(typing.get_args(contract.ChatClassifyEventType),

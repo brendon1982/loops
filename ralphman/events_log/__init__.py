@@ -65,6 +65,9 @@ Durable topics (written to ``events_log`` by the retrofit sites in
   state transitions the watch machinery needs. Producers
   publish them through :func:`publish_transition`; nothing emits them
   yet beyond the retrofit sites' natural equivalents.
+* ``goal.iteration`` — one loop iteration finished (every status):
+  the scheduler's loop runner publishes it so ``iteration_completed``
+  watch subscriptions fire on the edge the event carries.
 * ``chat.classify`` — the turn-worker-to-chat-consumer handoff: the
   chat consumer thread reads it and runs the one-shot classification
   with bounded retries.
@@ -122,6 +125,7 @@ from .constants import (
     EVENTS_CHANNEL,
     FEATURE_CHANNEL_PREFIX,
     FEATURE_TRANSITION_TOPIC,
+    GOAL_ITERATION_TOPIC,
     GOAL_TRANSITION_TOPIC,
     MAX_ROWS,
     PRUNE_INTERVAL_SECONDS,
@@ -137,6 +141,7 @@ from .contract import (
     decode_chat_classify,
     decode_subagent_job,
     decode_event,
+    decode_goal_iteration,
     decode_transition,
     is_card_event,
     is_feature_event,
@@ -148,6 +153,7 @@ from .contract import (
     make_feature_event,
     make_feature_id_event,
     make_feature_transition,
+    make_goal_iteration,
     make_goal_transition,
     make_subagent_job,
 )
@@ -175,6 +181,7 @@ __all__ = [
     "MAX_ROWS",
     "GOAL_TRANSITION_TOPIC",
     "FEATURE_TRANSITION_TOPIC",
+    "GOAL_ITERATION_TOPIC",
     "CHAT_CLASSIFY_TOPIC",
     "SUBAGENT_JOB_TOPIC",
     "BOARD_CHANNEL",
@@ -189,6 +196,7 @@ __all__ = [
     "decode_chat_classify",
     "decode_subagent_job",
     "decode_transition",
+    "decode_goal_iteration",
     "decode_board_card_id",
     "decode_board_feature_id",
     "board_event_type",
@@ -203,5 +211,6 @@ __all__ = [
     "make_feature_event",
     "make_feature_id_event",
     "make_feature_transition",
+    "make_goal_iteration",
     "make_goal_transition",
 ]

@@ -44,6 +44,24 @@ from watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools import watch_support  # noqa: E402
 
 
+class ConditionVocabularyTest(unittest.TestCase):
+    """The iteration edge condition is registered for both kinds."""
+
+    def test_iteration_completed_is_in_both_vocabularies(self):
+        self.assertIn("iteration_completed", watch_support.GOAL_CONDITIONS)
+        self.assertIn("iteration_completed",
+                      watch_support.FEATURE_CONDITIONS)
+
+    def test_iteration_completed_validates_for_both_kinds(self):
+        self.assertEqual(
+            watch_support.validate_condition("goal", "iteration_completed"),
+            "iteration_completed")
+        self.assertEqual(
+            watch_support.validate_condition(
+                "feature", "iteration_completed"),
+            "iteration_completed")
+
+
 class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
 
     # -- the fire test ---------------------------------------------------------

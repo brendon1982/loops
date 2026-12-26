@@ -74,6 +74,57 @@ class FeatureWatchTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest
             conn.close()
 
 
+class FeatureWatchSurfaceTests(FeatureWatchTestCase):
+    """The tool spec surfaces ``any`` + ``iteration_completed`` only.
+
+    The backend vocabulary (``watch_support``) keeps every condition;
+    only the JSON enum narrows — validation still accepts the unlisted
+    conditions, and omitted ``until`` keeps its ``left_running``
+    default (via the ``any`` alias).
+    """
+
+    def test_until_enum_is_any_and_iteration_completed(self):
+        import tools.feature_watch as module
+        params = module.TOOL_SPEC_WATCH["function"]["parameters"]
+        self.assertEqual(params["properties"]["until"]["enum"],
+                         ["any", "iteration_completed"])
+
+    def test_description_states_rearm_semantics_and_no_polling(self):
+        import tools.feature_watch as module
+        description = module.TOOL_SPEC_WATCH["function"]["description"]
+        self.assertIn("iteration_completed", description)
+        self.assertIn("one-shot", description)
+        self.assertIn("re-register", description)
+        self.assertIn("Never poll", description)
+
+    def test_omitted_until_still_registers_the_default(self):
+        feature = self.store.create_feature("Alpha")
+        result = feature_watch(self.store, feature_id=feature["id"],
+                               chat_id="chat-1")
+        self.assertFalse(result.startswith("error:"))
+        self.assertEqual(self.subscriptions()[0]["condition"],
+                         "left_running")
+
+    def test_iteration_completed_still_registers(self):
+        feature = self.store.create_feature("Alpha")
+        result = feature_watch(self.store, feature_id=feature["id"],
+                               until="iteration_completed",
+                               chat_id="chat-1")
+        self.assertFalse(result.startswith("error:"))
+        self.assertEqual(self.subscriptions()[0]["condition"],
+                         "iteration_completed")
+
+    def test_unlisted_backend_condition_still_registers(self):
+        # The enum narrows the surfaced surface only: the validator's
+        # vocabulary is untouched, so a direct ``complete``
+        # registration still succeeds.
+        feature = self.store.create_feature("Alpha")
+        result = feature_watch(self.store, feature_id=feature["id"],
+                               until="complete", chat_id="chat-1")
+        self.assertFalse(result.startswith("error:"))
+        self.assertEqual(self.subscriptions()[0]["condition"], "complete")
+
+
 class FeatureWatchRegistrationTests(FeatureWatchTestCase):
     def test_registration_returns_immediately_with_subscription_id(self):
         feature = self.store.create_feature("Alpha")

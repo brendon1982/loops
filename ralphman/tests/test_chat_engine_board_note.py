@@ -114,8 +114,8 @@ class NoteContentTest(unittest.TestCase):
     plus a strict requirement to load both board skills before any
     board action. Board mechanics live in the working-with-the-board
     skill, goal-card writing in goal-drafting, watch pause semantics
-    and the feature-completion trap in the watch tools' descriptions.
-    These assertions pin the split so neither side drifts back.
+    and the re-arm guidance in the watch tools' descriptions. These
+    assertions pin the split so neither side drifts back.
     """
 
     def test_note_states_the_purpose(self):
@@ -145,7 +145,7 @@ class NoteContentTest(unittest.TestCase):
     def test_note_no_longer_carries_the_mechanics(self):
         # Mechanics moved to the skill (board mechanics, watch
         # parking, link/branch facts) and the watch tools'
-        # descriptions (pause semantics, completion trap); each
+        # descriptions (pause semantics, re-arm guidance); each
         # fragment must be absent from the note.
         note = chat_engine.BOARD_GUIDANCE_NOTE
         for fragment in ("goal_stop", "parks the turn",
