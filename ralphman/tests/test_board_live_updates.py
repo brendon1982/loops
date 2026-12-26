@@ -152,7 +152,7 @@ class BoardLiveUpdateTest(BoardApiTestCase):
         channel.
         """
 
-        def fake_runner(card_arg, cancel_event):
+        def fake_runner(card_arg, cancel_event, force_progress_event=None):
             return _FakeResult(result_status, error=error)
 
         paths.scheduler = scheduler_module.Scheduler(

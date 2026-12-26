@@ -224,6 +224,8 @@ function createBoardIconButtons(buttons) {
     // Ask agent: question-mark-circle before the (empty) icon-only label.
     [buttons.btnFeatureAskAgent, icon("question-mark-circle"), true],
     [buttons.btnGoalAskAgent, icon("question-mark-circle"), true],
+    // Force progress: flag before the (empty) icon-only label.
+    [buttons.btnGoalForceProgress, icon("flag"), true],
     // Stop: plain square stop before the label (dialog + system variants).
     [buttons.btnFeatureStop, icon("stop"), true],
     [buttons.btnGoalStop, icon("stop"), true],

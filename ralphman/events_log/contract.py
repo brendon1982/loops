@@ -65,7 +65,8 @@ FEATURE_RECORD_EVENTS = ("feature_created", "feature_updated",
                          "feature_moved")
 
 #: The board-channel event types that carry only an id.
-CARD_ID_EVENTS = ("card_deleted", "card_stop_requested")
+CARD_ID_EVENTS = ("card_deleted", "card_stop_requested",
+                  "card_force_progress_requested")
 FEATURE_ID_EVENTS = ("feature_deleted", "feature_stop_requested",
                      "feature_archived", "feature_unarchived")
 
@@ -86,7 +87,8 @@ FeatureEventType = Literal["feature_created", "feature_updated",
 #: The ``cardId``-carrying card events: :data:`CARD_ID_EVENTS` plus the
 #: record event ``card_moved``, the union the card-id consumer decodes.
 CardIdEventType = Literal["card_created", "card_updated", "card_moved",
-                          "card_deleted", "card_stop_requested"]
+                          "card_deleted", "card_stop_requested",
+                          "card_force_progress_requested"]
 
 #: The ``featureId``-carrying feature events: :data:`FEATURE_ID_EVENTS`
 #: plus the record event ``feature_moved``, the union the feature-id

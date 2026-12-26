@@ -219,6 +219,13 @@ const api = {
   stopCard(id) {
     return api.request("POST", "/api/board/cards/" + encodeURIComponent(id) + "/stop", {});
   },
+  // End the running iteration's current work and request a progress
+  // report (the server signals the loop; a non-wip goal or an idle
+  // scheduler answers 409).
+  forceProgressCard(id) {
+    return api.request("POST",
+      "/api/board/cards/" + encodeURIComponent(id) + "/force-progress", {});
+  },
   cardEvents(id, afterSeq) {
     return api.request("GET", "/api/board/cards/" + encodeURIComponent(id)
       + "/events?after_seq=" + (afterSeq || 0));

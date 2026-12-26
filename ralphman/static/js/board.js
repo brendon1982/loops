@@ -70,6 +70,7 @@ function createBoardModule(deps) {
     goalTabEvents: byId("goal-tab-events"),
     goalTabHistory: byId("goal-tab-history"),
     btnGoalAskAgent: byId("btn-goal-ask-agent"),
+    btnGoalForceProgress: byId("btn-goal-force-progress"),
     goalDialogCluster: byId("goal-dialog-cluster"),
     btnGoalEdit: byId("btn-goal-edit"),
     btnSaveGoal: byId("btn-goal-save"),

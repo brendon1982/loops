@@ -97,7 +97,7 @@ class BoardApiHistoryTest(BoardApiTestCase):
         card = self._create_card()
         self._move(card["id"], column="todo")
 
-        def fake_runner(card_arg, cancel_event):
+        def fake_runner(card_arg, cancel_event, force_progress_event=None):
             return _FakeResult("complete")
 
         # The lifecycle move to ``done`` publishes ``card_moved`` on

@@ -298,6 +298,41 @@ def stop_board_card(card_id: str) -> tuple[bool, str]:
     return True, "Loop stop requested."
 
 
+def force_progress_board_card(card_id: str) -> tuple[bool, str]:
+    """Ask the running loop to produce its progress report early.
+
+    The guard wording is shared with the stop endpoint through
+    ``tools/goal_stop_support.py`` (same refusals, same phrasing); only
+    the effect differs: the loop is *not* cancelled. It observes the
+    signal at its next step boundary, runs the dedicated end-of-
+    iteration progress phase, and finishes that iteration. In-flight
+    tool subprocesses are never killed.
+
+    Unlike stop there is no chat-tool twin, so the guards live here.
+    An unknown card raises ``CardNotFoundError`` (the route maps it to
+    404); a card that is not the running one gets 409 with the message.
+    """
+    validate_card_id(card_id)
+    store = paths.get_board_store()
+    card = store.get_card(card_id)  # raises CardNotFoundError -> 404
+    from tools.goal_stop_support import (MSG_NO_LOOP_FOR_CARD,
+                                         MSG_NO_LOOP_RUNNING,
+                                         MSG_SCHEDULER_NOT_RUNNING)
+    scheduler = paths.scheduler
+    if card["column"] != "wip":
+        return False, "Only wip cards can be force-progressed."
+    if scheduler is None or not scheduler.is_running:
+        return False, MSG_SCHEDULER_NOT_RUNNING
+    if scheduler.current_card_id != card["id"]:
+        return False, MSG_NO_LOOP_FOR_CARD
+    if not scheduler.force_progress_current():
+        return False, MSG_NO_LOOP_RUNNING
+    _publish_board("card_force_progress_requested",
+                   contract.make_card_id_event(
+                       "card_force_progress_requested", card_id))
+    return True, "Forced progress requested."
+
+
 def card_events(card_id: str, after_seq: int = 0, limit: int = 200) -> dict:
     """Paged event stream from the card's goal DB, oldest first."""
     validate_card_id(card_id)
