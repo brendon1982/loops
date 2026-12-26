@@ -25,24 +25,35 @@
 //
 // positionAnchoredPopover(menu, spec) — spec keys:
 //   host   — the positioned ancestor (position: relative) the menu
-//            was appended to; its rect converts viewport offsets to
-//            host-relative ones. Required (the menu is absolutely
-//            positioned inside it); a missing host rect skips the
-//            seat.
+//            lives inside (appended, or in the caller's own DOM); its
+//            rect converts viewport offsets to host-relative ones.
+//            Required (the menu is absolutely positioned inside it);
+//            a missing host rect skips the seat.
 //   anchor — a NODE (measured via getBoundingClientRect) or a POINT
 //            {x, y} in viewport coordinates.
 //   side   — the caller-declared preferred placement. Node anchors:
 //            "below" (default — the menu's top edge `gap` under the
 //            anchor's bottom edge, flipped above when the viewport
-//            bottom would clip) or "above" (the mirror). Point
-//            anchors: "bottom-right" (default — the menu's top-left
-//            corner at the point, the bottom edge at the point near
-//            the viewport bottom, the right edge at the point near
-//            the right edge, clamped at the viewport's left edge) or
-//            "top-left" (plain corner seat, no flips).
+//            bottom would clip; the horizontal placement stays the
+//            stylesheet's), "below-left" (the same vertical seat with
+//            the menu's left edge aligned to the anchor's left edge)
+//            or "above" (the mirror). Point anchors: "bottom-right"
+//            (default — the menu's top-left corner at the point, the
+//            bottom edge at the point near the viewport bottom, the
+//            right edge at the point near the right edge, clamped at
+//            the viewport's left edge) or "top-left" (plain corner
+//            seat, no flips).
 //   gap    — the placement gap in px between the menu and the anchor
 //            (default 4; point anchors seat a corner exactly at the
 //            point and ignore it).
+//   shift  — true (node anchors only, meaningful with "below-left"):
+//            near the viewport's right edge, shift the menu left so
+//            its right edge fits, clamped at the host's left edge
+//            (the menu never crosses its positioned host).
+//   hostScroll — true when the host is SCROLLABLE: the computed
+//            offsets get the host's scrollLeft/scrollTop added back,
+//            so they land in content coordinates and a scrolled
+//            host does not seat the menu above the visible area.
 //
 // The menu's own stylesheet must size it by its content (e.g.
 // `width: max-content`): an absolutely-positioned shrink-to-fit box
@@ -78,6 +89,11 @@ function positionAnchoredPopover(menu, spec) {
   const height = menuRect.height
     || (menuRect.bottom - (menuRect.top || 0));
   const gap = spec.gap === undefined ? 4 : spec.gap;
+  // A scrollable host (the chat transcript) places the menu in
+  // CONTENT coordinates: the scroll offsets are added back so a
+  // scrolled container does not seat the menu above the visible area.
+  const scrollLeft = spec.hostScroll ? (host.scrollLeft || 0) : 0;
+  const scrollTop = spec.hostScroll ? (host.scrollTop || 0) : 0;
   let left = null;
   let top = null;
   if (isPoint) {
@@ -102,13 +118,35 @@ function positionAnchoredPopover(menu, spec) {
     // The node anchor seats the menu against one edge of the anchor,
     // flipping to the opposite edge when the preferred side would
     // clip the viewport.
-    const preferAbove = (spec.side || "below") === "above";
-    if (preferAbove) {
+    const side = spec.side || "below";
+    if (side === "above") {
       // The mirror of "below": the menu's bottom edge `gap` above the
       // anchor's top edge, flipped below when the top would clip.
       top = (anchorRect.top || 0) - height - gap;
       if (top < 0) top = (anchorRect.bottom || 0) + gap;
+    } else if (side === "below-left") {
+      // The menu's top edge `gap` under the anchor's bottom edge, its
+      // left edge aligned with the anchor's left edge (the three-dots
+      // flyout idiom). Flipped above when the bottom would clip; the
+      // optional "shift" then keeps the right edge inside the
+      // viewport by shifting left, clamped at the host's left edge
+      // (the menu never crosses its host's left edge).
+      top = (anchorRect.bottom || 0) + gap;
+      if (top + height > (window.innerHeight || 0)) {
+        top = (anchorRect.top || 0) - height - gap;
+      }
+      left = anchorRect.left || 0;
+      if (spec.shift) {
+        const width = menuRect.width
+          || (menuRect.right - (menuRect.left || 0));
+        if (left + width > (window.innerWidth || 0)) {
+          left = Math.max(hostRect.left || 0,
+            (window.innerWidth || 0) - width);
+        }
+      }
     } else {
+      // "below": vertical seat only; the horizontal placement stays
+      // the stylesheet's (the CSS fallback seat's column).
       top = (anchorRect.bottom || 0) + gap;
       if (top + height > (window.innerHeight || 0)) {
         top = (anchorRect.top || 0) - height - gap;
@@ -117,8 +155,8 @@ function positionAnchoredPopover(menu, spec) {
   }
   // The inline offsets are host-relative: the host is the positioned
   // ancestor.
-  left = left === null ? null : left - (hostRect.left || 0);
-  top = top - (hostRect.top || 0);
+  left = left === null ? null : left + scrollLeft - (hostRect.left || 0);
+  top = top + scrollTop - (hostRect.top || 0);
   if (top !== null) menu.style.top = top + "px";
   if (left !== null) menu.style.left = left + "px";
 }

@@ -12,9 +12,10 @@
 // Closure dependencies are explicit (createChatMessageMenuModule(deps)):
 //   el        — the chat module's element map; chatMessages (the
 //               transcript scroll container) is the menu's positioned
-//               host and append target (.chat-messages is the bubble
-//               wrapper's positioning context, so measured offsets from
-//               the dots icon place the panel directly under the icon).
+//               host and append target: the shared positioning helper
+//               (popover-position.js) measures the dots icon against
+//               it (hostScroll keeps the offsets in content
+//               coordinates).
 //   state     — the chat module's state object, read by reference
 //               (state.selected: the open chat the branch POST targets).
 //   api       — the API client (branchChat).
@@ -77,10 +78,13 @@ function createChatMessageMenuModule(deps) {
 
   // Open the menu for one message, anchored under its dots icon: the
   // panel is appended to the transcript container (its positioning
-  // context) and the icon's measured rect sets the offsets, with the
-  // CSS fallback seating it near the container's top-right when no
-  // layout engine measures (the test shim — the chat-row-menu
-  // discipline).
+  // context) and the shared positioning helper (popover-position.js)
+  // seats it below-left of the icon with viewport-safe flip/shift —
+  // the host is SCROLLABLE, so hostScroll keeps the offsets in
+  // content coordinates and shift keeps the panel inside the viewport
+  // near the right edge (a user bubble's dots sit at the thread's far
+  // right). The CSS fallback seating stands when no layout engine
+  // measures (the test shim — the chat-row-menu discipline).
   function open(anchor, message) {
     const already = menuAnchor === anchor;
     close();
@@ -88,40 +92,16 @@ function createChatMessageMenuModule(deps) {
     const menu = buildMenu(message);
     menuPanel = menu;
     menuAnchor = anchor;
-    if (anchor && anchor.getBoundingClientRect
-        && el.chatMessages.getBoundingClientRect) {
-      const anchorRect = anchor.getBoundingClientRect();
-      const hostRect = el.chatMessages.getBoundingClientRect();
-      if (anchorRect && hostRect) {
-        // The panel is absolutely positioned inside the SCROLLABLE
-        // container, so its offsets live in content coordinates: add
-        // the container's scroll offsets or a scrolled transcript
-        // seats the menu above the visible area (invisible click).
-        const scrollLeft = el.chatMessages.scrollLeft || 0;
-        const scrollTop = el.chatMessages.scrollTop || 0;
-        menu.style.left = (anchorRect.left - hostRect.left + scrollLeft) + "px";
-        menu.style.top = (anchorRect.bottom - hostRect.top + scrollTop + 4) + "px";
-      }
-    }
     el.chatMessages.appendChild(menu);
-    clampToViewport(menu);
-  }
-
-  // Right-edge guard: an anchor near the viewport's right edge (a
-  // user bubble's dots sit at the thread's far right) would push the
-  // panel off-screen, so shift it left until its right edge fits.
-  // Measured after append; environments without a layout engine report
-  // zero rects and skip the clamp.
-  function clampToViewport(menu) {
-    if (!menu.getBoundingClientRect || typeof window === "undefined") {
-      return;
-    }
-    const rect = menu.getBoundingClientRect();
-    if (!rect || !rect.width) return;
-    const overflow = rect.right - (window.innerWidth || 0) + 8;
-    if (overflow > 0 && menu.style) {
-      const current = parseFloat(menu.style.left) || 0;
-      menu.style.left = Math.max(0, current - overflow) + "px";
+    if (anchor) {
+      positionAnchoredPopover(menu, {
+        host: el.chatMessages,
+        anchor,
+        side: "below-left",
+        shift: true,
+        hostScroll: true,
+        gap: 4,
+      });
     }
   }
 

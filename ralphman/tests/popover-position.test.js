@@ -99,6 +99,127 @@ describe("popover-position.js: the shared anchored-popover helper", () => {
     }
   });
 
+  // -- the "below-left" node anchor: left edge + flip + shift ------------------
+
+  it("seats below-left with the left edge on the anchor", () => {
+    const restore = fakeViewport(400, 600);
+    try {
+      const menu = el({ left: 0, top: 0, width: 140, height: 120,
+                        right: 140, bottom: 120 });
+      // Below seat + left alignment: top 48, left on the anchor's
+      // left (60) — the three-dots flyout idiom.
+      const anchor = el({ left: 60, top: 20, width: 320, height: 24,
+                          right: 320, bottom: 44 });
+      positionAnchoredPopover(menu, {
+        host: el(HOST), anchor, side: "below-left", gap: 4,
+      });
+      expect(menu.style.top).toBe("48px");
+      expect(menu.style.left).toBe("60px");
+    } finally {
+      restore();
+    }
+  });
+
+  it("below-left flips above when the bottom clips", () => {
+    const restore = fakeViewport(400, 400);
+    try {
+      const menu = el({ left: 0, top: 0, width: 140, height: 120,
+                        right: 140, bottom: 120 });
+      // 624 + 4 + 120 passes the 400 bottom: flip above, left stays
+      // aligned with the anchor.
+      const anchor = el({ left: 60, top: 600, width: 320, height: 24,
+                          right: 320, bottom: 624 });
+      positionAnchoredPopover(menu, {
+        host: el(HOST), anchor, side: "below-left", gap: 4,
+      });
+      expect(menu.style.top).toBe("476px");
+      expect(menu.style.left).toBe("60px");
+    } finally {
+      restore();
+    }
+  });
+
+  it("below-left with shift keeps the right edge inside the viewport", () => {
+    const restore = fakeViewport(400, 600);
+    try {
+      const menu = el({ left: 0, top: 0, width: 140, height: 120,
+                        right: 140, bottom: 120 });
+      // Left 320 + width 140 passes the 400 right edge: shift left so
+      // the right edge lands at 400 (left = 260).
+      const anchor = el({ left: 320, top: 20, width: 16, height: 24,
+                          right: 336, bottom: 44 });
+      positionAnchoredPopover(menu, {
+        host: el(HOST), anchor, side: "below-left", gap: 4, shift: true,
+      });
+      expect(menu.style.left).toBe("260px");
+      expect(menu.style.top).toBe("48px");
+    } finally {
+      restore();
+    }
+  });
+
+  it("below-left with shift clamps at the host's left edge", () => {
+    const restore = fakeViewport(200, 600);
+    try {
+      const menu = el({ left: 0, top: 0, width: 140, height: 120,
+                        right: 140, bottom: 120 });
+      // Left 130 + width 140 passes the 200 right edge, but the
+      // right-edge seat (left 60) would cross the host's left edge
+      // (100): clamped to the host's left.
+      const anchor = el({ left: 130, top: 20, width: 16, height: 24,
+                          right: 146, bottom: 44 });
+      positionAnchoredPopover(menu, {
+        host: el({ left: 100, top: 0, width: 320, height: 900 }),
+        anchor, side: "below-left", gap: 4, shift: true,
+      });
+      expect(menu.style.left).toBe("0px");
+    } finally {
+      restore();
+    }
+  });
+
+  it("below-left without shift leaves the horizontal placement alone", () => {
+    const restore = fakeViewport(200, 600);
+    try {
+      const menu = el({ left: 0, top: 0, width: 140, height: 120,
+                        right: 140, bottom: 120 });
+      // Right-edge overflow, but shift is off: only the vertical seat
+      // applies (the stylesheet's horizontal placement stands).
+      const anchor = el({ left: 30, top: 20, width: 16, height: 24,
+                          right: 46, bottom: 44 });
+      positionAnchoredPopover(menu, {
+        host: el(HOST), anchor, side: "below-left", gap: 4,
+      });
+      expect(menu.style.top).toBe("48px");
+      expect(menu.style.left).toBe("30px");
+    } finally {
+      restore();
+    }
+  });
+
+  // -- the host-scroll option: content coordinates ------------------------------
+
+  it("hostScroll adds the host's scroll offsets back", () => {
+    const restore = fakeViewport(400, 600);
+    try {
+      const menu = el({ left: 0, top: 0, width: 140, height: 120,
+                        right: 140, bottom: 120 });
+      const anchor = el({ left: 100, top: 20, width: 320, height: 24,
+                          right: 320, bottom: 44 });
+      const host = el(HOST);
+      host.scrollLeft = 20;
+      host.scrollTop = 250;
+      positionAnchoredPopover(menu, {
+        host, anchor, side: "below", gap: 4, hostScroll: true,
+      });
+      // top = 44 + 4 + scrollTop 250; left is not set by "below".
+      expect(menu.style.top).toBe("298px");
+      expect(menu.style.left).toBe(undefined);
+    } finally {
+      restore();
+    }
+  });
+
   it("converts viewport coordinates through the host rect", () => {
     const restore = fakeViewport(400, 600);
     try {

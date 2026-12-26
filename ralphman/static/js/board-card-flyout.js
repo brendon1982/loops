@@ -12,11 +12,12 @@
 // visible to board.js in the shared scope.
 //
 // Closure dependencies are explicit (createBoardCardFlyoutModule(deps)):
-//   host  — the positioned ancestor + append target for the panel:
-//           board.js passes the board panel (position: relative in
-//           board-cards.css). The anchors are measured against it.
-//   panel — the board panel element itself, measured for the anchor
-//           offsets (passed separately so the host seam stays open).
+//   host  — the append target for the panel: board.js passes the
+//           board panel. Positioning measures against `panel` (the
+//           helper's host seam stays open separately).
+//   panel — the board panel element itself: the positioned ancestor
+//           (position: relative in board-cards.css) the shared
+//           positioning helper measures the anchor offsets against.
 //   onBeforeOpen — optional callback invoked right before the panel is
 //           shown: board.js wires the shared popover registry so an
 //           open ask-agent menu or edit form closes first — only one
@@ -76,10 +77,11 @@ function createBoardCardFlyoutModule(deps) {
 
   // Open the card's flyout, anchored to the trigger button that asked
   // for it: the panel is appended to the board panel (position:
-  // relative) and the trigger's measured rect sets the offsets, with
-  // the CSS fallback seating it at the panel's top-right in
-  // environments without layout (the test shim — same discipline as
-  // board-action-menu.js).
+  // relative), then the shared positioning helper (popover-position.js)
+  // seats it below-left of the trigger with viewport-safe flip/shift.
+  // Environments without a layout engine (the test shim) report zero
+  // rects and the CSS fallback seating stands — same discipline as
+  // board-action-menu.js.
   function openFor(featureId, trigger) {
     // Toggle: clicking the OPEN flyout's own trigger closes it; any
     // other trigger (including the same trigger while a DIFFERENT
@@ -94,16 +96,16 @@ function createBoardCardFlyoutModule(deps) {
     const menu = buildMenu(featureId);
     menu.anchor = trigger;
     menuPanel = menu;
-    if (trigger && trigger.getBoundingClientRect
-        && panel && panel.getBoundingClientRect) {
-      const triggerRect = trigger.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
-      if (triggerRect && panelRect) {
-        menu.style.left = (triggerRect.left - panelRect.left) + "px";
-        menu.style.top = (triggerRect.bottom - panelRect.top + 4) + "px";
-      }
-    }
     host.appendChild(menu);
+    if (trigger) {
+      positionAnchoredPopover(menu, {
+        host: panel,
+        anchor: trigger,
+        side: "below-left",
+        shift: true,
+        gap: 4,
+      });
+    }
   }
 
   // The card header's three-dots trigger: a plain vertical-ellipsis

@@ -9,7 +9,8 @@
 // outside-click / Escape dismissal. Shared fixtures live in
 // board-fixtures.js.
 
-const { describe, it, expect, flush, run } = require("./harness.js");
+const { describe, it, expect, flush, run, FakeElement } =
+  require("./harness.js");
 const { feature, FEATURES, SYSTEM_STOPPED, bootBoard } = require("./board-fixtures.js");
 
 let dom, ctx, board, fetchMock, streamStub;
@@ -202,6 +203,104 @@ describe("feature card flyout", () => {
     const menu = openMenu();
     docClick(menu);
     expect(openMenu()).toBeTruthy();
+  });
+
+  // Simulate layout: fake viewport + the trigger's and board panel's
+  // rects + every .board-card-flyout menu measuring as a real box at
+  // its inline offsets (a detached menu reports a zero rect — the
+  // helper's no-layout skip).
+  function fakeLayout(trigger, panelEl, menuW, menuH) {
+    const win = ctx.window;
+    const saved = {
+      w: win.innerWidth, h: win.innerHeight,
+      rect: FakeElement.prototype.getBoundingClientRect,
+      tRect: trigger.getBoundingClientRect,
+      pRect: panelEl.getBoundingClientRect,
+    };
+    FakeElement.prototype.getBoundingClientRect = function () {
+      if (!this.hasClass || !this.hasClass("board-card-flyout"))
+        return undefined;
+    // A detached menu reports a zero rect (the helper's no-layout
+    // skip); once appended it measures as a real box at its inline
+    // offsets.
+    if (!this.parentNode) {
+      return { left: 0, top: 0, width: 0, height: 0,
+               right: 0, bottom: 0 };
+    }
+      const left = parseFloat(this.style.left) || 0;
+      const top = parseFloat(this.style.top) || 0;
+      return { left, top, width: menuW, height: menuH,
+               right: left + menuW, bottom: top + menuH };
+    };
+    return {
+      win,
+      restore() {
+        win.innerWidth = saved.w;
+        win.innerHeight = saved.h;
+        FakeElement.prototype.getBoundingClientRect = saved.rect;
+        trigger.getBoundingClientRect = saved.tRect;
+        panelEl.getBoundingClientRect = saved.pRect;
+      },
+    };
+  }
+
+  it("the flyout flips above the trigger near the viewport bottom", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    const trigger = triggerOf(featureCard("draft", "f1"));
+    const panelEl = panel();
+    // The trigger sits low in a short viewport: the below seat
+    // (trigger bottom 560 + 4 + menu height 80 = 644) clips the 600
+    // bottom, so the helper flips the menu above the trigger — its
+    // bottom edge lands 4px over the trigger's top edge
+    // (500 - 80 - 4 = 416 viewport; host at 0, so 416 host-relative).
+    trigger.getBoundingClientRect =
+      () => ({ left: 300, top: 500, right: 316, bottom: 560 });
+    panelEl.getBoundingClientRect =
+      () => ({ left: 0, top: 0, right: 900, bottom: 900 });
+
+    const layout = fakeLayout(trigger, panelEl, 140, 80);
+    layout.win.innerHeight = 600;
+    layout.win.innerWidth = 900;
+    try {
+      trigger.click();
+      await drain();
+      const menu = openMenu();
+      expect(menu).toBeTruthy();
+      expect(menu.style.top).toBe("416px");
+      // The left edge stays aligned with the trigger (no shift needed).
+      expect(menu.style.left).toBe("300px");
+    } finally {
+      layout.restore();
+    }
+  });
+
+  it("the flyout shifts left near the viewport's right edge", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    const trigger = triggerOf(featureCard("draft", "f1"));
+    const panelEl = panel();
+    // The trigger hugs the viewport's right edge: left 780 + menu
+    // width 140 = 920 > 900, so the helper shifts the menu left until
+    // its right edge lands at the viewport edge (left 760).
+    trigger.getBoundingClientRect =
+      () => ({ left: 780, top: 100, right: 796, bottom: 130 });
+    panelEl.getBoundingClientRect =
+      () => ({ left: 0, top: 0, right: 900, bottom: 900 });
+
+    const layout = fakeLayout(trigger, panelEl, 140, 80);
+    layout.win.innerHeight = 900;
+    layout.win.innerWidth = 900;
+    try {
+      trigger.click();
+      await drain();
+      const menu = openMenu();
+      expect(menu).toBeTruthy();
+      expect(menu.style.left).toBe("760px");
+      expect(menu.style.top).toBe("134px");
+    } finally {
+      layout.restore();
+    }
   });
 
   it("Escape closes the open flyout", async () => {

@@ -281,10 +281,11 @@
   opacity: 1;
 }
 
-/* The open per-message menu: anchored by inline offsets set from the
-   dots icon's measured rect against the transcript container
-   (.chat-messages is position: relative below); the CSS position seats
-   it near the container's top-right when no layout engine measures. */
+/* The open per-message menu: seated by the shared positioning helper
+   (popover-position.js) with inline offsets from the dots icon's
+   measured rect against the transcript container (.chat-messages is
+   position: relative below); the CSS position seats it near the
+   container's top-right when no layout engine measures. */
 .chat-message-menu {
   position: absolute;
   right: 8px;
