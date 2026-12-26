@@ -137,6 +137,9 @@ so controls never jump — that colour-modifiers promote.
   the `.error`/`.warning` colour promotion.
 - **Caller owns**: margins specific to its surface.
 
+A `.status-line` is a *secondary* channel: a user-actionable failure
+also toasts. When to use lines vs. toasts: `docs/error-surfacing.md`.
+
 ### `.severity-left-warning` / `-error` / `-ok`
 
 The 3px coloured left-border idiom marking a row as needing attention

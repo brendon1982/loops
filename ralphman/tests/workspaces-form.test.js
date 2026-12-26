@@ -240,6 +240,24 @@ it("the form validates required fields and absolute paths client-side", async ()
     .toHaveLength(0);
 });
 
+it("a failed save surfaces a toast alongside the status line", async () => {
+  setup({ extraRoutes: [
+    { method: "POST", url: "/api/workspaces", status: 500,
+      body: { error: "registry write failed" } }] });
+  await flush();
+  mod.openAddForm();
+  dom.getElementById("workspace-name").value = "gamma";
+  dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
+  dom.getElementById("btn-workspace-save").click();
+  await flush(); await flush();
+  // The line stays as the per-surface secondary channel ...
+  expect(visibleMessage().textContent).toContain("registry write failed");
+  expect(visibleMessage().hasClass("error")).toBeTruthy();
+  // ... and the failure also toasts (docs/error-surfacing.md).
+  expect(acc.toastTexts[0]).toContain("registry write failed");
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
+});
+
 it("Cancel closes the form without posting", async () => {
   setup();
   mod.openAddForm();
@@ -422,6 +440,9 @@ it("a failed create surfaces the server's validation message", async () => {
   dom.getElementById("btn-workspace-save").click();
   await flush(); await flush();
   expect(visibleMessage().textContent).toContain("already exists");
+  // The server's refusal also toasts (docs/error-surfacing.md).
+  expect(acc.toastTexts[0]).toContain("already exists");
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
   // The form stays open so the user can correct the entry.
   expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
 });
