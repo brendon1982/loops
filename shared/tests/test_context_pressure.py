@@ -20,12 +20,15 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from shared.context_pressure import (
     COMPACT_NUDGE_TEXT,
+    GROWTH_WIDENING_MAX_FRACTION,
+    GROWTH_WIDENING_MAX_TOKENS,
     NUDGE_RESERVE_TOKENS,
     NudgeDecision,
     budget_threshold,
-    collapse_tool_results,
+    growth_widening,
     nudge_text,
     prompt_tokens,
+    trigger_line,
 )
 
 #: The budget inputs the engine tests pin: window minus a 16,384
@@ -33,6 +36,15 @@ from shared.context_pressure import (
 WINDOW = 128000
 CAP = 16384
 TRIGGER_LINE = WINDOW - CAP - NUDGE_RESERVE_TOKENS  # 111104
+
+#: The incident-class budget inputs: window 131,072 with a 16,384
+#: response cap. The fixed-reserve trigger line is 131072 - 16384 -
+#: 512 = 114176; a subagent-style run whose turns grow 2k-4k tokens
+#: lands at 113757 — 419 tokens under the line — and its next turn
+#: crosses the 114688 cliff without the nudge ever firing.
+INCIDENT_WINDOW = 131072
+INCIDENT_CAP = 16384
+INCIDENT_LINE = INCIDENT_WINDOW - INCIDENT_CAP - NUDGE_RESERVE_TOKENS  # 114176
 
 
 class PromptTokensTests(unittest.TestCase):
@@ -220,107 +232,184 @@ class NudgeDecisionTests(unittest.TestCase):
         self.assertTrue(self._should(second))
 
 
-def _tool_message(call_id, content):
-    return {"role": "tool", "tool_call_id": call_id, "content": content}
+class GrowthAwareBandTests(unittest.TestCase):
+    """The band widens by observed per-turn growth (the incident).
 
+    A fixed-reserve band narrower than one turn's growth is
+    structurally skippable: the trigger only compares the LAST
+    OBSERVED prompt, so one large agent-style turn jumps over the band
+    and past the cliff. The widening is capped so an absurdly large
+    observed turn cannot push the line to where the engine can no
+    longer act on the nudge.
+    """
 
-class CollapseToolResultsTests(unittest.TestCase):
-    def test_input_list_and_dicts_untouched(self):
-        original = [
+    def _messages_with_tool(self):
+        return [
             {"role": "user", "content": "go"},
-            _tool_message("a", "first result"),
-            _tool_message("b", "second result"),
-            _tool_message("c", "third result"),
+            {"role": "tool", "tool_call_id": "c1", "content": "ok"},
         ]
-        snapshot = [dict(m) for m in original]
-        result = collapse_tool_results(original, "did stuff")
-        # The input list is unchanged -- same objects, same contents.
-        self.assertEqual(original, snapshot)
-        self.assertEqual(len(result), len(original))
-        self.assertEqual(result[0], {"role": "user", "content": "go"})
 
-    def test_recent_results_preserved_older_collapsed(self):
-        messages = [
-            _tool_message("a", "first result"),
-            _tool_message("b", "second result"),
-            _tool_message("c", "third result"),
-        ]
-        result = collapse_tool_results(messages, "did stuff", keep_recent=2)
-        # Only the oldest (a) is collapsed; b and c stay verbatim.
-        # The placeholder is a plain pointer: it says the result was
-        # dropped to save context.
-        self.assertIn("dropped", result[0]["content"])
-        self.assertNotIn("summary", result[0]["content"].lower())
-        # The placeholder must not embed the summary itself.
-        self.assertNotIn("did stuff", result[0]["content"])
-        self.assertEqual(result[1]["content"], "second result")
-        self.assertEqual(result[2]["content"], "third result")
+    def test_replay_of_the_skipped_band_incident(self):
+        # The incident numbers: 75-step-style run, window 131072,
+        # cap 16384, turns growing ~2k tokens. The last observation
+        # (113757) sits 419 tokens under the fixed-reserve line
+        # (114176) — the old band never fires — but one more 2k turn
+        # crosses the cliff (114688). With the growth history the
+        # nudge must fire at 113757, several steps before the cliff.
+        decision = NudgeDecision()
+        decision.observe({"prompt_tokens": 101757})
+        decision.observe({"prompt_tokens": 103757})  # +2000 growth
+        decision.observe({"prompt_tokens": 107757})  # +4000 growth
+        decision.observe({"prompt_tokens": 111757})  # +4000 growth
+        decision.observe({"prompt_tokens": 113757})  # +2000 growth
+        self.assertEqual(decision.observed_growth, 4000)
+        self.assertLess(decision.last_prompt_tokens, INCIDENT_LINE)
+        # The old fixed-reserve check stays quiet at 113757 ...
+        self.assertFalse(budget_threshold(decision.last_prompt_tokens,
+                                          INCIDENT_WINDOW, INCIDENT_CAP))
+        # ... but one more ~2k turn would cross the cliff.
+        self.assertGreater(decision.last_prompt_tokens + 2000,
+                           INCIDENT_WINDOW - INCIDENT_CAP)
+        # The growth-aware trigger fires instead.
+        self.assertTrue(decision.should_nudge(
+            self._messages_with_tool(), context_window=INCIDENT_WINDOW,
+            max_tokens=INCIDENT_CAP))
 
-    def test_summary_not_duplicated_into_collapsed_rows(self):
-        # The anti-duplication guarantee: with several rows collapsed,
-        # no collapsed row may carry the summary text — the summary
-        # reaches later context only via the compact tool call itself.
-        messages = [
-            _tool_message("a", "first result"),
-            _tool_message("b", "second result"),
-            _tool_message("c", "third result"),
-            _tool_message("d", "fourth result"),
-        ]
-        result = collapse_tool_results(messages, "UNIQUE-SUMMARY-MARKER",
-                                       keep_recent=1)
-        collapsed = [m for i, m in enumerate(result) if i < 3]
-        self.assertEqual(len(collapsed), 3)
-        for m in collapsed:
-            self.assertIn("dropped", m["content"])
-            self.assertNotIn("UNIQUE-SUMMARY-MARKER", m["content"])
+    def test_growth_widening_moves_the_line_earlier(self):
+        # The widened line: 114176 - min(2000, caps) = 112176. An
+        # observation between the two lines is quiet against the fixed
+        # line and due against the widened one.
+        widened = trigger_line(INCIDENT_WINDOW, INCIDENT_CAP,
+                               growth=2000)
+        self.assertEqual(widened, INCIDENT_LINE - 2000)
+        prompt = INCIDENT_LINE - 1000  # between the two lines
+        self.assertFalse(budget_threshold(prompt, INCIDENT_WINDOW,
+                                          INCIDENT_CAP))
+        self.assertTrue(budget_threshold(prompt, INCIDENT_WINDOW,
+                                         INCIDENT_CAP, growth=2000))
 
-    def test_ids_and_order_preserved(self):
-        messages = [
-            {"role": "user", "content": "go"},
-            _tool_message("a", "one"),
-            {"role": "assistant", "content": None, "tool_calls": [
-                {"id": "b", "type": "function",
-                 "function": {"name": "f", "arguments": "{}"}}]},
-            _tool_message("b", "two"),
-            _tool_message("c", "three"),
-            {"role": "user", "content": "later"},
-        ]
-        result = collapse_tool_results(messages, "summary", keep_recent=2)
-        self.assertEqual([m.get("tool_call_id") for m in result
-                          if m.get("role") == "tool"], ["a", "b", "c"])
-        # Roles and non-tool messages keep their position.
-        self.assertEqual([m["role"] for m in result],
-                         ["user", "tool", "assistant", "tool", "tool", "user"])
-        self.assertEqual(result[1]["tool_call_id"], "a")
+    def test_first_step_without_growth_history_is_unchanged(self):
+        # A single observation carries no growth history: the band
+        # must behave exactly like the fixed reserve. Quiet 419 under
+        # the line, due 1 over it.
+        decision = NudgeDecision()
+        decision.observe({"prompt_tokens": INCIDENT_LINE - 419})
+        self.assertIsNone(decision.observed_growth)
+        self.assertFalse(decision.should_nudge(
+            self._messages_with_tool(), context_window=INCIDENT_WINDOW,
+            max_tokens=INCIDENT_CAP))
+        other = NudgeDecision()
+        other.observe({"prompt_tokens": INCIDENT_LINE + 1})
+        self.assertTrue(other.should_nudge(
+            self._messages_with_tool(), context_window=INCIDENT_WINDOW,
+            max_tokens=INCIDENT_CAP))
 
-    def test_fewer_results_than_keep_recent_no_collapse(self):
-        messages = [_tool_message("a", "one"), _tool_message("b", "two")]
-        result = collapse_tool_results(messages, "summary", keep_recent=5)
-        self.assertEqual(result[0]["content"], "one")
-        self.assertEqual(result[1]["content"], "two")
+    def test_shrinking_turn_does_not_erase_growth(self):
+        # A compaction shrinks the prompt; the growth figure keeps the
+        # fastest observed turn rather than resetting to zero.
+        decision = NudgeDecision()
+        decision.observe({"prompt_tokens": 100000})
+        decision.observe({"prompt_tokens": 105000})  # +5000 growth
+        decision.observe({"prompt_tokens": 90000})   # a shrink
+        self.assertEqual(decision.observed_growth, 5000)
 
-    def test_empty_and_no_tool_messages(self):
-        self.assertEqual(collapse_tool_results([], "s"), [])
-        messages = [{"role": "user", "content": "hi"}]
-        self.assertEqual(collapse_tool_results(messages, "s"), messages)
+    def test_unusable_usage_does_not_move_growth(self):
+        decision = NudgeDecision()
+        decision.observe({"prompt_tokens": 100000})
+        decision.observe({"prompt_tokens": 105000})  # +5000 growth
+        decision.observe(None)
+        decision.observe({"prompt_tokens": "x"})
+        self.assertEqual(decision.observed_growth, 5000)
+        self.assertEqual(decision.last_prompt_tokens, 105000)
 
-    def test_extra_keys_preserved_on_collapsed_message(self):
-        messages = [
-            _tool_message("a", "one"),
-            _tool_message("b", "two"),
-        ]
-        messages[0]["attachments"] = ["img"]
-        result = collapse_tool_results(messages, "s", keep_recent=1)
-        self.assertEqual(result[0]["attachments"], ["img"])
+    def test_widening_is_capped_by_fraction_and_ceiling(self):
+        # An absurd turn must not move the trigger line arbitrarily
+        # close to the cliff: the widening is bounded by the fraction
+        # of the band AND by the absolute ceiling, whichever is smaller.
+        cliff = INCIDENT_WINDOW - INCIDENT_CAP  # 114688
+        band = int(cliff * GROWTH_WIDENING_MAX_FRACTION)  # 57344
+        decision = NudgeDecision()
+        decision.observe({"prompt_tokens": 1000})
+        decision.observe({"prompt_tokens": 5_000_000})  # absurd turn
+        self.assertEqual(decision.observed_growth, 4_999_000)
+        widened = trigger_line(INCIDENT_WINDOW, INCIDENT_CAP,
+                               growth=decision.observed_growth)
+        # Growth (4,999,000) exceeds both caps -> the widening is the
+        # smaller: min(fraction band 57344, ceiling 16384) = 16384.
+        expected = INCIDENT_LINE - min(band, GROWTH_WIDENING_MAX_TOKENS)
+        self.assertEqual(widened, expected)
+        # The widened line still leaves room between it and the cliff:
+        # the engine can act on the nudge before the next turn.
+        self.assertLess(widened + GROWTH_WIDENING_MAX_TOKENS, cliff)
 
-    def test_placeholder_is_summary_independent(self):
-        # The placeholder carries no summary at all (pointer-only), so
-        # an empty summary and no summary produce the same row.
-        messages = [_tool_message("a", "one"), _tool_message("b", "two")]
-        empty = collapse_tool_results(messages, "", keep_recent=1)
-        none = collapse_tool_results(messages, None, keep_recent=1)
-        self.assertIn("dropped", empty[0]["content"])
-        self.assertEqual(empty[0]["content"], none[0]["content"])
+    def test_fraction_cap_binds_before_the_absolute_ceiling(self):
+        # A small window makes the fraction cap the binding one: the
+        # widening never exceeds half the band even when growth is huge.
+        small_window, small_cap = 20000, 1000  # band = 19000
+        widened = growth_widening(small_window, small_cap,
+                                  NUDGE_RESERVE_TOKENS, growth=10_000_000)
+        self.assertEqual(widened, int((small_window - small_cap)
+                                      * GROWTH_WIDENING_MAX_FRACTION))
+        # ... and the widened line never drops below the band's
+        # midpoint minus the reserve: widening <= band/2 always.
+        line = trigger_line(small_window, small_cap, growth=10_000_000)
+        self.assertGreaterEqual(
+            line,
+            small_window - small_cap - NUDGE_RESERVE_TOKENS
+            - int((small_window - small_cap)
+                  * GROWTH_WIDENING_MAX_FRACTION))
+
+    def test_growth_widening_helper_caps(self):
+        # The helper's contract in isolation.
+        self.assertEqual(growth_widening(INCIDENT_WINDOW, INCIDENT_CAP,
+                                         NUDGE_RESERVE_TOKENS), 0)
+        self.assertEqual(growth_widening(INCIDENT_WINDOW, INCIDENT_CAP,
+                                         NUDGE_RESERVE_TOKENS,
+                                         growth=None), 0)
+        self.assertEqual(growth_widening(INCIDENT_WINDOW, INCIDENT_CAP,
+                                         NUDGE_RESERVE_TOKENS, growth=-5),
+                         0)
+        self.assertEqual(growth_widening(INCIDENT_WINDOW, INCIDENT_CAP,
+                                         NUDGE_RESERVE_TOKENS, growth=2000),
+                         2000)
+        # Absurd growth: capped at the ceiling ... the ceiling is
+        # reached only when the fraction band allows it.
+        huge = growth_widening(INCIDENT_WINDOW, INCIDENT_CAP,
+                               NUDGE_RESERVE_TOKENS, growth=10_000_000)
+        self.assertLessEqual(huge, GROWTH_WIDENING_MAX_TOKENS)
+        # Degenerate budget (no band at all): no widening.
+        self.assertEqual(growth_widening(100, 200, 0, growth=5000), 0)
+
+    def test_room_left_matches_the_widened_decision_line(self):
+        # The wording interpolates room_left, and it must be measured
+        # against the same widened line the decision was made against.
+        decision = NudgeDecision()
+        decision.observe({"prompt_tokens": 100000})
+        decision.observe({"prompt_tokens": 105000})  # +5000 growth
+        widened_line = trigger_line(WINDOW, CAP, growth=5000)
+        self.assertEqual(widened_line, TRIGGER_LINE - 5000)
+        self.assertEqual(decision.room_left(WINDOW, CAP),
+                         widened_line - 105000)
+        # The widened decision fires here where the fixed line stays
+        # quiet: 112176 < 112676 <= 113176.
+        self.assertFalse(budget_threshold(112676, INCIDENT_WINDOW,
+                                          INCIDENT_CAP))
+        decision2 = NudgeDecision()
+        decision2.observe({"prompt_tokens": 111000})
+        decision2.observe({"prompt_tokens": 112676})  # +1676 growth
+        self.assertTrue(decision2.should_nudge(
+            self._messages_with_tool(), context_window=INCIDENT_WINDOW,
+            max_tokens=INCIDENT_CAP))
+        # room_left for that decision interpolates against the widened
+        # line and is never negative.
+        self.assertGreaterEqual(decision2.room_left(INCIDENT_WINDOW,
+                                                    INCIDENT_CAP), 0)
+
+    def test_room_left_malformed_inputs(self):
+        decision = NudgeDecision()
+        decision.observe({"prompt_tokens": 100000})
+        self.assertIsNone(decision.room_left(None, CAP))
+        self.assertIsNone(decision.room_left(WINDOW, -100))
 
 
 if __name__ == "__main__":
