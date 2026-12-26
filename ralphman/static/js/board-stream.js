@@ -165,15 +165,15 @@ function createBoardStreamModule(deps) {
   // default — the indicator is also shown by board.js's refresh
   // heuristic before any phase event arrives, and a refresh never
   // clobbers the mode), "executing" while a tool is running. The mode
-  // is per-dialog state: reset to the default when the goal dialog
-  // closes so the next open starts clean (see resetGoalPhase).
+  // lives in the node's textContent and is reset to the default when
+  // the goal dialog closes so the next open starts clean (see
+  // resetGoalPhase).
   function setRunning(running) {
     setHidden(el.goalThinking, !running);
   }
 
   function setGoalPhase(mode) {
     if (!GOAL_PHASE_MODES.has(mode)) mode = "thinking";
-    state.goalPhase = mode;
     // This module owns the node's text: written through textContent,
     // never hand-built markup.
     el.goalThinking.textContent = GOAL_PHASE_TEXT[mode];
@@ -183,7 +183,6 @@ function createBoardStreamModule(deps) {
   // indicator's visibility — board.js calls this when the goal dialog
   // closes, mirroring its ``setRunning(false)`` reset.
   function resetGoalPhase() {
-    state.goalPhase = "thinking";
     el.goalThinking.textContent = GOAL_PHASE_TEXT.thinking;
   }
 

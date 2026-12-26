@@ -185,6 +185,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
             recovery.recover_after_rejection(
                 lambda kind, payload, step=step: _emit_recovery_event(
                     state, iteration, step, kind, payload))
+            state.emit(iteration, "goal_phase", step, {"phase": "thinking"})
             message = chat(messages)
 
         content = (message.get("content") or "").strip()

@@ -219,7 +219,6 @@ function createBoardModule(deps) {
       attachStreams: (...args) => streamModule.attachStreams(...args),
       refresh,
       setRunning: (...args) => streamModule.setRunning(...args),
-      setGoalPhase: (...args) => streamModule.setGoalPhase(...args),
       resetGoalPhase: (...args) => streamModule.resetGoalPhase(...args),
     },
   });
@@ -440,7 +439,7 @@ function createBoardModule(deps) {
     stopSystem, stopFeature, stopGoal,
   } = systemModule;
   const {
-    wireStream, attachStreams, isRunningKind, setRunning, setGoalPhase,
+    wireStream, attachStreams, isRunningKind, setRunning,
   } = streamModule;
   const { toggle: toggleArchive } = archiveModule;
 
@@ -453,7 +452,7 @@ function createBoardModule(deps) {
     startSystem, stopSystem, stopFeature, stopGoal,
     setFeatureTab: featureDialog.setFeatureTab,
     setGoalTab: goalDialog.setGoalTab,
-    state, wire, refreshSystem, setGoalPhase,
+    state, wire, refreshSystem,
     // Exposed for tests: the attention resolve action lives in the
     // feature dialog module (board-feature-dialog.js).
     resolveAttention: featureDialog.resolveAttention,
