@@ -3,95 +3,21 @@
 // Tests for the per-message overflow affordance and its menu
 // (static/js/chat-messages.js buildDotsAffordance +
 // static/js/chat-message-menu.js): the dots icon on every bubble
-// shape, the menu's open/dismissal, and the branch flow's POST and
-// error surfacing.
+// shape, the menu's open/dismissal, and its seating (viewport-edge
+// shift, content coordinates while scrolled, flip near the viewport
+// bottom). Split by area from the former monolithic file: the
+// right-click path and branch flow live in the sibling split file
+// chat-message-menu-contextmenu.test.js; both share the fixtures and
+// helpers in chat-message-menu-test-helpers.js.
 
-const { describe, it, expect, flush, run, FakeElement } =
+const { describe, it, expect, run, FakeElement } =
   require("./harness.js");
-const { CHAT_C1, CHATS, chatsFixture } =
-  require("./chat-test-helpers.js");
+const H = require("./chat-message-menu-test-helpers.js");
 
-describe("Chat message overflow menu: dots affordance + branch flow", () => {
-  let setup = require("./chat-test-helpers.js").setup;
-  // Per-boot accessors: read inside each test (not at import time) so
-  // they track the current boot (see chat-test-helpers.js).
-  const acc = require("./chat-test-helpers.js");
-  let dom = acc.dom, ctx = acc.ctx, chat = acc.chat;
-  let confirmDialog = acc.confirmDialog, fetchMock = acc.fetchMock,
-    streamStub = acc.streamStub;
-  const _setup = setup;
-  setup = (routes) => {
-    const p = _setup(routes);
-    // Refresh synchronously: _setup() reassigns the backing state
-    // before its first await, so callers that do not await setup
-    // still see the new module before touching the DOM.
-    dom = acc.dom; ctx = acc.ctx; chat = acc.chat;
-    confirmDialog = acc.confirmDialog; fetchMock = acc.fetchMock;
-    streamStub = acc.streamStub;
-    return p;
-  };
-
-  // A four-shape transcript: a user message (with usage), an assistant
-  // prose reply, an assistant message carrying tool calls, and a tool
-  // result — every bubble shape the builder supports, so the affordance
-  // tests cover them all in one boot.
-  const SHAPES_CHAT = {
-    id: "c1", title: "First", created: 100, updated: 200,
-    messages: [
-      { seq: 1, role: "user", content: "list files",
-        usage: { prompt_tokens: 5800, completion_tokens: 67 } },
-      { seq: 2, role: "assistant", content: "Sure, running now." },
-      { seq: 3, role: "assistant", content: "",
-        tool_calls: [
-          { id: "call_1", function: {
-            name: "run_command",
-            arguments: JSON.stringify({ command: "ls -la" }),
-          } },
-        ] },
-      { seq: 4, role: "tool", tool_call_id: "call_1",
-        content: "total 0\n-rw-r--r-- 1 a a 0 Dec 8 10:00 f.txt" },
-    ],
-  };
-
-  function messageDivs() {
-    return dom.getElementById("chat-messages").children;
-  }
-
-  // Boot a four-shape transcript open in c1.
-  async function openShapes() {
-    await setup([
-      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
-      { method: "GET", url: "/api/chats/c1", body: SHAPES_CHAT },
-    ]);
-    await chat.refresh();
-    dom.getElementById("chat-list").children[0].children[0].click();
-    await flush();
-  }
-
-  // The dots affordance of one wrapper.
-  function dotsOf(wrapper) {
-    return wrapper.find((c) => c.hasClass("chat-message-dots"));
-  }
-
-  // The open menu panel (appended to the transcript container) and its
-  // option labels, in order.
-  function openMenu() {
-    return dom.getElementById("chat-messages").querySelector(".chat-message-menu");
-  }
-  function menuLabels() {
-    const menu = openMenu();
-    if (!menu) return null;
-    return menu.querySelectorAll(".chat-message-menu-item")
-      .map((el) => el.textContent);
-  }
-
-  // Fire the document-level click handlers directly: the harness's
-  // element click() bubbles ancestors but never dispatches to the
-  // document, so an outside click is simulated by invoking the doc
-  // listeners the way a real document-level click would.
-  function docClick(target) {
-    for (const fn of dom.listeners.click || []) fn({ target });
-  }
+describe("Chat message overflow menu: dots affordance + seating", () => {
+  const acc = H.acc;
+  const { openShapes, messageDivs, dotsOf, openMenu, menuLabels, docClick }
+    = H;
 
   // -- the affordance -------------------------------------------------------
 
@@ -159,6 +85,22 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     expect(css).toMatch(/\.chat-message\s*\{[^}]*padding:\s*8px 24px/);
   });
 
+  it("the dots rest at full-opacity muted, matching the chat-list row trigger", async () => {
+    // Colour parity with .chat-row-menu-button (chat-sidebar-css.test.js):
+    // the affordance rests at var(--muted) with NO opacity dimming, and
+    // hover shifts it to var(--text) — the sidebar idiom exactly.
+    const css = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "static", "css", "chat.css"),
+      "utf8");
+    const base = css.match(/\.chat-message-dots\s*\{([^}]*)\}/)[1];
+    expect(base).toMatch(/color:\s*var\(--muted\)/);
+    expect(base).not.toMatch(/opacity/);
+    const hover = css.match(
+      /\.chat-message:hover \.chat-message-dots\s*\{([^}]*)\}/)[1];
+    expect(hover).toMatch(/color:\s*var\(--text\)/);
+    expect(hover).not.toMatch(/opacity/);
+  });
+
   // -- the menu ----------------------------------------------------------------
 
   it("clicking the dots opens the menu with the branch item", async () => {
@@ -195,8 +137,8 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     // harness without an explicit target).
     dotsOf(messageDivs()[1]).click();
     expect(openMenu()).toBeTruthy();
-    for (const fn of dom.listeners.keydown || []) {
-      fn({ key: "Escape", target: dom.body });
+    for (const fn of acc.dom.listeners.keydown || []) {
+      fn({ key: "Escape", target: acc.dom.body });
     }
     expect(openMenu()).toBeFalsy();
   });
@@ -213,7 +155,7 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     const savedWidth = win.innerWidth;
     win.innerWidth = 1280;
     const dots = dotsOf(messageDivs()[0]);
-    const host = dom.getElementById("chat-messages");
+    const host = acc.dom.getElementById("chat-messages");
     // The menu panel is constructed during the click, so it can't be
     // shimmable via the instance: patch the shared harness element
     // class so every element's rect follows the shims — the anchor and
@@ -256,7 +198,7 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
   it("seats the menu in content coordinates when the transcript is scrolled", async () => {
     await openShapes();
     const dots = dotsOf(messageDivs()[0]);
-    const host = dom.getElementById("chat-messages");
+    const host = acc.dom.getElementById("chat-messages");
     // The panel is absolutely positioned inside the scrollable host,
     // so its offsets must be in CONTENT coordinates: a scrolled
     // transcript otherwise seats the menu above the visible area
@@ -298,7 +240,7 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
   it("flips the menu above the dots icon near the viewport bottom", async () => {
     await openShapes();
     const dots = dotsOf(messageDivs()[0]);
-    const host = dom.getElementById("chat-messages");
+    const host = acc.dom.getElementById("chat-messages");
     // A low anchor in a short viewport: the below seat (icon bottom
     // 360 + 4 + panel height 60 = 424) clips the 400 bottom, so the
     // shared helper flips the menu above the icon — its bottom edge
@@ -326,62 +268,6 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
       FakeElement.prototype.getBoundingClientRect = saved;
       win.innerHeight = savedHeight;
     }
-  });
-
-  // -- the branch flow ---------------------------------------------------------
-
-  it("the branch item POSTs atSeq and opens the new chat", async () => {
-    await setup([
-      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
-      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
-      { method: "POST", url: /\/api\/chats\/c1\/branch$/, status: 201,
-        body: { id: "c3", title: "Branch: First", position: 3 } },
-      // The open path (chat-actions.js open) refetches the new chat.
-      { method: "GET", url: "/api/chats/c3", body: {
-        id: "c3", title: "Branch: First", created: 500, updated: 500,
-        messages: [
-          { seq: 1, role: "user", content: "hello" },
-          { seq: 2, role: "assistant", content: "hi there" },
-        ] } },
-    ]);
-    await chat.refresh();
-    dom.getElementById("chat-list").children[0].children[0].click();
-    await flush();
-    // Cut at the assistant reply: its seq (2) is the atSeq.
-    dotsOf(messageDivs()[1]).click();
-    openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
-    await flush();
-    await flush();
-    // The POST fired once against the open chat with the cut point.
-    const branches = fetchMock.calls.filter((c) => c.method === "POST"
-      && /\/api\/chats\/c1\/branch$/.test(c.url));
-    expect(branches).toHaveLength(1);
-    expect(JSON.parse(branches[0].options.body)).toEqual({ atSeq: 2 });
-    // The success path opened the new chat: it is the selection and the
-    // title bar reflects it.
-    expect(chat.state.selected).toBe("c3");
-    expect(dom.getElementById("chat-title").textContent)
-      .toContain("Branch: First");
-  });
-
-  it("an invalid cut surfaces the server's error and stays put", async () => {
-    await setup([
-      { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
-      { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
-      { method: "POST", url: /\/api\/chats\/c1\/branch$/, status: 400,
-        body: { error: "Cannot branch at seq 99" } },
-    ]);
-    await chat.refresh();
-    dom.getElementById("chat-list").children[0].children[0].click();
-    await flush();
-    dotsOf(messageDivs()[0]).click();
-    openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
-    await flush();
-    // The server's message reaches the user through the error toast;
-    // no silent failure, and the open chat is untouched.
-    expect(acc.toastTexts).toEqual(["Cannot branch at seq 99"]);
-    expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
-    expect(chat.state.selected).toBe("c1");
   });
 });
 

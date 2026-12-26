@@ -12,7 +12,8 @@
 
 const { describe, it, expect, flush, run, FakeElement } =
   require("./harness.js");
-const { feature, FEATURES, SYSTEM_STOPPED, bootBoard } = require("./board-fixtures.js");
+const { feature, FEATURES, SYSTEM_STOPPED, bootBoard, toastTexts } =
+  require("./board-fixtures.js");
 const fs = require("fs");
 const path = require("path");
 
@@ -173,6 +174,32 @@ describe("feature card flyout", () => {
     expect(openMenu()).toBe(null);
   });
 
+  it("a failed archive (409: loop in flight) surfaces an error toast", async () => {
+    // The user-reported path: archiving a running feature whose goal
+    // loop is in flight hits the server's in-flight guard (409). The
+    // error must surface as a toast, not on a board message line (the
+    // line is gone), and the card must stay put.
+    setup([
+      ARCHIVE_ROUTE,
+      { method: "POST", url: "/api/board/features/f2/archive", status: 409,
+        body: { error: "Cannot archive a feature while one of its goal loops is in flight." } },
+    ]);
+    await board.refresh();
+    triggerOf(featureCard("running", "f2")).click();
+    await drain();
+    const option = [...openMenu().querySelectorAll(".board-card-flyout-item")]
+      .find((el) => el.textContent === "Archive");
+    option.click();
+    await drain();
+    expect(fetchMock.calls.filter(
+      (c) => c.method === "POST"
+        && String(c.url).indexOf("/archive") !== -1)).toHaveLength(1);
+    expect(toastTexts(dom).join("\n"))
+      .toContain("Cannot archive a feature while one of its goal loops is in flight.");
+    // No optimistic drop on failure: the card stays in its column.
+    expect(featureCard("running", "f2")).toBeTruthy();
+  });
+
   it("the Stop option posts the stop endpoint and closes the flyout", async () => {
     setup([
       ARCHIVE_ROUTE,
@@ -232,8 +259,9 @@ describe("feature card flyout", () => {
     triggerOf(featureCard("draft", "f1")).click();
     await drain();
     expect(openMenu()).toBeTruthy();
-    // A click on the board's message line is outside the menu.
-    docClick(dom.getElementById("board-message"));
+    // A click on the board panel itself is outside the menu (the
+    // panel is the menu's host, but not the menu's node).
+    docClick(panel());
     expect(openMenu()).toBe(null);
     // A click inside the menu does not close it (the option's click
     // stops propagation; a panel click must not count as outside).
@@ -349,7 +377,7 @@ describe("feature card flyout", () => {
     triggerOf(featureCard("draft", "f1")).click();
     await drain();
     expect(openMenu()).toBeTruthy();
-    dom.getElementById("board-message").keydown("Escape");
+    dom.getElementById("board-panel").keydown("Escape");
     expect(openMenu()).toBe(null);
   });
 

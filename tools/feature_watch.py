@@ -10,16 +10,23 @@ through the shared contract in :mod:`tools.watch_support` and returns
 immediately —
 
 * ``feature_id`` — the feature to watch (required);
-* ``until``      — ``complete``, ``attention``, or ``any`` (alias for
-  ``left_running``, the default; the feature leaves ``running`` for any
-  terminal-ish status — ``complete``, ``attention``, or back to
-  ``draft`` — so one watch catches both success and failure).
+* ``until``      — ``any`` (alias for ``left_running``, the default;
+  the feature leaves ``running`` for any terminal-ish status —
+  ``complete``, ``attention``, back to ``draft``, or archived — or a
+  goal fails) or ``iteration_completed`` (fires when any of the
+  feature's goals finishes a loop iteration, whatever that iteration's
+  status). The backend vocabulary keeps every condition, but the tool
+  spec surfaces only these two.
 
 The result arrives later as an injected tool result: the dispatcher
 evaluates pending subscriptions when the feature transitions and
 delivers it to the chat. There is no polling loop, no
 blocking, and no timeout parameter — the wait is unbounded by design
 and durability replaces it (the subscription survives restarts).
+
+``iteration_completed`` is one-shot: the subscription is consumed when
+it fires, so an agent wanting continued coverage must re-register
+(another ``iteration_completed`` or ``any``).
 
 Duplicate registrations are absorbed at registration time: re-watching
 the same feature with the same condition while a pending subscription
@@ -73,24 +80,25 @@ TOOL_SPEC_WATCH = {
         "description": (
             "Register a watch on one feature; you will be notified "
             "when the feature's condition is met. 'until' selects the "
-            "condition: 'complete' (status-only), 'attention' (the "
-            "feature reaches 'attention' OR a goal failed — its "
-            "needs-attention flag is set), or 'any' (default; the "
-            "feature leaves 'running' for any terminal-ish status, or "
-            "a goal fails — one watch catches both success and "
-            "failure). This call pauses the turn: the watch registers "
-            "and the conversation waits — when the condition fires, "
-            "the dispatcher appends the result against this call and "
-            "the conversation continues, and you respond then. The "
-            "fired result states how long the wait took, the feature's "
-            "status, and its goals summary. Never poll a watched "
-            "condition; the watch is the mechanism. A "
-            "feature auto-completes only when ALL of its goals are "
-            "done: a 'complete' watch on a feature with goals still in "
-            "backlog can never fire, because the scheduler only runs "
-            "todo goals — promote them first. The watch survives "
-            "restarts and never blocks. If the feature is deleted "
-            "before the condition is met, the watch expires silently."
+            "condition: 'any' (default; the feature reaches a terminal "
+            "outcome — it leaves 'running' for 'complete', "
+            "'attention', 'draft', or archived, or a goal fails) or "
+            "'iteration_completed' (fires when any iteration of the "
+            "feature's goals finishes, whatever that iteration's "
+            "status — including an errored iteration or the run "
+            "completing). This call parks the turn: the watch "
+            "registers and the conversation waits — when the "
+            "condition fires, the dispatcher appends the result "
+            "against this call and the conversation continues, and "
+            "you respond then. The fired result states how long the "
+            "wait took, the feature's status, and its goals summary. "
+            "'iteration_completed' is one-shot: the subscription is "
+            "consumed when it fires — re-register (another "
+            "'iteration_completed' or 'any') for continued coverage. "
+            "Never poll a watched condition; the watch is the "
+            "mechanism. The watch survives restarts. If the feature "
+            "is deleted before the condition is met, the watch "
+            "expires silently."
         ),
         "parameters": {
             "type": "object",
@@ -101,11 +109,12 @@ TOOL_SPEC_WATCH = {
                 },
                 "until": {
                     "type": "string",
-                    "enum": ["complete", "attention", "any"],
+                    "enum": ["any", "iteration_completed"],
                     "description": (
                         "The condition to watch for (default 'any': "
                         "the feature leaves 'running' or a goal "
-                        "fails)."
+                        "fails; 'iteration_completed' fires when any "
+                        "iteration of its goals finishes)."
                     ),
                 },
             },

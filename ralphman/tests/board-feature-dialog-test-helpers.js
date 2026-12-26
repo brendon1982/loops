@@ -7,7 +7,8 @@
 // helper moved verbatim.
 
 const { feature, goal, FEATURES, FEATURE_HISTORY, FEATURE_HISTORY_ATTENTION,
-  SYSTEM_STOPPED, SYSTEM_RUNNING, bootBoard } = require("./board-fixtures.js");
+  SYSTEM_STOPPED, SYSTEM_RUNNING, bootBoard, toastCards: sharedToastCards,
+  toastTexts: sharedToastTexts } = require("./board-fixtures.js");
 
 // Per-boot handles; setup() captures them so the test bodies keep the
 // exact names from the monolith.
@@ -35,22 +36,20 @@ function goalRow(container, id) {
   return Array.from(container.children).find((c) => c.dataset.goalId === id);
 }
 
-// The dialog's own status line (the board-wide #board-message sits under
-// the overlay the dialog covers, so it is invisible from an open dialog).
+// The dialog's own status line (#feature-message): every message the
+// dialog owns lands there.
 function dialogLine() {
   return dom.getElementById("feature-message");
 }
 
-// The toast cards in the host's shadow stack and their texts — the
-// assertion surface for the dialog's error toasts.
+// The assertion surface for the dialog's error toasts: the shared
+// fixtures' readers, bound to this module's current DOM.
 function toastCards() {
-  const host = dom && dom.querySelector("toast-host");
-  return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+  return sharedToastCards(dom);
 }
 
 function toastTexts() {
-  return Array.prototype.map.call(toastCards(), (card) =>
-    card.querySelector(".toast-text").textContent);
+  return sharedToastTexts(dom);
 }
 
 module.exports = {

@@ -166,20 +166,10 @@ function positionedDialogHost(dialog) {
   return (inner && inner.length) ? inner[0] : dialog;
 }
 
-// Thin board wrapper: resolves the #board-message element itself so
-// board.js and the board-level modules keep calling setMessage(text,
-// severity). The dialogs do NOT use this for their own messages: the
-// overlay covers the board panel, so the board line is invisible from an
-// open dialog (setDialogMessage writes the dialog's own line instead).
-function setMessage(text, severity) {
-  domSetMessage(byId("board-message"), text, severity);
-}
-
 // Thin dialog wrapper: resolves the dialog's own status line (#goal-
 // message / #feature-message) so each dialog module keeps a single
-// local setMessage(text, severity) call for its messages. The board
-// wrapper above stays for board-level events; a dialog message must
-// never land on the board line, which the overlay hides.
+// local setMessage(text, severity) call for its messages. Board-level
+// outcomes surface as toasts (toast.js) instead of a shared line.
 function setDialogMessage(id, text, severity) {
   domSetMessage(byId(id), text, severity);
 }

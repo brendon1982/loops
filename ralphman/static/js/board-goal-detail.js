@@ -22,11 +22,17 @@
 //
 // The shared builders (buildHistoryRow, GOAL_COLUMN_LABELS, wireTabs)
 // live in board-helpers.js and the generic helpers (loadGuarded) in
-// dom.js, all read as shared globals. setMessage comes from
+// dom.js, all read as shared globals. setDialogMessage comes from
 // board-helpers.js; the duration/date formatters from format.js.
 
 function createGoalDetailModule(deps) {
   const { api, el, shared, state } = deps;
+
+  // This dialog's own status line: errors caught here go to the toast
+  // plus this line (the same pattern as board-goal-dialog.js's
+  // dialogMessage).
+  const dialogMessage = (text, severity) =>
+    setDialogMessage("goal-message", text, severity);
 
   // -- goal dialog: history --------------------------------------------------
 
@@ -207,7 +213,8 @@ function createGoalDetailModule(deps) {
       renderGoalTags();
     } catch (err) {
       logClientError("goal dialog add tag", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 
@@ -219,7 +226,8 @@ function createGoalDetailModule(deps) {
       renderGoalTags();
     } catch (err) {
       logClientError("goal dialog remove tag", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 
@@ -342,7 +350,8 @@ function createGoalDetailModule(deps) {
       await loadGoalDetailComments(cardId);
     } catch (err) {
       logClientError("goal dialog toggle send-to-loop", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
       await loadGoalDetailComments(cardId);
     }
   }
@@ -356,7 +365,8 @@ function createGoalDetailModule(deps) {
       await loadGoalDetailComments(shared.getSelectedGoal());
     } catch (err) {
       logClientError("goal dialog add comment", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
+      dialogMessage(err.message, "error");
     }
   }
 

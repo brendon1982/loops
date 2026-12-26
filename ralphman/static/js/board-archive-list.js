@@ -21,7 +21,6 @@
 //   api        — the board API client (listArchivedFeatures /
 //                archiveFeature / unarchiveFeature).
 //   onRender   — the shell's render entry point: board.js renderBoard.
-//   setMessage — the board's message line writer (text, severity).
 //   schedule   — the rAF seam for the scroll-append throttle.
 //   dropFromColumns — (featureId) => void: drops the feature from the
 //                live board columns (board.js state.columns), the local
@@ -36,7 +35,7 @@ const BOARD_ARCHIVE_APPEND_MARGIN_PX = 600;
 const BOARD_ARCHIVE_SEARCH_DEBOUNCE_MS = 250;
 
 function createBoardArchiveListModule(deps) {
-  const { el, state, api, onRender, setMessage, schedule, dropFromColumns } = deps;
+  const { el, state, api, onRender, schedule, dropFromColumns } = deps;
 
   // -- paging state ---------------------------------------------------------
 
@@ -114,7 +113,7 @@ function createBoardArchiveListModule(deps) {
     } catch (err) {
       // Keep the loaded rows: a failed page leaves the list as it is.
       logClientError("board archive list", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
     if (gen !== generation) { dropSentinel(); return; }
     paging.loading = false;
@@ -228,13 +227,12 @@ function createBoardArchiveListModule(deps) {
   async function archive(featureId) {
     try {
       await api.archiveFeature(featureId);
-      setMessage("");
       if (dropFromColumns) dropFromColumns(featureId);
       removeFeature(featureId);
       onRender();
     } catch (err) {
       logClientError("board archive feature", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -245,12 +243,11 @@ function createBoardArchiveListModule(deps) {
   async function unarchive(featureId) {
     try {
       await api.unarchiveFeature(featureId);
-      setMessage("");
       removeFeature(featureId);
       onRender();
     } catch (err) {
       logClientError("board unarchive feature", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 

@@ -10,15 +10,21 @@ writes one ``watch_subscriptions`` row through the shared contract in
 :mod:`tools.watch_support` and returns immediately —
 
 * ``goal_id`` — the goal to watch (required);
-* ``until``   — ``done``, ``failed``, or ``any`` (default ``any``;
-  ``any`` means the goal leaves ``wip``, i.e. reaches ``done`` or
-  ``failed``).
+* ``until``   — ``any`` (default; the goal leaves ``wip``, i.e.
+  reaches ``done`` or ``failed``) or ``iteration_completed`` (fires
+  when the goal's current loop iteration finishes, whatever that
+  iteration's status). The backend vocabulary keeps every condition,
+  but the tool spec surfaces only these two.
 
 The result arrives later as an injected tool result: the dispatcher
 evaluates pending subscriptions when the goal transitions and
 delivers it to the chat. There is no polling
 loop, no blocking, and no timeout parameter — the wait is unbounded by
 design and durability replaces it (the subscription survives restarts).
+
+``iteration_completed`` is one-shot: the subscription is consumed when
+it fires, so an agent wanting continued coverage must re-register
+(another ``iteration_completed`` or ``any``).
 
 Duplicate registrations are absorbed at registration time: re-watching
 the same goal with the same condition while a pending subscription
@@ -67,16 +73,23 @@ TOOL_SPEC_WATCH = {
         "description": (
             "Register a watch on one goal; you will be notified when "
             "the goal's condition is met. 'until' selects the "
-            "condition: 'done', 'failed', or 'any' (default; the goal "
-            "leaves 'wip', i.e. reaches done or failed). This call "
-            "pauses the turn: the watch registers and the conversation "
-            "waits — when the condition fires, the dispatcher appends "
-            "the result against this call and the conversation "
-            "continues, and you respond then. The fired result states "
-            "how long the wait took and the goal's outcome. Never "
-            "poll a watched condition; the watch is the mechanism. The watch survives "
-            "restarts and never blocks. If the goal is deleted before "
-            "the condition is met, the watch expires silently."
+            "condition: 'any' (default; the goal reaches a terminal "
+            "outcome — it leaves 'wip', i.e. reaches done or failed) "
+            "or 'iteration_completed' (fires when any iteration of "
+            "the goal finishes, whatever that iteration's status — "
+            "including an errored iteration or the run completing). "
+            "This call parks the turn: the watch registers and the "
+            "conversation waits — when the condition fires, the "
+            "dispatcher appends the result against this call and the "
+            "conversation continues, and you respond then. The fired "
+            "result states how long the wait took and the goal's "
+            "outcome. 'iteration_completed' is one-shot: the "
+            "subscription is consumed when it fires — re-register "
+            "(another 'iteration_completed' or 'any') for continued "
+            "coverage. Never poll a watched condition; the watch is "
+            "the mechanism. The watch survives restarts. If the goal "
+            "is deleted before the condition is met, the watch "
+            "expires silently."
         ),
         "parameters": {
             "type": "object",
@@ -87,10 +100,12 @@ TOOL_SPEC_WATCH = {
                 },
                 "until": {
                     "type": "string",
-                    "enum": ["done", "failed", "any"],
+                    "enum": ["any", "iteration_completed"],
                     "description": (
                         "The condition to watch for (default 'any': "
-                        "the goal leaves 'wip')."
+                        "the goal leaves 'wip'; "
+                        "'iteration_completed' fires when any "
+                        "iteration of it finishes)."
                     ),
                 },
             },

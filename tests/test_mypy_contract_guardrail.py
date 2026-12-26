@@ -64,6 +64,7 @@ EXPECTED_COUPLED_MODULES = {
     "subagent/queue.py",
     "subagent/worker.py",
     "watch_dispatcher/_common.py",
+    "loop/sink_publish.py",
 }
 
 

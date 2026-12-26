@@ -10,6 +10,7 @@ const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, CARD_G1, EVENTS, HISTORY, eventsPage,
   bootBoard } = require("./board-fixtures.js");
 const helpers = require("./board-goal-dialog-test-helpers.js");
+const { toastTexts } = helpers;
 
 describe("Board view: goal dialog force-progress button", () => {
   let dom, ctx, board, confirmDialog, fetchMock, streamStub;
@@ -103,7 +104,7 @@ describe("Board view: goal dialog force-progress button", () => {
     expect(dialogLine().hasClass("error")).toBeFalsy();
   });
 
-  it("a 409 response surfaces the server's message on the dialog line", async () => {
+  it("a 409 response toasts the server's message on the dialog line", async () => {
     setup(wipGoalRoutes([
       { method: "POST", url: "/api/board/cards/g3/force-progress",
         status: 409, body: { error: "No running loop for this goal" } },
@@ -114,6 +115,9 @@ describe("Board view: goal dialog force-progress button", () => {
     await flush();
     expect(calls("POST", "/api/board/cards/g3/force-progress"))
       .toHaveLength(1);
+    // The error toast fires alongside the dialog line (same pattern
+    // as the sibling catches).
+    expect(toastTexts()).toContain("No running loop for this goal");
     expect(dialogLine().textContent).toContain("No running loop for this goal");
     expect(dialogLine().hasClass("error")).toBeTruthy();
   });

@@ -40,11 +40,13 @@ function createChatMessagesModule(deps) {
   // The per-message overflow affordance: a floating three-vertical-dots
   // icon at every bubble's top-right corner (chat.css .chat-message-dots:
   // absolute, top-right, vertically centred in the first content row;
-  // muted at rest, lit on bubble hover). The icon markup is a trusted
+  // full-opacity muted at rest — matching the sidebar row trigger —
+  // lit on bubble hover). The icon markup is a trusted
   // constant string shared by every bubble, rendered via the html: prop
-  // (the icon() contract — never a direct h() child). Clicking it opens
-  // the per-message menu (chat-message-menu.js) via the deps.onMessageMenu
-  // seam; the click stops at the icon so it never participates in the
+  // (the icon() contract — never a direct h() child). It opens the
+  // per-message menu (chat-message-menu.js) via the deps.onMessageMenu
+  // seam — the same menu right-clicking the bubble opens at the cursor;
+  // the click stops at the icon so it never participates in the
   // document-level menu dismissal.
   const dotsMenuIcon = icon("ellipsis-vertical");
 
@@ -125,6 +127,26 @@ function createChatMessagesModule(deps) {
     return textNode("chat-message-body", message.content || "");
   }
 
+  // True when a right-click event originated on a tool-call or
+  // tool-result bubble: that area keeps the native context menu (the
+  // tool-bubble context menu is reserved for future work).
+  // <tool-bubble> attaches an OPEN shadow root, so the event reaches
+  // this wrapper with its target retargeted to the host element —
+  // checking for the host tag in the ancestor chain is the workable
+  // test; the inner summary button is never visible to the wrapper.
+  // The walk (no closest()) keeps the check testable against the fake
+  // DOM, which has no closest(); tagName is compared case-insensitively
+  // (the harness uppercases it).
+  function isToolBubbleEvent(event) {
+    for (let node = event && event.target; node; node = node.parentNode) {
+      if (node.tagName
+          && String(node.tagName).toLowerCase() === "tool-bubble") {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Build the wrapper div for one message WITHOUT appending it: the
   // shared node builder used by both the append path (appendMessage)
   // and the prepend path (chat-window.js), so a prepended message
@@ -176,6 +198,27 @@ function createChatMessagesModule(deps) {
     // message's seq, and buildCollapsibleBubble is also that wrapper's
     // nested builder — only the message-level wrappers reach here.
     div.insertBefore(buildDotsAffordance(message), div.children[0]);
+    // Right-click anywhere on the bubble opens the SAME per-message menu
+    // the dots open, anchored at the cursor (the chat-list row idiom:
+    // the native context menu is suppressed). Tool-call and tool-result
+    // bubbles keep the native menu (reserved for a future tool-bubble
+    // context menu): the guard is on the wrapper so one handler covers
+    // every shape. A tool-result wrapper IS its bubble (message.role
+    // "tool"); an assistant-with-tool-calls wrapper nests its tool
+    // bubbles as children, so isToolBubbleEvent checks the ancestor
+    // chain from the event target and leaves the prose/role-line area
+    // of that wrapper on the menu path. Without cursor coordinates (the
+    // shim/test case) the menu falls back to the wrapper-node anchor.
+    div.addEventListener("contextmenu", (event) => {
+      if (message.role === "tool" || isToolBubbleEvent(event)) return;
+      if (event.preventDefault) event.preventDefault();
+      const point = (typeof event.clientX === "number"
+                     && typeof event.clientY === "number")
+        ? { x: event.clientX, y: event.clientY } : null;
+      if (deps.onMessageMenu) {
+        deps.onMessageMenu(point || div, message);
+      }
+    });
     // The wrapper carries the seq so the compaction_recorded handler
     // can find this bubble in place (the dropped-set flagging marks by
     // seq across every role).

@@ -217,8 +217,9 @@ describe("right-click on a feature card", () => {
       contextmenuAt(featureCard("draft", "f1"), 100, 100);
       await drain();
       expect(openMenu()).toBeTruthy();
-      // A click on the board's message line is outside the menu.
-      docClick(dom.getElementById("board-message"));
+      // A click on the board panel itself is outside the menu (the
+      // panel is the menu's host, but not the menu's node).
+      docClick(panel());
       expect(openMenu()).toBe(null);
     } finally {
       restore();

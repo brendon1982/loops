@@ -104,7 +104,8 @@ function createWorkspacesModule(deps) {
   // error toast (toast.js), the offending field's own error state
   // (workspaces-form.js), and this status line. Supervision failures
   // (start/stop/delete) toast alone — they are outcomes, not form
-  // validation.
+  // validation. A failed refresh toasts + writes this line. Full
+  // rules: docs/error-surfacing.md.
   function activeMessageSpan() {
     return el.formView && !el.formView.hidden
       ? el.formMessage : el.message;
@@ -273,6 +274,9 @@ function createWorkspacesModule(deps) {
     try {
       data = await api.workspaces();
     } catch (err) {
+      // Failure toast is the primary channel; the status line is the
+      // per-surface secondary (see docs/error-surfacing.md).
+      toast(err.message, "error");
       setMessage(err.message, true);
       return;
     }
