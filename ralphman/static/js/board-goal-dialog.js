@@ -295,9 +295,9 @@ function createGoalDialogModule(deps) {
     el.btnSaveGoal.addEventListener("click", saveEdit);
     // Force-progress: end the running iteration's work now and request
     // a progress report. The outcome lands on this dialog's own message
-    // line (the board-wide line sits under the overlay): a transient
-    // confirmation on success, the server's message on a 409/404; the
-    // SSE progress_phase events render the rest.
+    // line and an error toast: a transient confirmation on success, the
+    // server's message on a 409/404; the SSE progress_phase events
+    // render the rest.
     el.btnGoalForceProgress.addEventListener("click", async () => {
       const cardId = shared.getSelectedGoal();
       if (!cardId) return;
