@@ -72,6 +72,7 @@ function createBoardModule(deps) {
     goalTabEvents: byId("goal-tab-events"),
     goalTabHistory: byId("goal-tab-history"),
     btnGoalAskAgent: byId("btn-goal-ask-agent"),
+    btnGoalForceProgress: byId("btn-goal-force-progress"),
     goalDialogCluster: byId("goal-dialog-cluster"),
     btnGoalEdit: byId("btn-goal-edit"),
     btnSaveGoal: byId("btn-goal-save"),
@@ -393,41 +394,34 @@ function createBoardModule(deps) {
 
   // -- wiring ----------------------------------------------------------------------
 
-  // Static button markup for the icon-adorned controls: a table of
-  // [button, markup, prepend] built once at module construction from
-  // icon() constants (no user data — the trusted-markup innerHTML
-  // rule in dom.js). Icon-only buttons keep their aria-label + title
-  // in the partial. The .icon guard keeps a re-wire from duplicating
-  // an icon; the innerHTML string concat is safe because the parsed
-  // label is plain text and every markup string is a trusted constant.
+  // The icon-painted controls, built once at module construction from
+  // icon() constants (no user data — the trusted-markup innerHTML rule
+  // in dom.js). Every row is [button, markup]: the markup replaces the
+  // button's innerHTML, which is safe because the partial ships these
+  // buttons empty (the title + aria-label live there) and every icon()
+  // string is a trusted constant. The .icon guard keeps a re-wire from
+  // duplicating the icon.
   const ICON_BUTTONS = [
-    // System: play before the Start label, stop before the Stop label.
-    [el.btnSystemStart, icon("play"), true],
-    [el.btnSystemStop, icon("stop"), true],
-    // Ask agent: question-mark-circle before the (empty) icon-only label.
-    [el.btnFeatureAskAgent, icon("question-mark-circle"), true],
-    [el.btnGoalAskAgent, icon("question-mark-circle"), true],
-    // Stop: plain square stop before the label (dialog + system variants).
-    [el.btnFeatureStop, icon("stop"), true],
-    [el.btnGoalStop, icon("stop"), true],
-    // Close: icon-only compact buttons (the partial owns the
-    // aria-label, title and empty content).
-    [el.btnFeatureClose, icon("x-mark"), true],
-    [el.btnGoalClose, icon("x-mark"), true],
+    [el.btnSystemStart, icon("play")],
+    [el.btnSystemStop, icon("stop")],
+    [el.btnFeatureAskAgent, icon("question-mark-circle")],
+    [el.btnGoalAskAgent, icon("question-mark-circle")],
+    [el.btnGoalForceProgress, icon("flag")],
+    [el.btnFeatureStop, icon("stop")],
+    [el.btnGoalStop, icon("stop")],
+    [el.btnFeatureClose, icon("x-mark")],
+    [el.btnGoalClose, icon("x-mark")],
+    // The Edit buttons are icon-only toggles like the rest of the
+    // cluster; the dialogs own their title/aria-label (they flip it
+    // while the edit form is open).
+    [el.btnFeatureEdit, icon("pencil-square")],
+    [el.btnGoalEdit, icon("pencil-square")],
   ];
 
   function paintButtonIcons() {
-    for (const [button, markup, prepend] of ICON_BUTTONS) {
+    for (const [button, markup] of ICON_BUTTONS) {
       if (!button || button.querySelector(".icon")) continue;
-      button.innerHTML = prepend ? markup + button.innerHTML
-        : button.innerHTML + markup;
-    }
-    // The Edit buttons are icon-only toggles like the rest of the
-    // cluster: paint the pencil once. The dialogs own the button's
-    // title/aria-label (they flip it while the edit form is open).
-    for (const button of [el.btnFeatureEdit, el.btnGoalEdit]) {
-      if (!button || button.querySelector(".icon")) continue;
-      button.innerHTML = icon("pencil-square");
+      button.innerHTML = markup;
     }
   }
 
