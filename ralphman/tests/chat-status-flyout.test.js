@@ -1,7 +1,8 @@
 "use strict";
 
 // Row flyout tests for the chat sidebar's status machinery: the flyout
-// opens on the three-dots click, dismisses on Escape/outside click,
+// opens on the three-dots click and on a row right-click (contextmenu),
+// dismisses on Escape/outside click,
 // carries the Do later + Archive + Delete actions from the live list,
 // the status actions' optimistic applies (POST + row drop + no
 // confirmation), and Delete's confirmed path (confirm dialogue +
@@ -63,6 +64,16 @@ describe("Chat status views: the row flyout menu and its actions", () => {
       .map((el) => el.textContent);
   }
 
+  // Right-click an element: dispatch a cancelable contextmenu event
+  // (bubbling like a real browser) and return the event so the test
+  // can assert the native context menu was suppressed.
+  function contextmenu(el) {
+    const event = { type: "contextmenu", defaultPrevented: false,
+                    preventDefault() { this.defaultPrevented = true; } };
+    el.dispatchEvent(event);
+    return event;
+  }
+
   // -- the row flyout menu ---------------------------------------------------
 
   it("the three-dots click opens the flyout with Do later, Archive and Delete", async () => {
@@ -82,6 +93,77 @@ describe("Chat status views: the row flyout menu and its actions", () => {
     const menu = panel().querySelector(".chat-row-menu");
     expect(menu).toBeTruthy();
     expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("a right-click on the row opens the same flyout the button opens", async () => {
+    await setup();
+    const li = dom.getElementById("chat-list").children[0];
+    expect(panel().querySelector(".chat-row-menu")).toBe(null);
+    const event = contextmenu(li);
+    await flush();
+    // The native context menu is suppressed.
+    expect(event.defaultPrevented).toBe(true);
+    // Same menu, same option labels as the three-dots path.
+    const menu = panel().querySelector(".chat-row-menu");
+    expect(menu).toBeTruthy();
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("a right-click on the item button area opens the flyout too", async () => {
+    await setup();
+    const li = dom.getElementById("chat-list").children[0];
+    // Right-clicking the item button bubbles to the row's listener:
+    // the whole row area is the right-click surface.
+    contextmenu(li.children[0]);
+    await flush();
+    expect(panel().querySelector(".chat-row-menu")).toBeTruthy();
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("right-clicking a second row closes the first menu and opens the second", async () => {
+    await setup();
+    const items = dom.getElementById("chat-list").children;
+    contextmenu(items[0]);
+    await flush();
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+    expect(panel().querySelectorAll(".chat-row-menu")).toHaveLength(1);
+    contextmenu(items[1]);
+    await flush();
+    // Exactly one menu open, rebuilt for the newly right-clicked row.
+    expect(panel().querySelectorAll(".chat-row-menu")).toHaveLength(1);
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("a right-click on a do-later view row offers the restore actions", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
+      { method: "GET", url: "/api/chats/do-later?limit=50&offset=0",
+        body: H.doLaterPage },
+    ]);
+    dom.getElementById("btn-toggle-do-later").click();
+    await H.drain();
+    const li = dom.getElementById("chat-list").children[0];
+    const event = contextmenu(li);
+    await flush();
+    expect(event.defaultPrevented).toBe(true);
+    expect(optionLabels()).toEqual(["Restore to live", "Archive", "Delete"]);
+  });
+
+  it("a right-click on an archived view row offers only Delete", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
+      { method: "GET", url: "/api/chats/archived?limit=50&offset=0",
+        body: H.archivedPage },
+    ]);
+    dom.getElementById("btn-toggle-archive").click();
+    await H.drain();
+    const li = dom.getElementById("chat-list").children[0];
+    const event = contextmenu(li);
+    await flush();
+    expect(event.defaultPrevented).toBe(true);
+    expect(optionLabels()).toEqual(["Delete"]);
   });
 
   it("the menu button click does not open the chat (no swallowed click)", async () => {
