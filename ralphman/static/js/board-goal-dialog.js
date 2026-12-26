@@ -308,6 +308,7 @@ function createGoalDialogModule(deps) {
         dialogMessage("Progress report requested.");
       } catch (err) {
         logClientError("goal dialog force progress", err);
+        toast(err.message, "error");
         dialogMessage(err.message, "error");
       }
     });
