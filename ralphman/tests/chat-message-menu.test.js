@@ -103,6 +103,21 @@ describe("Chat message overflow menu: dots affordance + seating", () => {
 
   // -- the menu ----------------------------------------------------------------
 
+  it("the open menu rule carries width: max-content over its 140px floor", () => {
+    // Structural CSS assertion (ruleBody pattern, chat-sidebar-css.test.js):
+    // an absolutely-positioned shrink-to-fit box sizes against the
+    // available width left of its inline `left` offset, so without an
+    // explicit width the panel stretches from the seat point to the
+    // transcript pane's right edge. width: max-content keeps the placed
+    // width the natural content width (floored at min-width).
+    const css = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "static", "css", "chat.css"),
+      "utf8");
+    const body = css.match(/\.chat-message-menu\s*\{([^}]*)\}/)[1];
+    expect(body).toMatch(/width:\s*max-content/);
+    expect(body).toMatch(/min-width:\s*140px/);
+  });
+
   it("clicking the dots opens the menu with the branch item", async () => {
     await openShapes();
     dotsOf(messageDivs()[1]).click();
