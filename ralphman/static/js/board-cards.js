@@ -116,6 +116,27 @@ function createBoardCardsModule(deps) {
             div.dataset.column);
         },
         dragend: onDragEnd,
+        // Right-click anywhere on the card opens the same flyout the
+        // three-dots button opens (the native context menu is
+        // suppressed), anchored AT THE CURSOR (the chat row's
+        // point-anchor contract). The shim events carry plain
+        // properties, so clientX/clientY are read with a presence
+        // guard — a contextmenu without coordinates opens nothing (a
+        // real browser event always carries them). The id is read
+        // from the node's dataset at event time so a reused card keeps
+        // working across keyed re-renders. The running flag is
+        // resolved from the card's column dataset so a right-click on
+        // a running card's body offers Stop like its trigger does.
+        contextmenu: (event) => {
+          if (event.preventDefault) event.preventDefault();
+          const point = (typeof event.clientX === "number"
+                         && typeof event.clientY === "number")
+            ? { x: event.clientX, y: event.clientY } : null;
+          if (point) {
+            cardFlyout.openFor(div.dataset.featureId, point,
+              div.dataset.column === "running");
+          }
+        },
         // Clicking the card opens the feature dialog.
         click: () => openFeature(div.dataset.featureId),
       },
@@ -133,6 +154,7 @@ function createBoardCardsModule(deps) {
       renderList(goals, next.cards || [], (goal) => goal.id,
         (goal) => buildGoalRow(goal, {
           onRowClick: (goalId) => openGoal(goalId),
+          onContextMenuStop: true,
         }));
     }
 

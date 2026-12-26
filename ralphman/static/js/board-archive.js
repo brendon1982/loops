@@ -126,7 +126,29 @@ function createBoardArchiveModule(deps) {
     const div = h("div", {
       class: "board-card board-feature board-feature-archived",
       dataset: { featureId: feature.id },
-      on: { click: () => openFeature(div.dataset.featureId) },
+      on: {
+        // Right-click anywhere on the card opens the same flyout the
+        // three-dots button opens (the native context menu is
+        // suppressed), anchored AT THE CURSOR (the chat row's
+        // point-anchor contract, the live card's contextmenu path).
+        // The shim events carry plain properties, so clientX/clientY
+        // are read with a presence guard. The id is read from the
+        // node's dataset at event time (a reused card keeps working
+        // across keyed re-renders).
+        contextmenu: (event) => {
+          if (event.preventDefault) event.preventDefault();
+          const point = (typeof event.clientX === "number"
+                         && typeof event.clientY === "number")
+            ? { x: event.clientX, y: event.clientY } : null;
+          if (point) {
+            // The archived flag: every archive card's flyout offers
+            // Unarchive (no Archive, no Stop).
+            cardFlyout.openFor(div.dataset.featureId, point,
+              undefined, true);
+          }
+        },
+        click: () => openFeature(div.dataset.featureId),
+      },
     }, header, attention, desc);
 
     function update(next) {

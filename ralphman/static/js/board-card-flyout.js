@@ -38,6 +38,11 @@
 //           on a card opened for an ALREADY ARCHIVED feature
 //           (openFor takes the archived flag): an archived feature
 //           has no column to archive into and no loop to stop.
+//
+// openFor(featureId, anchor, ...) takes either anchor: a NODE (the
+// three-dots trigger: below-left seat, click-toggle) or a POINT {x, y}
+// (a right-click seat: the menu's top-left corner at the cursor, always
+// opened fresh — a point carries no identity to toggle against).
 
 function createBoardCardFlyoutModule(deps) {
   const { host, panel, onBeforeOpen, onAfterClose, onArchive, onStop,
@@ -97,17 +102,21 @@ function createBoardCardFlyoutModule(deps) {
   }
 
   // Open the card's flyout, anchored to the trigger button that asked
-  // for it: the panel is appended to the board panel (position:
-  // relative), then the shared positioning helper (popover-position.js)
-  // seats it below-left of the trigger with viewport-safe flip/shift.
+  // for it, or to a POINT {x, y} (a right-click seat — the chat row's
+  // point-anchor contract): the panel is appended to the board panel
+  // (position: relative), then the shared positioning helper
+  // (popover-position.js) seats it below-left of a trigger node or the
+  // menu's top-left corner at the point, with viewport-safe flip/shift.
   // Environments without a layout engine (the test shim) report zero
   // rects and the CSS fallback seating stands — same discipline as
   // board-action-menu.js.
-  function openFor(featureId, trigger, running, archived) {
-    // Toggle: clicking the OPEN flyout's own trigger closes it; any
-    // other trigger (including the same trigger while a DIFFERENT
-    // panel is open) opens this card's flyout anchored to it.
-    const already = menuPanel && menuPanel.anchor === trigger;
+  function openFor(featureId, anchor, running, archived) {
+    // A POINT anchor ({x, y} — a right-click seat) carries no node
+    // identity: there is no toggle, the panel always opens fresh (any
+    // open panel closes first).
+    const isPoint = typeof anchor.x === "number"
+      && typeof anchor.y === "number";
+    const already = !isPoint && menuPanel && menuPanel.anchor === anchor;
     close();
     if (already) return;
     // One popover at a time: an open ask-agent menu or edit form
@@ -115,13 +124,22 @@ function createBoardCardFlyoutModule(deps) {
     // seam the flyout just opens.
     if (onBeforeOpen) onBeforeOpen();
     const menu = buildMenu(featureId, running, archived);
-    menu.anchor = trigger;
+    menu.anchor = anchor;
     menuPanel = menu;
     host.appendChild(menu);
-    if (trigger) {
+    if (isPoint) {
+      // The point seat (the chat row's contract): the menu's top-left
+      // corner at the cursor, with viewport-edge flips.
       positionAnchoredPopover(menu, {
         host: panel,
-        anchor: trigger,
+        anchor: { x: anchor.x, y: anchor.y },
+        side: "bottom-right",
+        gap: 4,
+      });
+    } else if (anchor) {
+      positionAnchoredPopover(menu, {
+        host: panel,
+        anchor: anchor,
         side: "below-left",
         shift: true,
         gap: 4,
@@ -159,16 +177,12 @@ function createBoardCardFlyoutModule(deps) {
   // because the module cannot tell an archived card from a live one:
   // an archive card carries no `column` dataset at all.
   //
-  // One document-level listener per board module: outside clicks
-  // (anything outside the open menu — the option clicks stop
-  // propagation, and a card trigger click stops before the document
-  // sees it) and Escape close the flyout.
-  // Whether the card holding `trigger` is in the running column: the
-  // column lives on the card node's dataset (board-cards.js sets it on
-  // build AND in place on update), so a trigger click reads the
-  // current state even on a card that moved columns since the build.
-  function isRunning(trigger) {
-    let node = trigger;
+  // Whether the card is in the running column: the column lives on
+  // the card node's dataset (board-cards.js sets it on build AND in
+  // place on update), so the read reflects the current state even on
+  // a card that moved columns since the build. Takes the card node
+  // or any descendant (the trigger walks up from its button).
+  function isRunning(node) {
     while (node) {
       if (node.hasClass && node.hasClass("board-card")) {
         return !!(node.dataset && node.dataset.column === "running");

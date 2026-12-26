@@ -60,6 +60,9 @@ function wireTabs({ tabs, onSelect }) {
 //     dialog from the row itself).
 //   onMove(goalId) — the Move button (feature dialog only).
 //   canMove(column) — the Move button's visibility rule.
+//   onContextMenuStop — true swallows the row's contextmenu (no
+//     preventDefault) so the card's flyout handler never sees it —
+//     goal-row context menus are reserved for future work.
 function buildGoalRow(goal, options) {
   const opts = options || {};
   const title = h("span", { class: "board-goal-title" });
@@ -85,15 +88,27 @@ function buildGoalRow(goal, options) {
       } },
     });
   }
-  const row = h("div", {
-    class: "board-goal-row board-goal-" + (goal.column || "?"),
-    dataset: { goalId: goal.id },
-    on: opts.onRowClick ? { click: (event) => {
+  const rowHandlers = {};
+  if (opts.onRowClick) {
+    rowHandlers.click = (event) => {
       // Clicking the goal opens the goal dialog (the feature card's
       // own click handler must not fire).
       event.stopPropagation();
       opts.onRowClick(goal.id);
-    } } : {},
+    };
+  }
+  if (opts.onContextMenuStop) {
+    rowHandlers.contextmenu = (event) => {
+      // Goal-row context menus are reserved for future work: the row
+      // swallows the contextmenu so the card's flyout handler never
+      // sees it. No preventDefault — the native menu stands for now.
+      event.stopPropagation();
+    };
+  }
+  const row = h("div", {
+    class: "board-goal-row board-goal-" + (goal.column || "?"),
+    dataset: { goalId: goal.id },
+    on: rowHandlers,
   }, title, column, failed, moveButton);
 
   function update(next) {
