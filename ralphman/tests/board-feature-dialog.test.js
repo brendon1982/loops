@@ -2,57 +2,29 @@
 
 // Tests for the board view: feature dialog.
 // Split from the former monolithic board test file by area; shared
-// fixtures live in board-fixtures.js. Every test moved verbatim.
+// fixtures and the per-boot helpers live in
+// board-feature-dialog-test-helpers.js. Every test moved verbatim.
 
-const { describe, it, expect, flush, run, FakeElement } = require("./harness.js");
+const { describe, it, expect, flush, run } = require("./harness.js");
+const helpers = require("./board-feature-dialog-test-helpers.js");
 const { feature, goal, FEATURES, FEATURE_HISTORY,
   FEATURE_HISTORY_ATTENTION, SYSTEM_STOPPED,
-  SYSTEM_RUNNING, bootBoard } = require("./board-fixtures.js");
+  SYSTEM_RUNNING, calls, featureDiv, goalRow, dialogLine,
+  toastCards, toastTexts } = helpers;
 
-// Per-boot handles; setup() fills them so the test bodies keep the
-// exact names from the monolith.
+// Per-boot handles; setup() captures them so the test bodies keep the
+// exact names from the monolith (the same capture pattern as the
+// goal-dialog test modules).
 let dom, ctx, board, confirmDialog, fetchMock, streamStub;
 
 function setup(routes) {
   ({ dom, ctx, board, confirmDialog, fetchMock, streamStub } =
-    bootBoard(routes));
-}
-
-function calls(method, urlPart) {
-  return fetchMock.calls.filter((c) => c.method === method
-    && String(c.url).includes(urlPart));
-}
-
-function featureDiv(column, id) {
-  return Array.from(dom.getElementById("board-col-" + column).children)
-    .find((c) => c.dataset.featureId === id);
-}
-
-function goalRow(container, id) {
-  return Array.from(container.children).find((c) => c.dataset.goalId === id);
-}
-
-// The dialog's own status line (the board-wide #board-message sits under
-// the overlay the dialog covers, so it is invisible from an open dialog).
-function dialogLine() {
-  return dom.getElementById("feature-message");
-}
-
-// The toast cards in the host's shadow stack and their texts — the
-// assertion surface for the dialog's error toasts.
-function toastCards() {
-  const host = dom && dom.querySelector("toast-host");
-  return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
-}
-
-function toastTexts() {
-  return Array.prototype.map.call(toastCards(), (card) =>
-    card.querySelector(".toast-text").textContent);
+    helpers.setup(routes));
 }
 
 describe("feature dialog", () => {
   // -- feature dialog ---------------------------------------------------------
-  
+
   it("clicking a feature card opens the feature dialog", async () => {
     setup();
     await board.refresh();
@@ -63,7 +35,7 @@ describe("feature dialog", () => {
     expect(dom.getElementById("feature-dialog-title").textContent)
       .toBe("Draft feature");
   });
-  
+
   it("the feature dialog lists the goals with move actions only", async () => {
     setup();
     await board.refresh();
@@ -85,7 +57,7 @@ describe("feature dialog", () => {
     expect(Array.from(wipRow.children).find((c) => c.hasClass("board-goal-move")).hidden)
       .toBe(true);
   });
-  
+
   it("clicking a feature dialog goal row opens the goal dialog", async () => {
     setup();
     await board.refresh();
@@ -97,7 +69,7 @@ describe("feature dialog", () => {
     expect(dom.getElementById("goal-dialog-title").textContent)
       .toBe("Backlog goal");
   });
-  
+
   it("the feature dialog's Move button does not also open the goal dialog", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -119,7 +91,7 @@ describe("feature dialog", () => {
     expect(board.state.selectedGoal).toBe(null);
     expect(dom.getElementById("goal-dialog").hidden).toBeTruthy();
   });
-  
+
   it("the goal row's Move button moves the goal via the card move endpoint", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -139,7 +111,7 @@ describe("feature dialog", () => {
     expect(moveCalls).toHaveLength(1);
     expect(JSON.parse(moveCalls[0].options.body)).toEqual({ column: "todo" });
   });
-  
+
   it("editing the feature title and saving calls PUT", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -164,7 +136,7 @@ describe("feature dialog", () => {
       title: "Renamed", description: "New desc",
     });
   });
-  
+
   it("the feature dialog shows the full description under the title", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -179,7 +151,7 @@ describe("feature dialog", () => {
     // Full text, not the card's 160-char truncation.
     expect(block.textContent).toBe("A draft feature.");
   });
-  
+
   it("the feature description block is hidden when the description is empty", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -191,14 +163,14 @@ describe("feature dialog", () => {
     await board.openFeature("f3");
     expect(dom.getElementById("feature-description").hidden).toBeTruthy();
   });
-  
+
   it("the feature edit description is a multi-line textarea", () => {
     setup();
     const field = dom.getElementById("feature-edit-description");
     expect(field.tagName).toBe("TEXTAREA");
     expect(field.attributes.rows).toBe("4");
   });
-  
+
   it("saving an empty feature title shows a client-side error", async () => {
     setup();
     await board.refresh();
@@ -265,7 +237,7 @@ describe("feature dialog", () => {
     expect(dialogLine().textContent).toContain("store is read-only");
     expect(dialogLine().hasClass("error")).toBeTruthy();
   });
-  
+
   it("clicking Edit on a feature flips the label to Cancel and back", async () => {
     setup();
     await board.refresh();
@@ -288,8 +260,8 @@ describe("feature dialog", () => {
     expect(dom.getElementById("btn-feature-edit").title)
       .toBe("Edit this feature");
   });
-  
-  
+
+
   it("the attention block explains why and Resolve moves the feature back", async () => {
     const attentionFeature = feature("f6", "attention", "Attention feature", 6, {
       needs_attention: 1,
@@ -340,7 +312,7 @@ describe("feature dialog", () => {
     expect(featureDiv("running", "f6")).toBeTruthy();
     expect(featureDiv("attention", "f6")).toBeFalsy();
   });
-  
+
   it("the feature dialog's history tab renders status transitions", async () => {
     setup();
     await board.refresh();
@@ -354,7 +326,7 @@ describe("feature dialog", () => {
     expect(rows[1].textContent).toContain("Draft");
     expect(rows[1].textContent).toContain("Running");
   });
-  
+
   it("feature history rows render attention set/cleared labels", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -371,7 +343,7 @@ describe("feature dialog", () => {
     expect(rows[2].textContent).toContain("needs attention");
     expect(rows[3].textContent).toContain("attention cleared");
   });
-  
+
   it("feature history rows show exit status and error like goal history", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -394,7 +366,7 @@ describe("feature dialog", () => {
     expect(rows[2].textContent).toContain("failed");
     expect(rows[2].textContent).toContain("loop crashed");
   });
-  
+
   it("the feature dialog's Stop button shows while the loop is in flight", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -411,7 +383,7 @@ describe("feature dialog", () => {
     await flush();
     expect(calls("POST", "/api/board/features/f2/stop")).toHaveLength(1);
   });
-  
+
   it("the feature dialog's action cluster sits in the top row, right-aligned", async () => {
     setup();
     const cluster = dom.getElementById("feature-dialog-cluster");
@@ -430,7 +402,7 @@ describe("feature dialog", () => {
       .querySelectorAll("div").find((d) => d.hasClass("board-dialog-footer"));
     expect(footer).toBeFalsy();
   });
-  
+
   it("closing the feature dialog hides it", async () => {
     setup();
     await board.refresh();

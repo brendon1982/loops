@@ -27,9 +27,26 @@
 //   onArchive — (featureId) => void: the "Archive" option's action,
 //           wired by board.js to the archive listing module's
 //           archive() (the same POST the direct button used).
+//   onStop  — (featureId) => void: the "Stop" option's action, wired
+//           by board.js to the shared stopFeature seam. The option
+//           shows only while the flyout is opened for a RUNNING
+//           feature (openFor takes the running flag; the card's
+//           header carries title + trigger only).
+//   onUnarchive — (featureId) => void: the "Unarchive" option's
+//           action, wired by board.js to the archive listing
+//           module's unarchive(). The option replaces Archive+Stop
+//           on a card opened for an ALREADY ARCHIVED feature
+//           (openFor takes the archived flag): an archived feature
+//           has no column to archive into and no loop to stop.
+//
+// openFor(featureId, anchor, ...) takes either anchor: a NODE (the
+// three-dots trigger: below-left seat, click-toggle) or a POINT {x, y}
+// (a right-click seat: the menu's top-left corner at the cursor, always
+// opened fresh — a point carries no identity to toggle against).
 
 function createBoardCardFlyoutModule(deps) {
-  const { host, panel, onBeforeOpen, onAfterClose, onArchive } = deps;
+  const { host, panel, onBeforeOpen, onAfterClose, onArchive, onStop,
+          onUnarchive } = deps;
 
   // The flyout's icon markup: a VERTICAL three-dots glyph (the chat
   // row's trigger idiom), built once as a trusted constant string and
@@ -67,40 +84,62 @@ function createBoardCardFlyoutModule(deps) {
     });
   }
 
-  function buildMenu(featureId) {
+  function buildMenu(featureId, running, archived) {
     const menu = h("div", { class: "board-card-flyout popover" });
-    // A live card carries exactly one option today: Archive. The
-    // dialog and archive-view surfaces have their own actions.
+    // An archived card's options: Unarchive alone (the caller passes
+    // the archived flag — board-archive.js's cards are always
+    // archived, the live card's are not).
+    if (archived) {
+      menu.appendChild(menuOption("Unarchive", () => onUnarchive(featureId)));
+      return menu;
+    }
+    // The live card's options: Archive always; Stop only while the
+    // feature's loop runs (the caller passes the running flag — the
+    // card knows its column, the module does not).
     menu.appendChild(menuOption("Archive", () => onArchive(featureId)));
+    if (running) menu.appendChild(menuOption("Stop", () => onStop(featureId)));
     return menu;
   }
 
   // Open the card's flyout, anchored to the trigger button that asked
-  // for it: the panel is appended to the board panel (position:
-  // relative), then the shared positioning helper (popover-position.js)
-  // seats it below-left of the trigger with viewport-safe flip/shift.
+  // for it, or to a POINT {x, y} (a right-click seat — the chat row's
+  // point-anchor contract): the panel is appended to the board panel
+  // (position: relative), then the shared positioning helper
+  // (popover-position.js) seats it below-left of a trigger node or the
+  // menu's top-left corner at the point, with viewport-safe flip/shift.
   // Environments without a layout engine (the test shim) report zero
   // rects and the CSS fallback seating stands — same discipline as
   // board-action-menu.js.
-  function openFor(featureId, trigger) {
-    // Toggle: clicking the OPEN flyout's own trigger closes it; any
-    // other trigger (including the same trigger while a DIFFERENT
-    // panel is open) opens this card's flyout anchored to it.
-    const already = menuPanel && menuPanel.anchor === trigger;
+  function openFor(featureId, anchor, running, archived) {
+    // A POINT anchor ({x, y} — a right-click seat) carries no node
+    // identity: there is no toggle, the panel always opens fresh (any
+    // open panel closes first).
+    const isPoint = typeof anchor.x === "number"
+      && typeof anchor.y === "number";
+    const already = !isPoint && menuPanel && menuPanel.anchor === anchor;
     close();
     if (already) return;
     // One popover at a time: an open ask-agent menu or edit form
     // (in any dialog) closes before this flyout opens. Without the
     // seam the flyout just opens.
     if (onBeforeOpen) onBeforeOpen();
-    const menu = buildMenu(featureId);
-    menu.anchor = trigger;
+    const menu = buildMenu(featureId, running, archived);
+    menu.anchor = anchor;
     menuPanel = menu;
     host.appendChild(menu);
-    if (trigger) {
+    if (isPoint) {
+      // The point seat (the chat row's contract): the menu's top-left
+      // corner at the cursor, with viewport-edge flips.
       positionAnchoredPopover(menu, {
         host: panel,
-        anchor: trigger,
+        anchor: { x: anchor.x, y: anchor.y },
+        side: "bottom-right",
+        gap: 4,
+      });
+    } else if (anchor) {
+      positionAnchoredPopover(menu, {
+        host: panel,
+        anchor: anchor,
         side: "below-left",
         shift: true,
         gap: 4,
@@ -111,11 +150,14 @@ function createBoardCardFlyoutModule(deps) {
   // The card header's three-dots trigger: a plain vertical-ellipsis
   // icon with no button chrome (board-cards.css), built per card. Its
   // click stops propagation so the card's open-dialog click never
-  // fires, then opens this card's flyout anchored to the trigger.
+  // fires, then opens this card's flyout anchored to the trigger. The
+  // trigger reads the card node's column from its dataset at click
+  // time (board-cards.js updates the column in place on every render,
+  // so a card that moved to running offers Stop without a rebuild).
   // h()'s plain-property path cannot set aria-label (the hyphenated
   // key would land as an own property, not an attribute); it is set
   // the way the partial does (the chat-list.js precedent).
-  function buildTrigger(featureId) {
+  function buildTrigger(featureId, archived) {
     const trigger = h("button", {
       type: "button",
       class: "board-card-flyout-button icon-only",
@@ -123,17 +165,33 @@ function createBoardCardFlyoutModule(deps) {
       html: triggerIcon,
       on: { click: (event) => {
         if (event.stopPropagation) event.stopPropagation();
-        openFor(featureId, trigger);
+        openFor(featureId, trigger, isRunning(trigger), archived);
       } },
     });
     trigger.setAttribute("aria-label", "Feature actions");
     return trigger;
   }
 
-  // One document-level listener per board module: outside clicks
-  // (anything outside the open menu — the option clicks stop
-  // propagation, and a card trigger click stops before the document
-  // sees it) and Escape close the flyout.
+  // The `archived` flag is the caller's (board-archive.js builds the
+  // archive card's trigger with it; board-cards.js leaves it unset),
+  // because the module cannot tell an archived card from a live one:
+  // an archive card carries no `column` dataset at all.
+  //
+  // Whether the card is in the running column: the column lives on
+  // the card node's dataset (board-cards.js sets it on build AND in
+  // place on update), so the read reflects the current state even on
+  // a card that moved columns since the build. Takes the card node
+  // or any descendant (the trigger walks up from its button).
+  function isRunning(node) {
+    while (node) {
+      if (node.hasClass && node.hasClass("board-card")) {
+        return !!(node.dataset && node.dataset.column === "running");
+      }
+      node = node.parentNode;
+    }
+    return false;
+  }
+
   function wireOutside() {
     document.addEventListener("click", (event) => {
       if (!menuPanel) return;

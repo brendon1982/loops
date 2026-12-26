@@ -28,13 +28,19 @@ function featureDiv(column, id) {
     .find((c) => c.dataset.featureId === id);
 }
 
-// The card's header row holds the title and the Stop control; look
-// there for the stop button instead of flat-scanning card children.
-function stopButton(card) {
+// The Stop action lives in the card's flyout: open the trigger's
+// menu and pick the option by label (the header carries title +
+// trigger only).
+function flyoutOption(card, label) {
   const header = Array.from(card.children)
     .find((c) => c.hasClass("board-card-header"));
-  return Array.from(header.children)
-    .find((c) => c.hasClass("board-card-stop"));
+  const trigger = Array.from(header.children)
+    .find((c) => c.hasClass("board-card-flyout-button"));
+  trigger.click();
+  const menu = dom.getElementById("board-panel")
+    .querySelector(".board-card-flyout");
+  return [...menu.querySelectorAll(".board-card-flyout-item")]
+    .find((el) => el.textContent === label);
 }
 
 describe("system controls", () => {
@@ -133,14 +139,14 @@ describe("system controls", () => {
       .toBe('Halted: "Attention feature 3" needs attention');
   });
   
-  it("the running feature's Stop button calls the feature stop endpoint", async () => {
+  it("the running feature's flyout Stop option calls the feature stop endpoint", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "POST", url: "/api/board/features/f2/stop",
         body: { ok: true, message: "Loop stop requested." } },
     ]);
     await board.refresh();
-    stopButton(featureDiv("running", "f2")).click();
+    flyoutOption(featureDiv("running", "f2"), "Stop").click();
     await flush();
     expect(calls("POST", "/api/board/features/f2/stop")).toHaveLength(1);
     expect(dom.getElementById("board-message").textContent)

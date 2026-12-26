@@ -223,7 +223,7 @@ playbook) and this doc:
   the hover effect (the colour lightening, never a brightness
   shift). Surfaces that use it: `.chat-row-menu-button` (the chat
   row three-dots), `.chat-attach-button`, `.chat-attachment-remove`,
-  `.board-card-flyout-button`, `.board-card-unarchive-button`,
+  `.board-card-flyout-button`,
   `.workspace-switcher-trigger`.
 
 `filter` and `color` are independent properties, so a chrome-less

@@ -130,25 +130,6 @@
   border-color: var(--border);
 }
 
-/* The Unarchive trigger in an archive-view card's header: the same
-   chrome-less icon contract as the three-dots trigger
-   (.board-card-flyout-button / .chat-row-menu-button) — muted at rest,
-   hover lightens it to the normal text color, and the global
-   button:hover brightness filter is neutralized (resting and hovered)
-   so the icon never brightens. */
-.board-card-unarchive-button {
-  flex: 0 0 auto;
-  background: none;
-  border: none;
-  color: var(--muted);
-  filter: none;
-}
-
-.board-card-unarchive-button:hover {
-  color: var(--text);
-  filter: none;
-}
-
 .board-card[draggable="true"] { cursor: grab; }
 
 .board-card-title {
