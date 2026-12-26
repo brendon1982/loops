@@ -282,21 +282,28 @@ function createChatStreamModule(deps) {
     });
     // Promotion propagation: another tab restored this chat to live
     // (undolatered or unarchived — or it was promoted by a send
-    // there). The payload carries only the chat id; the shell's
-    // status module for the status the chat LEFT owns the local apply
-    // (exit that status view when the chat is open, insert into the
-    // live catalogue, toast). The local tab's own applies (send on a
-    // non-live chat, the row flyout) are idempotent against this
-    // event.
+    // there). The payload carries the chat row's id/title/position
+    // (the chat_created trio), so this tab inserts it into the live
+    // catalogue in place via the shell's promotion apply (exit the
+    // status view the chat LEFT when it is open, drop that view's
+    // row, toast). Idempotent by chat id: the local tab's own applies
+    // (send on a non-live chat, the row flyout) land first and the
+    // event applies silently on top of them.
+    function applyStatusPromotion(chatId, leftStatus, payload) {
+      const record = payload.title
+        ? { id: chatId, title: payload.title, position: payload.position }
+        : null;
+      if (applyStatusEvent) applyStatusEvent(chatId, leftStatus, record);
+    }
     stream.subscribe("chat_undolater", (payload) => {
       const chatId = payload.chatId;
       if (!chatId) return;
-      if (applyStatusEvent) applyStatusEvent(chatId, "do_later", null);
+      applyStatusPromotion(chatId, "do_later", payload);
     });
     stream.subscribe("chat_unarchived", (payload) => {
       const chatId = payload.chatId;
       if (!chatId) return;
-      if (applyStatusEvent) applyStatusEvent(chatId, "archived", null);
+      applyStatusPromotion(chatId, "archived", payload);
     });
     // Create propagation: another tab created a chat and published its
     // record. Insert it in place (same discipline as

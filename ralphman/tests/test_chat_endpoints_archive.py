@@ -69,7 +69,7 @@ class ChatArchiveEndpointsTest(ChatEndpointsTest):
         self.assertEqual(events[0]["payload"], {"chatId": chat_id})
 
     def test_unarchive_endpoint_flips_state_and_publishes(self):
-        chat_id = self._create_chat()
+        chat_id = self._create_chat("Restore me")
         _request(self.base + "/api/chats/%s/archive" % chat_id, "POST", {})
         queue_ = self._chats_queue()
         status, body = _request(
@@ -79,10 +79,18 @@ class ChatArchiveEndpointsTest(ChatEndpointsTest):
         # The chat is back in the live list.
         status, body = _request(self.base + "/api/chats")
         self.assertEqual([c["id"] for c in body["chats"]], [chat_id])
+        # The event carries the restored row's trio (the chat_created
+        # shape) so every tab inserts it into its live list in place —
+        # the title/position are the chat's actual values.
         events = collect_events_until(queue_, expected=1)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["type"], "chat_unarchived")
-        self.assertEqual(events[0]["payload"], {"chatId": chat_id})
+        self.assertEqual(events[0]["payload"]["chatId"], chat_id)
+        self.assertEqual(events[0]["payload"]["title"], "Restore me")
+        self.assertEqual(events[0]["payload"]["position"],
+                         body["chats"][0]["position"])
+        self.assertEqual(sorted(events[0]["payload"]),
+                         ["chatId", "position", "title"])
 
     def test_unknown_chat_archive_and_unarchive_are_404(self):
         for suffix in ("archive", "unarchive"):
@@ -167,10 +175,16 @@ class ChatArchiveEndpointsTest(ChatEndpointsTest):
         self.assertEqual(body["status"], "live")
         status, body = _request(self.base + "/api/chats")
         self.assertEqual([c["id"] for c in body["chats"]], [chat_id])
+        # The send rides the same unarchive_chat publish: the payload
+        # carries the restored row's trio.
         events = collect_events_until(queue_, expected=1)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["type"], "chat_unarchived")
-        self.assertEqual(events[0]["payload"], {"chatId": chat_id})
+        self.assertEqual(events[0]["payload"], {
+            "chatId": chat_id,
+            "title": body["chats"][0]["title"],
+            "position": body["chats"][0]["position"],
+        })
 
     def test_send_to_live_chat_publishes_no_archive_event(self):
         self._fake_turn("pong")

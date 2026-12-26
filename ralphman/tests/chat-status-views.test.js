@@ -8,7 +8,10 @@
 // do-later view's Restore-to-live action, the empty states, the
 // send-on-non-live local promotion, and the status-change propagation
 // (chat_do_later / chat_archived / chat_undolater / chat_unarchived)
-// from another tab. The flyout menu mechanics are covered in
+// from another tab — the promotion events insert the carried row in
+// place (live mode, or the stashed live catalogue of a status view),
+// the drop events keep the id-only drop discipline. The flyout menu
+// mechanics are covered in
 // chat-status-flyout.test.js; the paging machinery in
 // chat-status-list-paging.test.js.
 
@@ -239,13 +242,15 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     panel().querySelectorAll(".chat-row-menu-item")[0].click();
     await H.drain();
     // The POST landed and the view exited: the live list (restored
-    // from the stash, which never held the moved chat) shows only
-    // the other row — c1 rejoins the live list on the next refresh
-    // (the accepted gap for an event-only delivery).
+    // from the stash) shows c1 back in place — the restore inserted
+    // the row the tab rendered, no catalogue refetch issued.
     expect(callsOf("POST", "/api/chats/c1/undolater")).toHaveLength(1);
     expect(chat.state.viewMode).toBe("live");
     expect(dom.getElementById("chat-list-heading").textContent).toBe("Chats");
-    expect(H.rowIds()).toEqual(["c2"]);
+    expect(H.rowIds()).toEqual(["c1", "c2"]);
+    const listGets = H.fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
   });
 
   it("the non-live views' empty states name the view", async () => {
@@ -407,7 +412,7 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     expect(H.rowIds()).toEqual(["c2"]);
   });
 
-  it("chat_undolater in the do-later view drops the row and toasts", async () => {
+  it("chat_undolater in the do-later view drops the view row and toasts", async () => {
     await setup([
       { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
       { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
@@ -417,17 +422,49 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     dom.getElementById("btn-toggle-do-later").click();
     await H.drain();
     // The other tab restored c1: this tab shows it in the do-later
-    // view, so the apply drops the view row and toasts.
-    streamStub.emit("chat_undolater", { chatId: "c1" });
+    // view, so the apply drops the view row and toasts. The event's
+    // record also lands in the stashed live catalogue, so the row is
+    // there when the view ends (no refetch in between).
+    streamStub.emit("chat_undolater",
+      { chatId: "c1", title: "First", position: 1 });
     await H.drain();
     expect(H.toastTexts).toEqual(["Chat restored to the live list"]);
     const items = dom.getElementById("chat-list").children;
     expect(items[0].hasClass("empty")).toBeTruthy();
-    // Leaving the view shows the stash as it was (c1 was never in
-    // this tab's live catalogue — it rejoins on the next refresh).
+    // Leaving the view shows the stash WITH c1 back in place.
     dom.getElementById("btn-toggle-do-later").click();
     await H.drain();
-    expect(H.rowIds()).toEqual(["c2"]);
+    expect(H.rowIds()).toEqual(["c1", "c2"]);
+    const listGets = H.fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
+  });
+
+  it("chat_undolater in live mode inserts the row in place without a refetch", async () => {
+    await setup();
+    // Another tab restored a chat this tab never held: the event
+    // carries the row trio, so it inserts in position order — no
+    // catalogue refetch, no toast beyond the promotion notice.
+    streamStub.emit("chat_undolater",
+      { chatId: "c0", title: "Zeroth", position: 0.5 });
+    expect(H.rowIds()).toEqual(["c0", "c1", "c2"]);
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c0", "c1", "c2"]);
+    const listGets = H.fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
+  });
+
+  it("chat_unarchived in live mode inserts the row in place without a refetch", async () => {
+    await setup();
+    // The archived twin of the undolater insert: same record-driven
+    // in-place insert, same no-refetch discipline.
+    streamStub.emit("chat_unarchived",
+      { chatId: "c0", title: "Zeroth", position: 0.5 });
+    expect(H.rowIds()).toEqual(["c0", "c1", "c2"]);
+    expect(chat.state.chats.map((c) => c.id)).toEqual(["c0", "c1", "c2"]);
+    const listGets = H.fetchMock.calls.filter((c) => c.method === "GET"
+      && c.url === "/api/chats");
+    expect(listGets).toHaveLength(1);
   });
 
   it("chat_undolater for a known live chat applies silently (no-op, no toast)", async () => {
@@ -436,13 +473,16 @@ describe("Chat status views: toggles, row shapes, promotions", () => {
     await flush();
     // The other tab's undolater: c1 is known live and selected here,
     // so the local apply changed nothing — and a no-op apply must not
-    // toast (the real promotion toasts are asserted above).
-    streamStub.emit("chat_undolater", { chatId: "c1" });
+    // toast (the real promotion toasts are asserted above). The
+    // payload carries the row trio; a duplicate apply stays silent.
+    streamStub.emit("chat_undolater",
+      { chatId: "c1", title: "First", position: 1 });
     await flush();
     expect(H.toastTexts).toEqual([]);
     expect(chat.state.selected).toBe("c1");
     // Same for chat_unarchived (the archived twin of the event).
-    streamStub.emit("chat_unarchived", { chatId: "c1" });
+    streamStub.emit("chat_unarchived",
+      { chatId: "c1", title: "First", position: 1 });
     await flush();
     expect(H.toastTexts).toEqual([]);
     expect(chat.state.selected).toBe("c1");
