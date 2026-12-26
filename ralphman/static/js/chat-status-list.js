@@ -145,6 +145,21 @@ function createChatStatusListModule(deps) {
     return true;
   }
 
+  // Insert one chat record into the stashed live catalogue, in place
+  // (sorted, so the stash stays in display order). The promotion
+  // direction's twin of dropStashedLive while the view is on: the chat
+  // returned to live, so it must already be in the stash when the mode
+  // ends — the mode exit restores it as-is. Idempotent by chat id.
+  // Returns whether this instance holds a stash.
+  function insertStashedLive(record) {
+    if (liveChats === null) return false;
+    const index = liveChats.findIndex((c) => c.id === record.id);
+    if (index === -1) liveChats.push(record);
+    else liveChats[index] = record;
+    sortChats(liveChats);
+    return true;
+  }
+
   function resetPaging() {
     generation += 1;
     paging.offset = 0;
@@ -291,6 +306,6 @@ function createChatStatusListModule(deps) {
     if (input) input.addEventListener("input", onSearchInput);
   }
 
-  return { enter, exit, absorbLive, dropStashedLive, wireSearch,
-           searchInput, searchRow };
+  return { enter, exit, absorbLive, dropStashedLive,
+           insertStashedLive, wireSearch, searchInput, searchRow };
 }
