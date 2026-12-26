@@ -151,6 +151,9 @@ describe("Event stream", () => {
     expect(reconnects[0].messages).toHaveLength(2);
     // The payload carries the server's authoritative turn state.
     expect(reconnects[0].turnRunning).toBe(false);
+    // The fixture record carries no turnMode: the payload normalises
+    // it to the default mode (status-modes.js vocabulary).
+    expect(reconnects[0].turnMode).toBe("thinking");
   });
 
   it("reconnect payload reports turnRunning from the refetch", async () => {
@@ -167,6 +170,27 @@ describe("Event stream", () => {
     await flush();
     expect(reconnects).toHaveLength(1);
     expect(reconnects[0].turnRunning).toBe(true);
+  });
+
+  it("reconnect payload carries the record's turnMode", async () => {
+    // The refetched record carries the running turn's in-flight mode,
+    // so the placeholder re-seeds from it after a dropped connection
+    // instead of keeping a stale label. An unknown mode normalises to
+    // the default (the vocabulary lives in status-modes.js).
+    setup([
+      { method: "GET", url: "/api/chats/c1",
+        body: Object.assign({}, CHAT_C1,
+          { turnRunning: true, turnMode: "executing" }) },
+    ]);
+    const stream = ctx.createEventStream({ api: ctx.api });
+    const reconnects = [];
+    stream.subscribe("reconnect", (payload) => reconnects.push(payload));
+    stream.attach("c1");
+    sources[0].fireOpen();
+    await flush();
+    await flush();
+    expect(reconnects).toHaveLength(1);
+    expect(reconnects[0].turnMode).toBe("executing");
   });
 
   it("a failed reconnect refetch is swallowed", async () => {

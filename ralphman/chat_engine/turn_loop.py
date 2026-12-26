@@ -40,7 +40,8 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
                         messages, history, state_box,
                         nudge_decision, overflow_guard, run_batch,
                         rebind_api_view, settings, max_tokens, chat_fn,
-                        api_key, model, base_url, chat_tools, emit):
+                        api_key, model, base_url, chat_tools, emit,
+                        set_mode=None):
     """Drive one turn's model rounds; return the completion payload
     (``{"reply": ...}`` or ``{"reply": ..., "parked": True}``).
 
@@ -51,7 +52,9 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
     the in-function loop did — the batch executor holds no shared
     history binding); ``compactions`` is
     re-attached from ``state_box`` after each batch, exactly as the
-    in-function loop did.
+    in-function loop did. ``set_mode(mode)`` (optional) mirrors each
+    ``turn_status`` phase into the caller's own state right next to
+    the event (default None: events only).
     """
     reply = ""
     compactions = state_box["compactions"]
@@ -98,8 +101,12 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
             chat_kwargs["max_tokens"] = max_tokens
         # The placeholder's "thinking" phase event (the two-mode
         # in-flight contract is documented on ``run_chat_turn``), just
-        # before every model call.
+        # before every model call. The mode is mirrored into the
+        # caller's state (the turn manager in production) so a chat
+        # opened mid-call reads it from the record.
         emit("turn_status", {"chatId": chat_id, "mode": "thinking"})
+        if set_mode is not None:
+            set_mode("thinking")
         # The model call with the reactive catch: a mis-estimated
         # request the provider still rejects as context-exceeded 400
         # becomes the same legible failure; every other error

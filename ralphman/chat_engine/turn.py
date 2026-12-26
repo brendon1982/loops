@@ -102,7 +102,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   user_attachments: list = None,
                   user_messages: list = None,
                   drain_queued=None,
-                  clear_stop_flag=None) -> dict:
+                  clear_stop_flag=None,
+                  set_mode=None) -> dict:
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``shared.api_router.chat`` with the
@@ -114,7 +115,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     keys on: ``{"mode": "thinking"}`` before every model call (the API
     client is non-streaming, so "in flight" IS the semantics) and
     ``{"mode": "executing"}`` per tool call (emitted by the batch
-    executor, :mod:`chat_engine.tool_batch`).
+    executor, :mod:`chat_engine.tool_batch`). ``set_mode(mode)`` (optional)
+    mirrors each phase into the caller's own state right next to the
+    event — the production caller feeds it the turn manager, so a chat
+    opened mid-turn reads the current mode from its record instead of
+    waiting for the next phase event. Default None: the turn emits the
+    events only.
     ``should_cancel()`` is checked at the loop top and between tool
     calls — a True there stops the turn and raises
     :class:`TurnCancelled` (a ``cancel_check`` callable kills
@@ -357,7 +363,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         context_stats_fn=_stats_result,
         should_cancel=should_cancel,
         refresh_history=_refresh_history,
-        rebuild_messages=_rebuild_messages, state_box=state_box)
+        rebuild_messages=_rebuild_messages, state_box=state_box,
+        set_mode=set_mode)
 
     # The model loop (cancel checks, injection boundaries, pre-flight,
     # model call, batch dispatch, length-retry, completion) lives in
@@ -373,4 +380,4 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         run_batch=run_batch, rebind_api_view=_rebind_api_view,
         settings=settings, max_tokens=max_tokens, chat_fn=chat_fn,
         api_key=api_key, model=model, base_url=base_url,
-        chat_tools=chat_tools, emit=emit)
+        chat_tools=chat_tools, emit=emit, set_mode=set_mode)

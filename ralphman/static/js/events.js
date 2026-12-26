@@ -127,6 +127,14 @@ function createEventStream(deps) {
           chatId: chat.id,
           messages: chat.messages,
           turnRunning: Boolean(chat.turnRunning),
+          // The in-flight mode ("thinking" / "executing"): the
+          // placeholder re-seeds from the record so a phase event
+          // missed while the connection was down cannot leave a
+          // stale label. Falls back to the default when the value
+          // is absent or unknown (STATUS_MODE_DEFAULT lives in
+          // status-modes.js, loaded before this file).
+          turnMode: STATUS_MODES.has(chat.turnMode)
+            ? chat.turnMode : STATUS_MODE_DEFAULT,
           // The refetched record carries the latest stored context usage,
           // so the UI can reconcile the context meter after a dropped SSE
           // connection instead of keeping a stale value.

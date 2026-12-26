@@ -53,6 +53,14 @@ class Turn:
         self.chat_id = chat_id
         self.cancel = threading.Event()
         self.state = "running"
+        # The turn's in-flight mode ("thinking" / "executing"): the
+        # engine reports the phase through the manager's
+        # ``set_turn_mode`` seam so a chat opened mid-turn can show
+        # the CURRENT mode from the getChat record. Display state:
+        # reads/writes go through the manager's lock, and a
+        # momentarily stale read is acceptable (the next phase event
+        # corrects it).
+        self.current_mode = "thinking"
         self.thread: threading.Thread | None = None
         self.error: str | None = None
 
@@ -205,6 +213,34 @@ class TurnManager:
         with self._lock:
             turn = self._turns.get(chat_id)
         return turn is not None and turn.state == "running"
+
+    def set_turn_mode(self, chat_id: str, mode: str) -> None:
+        """Record the running turn's in-flight mode (engine worker side).
+
+        The engine calls this next to every ``turn_status`` emit so the
+        mode is real manager state, not just an event. The write goes
+        under ``self._lock``: it lands on the turn's worker thread and
+        :meth:`current_mode` reads it on a request thread — the lock
+        makes the handoff explicit rather than relying on
+        attribute-assignment atomicity.
+        """
+        with self._lock:
+            turn = self._turns.get(chat_id)
+            if turn is not None and turn.state == "running":
+                turn.current_mode = mode
+
+    def current_mode(self, chat_id: str) -> str:
+        """The running turn's in-flight mode; "thinking" when idle.
+
+        Display state: no turn (or an unknown chat) answers the
+        default, because a chat opened while idle shows the default
+        mode until the next phase event.
+        """
+        with self._lock:
+            turn = self._turns.get(chat_id)
+            if turn is None or turn.state != "running":
+                return "thinking"
+            return turn.current_mode
 
     def get_turn(self, chat_id: str) -> Turn | None:
         with self._lock:

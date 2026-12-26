@@ -112,10 +112,10 @@ def _publish_queue_event(event_type: str, payload: dict) -> None:
 def get_chat(chat_id: str) -> dict:
     """Return the chat record plus its messages (oldest first).
 
-    Also carries ``turnRunning``: whether a turn is currently running for
-    the chat. Clients use it to reconcile the turn UI after an SSE
-    reconnect (the terminal event may have been missed while the
-    connection was down).
+    Also carries ``turnRunning`` / ``turnMode`` so clients reconcile
+    the turn UI after a chat open or SSE reconnect — a terminal event
+    may have been missed while down, and phase events are not replayed
+    on stream attach.
 
     And ``contextUsage``: the latest known context usage for
     the chat, so the UI's context meter survives a refresh or an SSE
@@ -157,6 +157,8 @@ def _decorate_chat_state(chat_id: str, chat: dict) -> None:
     available.
 
     ``turnRunning``: whether a turn is currently running for the chat.
+    ``turnMode``: its in-flight mode (``"thinking"`` / ``"executing"``;
+    the default when no turn runs) — recorded per phase transition.
 
     ``stopFlagged``: the chat-level stop flag. The UI shows
     the Stop button while the chat is in a stoppable state (a turn is
@@ -173,6 +175,7 @@ def _decorate_chat_state(chat_id: str, chat: dict) -> None:
     chat["compactMode"] = resolve_compact_mode(settings)
     _mark_compacted_messages(store, chat_id, chat["messages"], settings)
     chat["turnRunning"] = turn_manager_module.manager.is_running(chat_id)
+    chat["turnMode"] = turn_manager_module.manager.current_mode(chat_id)
     chat["stopFlagged"] = turn_manager_module.manager.is_stop_set(chat_id)
 
 

@@ -58,6 +58,48 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         contents = [m["content"] for m in body["messages"]]
         self.assertEqual(contents, ["ping", "pong"])
 
+    def test_record_carries_turn_mode_from_the_manager(self):
+        # The getChat record's turnMode mirrors the turn manager's
+        # current mode (default "thinking" with no turn running), so a
+        # client opening the chat seeds the placeholder from it.
+        self._fake_turn("pong")
+        _, created = _request(self.base + "/api/chats", "POST",
+                              {"title": "T"})
+        chat_id = created["id"]
+        manager = chat_api.turn_manager_module.manager
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(status, 200)
+        self.assertFalse(body["turnRunning"])
+        self.assertEqual(body["turnMode"], "thinking")
+        manager.set_turn_mode(chat_id, "executing")
+        status, body = _request(self.base + "/api/chats/" + chat_id)
+        self.assertEqual(body["turnMode"], "thinking")
+        release = threading.Event()
+
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
+            release.wait(timeout=5)
+            return {"content": "ok"}
+
+        chat_api.chat_engine.run_chat_turn = (
+            lambda **kw: chat_fn(None, None, None, kw["store"]
+                                 .list_messages(chat_id), **kw))
+        status, _ = _request(self.base + "/api/chats/%s/messages" % chat_id,
+                             "POST", {"text": "ping"})
+        self.assertEqual(status, 202)
+        # Wait until the worker's turn object is visible to the manager.
+        deadline = time.time() + 5
+        while not manager.is_running(chat_id) and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(manager.is_running(chat_id))
+        try:
+            manager.set_turn_mode(chat_id, "executing")
+            status, body = _request(self.base + "/api/chats/" + chat_id)
+            self.assertTrue(body["turnRunning"])
+            self.assertEqual(body["turnMode"], "executing")
+        finally:
+            release.set()
+            self.assertTrue(self._wait_turn(chat_id))
+
     def test_send_forwards_board_limit_settings_to_turn(self):
         # chat_api must read boardQueryLimit / boardSearchLimit from the
         # settings and pass them into run_chat_turn as query_limit /

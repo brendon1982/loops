@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for the turn manager (ralphman/turns.py) and the engine's
 event/cancellation instrumentation, driven through a fake ``chat_fn``.
+The engine's phase-mode seam lives in ``test_chat_engine_modes.py``.
 
 Run with:  python -m unittest ralphman.tests.test_turns -v
 """
@@ -69,13 +70,16 @@ class TurnManagerTest(unittest.TestCase):
         self.store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def _body(self, turn, chat_fn, events_out, statuses_out=None):
+    def _body(self, turn, chat_fn, events_out, statuses_out=None,
+              modes_out=None):
         def emit(event_type, payload):
             events_out.append(event_type)
-            # The phase events are captured with their mode so a test
-            # can assert the full sequence (see test_turn_status_*).
             if event_type == "turn_status" and statuses_out is not None:
                 statuses_out.append(payload.get("mode"))
+
+        def set_mode(mode):
+            if modes_out is not None:
+                modes_out.append(mode)
 
         try:
             chat_engine.run_chat_turn(
@@ -90,6 +94,7 @@ class TurnManagerTest(unittest.TestCase):
                 max_output=102400,
                 chat_fn=chat_fn,
                 emit=emit,
+                set_mode=set_mode,
                 should_cancel=turn.cancel.is_set,
             )
             turn.state = "completed"
@@ -134,139 +139,35 @@ class TurnManagerTest(unittest.TestCase):
             "turn_status", "message", "turn_status", "message",
             "turn_completed"])
 
-    # -- in-flight phase events (the client's two-mode placeholder) --------
+    # -- the turn's in-flight mode (the client's record seed) --------------
 
-    def test_turn_status_phase_sequence_for_tool_conversation(self):
-        # A scripted model-call -> tool -> final-reply conversation:
-        # "thinking" precedes every model call (turn start and the
-        # post-tools round) and "executing" precedes each tool
-        # execution at the batch seam. Each phase event fires exactly
-        # at its transition, interleaved with the lifecycle sequence.
-        responses = [
-            {"content": "", "tool_calls": [{
-                "id": "call1", "type": "function",
-                "function": {"name": "write_file",
-                             "arguments": '{"path": "p.txt", "content": "x"}'},
-            }]},
-            {"content": "done"},
-        ]
-        chat_fn, _ = fake_chat_fn(responses)
-        events_out, statuses = [], []
+    def test_set_turn_mode_and_current_mode(self):
+        # No turn running: the read answers the default.
+        self.assertEqual(self.manager.current_mode(self.chat["id"]),
+                         "thinking")
+        # An unknown chat answers the default too.
+        self.assertEqual(self.manager.current_mode("no-such-chat"),
+                         "thinking")
+        # A blocked (non-running) set never mutates the record.
+        self.manager.set_turn_mode(self.chat["id"], "executing")
+        # Set/read on a live turn: the write lands under the manager's
+        # lock, the read reports it.
+        release = threading.Event()
+
+        def chat_fn(base_url, api_key, model, messages, **kwargs):
+            release.wait(timeout=5)
+            return {"content": "done"}
+
         self.manager.start_turn(self.chat["id"], lambda t: self._body(
-            t, chat_fn, events_out, statuses))
+            t, chat_fn, []))
+        self.manager.set_turn_mode(self.chat["id"], "executing")
+        self.assertEqual(self.manager.current_mode(self.chat["id"]),
+                         "executing")
+        self.manager.set_turn_mode(self.chat["id"], "thinking")
+        self.assertEqual(self.manager.current_mode(self.chat["id"]),
+                         "thinking")
+        release.set()
         self.manager.wait_all(timeout=5)
-        self.assertEqual(events_out, [
-            "turn_started", "message", "turn_status", "message",
-            "turn_status", "message", "turn_status", "message",
-            "turn_completed"])
-        # thinking before the first call, executing at the tool's
-        # dispatch site, thinking again before the post-tools round —
-        # one event per transition, nothing duplicated.
-        self.assertEqual(statuses, ["thinking", "executing", "thinking"])
-
-    def test_turn_status_executing_fires_per_executed_call(self):
-        # One model call batching two tool calls: one executing status
-        # per EXECUTED call (the emit sits at each call's dispatch
-        # site), interleaved with their results — the per-call
-        # granularity mirrors the loop engine's goal_phase semantics.
-        responses = [
-            {"content": "", "tool_calls": [
-                {"id": "call1", "type": "function",
-                 "function": {"name": "write_file",
-                              "arguments":
-                                  '{"path": "a.txt", "content": "x"}'}},
-                {"id": "call2", "type": "function",
-                 "function": {"name": "write_file",
-                              "arguments":
-                                  '{"path": "b.txt", "content": "y"}'}},
-            ]},
-            {"content": "done"},
-        ]
-        chat_fn, _ = fake_chat_fn(responses)
-        events_out, statuses = [], []
-        self.manager.start_turn(self.chat["id"], lambda t: self._body(
-            t, chat_fn, events_out, statuses))
-        self.manager.wait_all(timeout=5)
-        # thinking, then (executing, tool result) per call, then the
-        # thinking for the post-tools round.
-        self.assertEqual(statuses, ["thinking",
-                                    "executing", "executing",
-                                    "thinking"])
-
-    def test_turn_status_payload_carries_chat_id_and_mode(self):
-        chat_fn, _ = fake_chat_fn([{"content": "hi"}])
-        payloads = []
-        chat_engine.run_chat_turn(
-            store=self.store,
-            chat_id=self.chat["id"],
-            user_text="hello again",
-            settings=SETTINGS,
-            workspace=self.tmpdir,
-            shell=self.shell,
-            shell_kind=self.shell_kind,
-            command_timeout=30,
-            max_output=102400,
-            chat_fn=chat_fn,
-            emit=lambda event_type, payload: payloads.append(
-                (event_type, payload)),
-        )
-        phases = [p for t, p in payloads if t == "turn_status"]
-        self.assertEqual([p["mode"] for p in phases], ["thinking"])
-        self.assertTrue(all(p["chatId"] == self.chat["id"]
-                            for p in phases))
-
-    def test_blocked_duplicate_call_emits_no_executing_phase(self):
-        call = {"id": None, "type": "function",
-                "function": {"name": "write_file",
-                             "arguments": '{"path": "b.txt", "content": "x"}'}}
-        responses = [
-            {"content": "", "tool_calls": [dict(call, id="call1")]},
-            {"content": "", "tool_calls": [dict(call, id="call2")]},
-            {"content": "", "tool_calls": [dict(call, id="call3")]},
-            {"content": "done"},
-        ]
-        chat_fn, _ = fake_chat_fn(responses)
-        events_out, statuses = [], []
-        self.manager.start_turn(self.chat["id"], lambda t: self._body(
-            t, chat_fn, events_out, statuses))
-        self.manager.wait_all(timeout=5)
-        # An executing status means the tool ACTUALLY EXECUTES (the
-        # emit sits at the non-blocked dispatch site, mirroring the
-        # loop engine's goal_phase semantics). With the ladder's
-        # default thresholds (warn 2 / block 3) the first two
-        # identical calls execute (each announcing thinking +
-        # executing); the third is blocked before it runs and
-        # announces thinking alone. The block injects a reflection
-        # user message, so the final model call announces the last
-        # thinking. The invariant: no blocked call ever carries an
-        # executing label.
-        self.assertEqual(statuses, ["thinking", "executing",
-                                    "thinking", "executing",
-                                    "thinking",
-                                    "thinking"])
-        self.assertIn("turn_completed", events_out)
-
-    def test_context_stats_call_emits_no_executing_phase(self):
-        # The stats call never executes (it is answered inline from
-        # the turn's context state): no executing status for it --
-        # only the thinking phases around its model calls. This
-        # mirrors the loop side, where the stats path emits no
-        # executing goal_phase either.
-        from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_NAME
-        responses = [
-            {"content": "", "tool_calls": [{
-                "id": "call1", "type": "function",
-                "function": {"name": CONTEXT_WINDOW_STATS_TOOL_NAME,
-                             "arguments": "{}"}}]},
-            {"content": "done"},
-        ]
-        chat_fn, _ = fake_chat_fn(responses)
-        events_out, statuses = [], []
-        self.manager.start_turn(self.chat["id"], lambda t: self._body(
-            t, chat_fn, events_out, statuses))
-        self.manager.wait_all(timeout=5)
-        self.assertEqual(statuses, ["thinking", "thinking"])
-        self.assertIn("turn_completed", events_out)
 
     def test_message_events_carry_seq_and_chat_id(self):
         chat_fn, _ = fake_chat_fn([{"content": "hi"}])
