@@ -38,11 +38,6 @@ describe("Chat messages: rendering, turn lifecycle", () => {
     return p;
   };
 
-function thinkingText() {
-  const nodes = acc.thinkingNodes;
-  return nodes.length > 0 ? nodes[0].textContent : null;
-}
-
 it("renders messages as stream events arrive, deduped by seq", async () => {
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
