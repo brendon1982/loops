@@ -47,7 +47,6 @@ import re
 
 from shared.context_pressure import (
     DEFAULT_KEEP_RECENT,
-    NUDGE_RESERVE_TOKENS,
     CHARS_PER_TOKEN,
     NudgeDecision,
     collapse_tool_results,
@@ -113,11 +112,12 @@ class ContextRecovery:
     """
 
     def __init__(self, messages: list[dict], *, context_window: int,
-                 max_tokens: int,
-                 reserve: int = NUDGE_RESERVE_TOKENS) -> None:
+                 max_tokens: int, reserve: int | None = None) -> None:
         self.messages = messages
         self.context_window = context_window
         self.max_tokens = max_tokens
+        # ``None`` (the default) resolves to the shared band-percentage
+        # reserve via effective_reserve; an explicit reserve overrides it.
         self.reserve = reserve
         self.nudge = NudgeDecision()
         #: The message-list length at the last usable usage

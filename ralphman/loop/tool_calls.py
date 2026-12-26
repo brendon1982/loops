@@ -65,7 +65,7 @@ def _context_stats_result(state: _RunState, iteration: int, step: int,
             last_prompt_tokens=estimate,
             observed_growth=nudge.observed_growth,
             appended_delta_tokens=0,
-            reserve=recovery.reserve,
+            reserve=None,
             nudge_fired=nudge.nudged)
         stats["estimate_basis"] = "engine_preflight_estimate"
     else:

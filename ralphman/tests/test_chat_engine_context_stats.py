@@ -44,6 +44,7 @@ from chat_engine_helpers import (  # noqa: E402
     fake_chat_fn,
 )
 from shared.context_pressure import (  # noqa: E402
+    NUDGE_RESERVE_BAND_PERCENT,
     NUDGE_RESERVE_TOKENS,
     message_tokens,
     trigger_line,
@@ -54,11 +55,14 @@ from shared.context_stats import (  # noqa: E402
 
 #: The turn's response cap (the same pair the nudge check and the
 #: pre-flight guard receive): window 128000, cap 16384 — the cliff
-#: is 111616 and the fixed-reserve trigger line is 111104.
+#: is 111616 and the trigger line is 111616 minus the derived
+#: nudge-band reserve (3% of the band, over the 512 floor).
 CAP = 16384
 WINDOW = 128000
 CLIFF = WINDOW - CAP
-LINE = WINDOW - CAP - NUDGE_RESERVE_TOKENS
+LINE = (WINDOW - CAP
+        - max(NUDGE_RESERVE_TOKENS,
+              int((WINDOW - CAP) * NUDGE_RESERVE_BAND_PERCENT)))
 
 
 def _usage(prompt_tokens, completion_tokens=10):
@@ -155,9 +159,8 @@ class StatsDispatchFigureTest(ChatEngineTestCase):
         # the view length when call 1 returned — BEFORE the read's
         # assistant turn is appended — so the span carries the read
         # turn, its tool result, the stats call's assistant turn, and
-        # any injected nudge (none here: 20000 is far under the
-        # 111104 line). Recomputed independently with the shared
-        # counter the guard uses.
+        # any injected nudge (none here: 20000 is far under the line).
+        # Recomputed independently with the shared counter the guard uses.
         estimate = stats["estimated_current_prompt_tokens"]
         self.assertIsNotNone(estimate)
         self.assertGreaterEqual(estimate, 20000)
@@ -184,8 +187,7 @@ class StatsDispatchFigureTest(ChatEngineTestCase):
         # The trigger line carries the growth widening (the same
         # formula the nudge decision measured against).
         self.assertEqual(stats["trigger_line"],
-                         trigger_line(WINDOW, CAP, NUDGE_RESERVE_TOKENS,
-                                      growth=800))
+                         trigger_line(WINDOW, CAP, growth=800))
 
     def test_no_anchor_before_first_observation(self):
         # The first model call carries no usage: the estimate/room
