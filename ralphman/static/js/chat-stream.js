@@ -103,6 +103,15 @@ function createChatStreamModule(deps) {
       // between. Terminal events (turn_completed / turn_cancelled /
       // turn_error below) hide the placeholder.
       showThinking();
+      // Mirror-sync: the server clears the durable stop flag at
+      // spawn/dispatch time (before the turn exists), so by the time
+      // turn_started is published the server-side flag is already
+      // false — this event is the only delivery of that fact to an
+      // open view. Clearing the mirror here keeps the UI's flag from
+      // going stale until the next reconnect refetch.
+      if (callbacks.setStopFlagged) {
+        callbacks.setStopFlagged(false);
+      }
     });
     // Parked-turn notifications, push-driven, in both directions: the
     // engine publishes `watch_parked` (a watch subscription parked the
@@ -340,8 +349,9 @@ function createChatStreamModule(deps) {
       if (callbacks.setWatchPending) {
         callbacks.setWatchPending(Boolean(payload.watchPending));
       }
-      // The durable chat-level stop flag reconciles here too
-      // (the Stop button stays visible while the flag is set).
+      // The durable chat-level stop flag reconciles here too — it is
+      // mirrored server state, consumed only as chat state (the Stop
+      // button's visibility is derived from turnRunning/watchPending).
       if (callbacks.setStopFlagged) {
         callbacks.setStopFlagged(Boolean(payload.stopFlagged));
       }

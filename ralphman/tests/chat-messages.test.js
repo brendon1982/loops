@@ -412,13 +412,14 @@ it("the Stop button asks the server to cancel the running turn", async () => {
     && /\/api\/chats\/c1$/.test(c.url));
   expect(refetches.length >= 2).toBeTruthy();
   // The UI settled without waiting for any SSE event: the placeholder
-  // is gone, the turn flag is cleared, Send is enabled again, and the
-  // Stop button stays visible while the durable stop flag is set.
+  // is gone, the turn flag is cleared, and Send is enabled again. The
+  // mirrored stop flag stays set (server state), but with nothing
+  // running or parked there is nothing left to stop — the button hides.
   expect(chat.state.turnRunning).toBeFalsy();
   expect(chat.state.stopFlagged).toBeTruthy();
   expect(acc.thinkingNodes).toHaveLength(0);
   expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
-  expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
+  expect(dom.getElementById("btn-stop-chat").hidden).toBeTruthy();
 });
 
 it("stop during a turn gap settles the composer without an SSE event", async () => {
@@ -444,10 +445,13 @@ it("stop during a turn gap settles the composer without an SSE event", async () 
   await flush();
   await flush();
   // No wedge: no placeholder ever attached (no turn ran), the stop
-  // flag mirrored, and Send stays enabled — the server accepts and
-  // enqueues sends on a flagged chat.
+  // flag mirrored, Send stays enabled (the server accepts and enqueues
+  // sends on a flagged chat), and the chat is STILL parked (the stop
+  // suppressed only the resume, not the dangling watch) — so the
+  // parked-and-flagged re-stop affordance keeps the button visible.
   expect(acc.thinkingNodes).toHaveLength(0);
   expect(chat.state.stopFlagged).toBeTruthy();
+  expect(chat.state.watchPending).toBeTruthy();
   expect(dom.getElementById("btn-send-chat").disabled).toBeFalsy();
   expect(dom.getElementById("btn-stop-chat").hidden).toBeFalsy();
 });
