@@ -306,13 +306,25 @@ class TestForceLatchOneShotPerIteration(EngineTestBase):
         self.assertEqual(turns["n"], 12)
 
     def test_latch_set_between_iterations_is_discarded(self):
-        # Arrival #3: the latch is set during iteration 1's LAST model
-        # call (its final progress turn), so by the time the iteration
-        # ends the request has arrived after the iteration's work phase
-        # — it lands in the inter-iteration window (the ``interval``
-        # wait). It is a misclick: iteration 2 must start unforced.
+        # Arrival #3: the latch arrives GENUINELY after iteration 1's
+        # ``run_iteration`` has returned — the engine calls the sink's
+        # ``iteration_finish`` hook in the inter-iteration window
+        # (before the ``interval`` wait), which is where the latch is
+        # set here. A request landing in that window is mistimed by
+        # definition (a misclick): iteration 2 must start unforced.
         force = threading.Event()
         turns = {"n": 0}
+
+        class BetweenIterationsSink(MemorySink):
+            def iteration_finish(self, run_id, number, status, created,
+                                 steps=None, tokens=None):
+                super().iteration_finish(
+                    run_id, number, status, created,
+                    steps=steps, tokens=tokens)
+                if number == 1:
+                    # strictly after run_iteration returned, before
+                    # the engine's interval wait — the true window
+                    force.set()
 
         def chat(messages):
             turns["n"] += 1
@@ -320,9 +332,6 @@ class TestForceLatchOneShotPerIteration(EngineTestBase):
             if n in (1, 2, 3, 4):  # iteration 1's work steps (1-4)
                 return _work_turn("c%d" % n, n)
             if n in (5, 6):  # iteration 1's progress phase (steps 5-6)
-                if n == 6:  # the last turn: the latch arrives as the
-                    # iteration ends -> the inter-iteration window
-                    force.set()
                 return self._progress_turn("p%d" % n)
             if n in (7, 8, 9, 10):  # iteration 2's work steps (1-4)
                 return _work_turn("c%d" % n, n)
@@ -333,7 +342,7 @@ class TestForceLatchOneShotPerIteration(EngineTestBase):
         # interval > 0 so iteration 2 genuinely starts after the
         # inter-iteration wait, pinning the between-iterations window.
         settings = self._settings(interval=0.01)
-        sink = MemorySink()
+        sink = BetweenIterationsSink()
         result = run_loop(GOAL, self.workspace, sink, settings,
                           force_progress_event=force, chat=chat)
         self.assertEqual(result.status, "failed")  # max iterations

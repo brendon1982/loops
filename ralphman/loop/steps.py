@@ -54,10 +54,12 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
 
     The forced-progress latch is one-shot for this iteration: it is
     consumed when the work phase ends early because of it (the forced
-    phase runs in THIS iteration and the latch is cleared), and
-    discarded when it arrives mistimed (already in the progress phase,
-    or during the inter-iteration wait) — every exit path clears it
-    via the ``exit_stack`` so a request never inherits into a later
+    phase runs in THIS iteration and the latch is cleared). The latch
+    is only live between a work-phase step boundary and the iteration's
+    exit: a request that has not been consumed by the entry clear
+    arrived mistimed by definition (already in the progress phase, or
+    during the inter-iteration wait) and is discarded — entry and every
+    exit path clear it, so a request never inherits into a later
     iteration.
 
     Every model call is preceded by a ``goal_phase`` event carrying
@@ -104,10 +106,18 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     nudge = recovery.nudge
     recovery.record_checkpoint()
 
-    # Every exit path clears the forced-progress latch before the
-    # iteration ends: a request that has not been consumed by the work
-    # phase ending early arrived mistimed and must not leak into the
-    # next iteration.
+    # The latch is only live between a work-phase step boundary and
+    # this iteration's exit. At entry, a latch that is still set was
+    # not consumed by this iteration's work phase ending early — it
+    # arrived mistimed (e.g. during the inter-iteration wait, after
+    # the previous iteration's exit clear ran) and is discarded here.
+    state.clear_force_progress()
+
+    # Every exit path clears the latch before the iteration ends: a
+    # request that has not been consumed by the work phase ending
+    # early (e.g. one that arrived during the progress phase) must not
+    # leak into the next iteration. The inter-iteration window after
+    # this return is covered by the NEXT iteration's entry clear.
     with ExitStack() as exit_stack:
         exit_stack.callback(state.clear_force_progress)
 

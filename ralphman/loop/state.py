@@ -56,11 +56,12 @@ class _RunState:
     #: phase at the next step boundary and run the dedicated
     #: end-of-iteration progress report (set by the scheduler's
     #: ``force_progress_current``). Observed at step boundaries only;
-    #: in-flight tool subprocesses are never killed by it. The engine
-    #: clears it at the observation points (consumed when a work phase
-    #: ends early, discarded when the phase was step-count-triggered or
-    #: when the iteration ends), so a request never leaks into a later
-    #: iteration.
+    #: in-flight tool subprocesses are never killed by it. The latch is
+    #: only live between a work-phase step boundary and the iteration's
+    #: exit: the engine clears it at entry (a leftover request arrived
+    #: mistimed, e.g. during the inter-iteration wait), when the phase
+    #: is consumed, and on every exit path, so a request never leaks
+    #: into a later iteration.
     force_progress_event: threading.Event = field(
         default_factory=threading.Event)
     started: float = field(default_factory=time.time)
