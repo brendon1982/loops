@@ -139,6 +139,104 @@ it("turn_completed / turn_cancelled for a non-selected chat fire nothing", async
   expect(acc.thinkingNodes).toHaveLength(1);
 });
 
+// -- turn_status: the placeholder's two-mode relabel -----------------------
+// The engine publishes turn_status ({chatId, mode}) at the turn's two
+// in-flight phase boundaries; the placeholder relabels in place, its
+// visibility staying owned by turn_started / the terminal events.
+
+function thinkingText() {
+  const nodes = acc.thinkingNodes;
+  return nodes.length > 0 ? nodes[0].textContent : null;
+}
+
+it("turn_status relabels the placeholder between the two modes", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  // turn_started defaults the placeholder to "Thinking...".
+  expect(thinkingText()).toContain("Thinking...");
+  // A model call goes in flight.
+  streamStub.emit("turn_status", { chatId: "c1", mode: "thinking" });
+  await flush();
+  expect(thinkingText()).toContain("Thinking...");
+  // The batch starts executing.
+  streamStub.emit("turn_status", { chatId: "c1", mode: "executing" });
+  await flush();
+  expect(thinkingText()).toContain("Executing tool...");
+  // The turn UI is untouched by a phase event: still running, still
+  // exactly one placeholder bubble.
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(acc.thinkingNodes).toHaveLength(1);
+  streamStub.emit("turn_completed", { chatId: "c1" });
+  await flush();
+  expect(chat.state.turnRunning).toBeFalsy();
+  expect(acc.thinkingNodes).toHaveLength(0);
+});
+
+it("turn_status for another chat leaves the placeholder alone", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  expect(thinkingText()).toContain("Thinking...");
+  // Selection guard: another chat's phase drives no relabel.
+  streamStub.emit("turn_status", { chatId: "c2", mode: "executing" });
+  await flush();
+  expect(thinkingText()).toContain("Thinking...");
+});
+
+it("an unknown mode falls back to the thinking default", async () => {
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c1" });
+  streamStub.emit("turn_status", { chatId: "c1", mode: "executing" });
+  streamStub.emit("turn_status", { chatId: "c1", mode: "nonsense" });
+  await flush();
+  expect(thinkingText()).toContain("Thinking...");
+});
+
+it("a re-show after a mode change preserves the last mode", async () => {
+  // The placeholder's node is retained across hide/show, so the mode
+  // is too: a turn that hid while executing (say, a terminal event
+  // raced the batch) shows "Executing tool..." again when the next
+  // turn_started re-shows it — until the engine's next phase event
+  // says otherwise.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c1" });
+  streamStub.emit("turn_status", { chatId: "c1", mode: "executing" });
+  await flush();
+  expect(thinkingText()).toContain("Executing tool...");
+  // The turn ends (placeholder hidden, node retained); a new turn
+  // starts before any phase event of its own lands.
+  streamStub.emit("turn_completed", { chatId: "c1" });
+  streamStub.emit("turn_started", { chatId: "c1" });
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(1);
+  expect(thinkingText()).toContain("Executing tool...");
+});
+
 // -- turn_started placeholder delivery -------------------------------------
 
 it("turn_started shows the placeholder for a remotely-started turn", async () => {

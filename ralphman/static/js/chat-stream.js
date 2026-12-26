@@ -22,7 +22,8 @@
 //               no-op when it is absent.
 //   callbacks — the chat.js functions the stream handlers drive:
 //               appendMessage, setTurnRunning, showThinking /
-//               hideThinking (the thinking-placeholder API from
+//               hideThinking / setTurnThinkingMode (the thinking
+//               placeholder API from
 //               chat-thinking.js), renderContextMeter (the parameterised global from
 //               chat-helpers.js), renderMessages, renderList, refresh,
 //               markCompactedSet (chat-messages.js: in-place
@@ -43,8 +44,9 @@
 function createChatStreamModule(deps) {
   const { el, state, api, stream, callbacks, subagents } = deps;
   const { appendMessage, setTurnRunning, showThinking, hideThinking,
-          renderContextMeter, renderMessages, renderList, refresh,
-          updateListItemTitle, markCompactedSet, setStopFlagged,
+          setTurnThinkingMode, renderContextMeter, renderMessages,
+          renderList, refresh, updateListItemTitle, markCompactedSet,
+          setStopFlagged,
           refreshQueue,
           dropSelectedChat, applyChatRecord, appendQueueRow,
           removeQueueRow, clearQueue, applyStatusEvent } = callbacks;
@@ -103,6 +105,10 @@ function createChatStreamModule(deps) {
       // between. Terminal events (turn_completed / turn_cancelled /
       // turn_error below) hide the placeholder.
       showThinking();
+      // The mode is real client state and is NOT reset here (see the
+      // `turn_status` handler): turn_started shows the placeholder as
+      // it always did — thinking is the module default until the
+      // engine's first phase event lands.
       // Mirror-sync: the server clears the durable stop flag at
       // spawn/dispatch time (before the turn exists), so by the time
       // turn_started is published the server-side flag is already
@@ -112,6 +118,21 @@ function createChatStreamModule(deps) {
       if (callbacks.setStopFlagged) {
         callbacks.setStopFlagged(false);
       }
+    });
+    // The turn's in-flight phase: the engine publishes `turn_status`
+    // ({chatId, mode: "thinking" | "executing"}) — "thinking" just
+    // before every model call (the API client is non-streaming, so
+    // "in flight" is the semantics) and "executing" per tool call.
+    // It relabels the placeholder only; visibility stays owned by
+    // turn_started / the terminal events. A MISSED event is a
+    // deliberately accepted gap: the placeholder keeps the last
+    // known mode (thinking is the default) until the next phase
+    // transition — same discipline as the parked-banner gap, and
+    // reconcile() likewise leaves the mode alone (it reconciles
+    // visibility only).
+    stream.subscribe("turn_status", (payload) => {
+      if (!state.selected || payload.chatId !== state.selected) return;
+      setTurnThinkingMode(payload.mode);
     });
     // Parked-turn notifications, push-driven, in both directions: the
     // engine publishes `watch_parked` (a watch subscription parked the

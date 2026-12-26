@@ -1,8 +1,12 @@
 "use strict";
 
 // The chat's turn-running placeholder: an ephemeral bubble inside the
-// message thread (#chat-messages) that shows "Thinking..." while the
-// selected chat's turn is running. Extracted from chat.js's message
+// message thread (#chat-messages) that shows the turn's in-flight
+// status while the selected chat's turn is running. Exactly two modes
+// (real client state, `mode`): "thinking" ("Thinking...", the default)
+// while a model call is in flight and "executing" ("Executing tool...")
+// while a tool batch runs; the stream's `turn_status` events drive the
+// relabel (chat-stream.js). Extracted from chat.js's message
 // line so the indicator never resizes the scroll container: it lives
 // INSIDE the thread, where its height is part of the scrollable
 // content (the pre-retirement status line below the composer toggled
@@ -36,6 +40,17 @@ function createChatThinkingModule(deps) {
   // tells them apart.
   let node = null;
   let visible = false;
+  // The placeholder's current mode. INVARIANT: the mode is module
+  // state that survives hide/show (like the retained node) — a
+  // re-show after a mode change shows the CURRENT mode, and
+  // "thinking" is the default until a `turn_status` event says
+  // otherwise (see chat-stream.js).
+  const MODES = new Set(["thinking", "executing"]);
+  const MODE_TEXT = {
+    thinking: "Thinking...",
+    executing: "Executing tool...",
+  };
+  let mode = "thinking";
 
   function buildNode() {
     // A regular bubble (the .chat-message family) so the placeholder
@@ -43,13 +58,15 @@ function createChatThinkingModule(deps) {
     // carries the "pending, not content" styling (italic, muted).
     return h("div", { class: "chat-message chat-message-thinking" },
       h("span", { class: "chat-message-thinking-text",
-        text: "Thinking..." }));
+        text: MODE_TEXT[mode] }));
   }
 
   // Show the placeholder: append it to the thread (idempotent — the
   // DOM node is the visible artifact) and follow it like any other
   // content, so the first real message of the turn lands on a
-  // bottom-pinned view.
+  // bottom-pinned view. The node is retained across hide/show, so a
+  // re-show keeps whatever mode the node last held (the mode is
+  // never reset by show/hide).
   function showThinking() {
     visible = true;
     if (!node) node = buildNode();
@@ -72,6 +89,21 @@ function createChatThinkingModule(deps) {
         return;
       }
     }
+  }
+
+  // Relabel the placeholder to the given mode (an unknown mode
+  // falls back to the default "thinking", like the goal dialog's
+  // indicator). Module state even while hidden: the retained node
+  // must show the CURRENT mode on the next re-show. The text is
+  // written through textContent, never hand-built markup.
+  function setThinkingMode(next) {
+    if (!MODES.has(next)) next = "thinking";
+    mode = next;
+    // No node yet: the mode alone is the state (buildNode renders
+    // MODE_TEXT[mode] on first show).
+    if (!node) return;
+    const kids = node.children;
+    if (kids && kids.length > 0) kids[0].textContent = MODE_TEXT[mode];
   }
 
   // True while the placeholder is attached to the thread. Index loop,
@@ -129,5 +161,6 @@ function createChatThinkingModule(deps) {
     reanchor();
   }
 
-  return { showThinking, hideThinking, render, reanchor, isShowing };
+  return { showThinking, hideThinking, setThinkingMode, render,
+           reanchor, isShowing };
 }

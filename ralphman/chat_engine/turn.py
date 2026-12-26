@@ -107,7 +107,12 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     provider-gated tool list (``tools.chat_registry.tools_for``) and can
     be replaced in tests. Every lifecycle event (``turn_started``,
     ``message``, ``turn_completed``, ``turn_cancelled``, ``turn_error``,
-    plus the duplicate-ladder events) goes out through ``emit``.
+    plus the duplicate-ladder events) goes out through ``emit``. So do
+    the ``turn_status`` phase events the client's two-mode placeholder
+    keys on: ``{"mode": "thinking"}`` before every model call (the API
+    client is non-streaming, so "in flight" IS the semantics) and
+    ``{"mode": "executing"}`` per tool call (emitted by the batch
+    executor, :mod:`chat_engine.tool_batch`).
     ``should_cancel()`` is checked at the loop top and between tool
     calls — a True there stops the turn and raises
     :class:`TurnCancelled` (a ``cancel_check`` callable kills
@@ -213,8 +218,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # persisted message (debug-logged). Duplicate state: per-turn only.
     provider_caps = capabilities_for(settings.get("provider"))
     tool_result_images = provider_caps.tool_result_images
-    # The offered tool list (provider-gated, shell/compact-spec swaps,
-    # stats spec appended): see :func:`tools_fn.build_turn_tool_specs`.
+    # The offered tool list: see :func:`tools_fn.build_turn_tool_specs`.
     chat_tools = build_turn_tool_specs(
         provider_caps, shell_label=shell_label, shell=shell,
         shell_kind=shell_kind, compact_mode=compact_mode,
@@ -394,6 +398,10 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
+        # The placeholder's "thinking" phase event (the two-mode
+        # in-flight contract is documented on ``run_chat_turn``), just
+        # before every model call.
+        emit("turn_status", {"chatId": chat_id, "mode": "thinking"})
         # The model call with the reactive catch: a mis-estimated
         # request the provider still rejects as context-exceeded 400
         # becomes the same legible failure; every other error

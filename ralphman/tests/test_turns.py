@@ -69,7 +69,14 @@ class TurnManagerTest(unittest.TestCase):
         self.store.close()
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def _body(self, turn, chat_fn, events_out):
+    def _body(self, turn, chat_fn, events_out, statuses_out=None):
+        def emit(event_type, payload):
+            events_out.append(event_type)
+            # The phase events are captured with their mode so a test
+            # can assert the full sequence (see test_turn_status_*).
+            if event_type == "turn_status" and statuses_out is not None:
+                statuses_out.append(payload.get("mode"))
+
         try:
             chat_engine.run_chat_turn(
                 store=self.store,
@@ -82,7 +89,7 @@ class TurnManagerTest(unittest.TestCase):
                 command_timeout=30,
                 max_output=102400,
                 chat_fn=chat_fn,
-                emit=lambda event_type, payload: events_out.append(event_type),
+                emit=emit,
                 should_cancel=turn.cancel.is_set,
             )
             turn.state = "completed"
@@ -97,8 +104,11 @@ class TurnManagerTest(unittest.TestCase):
         self.manager.start_turn(self.chat["id"], lambda t: self._body(
             t, chat_fn, events_out))
         self.manager.wait_all(timeout=5)
+        # turn_started, user, thinking phase (the model call is in
+        # flight), assistant, turn_completed.
         self.assertEqual(events_out, [
-            "turn_started", "message", "message", "turn_completed"])
+            "turn_started", "message", "turn_status", "message",
+            "turn_completed"])
         turn = self.manager.get_turn(self.chat["id"])
         self.assertEqual(turn.state, "completed")
 
@@ -116,11 +126,93 @@ class TurnManagerTest(unittest.TestCase):
         self.manager.start_turn(self.chat["id"], lambda t: self._body(
             t, chat_fn, events_out))
         self.manager.wait_all(timeout=5)
-        # turn_started, user, assistant(tool_calls), tool result, final reply,
+        # turn_started, user, thinking phase, assistant(tool_calls),
+        # executing phase, tool result, thinking phase, final reply,
         # turn_completed.
         self.assertEqual(events_out, [
-            "turn_started", "message", "message", "message", "message",
+            "turn_started", "message", "turn_status", "message",
+            "turn_status", "message", "turn_status", "message",
             "turn_completed"])
+
+    # -- in-flight phase events (the client's two-mode placeholder) --------
+
+    def test_turn_status_phase_sequence_for_tool_conversation(self):
+        # A scripted model-call -> tool -> final-reply conversation:
+        # "thinking" precedes every model call (turn start and the
+        # post-tools round) and "executing" precedes each tool
+        # execution at the batch seam. Each phase event fires exactly
+        # at its transition, interleaved with the lifecycle sequence.
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1", "type": "function",
+                "function": {"name": "write_file",
+                             "arguments": '{"path": "p.txt", "content": "x"}'},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        events_out, statuses = [], []
+        self.manager.start_turn(self.chat["id"], lambda t: self._body(
+            t, chat_fn, events_out, statuses))
+        self.manager.wait_all(timeout=5)
+        self.assertEqual(events_out, [
+            "turn_started", "message", "turn_status", "message",
+            "turn_status", "message", "turn_status", "message",
+            "turn_completed"])
+        # thinking before the first call, executing at the batch seam,
+        # thinking again before the post-tools round — one event per
+        # transition, nothing duplicated.
+        self.assertEqual(statuses, ["thinking", "executing", "thinking"])
+
+    def test_turn_status_payload_carries_chat_id_and_mode(self):
+        chat_fn, _ = fake_chat_fn([{"content": "hi"}])
+        payloads = []
+        chat_engine.run_chat_turn(
+            store=self.store,
+            chat_id=self.chat["id"],
+            user_text="hello again",
+            settings=SETTINGS,
+            workspace=self.tmpdir,
+            shell=self.shell,
+            shell_kind=self.shell_kind,
+            command_timeout=30,
+            max_output=102400,
+            chat_fn=chat_fn,
+            emit=lambda event_type, payload: payloads.append(
+                (event_type, payload)),
+        )
+        phases = [p for t, p in payloads if t == "turn_status"]
+        self.assertEqual([p["mode"] for p in phases], ["thinking"])
+        self.assertTrue(all(p["chatId"] == self.chat["id"]
+                            for p in phases))
+
+    def test_blocked_duplicate_call_emits_no_executing_phase(self):
+        call = {"id": None, "type": "function",
+                "function": {"name": "write_file",
+                             "arguments": '{"path": "b.txt", "content": "x"}'}}
+        responses = [
+            {"content": "", "tool_calls": [dict(call, id="call1")]},
+            {"content": "", "tool_calls": [dict(call, id="call2")]},
+            {"content": "", "tool_calls": [dict(call, id="call3")]},
+            {"content": "", "tool_calls": [dict(call, id="call4")]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        events_out, statuses = [], []
+        self.manager.start_turn(self.chat["id"], lambda t: self._body(
+            t, chat_fn, events_out, statuses))
+        self.manager.wait_all(timeout=5)
+        # One executing phase per batch (the batch is executing from
+        # the client's point of view; the ladder blocks calls INSIDE
+        # it): rounds 1-4 announce thinking + executing each, the
+        # blocked round ends with its reflection user message and the
+        # loop's next model call announces the final thinking.
+        self.assertEqual(statuses, ["thinking", "executing",
+                                    "thinking", "executing",
+                                    "thinking", "executing",
+                                    "thinking", "executing",
+                                    "thinking"])
+        self.assertIn("turn_completed", events_out)
 
     def test_message_events_carry_seq_and_chat_id(self):
         chat_fn, _ = fake_chat_fn([{"content": "hi"}])
