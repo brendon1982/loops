@@ -62,20 +62,20 @@ describe("Board view: goal thinking indicator", () => {
     expect(indicator.hidden).toBeTruthy();
     expect(indicator.textContent).toBe("Thinking...");
     // A goal_phase event is a running signal (the indicator shows)
-    // AND relabels the text per its payload phase.
+    // AND relabels the text per its payload mode.
     streamStub.emit("card_event", { seq: 10, iteration: 1,
-      kind: "goal_phase", step: 1, payload: { phase: "thinking" },
+      kind: "goal_phase", step: 1, payload: { mode: "thinking" },
       created: 110 });
     expect(indicator.hidden).toBeFalsy();
     expect(indicator.textContent).toBe("Thinking...");
     streamStub.emit("card_event", { seq: 11, iteration: 1,
-      kind: "goal_phase", step: 1, payload: { phase: "executing" },
+      kind: "goal_phase", step: 1, payload: { mode: "executing" },
       created: 111 });
     expect(indicator.hidden).toBeFalsy();
     expect(indicator.textContent).toBe("Executing tool...");
     // Back to thinking for the next model call.
     streamStub.emit("card_event", { seq: 12, iteration: 1,
-      kind: "goal_phase", step: 2, payload: { phase: "thinking" },
+      kind: "goal_phase", step: 2, payload: { mode: "thinking" },
       created: 112 });
     expect(indicator.textContent).toBe("Thinking...");
     // Terminal kinds still clear the indicator entirely.
@@ -89,14 +89,14 @@ describe("Board view: goal thinking indicator", () => {
     await board.refresh();
     await board.openGoal("g3");
     const indicator = dom.getElementById("goal-thinking");
-    // An unrecognized phase value never blanks the label: it renders
+    // An unrecognized mode value never blanks the label: it renders
     // the default mode.
     streamStub.emit("card_event", { seq: 10, iteration: 1,
-      kind: "goal_phase", step: 1, payload: { phase: "nonsense" },
+      kind: "goal_phase", step: 1, payload: { mode: "nonsense" },
       created: 110 });
     expect(indicator.hidden).toBeFalsy();
     expect(indicator.textContent).toBe("Thinking...");
-    // A payload without a phase key is the same fallback.
+    // A payload without a mode key is the same fallback.
     streamStub.emit("card_event", { seq: 11, iteration: 1,
       kind: "goal_phase", step: 1, payload: {}, created: 111 });
     expect(indicator.textContent).toBe("Thinking...");
@@ -108,7 +108,7 @@ describe("Board view: goal thinking indicator", () => {
     await board.openGoal("g3");
     const indicator = dom.getElementById("goal-thinking");
     streamStub.emit("card_event", { seq: 10, iteration: 1,
-      kind: "goal_phase", step: 1, payload: { phase: "executing" },
+      kind: "goal_phase", step: 1, payload: { mode: "executing" },
       created: 110 });
     expect(indicator.textContent).toBe("Executing tool...");
     board.closeGoal();

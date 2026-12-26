@@ -25,9 +25,13 @@
 //   el — the chat module's element map; only el.chatMessages (the
 //        scroll container the placeholder is attached to) is used.
 //
-// h / isAtBottom-adjacent helpers live in dom.js (loaded before this
-// file); toast.js is unrelated. Loaded before chat-messages.js /
-// chat.js in foot.html / tests/load.js.
+// h / isAtBottom-adjacent helpers live in dom.js; the two-mode
+// vocabulary (STATUS_MODES / STATUS_MODE_TEXT / STATUS_MODE_DEFAULT /
+// statusModeLabel) lives in status-modes.js, shared with the goal
+// dialog's indicator (board-stream.js) so the two surfaces' labels
+// stay identical by construction — all loaded before this file.
+// toast.js is unrelated. Loaded before chat-messages.js / chat.js in
+// foot.html / tests/load.js.
 
 function createChatThinkingModule(deps) {
   const { el } = deps;
@@ -42,15 +46,13 @@ function createChatThinkingModule(deps) {
   let visible = false;
   // The placeholder's current mode. INVARIANT: the mode is module
   // state that survives hide/show (like the retained node) — a
-  // re-show after a mode change shows the CURRENT mode, and
-  // "thinking" is the default until a `turn_status` event says
-  // otherwise (see chat-stream.js).
-  const MODES = new Set(["thinking", "executing"]);
-  const MODE_TEXT = {
-    thinking: "Thinking...",
-    executing: "Executing tool...",
-  };
-  let mode = "thinking";
+  // re-show after a mode change shows the CURRENT mode — but a chat
+  // SELECTION change resets it to the default (chat-actions.js open
+  // calls resetMode): the module is per-view, the selection changes
+  // under it, and the next chat's turn must never flash the previous
+  // chat's mode. "thinking" is the default until a `turn_status`
+  // event says otherwise (see chat-stream.js).
+  let mode = STATUS_MODE_DEFAULT;
 
   function buildNode() {
     // A regular bubble (the .chat-message family) so the placeholder
@@ -58,7 +60,7 @@ function createChatThinkingModule(deps) {
     // carries the "pending, not content" styling (italic, muted).
     return h("div", { class: "chat-message chat-message-thinking" },
       h("span", { class: "chat-message-thinking-text",
-        text: MODE_TEXT[mode] }));
+        text: STATUS_MODE_TEXT[mode] }));
   }
 
   // Show the placeholder: append it to the thread (idempotent — the
@@ -97,13 +99,27 @@ function createChatThinkingModule(deps) {
   // must show the CURRENT mode on the next re-show. The text is
   // written through textContent, never hand-built markup.
   function setThinkingMode(next) {
-    if (!MODES.has(next)) next = "thinking";
+    if (!STATUS_MODES.has(next)) next = STATUS_MODE_DEFAULT;
     mode = next;
     // No node yet: the mode alone is the state (buildNode renders
-    // MODE_TEXT[mode] on first show).
+    // STATUS_MODE_TEXT[mode] on first show).
     if (!node) return;
     const kids = node.children;
-    if (kids && kids.length > 0) kids[0].textContent = MODE_TEXT[mode];
+    if (kids && kids.length > 0) {
+      kids[0].textContent = STATUS_MODE_TEXT[mode];
+    }
+  }
+
+  // Set the mode to an explicit one WITHOUT touching visibility —
+  // chat-actions.js open() calls this with the default on a chat
+  // SELECTION change so the next chat's turn never flashes the
+  // previous chat's mode. A reset never shows the placeholder: if a
+  // turn runs on the new chat, its own turn_started / turn_status
+  // events drive visibility and the label. (Hiding does NOT reset —
+  // a same-chat re-show preserves the last mode; see the module
+  // invariant above.)
+  function resetMode() {
+    setThinkingMode(STATUS_MODE_DEFAULT);
   }
 
   // True while the placeholder is attached to the thread. Index loop,
@@ -161,6 +177,6 @@ function createChatThinkingModule(deps) {
     reanchor();
   }
 
-  return { showThinking, hideThinking, setThinkingMode, render,
-           reanchor, isShowing };
+  return { showThinking, hideThinking, setThinkingMode, resetMode,
+           render, reanchor, isShowing };
 }

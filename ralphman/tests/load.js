@@ -143,7 +143,7 @@ function loadClientModules(files) {
   // minus workspaces.js: the switcher is control-plane-only now. Callers
   // pass an explicit file list to mirror another page's script tags
   // (e.g. control_foot.html for the control plane's page).
-  const MODULES = files || ["api.js", "dom.js", "stylized-field.js", "icons.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js", "toast.js",
+  const MODULES = files || ["api.js", "dom.js", "stylized-field.js", "icons.js", "status-modes.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js", "toast.js",
                       "tool-bubble.js", "log-renderer.js", "nav.js", "events.js",
                       "chat-helpers.js", "popover-position.js", "chat-status-list.js", "chat-status.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-thinking.js", "chat-messages.js", "chat-message-menu.js", "chat-attachments.js", "chat-queue.js", "chat-panels.js", "chat-actions.js", "chat-subagents.js", "chat-subagents-header.js", "chat-subagents-result.js", "chat.js", "board-helpers.js", "board-action-menu.js",
                       "board-action-wiring.js", "board-goal-dialog.js",
@@ -168,7 +168,7 @@ function loadClientModules(files) {
   // never throws "X is not defined".
   const CANDIDATES = ["api", "h", "renderList", "renderListInto", "clear", "setTemplate", "byId",
     "StylizedFieldElement",
-    "isNode", "logClientError", "icon",
+    "isNode", "logClientError", "icon", "statusModeLabel",
     "domSetMessage", "isAtBottom", "scrollBottom", "SCROLL_BOTTOM_THRESHOLD", "textNode", "renderEmpty", "makeToggle", "setHidden",
     "createConfirmElement", "createToastHostElement", "toast", "ToolBubbleElement",
     "formatTokens", "formatDurationSeconds", "formatDate", "truncate", "metaLine",

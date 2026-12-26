@@ -2,8 +2,8 @@
 
 The engine announces its two in-flight phases so the board's goal
 dialog can label its status indicator: a ``goal_phase`` event with
-``{"phase": "thinking"}`` just before every model call, and
-``{"phase": "executing"}`` at the start of every tool execution
+``{"mode": "thinking"}`` just before every model call, and
+``{"mode": "executing"}`` at the start of every tool execution
 (alongside the ``tool_call`` row). Blocked calls never execute and emit
 no executing phase.
 
@@ -39,8 +39,8 @@ from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
 
 
 def _phases(sink: MemorySink) -> list[str]:
-    """The phase values of every ``goal_phase`` event, in order."""
-    return [e["payload"]["phase"] for e in sink.events
+    """The mode values of every ``goal_phase`` event, in order."""
+    return [e["payload"]["mode"] for e in sink.events
             if e["kind"] == "goal_phase"]
 
 
@@ -94,7 +94,7 @@ class GoalPhaseSequenceTests(EngineTestBase):
             if event["kind"] == "tool_call":
                 preceding = sink.events[i - 1]
                 self.assertEqual(preceding["kind"], "goal_phase")
-                self.assertEqual(preceding["payload"]["phase"],
+                self.assertEqual(preceding["payload"]["mode"],
                                  "executing")
                 self.assertEqual(preceding["iteration"], event["iteration"])
                 self.assertEqual(preceding["step"], event["step"])

@@ -222,7 +222,7 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                     # phase boundary for the client's status indicator
                     # (mirrors the tool_call emit below).
                     state.emit(iteration, "goal_phase", step,
-                               {"phase": "executing"})
+                               {"mode": "executing"})
                     state.emit(iteration, "tool_call", step, {
                         "call_id": call_id,
                         "name": name,

@@ -162,13 +162,6 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 executed_ids=executed_ids)
 
         for call in tool_calls:
-            # The client placeholder's "executing" phase event, fired
-            # per call at the top of the execution path — before any
-            # dispatch decision: a batch is executing from the client's
-            # point of view, so the ladder-blocked / stats / error
-            # paths (which run inside it) belong to the executing
-            # phase too. No per-call label is carried.
-            emit("turn_status", {"chatId": chat_id, "mode": "executing"})
             if should_cancel():
                 _cancel()
             call_id = call.get("id")
@@ -249,6 +242,15 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         blocked_targets.append(
                             str(metadata.get("path") or "") or None)
                 else:
+                    # The client placeholder's "executing" phase
+                    # event, fired per executed call at the dispatch
+                    # site: an "executing" status means the tool is
+                    # about to run. Ladder-blocked calls (the branch
+                    # above) and the stats call never execute, so
+                    # they carry no executing label (mirrors the loop
+                    # engine's goal_phase semantics).
+                    emit("turn_status", {"chatId": chat_id,
+                                         "mode": "executing"})
                     # The in-flight cancel: a tool that observes the
                     # cancel check (run_command kills its subprocess
                     # tree) polls it from deep inside execution; the

@@ -4,9 +4,11 @@
 // subscriptions (wireStream), the permanent channel + per-dialog
 // overlay stream management (attachStreams), the event-kind sets
 // (RUNNING_KINDS, TERMINAL_KINDS, isRunningKind) and the status
-// indicator (setRunning / setGoalPhase / resetGoalPhase: two modes,
-// "Thinking..." and "Executing tool...", driven by goal_phase
-// events). Extracted from board.js so the board shell
+// indicator (setRunning / setGoalPhase / resetGoalPhase: the two
+// modes and their labels live in the shared status-modes.js —
+// consumed here so the board and chat surfaces stay
+// label-identical — and driven by goal_phase events). Extracted
+// from board.js so the board shell
 // keeps the module state, the card rendering, the dialogs and the
 // system controls.
 //
@@ -28,7 +30,9 @@
 //   dialogs — the open dialog facades: closeFeature(), closeGoal(),
 //             appendEvent(event), loadGoalIterations(cardId).
 //
-// The shared builders it reads as globals live in dom.js (setHidden).
+// The shared builders it reads as globals live in dom.js (setHidden);
+// the status vocabulary lives in status-modes.js (loaded before this
+// file).
 
 function createBoardStreamModule(deps) {
   const { stream, el, state, shared, dialogs } = deps;
@@ -95,7 +99,7 @@ function createBoardStreamModule(deps) {
       appendEvent(event);
       if (event.kind === "goal_phase") {
         const payload = event.payload || {};
-        setGoalPhase(payload.phase);
+        setGoalPhase(payload.mode);
       }
       if (isRunningKind(event.kind)) setRunning(true);
       if (TERMINAL_KINDS.has(event.kind)) setRunning(false);
@@ -142,14 +146,6 @@ function createBoardStreamModule(deps) {
     "duplicate_warning", "progress_phase", "reflection", "goal_phase",
   ]);
 
-  // The indicator's two modes and their labels, keyed by the payload
-  // ``phase`` of a ``goal_phase`` event.
-  const GOAL_PHASE_MODES = new Set(["thinking", "executing"]);
-  const GOAL_PHASE_TEXT = {
-    thinking: "Thinking...",
-    executing: "Executing tool...",
-  };
-
   const TERMINAL_KINDS = new Set([
     "complete", "blocked", "error", "stopped", "max_iterations",
   ]);
@@ -165,7 +161,8 @@ function createBoardStreamModule(deps) {
   // default — the indicator is also shown by board.js's refresh
   // heuristic before any phase event arrives, and a refresh never
   // clobbers the mode), "executing" while a tool is running. The mode
-  // lives in the node's textContent and is reset to the default when
+  // lives in the node's textContent (labelled from the shared
+  // status-mode vocabulary) and is reset to the default when
   // the goal dialog closes so the next open starts clean (see
   // resetGoalPhase).
   function setRunning(running) {
@@ -173,17 +170,18 @@ function createBoardStreamModule(deps) {
   }
 
   function setGoalPhase(mode) {
-    if (!GOAL_PHASE_MODES.has(mode)) mode = "thinking";
     // This module owns the node's text: written through textContent,
-    // never hand-built markup.
-    el.goalThinking.textContent = GOAL_PHASE_TEXT[mode];
+    // never hand-built markup. The label comes from the shared
+    // status vocabulary (unknown/missing mode falls back to the
+    // default, "thinking").
+    el.goalThinking.textContent = statusModeLabel(mode);
   }
 
   // Reset the mode to the default ("thinking") without touching the
   // indicator's visibility — board.js calls this when the goal dialog
   // closes, mirroring its ``setRunning(false)`` reset.
   function resetGoalPhase() {
-    el.goalThinking.textContent = GOAL_PHASE_TEXT.thinking;
+    el.goalThinking.textContent = statusModeLabel(STATUS_MODE_DEFAULT);
   }
 
 
