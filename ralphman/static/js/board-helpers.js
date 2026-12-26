@@ -206,6 +206,46 @@ function createBoardPopoverRegistry() {
   };
 }
 
+// createBoardIconButtons() — the static icon-button table (built once
+// per board module): [button, markup, prepend] rows for every
+// icon-adorned control, from icon() constants only (no user data — the
+// trusted-markup innerHTML rule in dom.js). Icon-only buttons keep
+// their aria-label + title in the partial. paintIconButtons() fills
+// each empty button once: the .icon guard makes a re-wire a no-op, and
+// the innerHTML concat is safe because the parsed label is plain text
+// and every markup string is a trusted constant. The Edit toggles are
+// painted here too; their dialogs own the label flip while the edit
+// form is open.
+function createBoardIconButtons(buttons) {
+  const table = [
+    // System: play before the Start label, stop before the Stop label.
+    [buttons.btnSystemStart, icon("play"), true],
+    [buttons.btnSystemStop, icon("stop"), true],
+    // Ask agent: question-mark-circle before the (empty) icon-only label.
+    [buttons.btnFeatureAskAgent, icon("question-mark-circle"), true],
+    [buttons.btnGoalAskAgent, icon("question-mark-circle"), true],
+    // Stop: plain square stop before the label (dialog + system variants).
+    [buttons.btnFeatureStop, icon("stop"), true],
+    [buttons.btnGoalStop, icon("stop"), true],
+    // Close: icon-only compact buttons (the partial owns the
+    // aria-label, title and empty content).
+    [buttons.btnFeatureClose, icon("x-mark"), true],
+    [buttons.btnGoalClose, icon("x-mark"), true],
+  ];
+  const toggles = [buttons.btnFeatureEdit, buttons.btnGoalEdit];
+  return function paintIconButtons() {
+    for (const [button, markup, prepend] of table) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = prepend
+        ? markup + button.innerHTML : button.innerHTML + markup;
+    }
+    for (const button of toggles) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = icon("pencil-square");
+    }
+  };
+}
+
 // anchorEditFormToHeader(dialog, button, form) — seat the inline edit
 // form's floating popover directly against its Edit button, using the
 // same anchoring convention as the ask-agent menu: both inline offsets

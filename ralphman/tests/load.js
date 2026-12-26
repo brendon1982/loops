@@ -150,6 +150,7 @@ function loadClientModules(files) {
                       "board-feature-dialog.js", "instance-indicator.js", "workspace-name.js",
                       "workspace-switcher.js",
                       "board-cards.js", "board-system.js", "board-stream.js",
+                      "board-archive-list.js", "board-archive.js",
                       "board.js",
                       "runs-list-items.js", "runs.js", "events-view.js",
                       "prompts-view-helpers.js", "prompts-text.js", "prompts-diff.js", "prompts-view.js", "health-view.js",
