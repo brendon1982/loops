@@ -8,17 +8,33 @@
             <h2>Board</h2>
             <div class="btn-cluster">
               <!-- Icons painted by board.js; the buttons are icon-only
-                   (title + aria-label live here, the partial's job). -->
+                   (title + aria-label live here, the partial's job).
+                   board-archive.js owns the view-mode flip: while the
+                   archive view shows, the header cluster carries
+                   exactly ONE button — the archive toggle flipped to
+                   its back state — and the system switch hides. -->
               <button id="btn-system-start" class="icon-only"
                       title="Start the background work scheduler"
                       aria-label="Start the background work scheduler"></button>
               <button id="btn-system-stop" class="danger icon-only" hidden
                       title="Stop the background work scheduler"
                       aria-label="Stop the background work scheduler"></button>
+              <button id="btn-board-archive" class="icon-only"
+                      title="Show archived features"
+                      aria-label="Show archived features"></button>
             </div>
           </div>
           <p id="system-status" class="scheduler-status">System stopped</p>
-          <div class="board-columns">
+          <!-- Title search strip for the archive view (hidden unless
+               that view is on): sr-only label + .input-field input;
+               board-archive-list.js debounces input and refetches
+               page 1 (the chat-status-list precedent). -->
+          <div id="board-archive-search" class="board-archive-search" hidden>
+            <label for="board-archive-search-input" class="sr-only">Search archived features</label>
+            <input id="board-archive-search-input" class="input-field"
+                   type="search" placeholder="Search archived features...">
+          </div>
+          <div id="board-columns" class="board-columns">
             <div class="board-column" data-column="draft">
               <h3>Draft</h3>
               <div id="board-col-draft" class="board-column-list"></div>
@@ -35,6 +51,14 @@
               <h3>Attention</h3>
               <div id="board-col-attention" class="board-column-list"></div>
             </div>
+          </div>
+          <!-- The archive view: ONE full-width wrapping column of
+               archived feature cards (flex-wrap, not a grid column),
+               replacing the four Kanban columns while the view is on.
+               board-archive-list.js pages it (scroll append + a
+               transient bottom sentinel row). -->
+          <div id="board-archive-view" class="board-archive-view" hidden>
+            <div id="board-archive-list" class="board-archive-list"></div>
           </div>
           <p id="board-message" class="board-message-line status-line"></p>
         </div>

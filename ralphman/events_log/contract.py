@@ -67,7 +67,8 @@ FEATURE_RECORD_EVENTS = ("feature_created", "feature_updated",
 #: The board-channel event types that carry only an id.
 CARD_ID_EVENTS = ("card_deleted", "card_stop_requested",
                   "card_force_progress_requested")
-FEATURE_ID_EVENTS = ("feature_deleted", "feature_stop_requested")
+FEATURE_ID_EVENTS = ("feature_deleted", "feature_stop_requested",
+                     "feature_archived", "feature_unarchived")
 
 # -- the static event-name types (Literal aliases) -----------------------------
 #
@@ -94,7 +95,8 @@ CardIdEventType = Literal["card_created", "card_updated", "card_moved",
 #: consumer decodes.
 FeatureIdEventType = Literal["feature_created", "feature_updated",
                              "feature_moved", "feature_deleted",
-                             "feature_stop_requested"]
+                             "feature_stop_requested", "feature_archived",
+                             "feature_unarchived"]
 
 GoalTransitionEventType = Literal["goal.transition"]
 FeatureTransitionEventType = Literal["feature.transition"]

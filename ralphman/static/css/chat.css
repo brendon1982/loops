@@ -27,8 +27,10 @@
 .chat-status-search input { width: 100%; }
 
 /* The search box's label is screen-reader-only: the input's
-   placeholder plus aria-label carry the visible affordance. */
-.chat-status-search label {
+   placeholder plus aria-label carry the visible affordance. The same
+   clip pattern the board's archive search strip uses (board.css). */
+.chat-status-search label,
+.board-archive-search label {
   position: absolute;
   width: 1px;
   height: 1px;

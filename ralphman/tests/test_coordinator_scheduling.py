@@ -45,6 +45,42 @@ class EligibilityTest(CoordinatorTestBase):
         self.store.update_feature(feature["id"], status="draft")
         self.assertFalse(self.coordinator.card_eligible(card))
 
+    def test_archived_feature_never_schedulable_but_never_halts(self):
+        # A todo card under an archived feature is never eligible
+        # (its feature is not 'running'), and archiving never halts
+        # the queue: an archived feature with a stale attention flag
+        # is inert, so a live feature's cards stay schedulable.
+        archived = self.make_feature(title="archived")
+        self.store.archive_feature(archived["id"])
+        goal = self.make_card(archived["id"], title="queued goal")
+        self.assertFalse(self.coordinator.card_eligible(goal))
+        # The pick snapshot agrees: the card is listed but not
+        # schedulable, and the queue is not globally blocked.
+        snapshot = self.store.todo_pick_snapshot()
+        self.assertFalse(snapshot["queue_blocked"])
+        by_id = {c["id"]: c for c in snapshot["cards"]}
+        self.assertFalse(self.coordinator.card_eligible(by_id[goal["id"]],
+                                                        snapshot=snapshot))
+        # A stale attention flag on the archived feature stays inert.
+        self.store.update_feature(archived["id"], needs_attention=1)
+        live = self.make_feature(title="live")
+        self.assertTrue(self.coordinator.card_eligible(
+            self.make_card(live["id"])))
+
+    def test_unarchive_restores_scheduler_eligibility(self):
+        # Unarchive returns the feature to 'draft' (never straight to
+        # 'running'), and the normal start path makes it eligible.
+        feature = self.make_feature()
+        goal = self.make_card(feature["id"], title="held goal")
+        self.store.archive_feature(feature["id"])
+        self.assertFalse(self.coordinator.card_eligible(goal))
+        self.store.unarchive_feature(feature["id"])
+        # Draft is not schedulable yet: the explicit start path is.
+        self.assertFalse(self.coordinator.card_eligible(goal))
+        started = self.coordinator.start_feature(feature["id"])
+        self.assertEqual(started["status"], "running")
+        self.assertTrue(self.coordinator.card_eligible(goal))
+
     def test_attention_feature_blocks_the_whole_queue(self):
         self.make_feature(title="blocked", status="attention")
         other = self.make_feature(title="other")

@@ -49,8 +49,8 @@ status condition (a flagged feature is not complete).
   ``'attention'`` or its ``needs_attention`` flag is set (a goal
   failed);
 * ``left_running`` — fires when the feature leaves ``'running'``
-  (any terminal-ish move: ``complete``, ``attention``, or back to
-  ``draft``) or the flag is set.
+  (any terminal-ish move: ``complete``, ``attention``, back to
+  ``draft``, or archived) or the flag is set.
 
 The module is store-agnostic: it only needs a ``BoardStore``-shaped
 object exposing ``_board()`` (the connection context manager),

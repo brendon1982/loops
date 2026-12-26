@@ -69,7 +69,7 @@ class AskAgentTemplatesTest(unittest.TestCase):
                  "start-feature-no-merge",
                  "stop", "failed-goals", "review-progress",
                  "retrospective", "follow-ups", "diagnose-round-cap",
-                 "review"}
+                 "review", "unarchive"}
         for name, options_by_state in ask_agent_templates.OPTION_MAPS.items():
             for state, options in options_by_state.items():
                 for option in options:

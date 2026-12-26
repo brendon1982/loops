@@ -21,7 +21,7 @@
 //   api        — the board API client (same object board.js uses).
 //   shared     — accessors shared with the rest of the board module:
 //                findFeature(id), renderSystem(), refresh(),
-//                openFeature(id), openGoal(id).
+//                openFeature(id), openGoal(id), archiveFeature(id).
 //
 // The shared builders it reads as globals live in board-helpers.js
 // (buildGoalRow, GOAL_COLUMN_LABELS), dom.js (renderList, renderListInto,
@@ -88,7 +88,7 @@ function createBoardCardsModule(deps) {
     // state, failed indicator). Clicking a goal opens the goal dialog.
     // Keyed by goal id, like the columns themselves.
     const goals = h("div", { class: "board-feature-goals" });
-    // The card's header row: the title left, the Stop action right.
+    // The card's header row: the title left, the actions right.
     const header = h("div", { class: "board-card-header" });
     // The Stop button appears only while this feature's loop runs.
     // Icon-only: the title/aria-label carry the action description
@@ -103,7 +103,21 @@ function createBoardCardsModule(deps) {
         shared.stopFeature(div.dataset.featureId);
       } },
     }, h("span", { html: icon("stop", { size: "sm" }) }));
+    // The Archive action: always on a live card (the archive view
+    // itself is reached from the header toggle). Icon-only like Stop;
+    // the shell routes it to the archive listing module.
+    const archive = h("button", {
+      type: "button",
+      class: "board-card-archive icon-only",
+      title: "Archive this feature",
+      "aria-label": "Archive this feature",
+      on: { click: (event) => {
+        event.stopPropagation();
+        shared.archiveFeature(div.dataset.featureId);
+      } },
+    }, h("span", { html: icon("archive-box", { size: "sm" }) }));
     header.appendChild(title);
+    header.appendChild(archive);
     header.appendChild(stop);
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,

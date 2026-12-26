@@ -1,3 +1,50 @@
-/* board.css — board-view status line. The quiet-line idiom itself is
-   the shared .status-line class (components.css); the element carries
-   it, so nothing is restated here. */
+/* board.css — board-view status line and the archive view mode. The
+   quiet-line idiom itself is the shared .status-line class
+   (components.css); the element carries it, so nothing is restated
+   here. */
+
+/* The archive view (board-archive.js): one full-width wrapping column
+   of archived feature cards replacing the four Kanban columns while
+   the mode is on. It takes the grid's place in the panel's vertical
+   flow — NOT a grid column — and scrolls vertically itself. */
+.board-archive-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.5rem;
+}
+
+/* The wrapping listing: cards flow horizontally and wrap, the standard
+   list gap; rows fill from the top. The keyed renderer owns the
+   children, so the transient sentinel row is just another child. */
+.board-archive-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+}
+
+/* The transient bottom sentinel ("Loading more...", shown while a page
+   append is in flight): a muted full-width line, not a card. */
+.board-archive-sentinel {
+  flex: 1 0 100%;
+  font-size: 0.75rem;
+  color: var(--muted);
+  padding: 4px 2px;
+}
+
+/* The title-search strip (hidden unless the archive view is on): a
+   slim strip above the listing, mirroring .chat-status-search. The
+   input stretches to the strip's full inner width; the shared
+   .input-field owns the resting box. The strip's label is
+   screen-reader-only (chat.css owns the clip pattern). */
+.board-archive-search { padding: 8px 0 0; }
+
+.board-archive-search input { width: 100%; }

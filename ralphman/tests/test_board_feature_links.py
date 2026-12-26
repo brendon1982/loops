@@ -223,6 +223,29 @@ class BoardFeatureLinksTest(BoardTemplateMixin, unittest.TestCase):
         self.store.update_feature(dep, status="complete")
         self.assertEqual(self.store.blocked_features(), [])
 
+    def test_blocked_features_archived_predecessor_still_gates(self):
+        # Archiving does NOT lift the gate: 'archived' is not
+        # 'complete', so the dependents stay blocked, and the link
+        # rows survive archiving (they are history, like card_history).
+        blocked = _fid(self.store, "Blocked")
+        dep = _fid(self.store, "Dep")
+        self.store.add_feature_link(blocked, dep, "depends_on")
+        self.store.archive_feature(dep)
+        self.assertEqual(len(self.store.links_for_feature(dep)), 1)
+        result = self.store.blocked_features()
+        self.assertEqual([f["id"] for f in result], [blocked])
+        self.assertEqual([d["id"] for d in result[0]["blocked_by"]], [dep])
+
+    def test_blocked_features_excludes_archived_feature_itself(self):
+        # An archived feature's own blocked state is moot (nothing
+        # runs on it): it is excluded from the blocked roster even
+        # while its predecessor is unmet.
+        feature = _fid(self.store, "Archived blocked")
+        dep = _fid(self.store, "Dep")
+        self.store.add_feature_link(feature, dep, "depends_on")
+        self.store.archive_feature(feature)
+        self.assertEqual(self.store.blocked_features(), [])
+
     def test_blocked_features_ignores_related_to_links(self):
         a = _fid(self.store, "Alpha")
         b = _fid(self.store, "Beta")

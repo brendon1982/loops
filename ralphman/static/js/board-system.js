@@ -26,6 +26,22 @@
 // (setMessage) and format.js (truncate), dom.js (setHidden,
 // logClientError) — all loaded before this file.
 
+// Normalize a scheduler-status payload (the fetch body or the
+// `scheduler_status` SSE event — same shape) into state.system, keeping
+// the last known halt when the payload omits the field (the minimal
+// start/stop publishes do not report it). Shared by refreshSystem and
+// the board stream's SSE path so both apply the payload identically.
+function applySystemStatus(state, data) {
+  state.system = {
+    running: Boolean(data.running),
+    currentCardId: data.currentCardId || null,
+    currentFeatureId: (data.coordinator && data.coordinator.currentFeatureId) || null,
+    coordinatorRunning: Boolean(data.coordinator && data.coordinator.running),
+    halted: "halted" in data ? (data.halted || null)
+                             : state.system.halted,
+  };
+}
+
 function createBoardSystemModule(deps) {
   const { el, state, COLUMNS, api, shared } = deps;
   // Local aliases for the shared accessors board.js hands in.
@@ -91,17 +107,7 @@ function createBoardSystemModule(deps) {
   async function refreshSystem() {
     try {
       const data = await api.schedulerStatus();
-      state.system = {
-        running: Boolean(data.running),
-        currentCardId: data.currentCardId || null,
-        currentFeatureId: (data.coordinator && data.coordinator.currentFeatureId) || null,
-        coordinatorRunning: Boolean(data.coordinator && data.coordinator.running),
-        // Only a running payload carries ``halted``; a minimal
-        // start/stop event omits it, so the last known halt is kept
-        // rather than cleared by a payload that never reported it.
-        halted: "halted" in data ? (data.halted || null)
-                                 : state.system.halted,
-      };
+      applySystemStatus(state, data);
     } catch (err) {
       // Keep the last known status; the board refresh will retry.
       return;

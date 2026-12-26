@@ -47,7 +47,11 @@ REASONS = ("create", "user", "agent", "scheduler", "recovery", "stop")
 LINK_KINDS = ("depends_on", "related_to")
 
 #: The allowed feature statuses recorded in features.status.
-FEATURE_STATUSES = ("draft", "running", "complete", "attention")
+#: ``archived`` is the archive state: an archived feature disappears
+#: from the board columns and is reachable only through the paged
+#: archived listing (:meth:`BoardStore.list_archived_features`).
+FEATURE_STATUSES = ("draft", "running", "complete", "attention",
+                    "archived")
 
 #: Statuses retired from FEATURE_STATUSES that existing databases may
 #: still hold until the coordinator's startup remap rewrites them.

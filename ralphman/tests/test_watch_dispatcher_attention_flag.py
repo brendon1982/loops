@@ -17,7 +17,9 @@ Covers:
 * (d) no regression: the flag plus status 'attention' still fires
   the 'attention' condition;
 * (e) firing stays idempotent — a second evaluation after the fire
-  re-fires nothing and re-delivers nothing.
+  re-fires nothing and re-delivers nothing;
+* (f) archiving a running feature fires a pending 'any'/left_running
+  subscription (archiving is a move out of 'running').
 
 Shared fixture lifecycle via ``WatchDispatcherFixtureMixin``: real
 ``BoardStore``/``ChatStore`` in temp dirs (never ``ralphman/data/``),
@@ -138,6 +140,23 @@ class WatchDispatcherAttentionFlagTest(WatchDispatcherFixtureMixin,
                                 "attention")
         self._flag_feature(feature["id"])
         self.store.update_feature(feature["id"], status="attention")
+        self.assertEqual(
+            self.dispatcher.evaluate_feature(feature["id"]), 1)
+        self.assertEqual(self.subscription(sub_id)["status"],
+                         watch_support.STATUS_FIRED)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+
+    def test_left_running_fires_when_feature_archived(self):
+        # Scenario (f): archiving is a move out of 'running' like any
+        # other terminal-ish status — a pending 'left_running'
+        # subscription fires when the feature is archived.
+        chat_id = self.make_chat()
+        feature = self.make_feature(status="running")
+        sub_id = self.subscribe(chat_id, "feature", feature["id"], "any")
+        self.park_watch_call(chat_id, sub_id, "feature", feature["id"],
+                             "left_running")
+        self.store.archive_feature(feature["id"])
         self.assertEqual(
             self.dispatcher.evaluate_feature(feature["id"]), 1)
         self.assertEqual(self.subscription(sub_id)["status"],

@@ -209,6 +209,11 @@ class FeatureStateMixin:
                 return False
             return card.get("feature_status") == "running"
         for feature in self.store.list_features():
+            # Archived features never halt the queue: nothing runs
+            # on them, so a stale attention flag on one is inert
+            # (mirrors the pick snapshot's queue_blocked rule).
+            if feature["status"] == "archived":
+                continue
             if feature["status"] == "attention":
                 return False
             if feature["needs_attention"]:

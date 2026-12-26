@@ -187,6 +187,20 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
         self.assertIsNone(stored["branch"])
         self.assertIsNone(stored["base_sha"])
 
+    def test_archiving_leaves_the_worktree_alone(self):
+        # Archiving never touches the worktree: the git-side removal
+        # stays the explicit manual path ('remove_feature_worktree'),
+        # and the worktree triple survives archiving untouched.
+        feature = self.make_feature()
+        self.coordinator.ensure_feature_worktree(feature["id"])
+        triple = self.store.get_feature(feature["id"])
+        self.store.archive_feature(feature["id"])
+        self.assertEqual(self.remove_calls, [])
+        stored = self.store.get_feature(feature["id"])
+        self.assertEqual(stored["status"], "archived")
+        for field in ("worktree_path", "branch", "base_sha"):
+            self.assertEqual(stored[field], triple[field])
+
     def test_removal_without_worktree_is_a_noop(self):
         feature = self.make_feature()
         updated = self.coordinator.remove_feature_worktree(feature["id"])

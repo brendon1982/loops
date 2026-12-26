@@ -9,13 +9,11 @@
 //
 // The server is the source of truth: every mutation goes through the
 // board API and the UI reconciles from `board`-channel SSE events
-// (feature_created / feature_updated / feature_moved / feature_deleted /
-// feature_stop_requested / card_* / scheduler_status). The goal dialog
-// replays events from the goal DB (GET /api/board/cards/<id>/events) and
-// appends live rows from the `card-<id>` SSE channel, deduped by seq —
-// the same replay/dedupe pattern chat.js uses.
-//
-// Manual creation is gone from the UI: the chat bot is the only creator.
+// (feature_* / card_* / scheduler_status). The goal dialog replays
+// events from the goal DB (GET /api/board/cards/<id>/events) and appends
+// live rows from the `card-<id>` channel, deduped by seq — the same
+// replay/dedupe pattern chat.js uses. Manual creation is gone from the
+// UI: the chat bot is the only creator.
 function createBoardModule(deps) {
   const { api, confirm: confirmFn, stream } = deps;
 
@@ -82,9 +80,13 @@ function createBoardModule(deps) {
     btnSystemStart: byId("btn-system-start"),
     btnSystemStop: byId("btn-system-stop"),
     systemStatus: byId("system-status"),
+    // Archive view mode (board-archive.js / board-archive-list.js).
+    btnBoardArchive: byId("btn-board-archive"),
+    boardColumnsGrid: byId("board-columns"),
+    boardArchiveView: byId("board-archive-view"),
+    boardArchiveList: byId("board-archive-list"),
+    boardArchiveSearch: byId("board-archive-search"),
   };
-
-  // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
   // The history-row labels for these statuses live in
   // board-feature-dialog.js (COLUMN_LABELS); the goal labels live in
   // board-helpers.js.
@@ -98,6 +100,12 @@ function createBoardModule(deps) {
   const state = {
     // status -> [feature] (server order within each status).
     columns: { draft: [], running: [], complete: [], attention: [] },
+    // The visible view mode: "board" or "archive" (the archive toggle
+    // flips it; board-archive.js mirrors it into the view).
+    viewMode: "board",
+    // One loaded page-set of archived features (board-archive-list.js
+    // owns the paging bookkeeping).
+    archiveFeatures: [],
     // The feature whose dialog is open (id), or null.
     selectedFeature: null,
     // The goal (card) whose dialog is open (id), or null. The goal
@@ -129,25 +137,21 @@ function createBoardModule(deps) {
   // which card the dialog shows and the navigation callback.
   // Navigate to the chat the ask-agent endpoint returned: close the
   // open dialog first (so the user does not land back on the board),
-  // switch to the chat view through the nav seam main.js provides, then
-  // open the chat. Without the nav seam (e.g. a board booted in
-  // isolation) the id is only reported on the message line.
+  // The ask-agent menus live in board-action-menu.js; this shell owns
+  // which card the dialog shows and the navigation callback.
+  // Navigate to the chat the ask-agent endpoint returned: close the
+  // open dialog first, switch views through the nav seam main.js
+  // provides, then open the chat. Without the seam (an isolated boot)
+  // the id is only reported on the message line.
   function openChatForCard(chatId) {
     if (state.selectedFeature) featureDialog.close();
     if (state.selectedGoal) goalDialog.close();
-    const nav = deps.nav;
-    if (!nav) {
+    const chatModule = deps.nav && deps.nav.module("chat");
+    if (!deps.nav || !chatModule) {
       setMessage("Agent chat opened: " + chatId);
       return;
     }
-    nav.show("chat");
-    const chatModule = nav.module("chat");
-    if (!chatModule) {
-      setMessage("Agent chat opened: " + chatId);
-      return;
-    }
-    // open() reports its own fetch errors on the chat message line;
-    // fire-and-forget is fine here (the board's line stays clean).
+    deps.nav.show("chat");
     chatModule.open(chatId);
   }
 
@@ -297,6 +301,15 @@ function createBoardModule(deps) {
   // facades (findGoalCard, attachStreams, setRunning, ...) see
   // initialized bindings; renderSystem and stopFeature are reached
   // through the system module's namespace accessor, never before.
+  // The shell's renderBoard entry point: the columns (board-cards.js)
+  // AND the archive listing (board-archive.js) render from one call, so
+  // every render path — SSE apply, paging append, mode flip — stays one
+  // consistent mirror.
+  function renderBoard() {
+    cardsModule.renderBoard();
+    archiveModule.renderArchive();
+  }
+
   const systemModule = createBoardSystemModule({
     el, state, COLUMNS, api,
     shared: {
@@ -315,7 +328,23 @@ function createBoardModule(deps) {
       openFeature: (featureId) => featureDialog.open(featureId),
       openGoal: (cardId) => goalDialog.open(cardId),
       stopFeature: (featureId) => systemModule.stopFeature(featureId),
+      archiveFeature: (featureId) => archiveListModule.archive(featureId),
     },
+  });
+
+  // The archive view mode: the listing's paging machinery (list) and
+  // the view flip (archive), reaching the shell only through the seams
+  // below (renderBoard re-renders columns + listing together).
+  const archiveListModule = createBoardArchiveListModule({
+    el, state, api,
+    onRender: () => renderBoard(),
+    setMessage,
+    schedule: (fn) => requestAnimationFrame(fn),
+  });
+  const archiveModule = createBoardArchiveModule({
+    el, state, list: archiveListModule,
+    renderBoard: () => renderBoard(),
+    openFeature: (featureId) => featureDialog.open(featureId),
   });
 
   const streamModule = createBoardStreamModule({
@@ -323,6 +352,7 @@ function createBoardModule(deps) {
     shared: {
       renderSystem: () => systemModule.renderSystem(),
       refresh: () => refresh(),
+      archiveList: () => archiveListModule,
     },
     dialogs: {
       closeFeature: () => featureDialog.close(),
@@ -353,13 +383,14 @@ function createBoardModule(deps) {
   // the wiring, and composes the three sub-modules above — their
   // destructured names re-export unchanged (public surface identical).
 
-  // -- refresh --------------------------------------------------------------------
-
   async function refresh() {
     try {
       const data = await api.listFeatures();
       const grouped = { draft: [], running: [], complete: [], attention: [] };
+      // The server filters archived features out; skip a stray row
+      // defensively so it never lands in the draft bucket.
       for (const feature of data.features || []) {
+        if (feature.status === "archived") continue;
         const column = grouped[feature.status] ? feature.status : "draft";
         grouped[column].push(feature);
       }
@@ -379,6 +410,9 @@ function createBoardModule(deps) {
     }
     renderBoard();
     goalDialog.sync();
+    // While the archive view is showing, keep its listing in sync with
+    // the server too (the feature_archived SSE path drives this refresh).
+    if (state.viewMode === "archive") archiveListModule.loadPage(0, true);
     // Keep the running feature's thinking indicator in sync with the
     // server: a wip goal with a running scheduler is running; anything
     // else is not.
@@ -392,38 +426,9 @@ function createBoardModule(deps) {
     }
   }
 
-  // -- wiring ----------------------------------------------------------------------
-
-  // The icon-painted controls, built once at module construction from
-  // icon() constants (no user data — the trusted-markup innerHTML rule
-  // in dom.js). Every row is [button, markup]: the markup replaces the
-  // button's innerHTML, which is safe because the partial ships these
-  // buttons empty (the title + aria-label live there) and every icon()
-  // string is a trusted constant. The .icon guard keeps a re-wire from
-  // duplicating the icon.
-  const ICON_BUTTONS = [
-    [el.btnSystemStart, icon("play")],
-    [el.btnSystemStop, icon("stop")],
-    [el.btnFeatureAskAgent, icon("question-mark-circle")],
-    [el.btnGoalAskAgent, icon("question-mark-circle")],
-    [el.btnGoalForceProgress, icon("flag")],
-    [el.btnFeatureStop, icon("stop")],
-    [el.btnGoalStop, icon("stop")],
-    [el.btnFeatureClose, icon("x-mark")],
-    [el.btnGoalClose, icon("x-mark")],
-    // The Edit buttons are icon-only toggles like the rest of the
-    // cluster; the dialogs own their title/aria-label (they flip it
-    // while the edit form is open).
-    [el.btnFeatureEdit, icon("pencil-square")],
-    [el.btnGoalEdit, icon("pencil-square")],
-  ];
-
-  function paintButtonIcons() {
-    for (const [button, markup] of ICON_BUTTONS) {
-      if (!button || button.querySelector(".icon")) continue;
-      button.innerHTML = markup;
-    }
-  }
+  // The static icon-button table lives in board-helpers.js
+  // (createBoardIconButtons); this module passes its button refs once.
+  const paintButtonIcons = createBoardIconButtons(el);
 
   function wire() {
     paintButtonIcons();
@@ -446,12 +451,16 @@ function createBoardModule(deps) {
     });
     wireStream();
     attachStreams();
+    // The archive toggle and its search box (the archive module owns
+    // the view flip; the listing module owns the debounced search).
+    archiveModule.wire();
   }
 
-  // Re-export the sub-module surfaces unchanged; every binding above
-  // is initialized by the time this runs.
+  // Re-export the sub-module surfaces unchanged (renderBoard is the
+  // shell wrapper defined above); every binding is initialized by the
+  // time this runs.
   const {
-    renderBoard, moveFeature, onDragOver, onDrop,
+    moveFeature, onDragOver, onDrop,
   } = cardsModule;
   const {
     renderSystem, findGoalCard, refreshSystem, startSystem,
@@ -460,9 +469,10 @@ function createBoardModule(deps) {
   const {
     wireStream, attachStreams, isRunningKind, setRunning,
   } = streamModule;
+  const { toggle: toggleArchive } = archiveModule;
 
   return {
-    refresh, renderBoard,
+    refresh, renderBoard, toggleArchive,
     openFeature: featureDialog.open, closeFeature: featureDialog.close,
     openGoal: goalDialog.open, closeGoal: goalDialog.close,
     moveFeature, moveGoal: featureDialog.moveGoal,
