@@ -13,7 +13,7 @@
 
 const { describe, it, expect, flush, run, FakeElement } =
   require("./harness.js");
-const { FEATURES, SYSTEM_STOPPED, bootBoard, createNavStub } =
+const { FEATURES, SYSTEM_STOPPED, bootBoard, createNavStub, toastTexts } =
   require("./board-fixtures.js");
 
 // Minimal stand-ins for the server's OPTION_MAPS: enough states to
@@ -258,15 +258,14 @@ it("clicking the trigger again closes the menu", async () => {
   expect(menuPanel()).toBeNull();
 });
 
-it("a state with no options reports on the message line", async () => {
+it("a state with no options reports on an info toast", async () => {
   setup();
   await board.refresh();
   await board.openFeature("f3");
   dom.getElementById("btn-feature-ask-agent").click();
   await settle();
   expect(menuPanel()).toBeNull();
-  expect(dom.getElementById("board-message").textContent)
-    .toContain("No agent actions available");
+  expect(toastTexts(dom)).toContain("No agent actions available for this card.");
 });
 
 // -- choosing an option --------------------------------------------------------
@@ -310,7 +309,7 @@ it("the goal dialog navigates to the chat the same way", async () => {
   expect(navStub.openedChats).toEqual(["c9"]);
 });
 
-it("an ask failure shows the error on the message line and stays put", async () => {
+it("an ask failure shows an error toast and stays put", async () => {
   // Boot without the ask-agent POST route: the fetch stub answers with
   // 404 {error}; the menu must report it and must NOT navigate.
   const bare = routes(postBody)
@@ -326,8 +325,7 @@ it("an ask failure shows the error on the message line and stays put", async () 
   await settle();
   expect(navStub.shownViews).toEqual([]);
   expect(navStub.openedChats).toEqual([]);
-  expect(dom.getElementById("board-message").textContent)
-    .toContain("Not found");
+  expect(toastTexts(dom).join("\n")).toContain("Not found");
 });
 
 it("the ask-question option collects free text as question_text", async () => {
@@ -370,7 +368,7 @@ it("the option maps are fetched once per page load", async () => {
   expect(optionGets).toHaveLength(1);
 });
 
-it("an options fetch failure surfaces the error on the message line", async () => {
+it("an options fetch failure surfaces the error as a toast", async () => {
   // Boot without the options route: the fetch stub answers unmatched
   // URLs with 404 {error}, which the menu must report, not swallow.
   const bare = routes(postBody)
@@ -381,8 +379,7 @@ it("an options fetch failure surfaces the error on the message line", async () =
   dom.getElementById("btn-feature-ask-agent").click();
   await settle();
   expect(menuPanel()).toBeNull();
-  expect(dom.getElementById("board-message").textContent)
-    .toContain("Not found");
+  expect(toastTexts(dom).join("\n")).toContain("Not found");
 });
 
 // -- the goal dialog -----------------------------------------------------------

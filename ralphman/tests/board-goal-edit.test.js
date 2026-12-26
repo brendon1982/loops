@@ -21,8 +21,7 @@ describe("Board view: goal dialog", () => {
     capture(helpers.setup(routes));
   }
 
-  // The dialog's own status line (the board-wide #board-message sits
-  // under the overlay the dialog covers, so it is invisible here).
+  // The dialog's own status line (#goal-message).
   function dialogLine() {
     return dom.getElementById("goal-message");
   }

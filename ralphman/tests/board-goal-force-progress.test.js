@@ -104,7 +104,7 @@ describe("Board view: goal dialog force-progress button", () => {
     expect(dialogLine().hasClass("error")).toBeFalsy();
   });
 
-  it("a 409 response toasts the server's message on the dialog line, not the board line", async () => {
+  it("a 409 response toasts the server's message on the dialog line", async () => {
     setup(wipGoalRoutes([
       { method: "POST", url: "/api/board/cards/g3/force-progress",
         status: 409, body: { error: "No running loop for this goal" } },
@@ -115,13 +115,11 @@ describe("Board view: goal dialog force-progress button", () => {
     await flush();
     expect(calls("POST", "/api/board/cards/g3/force-progress"))
       .toHaveLength(1);
-    // The error toast fires alongside the dialog line (same pattern as
-    // the sibling catches), and the board line the overlay hides is
-    // left untouched.
+    // The error toast fires alongside the dialog line (same pattern
+    // as the sibling catches).
     expect(toastTexts()).toContain("No running loop for this goal");
     expect(dialogLine().textContent).toContain("No running loop for this goal");
     expect(dialogLine().hasClass("error")).toBeTruthy();
-    expect(dom.getElementById("board-message").textContent).toBe("");
   });
 });
 

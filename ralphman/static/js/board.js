@@ -27,7 +27,6 @@ function createBoardModule(deps) {
       complete: byId("board-col-complete"),
       attention: byId("board-col-attention"),
     },
-    boardMessage: byId("board-message"),
     // The board panel: the positioned ancestor (and append target)
     // for the feature-card flyout's anchored popover.
     boardPanel: byId("board-panel"),
@@ -157,13 +156,13 @@ function createBoardModule(deps) {
   // Navigate to the chat the ask-agent endpoint returned: close the
   // open dialog first, switch views through the nav seam main.js
   // provides, then open the chat. Without the seam (an isolated boot)
-  // the id is only reported on the message line.
+  // the id is only reported on an info toast.
   function openChatForCard(chatId) {
     if (state.selectedFeature) featureDialog.close();
     if (state.selectedGoal) goalDialog.close();
     const chatModule = deps.nav && deps.nav.module("chat");
     if (!deps.nav || !chatModule) {
-      setMessage("Agent chat opened: " + chatId);
+      toast("Agent chat opened: " + chatId, "info");
       return;
     }
     deps.nav.show("chat");
@@ -240,7 +239,6 @@ function createBoardModule(deps) {
   const systemModule = createBoardSystemModule({
     el, state, COLUMNS, api,
     shared: {
-      setMessage,
       renderSystem: () => systemModule.renderSystem(),
       refresh: () => refresh(),
     },
@@ -303,7 +301,6 @@ function createBoardModule(deps) {
   const archiveListModule = createBoardArchiveListModule({
     el, state, api,
     onRender: () => renderBoard(),
-    setMessage,
     schedule: (fn) => requestAnimationFrame(fn),
     dropFromColumns,
   });
@@ -339,8 +336,7 @@ function createBoardModule(deps) {
     return null;
   }
 
-  // truncate and formatDate live in format.js; setMessage lives in
-  // board-helpers.js (both loaded before this file).
+  // truncate and formatDate live in format.js (loaded before this file).
 
   // The feature-card rendering and drag-and-drop live in
   // board-cards.js; the Start/Stop work switch and the stop actions in
@@ -364,7 +360,7 @@ function createBoardModule(deps) {
       state.columns = grouped;
     } catch (err) {
       logClientError("board refresh", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
       return;
     }
     // The selected feature may have been deleted elsewhere; drop it.

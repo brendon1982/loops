@@ -28,10 +28,9 @@
 function createGoalDetailModule(deps) {
   const { api, el, shared, state } = deps;
 
-  // This dialog's own status line. The board-wide #board-message sits
-  // under the board panel, which the dialog's fixed overlay covers, so
-  // errors caught here go to the toast plus this line instead (the same
-  // pattern as board-goal-dialog.js's dialogMessage).
+  // This dialog's own status line: errors caught here go to the toast
+  // plus this line (the same pattern as board-goal-dialog.js's
+  // dialogMessage).
   const dialogMessage = (text, severity) =>
     setDialogMessage("goal-message", text, severity);
 

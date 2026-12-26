@@ -25,9 +25,8 @@ describe("Board view: goal dialog", () => {
     capture(helpers.setupTwoRuns());
   }
 
-  // The dialog's own status line (#goal-message): the board-wide
-  // #board-message sits under the overlay the dialog covers, so no
-  // dialog-caught error may ever write to it.
+  // The dialog's own status line (#goal-message): every dialog-caught
+  // error lands on the toast plus this line.
   function dialogLine() {
     return dom.getElementById("goal-message");
   }
@@ -352,7 +351,7 @@ it("the send-to-loop checkbox renders checked and posts the toggle", async () =>
   const rerendered = dom.getElementById("goal-detail-comments").children[1];
   expect(rerendered.children[2].children[0].checked).toBe(false);
 });
-it("a failed tag add toasts the error on the dialog line, not the board line", async () => {
+it("a failed tag add toasts the error on the dialog line", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
@@ -376,11 +375,8 @@ it("a failed tag add toasts the error on the dialog line, not the board line", a
   expect(toastTexts()).toContain("tags are read-only");
   expect(dialogLine().textContent).toContain("tags are read-only");
   expect(dialogLine().hasClass("error")).toBeTruthy();
-  // The overlay hides the board line, so it must stay untouched: no
-  // write ever landed there (textContent stays empty).
-  expect(dom.getElementById("board-message").textContent).toBe("");
 });
-it("a failed tag remove toasts the error on the dialog line, not the board line", async () => {
+it("a failed tag remove toasts the error on the dialog line", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g1", body: CARD_G1 },
@@ -401,7 +397,6 @@ it("a failed tag remove toasts the error on the dialog line, not the board line"
   expect(toastTexts()).toContain("tags are read-only");
   expect(dialogLine().textContent).toContain("tags are read-only");
   expect(dialogLine().hasClass("error")).toBeTruthy();
-  expect(dom.getElementById("board-message").textContent).toBe("");
 });
 it("a failed send-to-loop toggle toasts and refreshes the thread", async () => {
   setup([
@@ -433,11 +428,10 @@ it("a failed send-to-loop toggle toasts and refreshes the thread", async () => {
   expect(toastTexts()).toContain("toggle failed");
   expect(dialogLine().textContent).toContain("toggle failed");
   expect(dialogLine().hasClass("error")).toBeTruthy();
-  expect(dom.getElementById("board-message").textContent).toBe("");
   // The thread still refreshed after the error (control flow kept).
   expect(calls("GET", "/api/board/cards/g3/comments")).toHaveLength(2);
 });
-it("a failed comment add toasts the error on the dialog line, not the board line", async () => {
+it("a failed comment add toasts the error on the dialog line", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },
     { method: "GET", url: "/api/board/cards/g3",
@@ -463,7 +457,6 @@ it("a failed comment add toasts the error on the dialog line, not the board line
   expect(toastTexts()).toContain("comment rejected");
   expect(dialogLine().textContent).toContain("comment rejected");
   expect(dialogLine().hasClass("error")).toBeTruthy();
-  expect(dom.getElementById("board-message").textContent).toBe("");
   // The textarea keeps its text: the comment was not added.
   expect(textarea.value).toBe("Second note.");
 });

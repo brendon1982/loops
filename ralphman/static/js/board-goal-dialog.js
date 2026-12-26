@@ -41,10 +41,8 @@
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
 
-  // This dialog's own status line. The board-wide #board-message sits
-  // under the board panel, which this dialog's fixed overlay covers, so
-  // every message the dialog owns is written here instead (visible, and
-  // cleared when the dialog closes).
+  // This dialog's own status line: every message the dialog owns is
+  // written here (visible, and cleared when the dialog closes).
   const dialogMessage = (text, severity) =>
     setDialogMessage("goal-message", text, severity);
 

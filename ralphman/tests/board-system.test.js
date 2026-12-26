@@ -7,7 +7,7 @@
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, FEATURE_HISTORY,
   SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED,
-  INDEX_HTML, bootBoard } = require("./board-fixtures.js");
+  INDEX_HTML, bootBoard, toastTexts } = require("./board-fixtures.js");
 
 // Per-boot handles; setup() fills them so the test bodies keep the
 // exact names from the monolith.
@@ -149,8 +149,7 @@ describe("system controls", () => {
     flyoutOption(featureDiv("running", "f2"), "Stop").click();
     await flush();
     expect(calls("POST", "/api/board/features/f2/stop")).toHaveLength(1);
-    expect(dom.getElementById("board-message").textContent)
-      .toContain("Loop stop requested.");
+    expect(toastTexts(dom)).toContain("Loop stop requested.");
   });
   
   // -- manual creation is gone ---------------------------------------------------
