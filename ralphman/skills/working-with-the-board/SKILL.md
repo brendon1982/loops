@@ -40,10 +40,13 @@ draft -> running -> complete, with attention for trouble.
 
 When composing a feature:
 
-1. Create it in **draft** with its goals in **backlog**.
-2. Flip the feature to **running** — this step is load-bearing, not
-   bookkeeping: the feature status is part of the pickup rule, so a
-   goal in todo under a non-running feature never runs.
+1. Create it in **draft** with `feature_create` (there is no
+   starting-status parameter — every feature starts in draft); compose
+   it fully there, with its goals in the correct columns.
+2. Once the feature is fully composed, flip it to **running** with
+   `feature_update` — this step is load-bearing, not bookkeeping: the
+   feature status is part of the pickup rule, so a goal in todo under a
+   non-running feature never runs.
 3. Move the goals you want the scheduler to run into **todo**.
 
 If the goals are linked with `depends_on`, move them all to todo at

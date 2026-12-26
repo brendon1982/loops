@@ -142,8 +142,7 @@ _FEATURE_DISPATCH = {
     # it).
     "feature_create": lambda store, a, chat_id=None: feature_create(
         store, title=a.get("title", ""),
-        description=a.get("description"), status=a.get("status"),
-        chat_id=chat_id),
+        description=a.get("description"), chat_id=chat_id),
     "feature_list": lambda store, a: feature_list(
         store, status=a.get("status"), limit=a.get("limit")),
     "feature_read": lambda store, a: feature_read(

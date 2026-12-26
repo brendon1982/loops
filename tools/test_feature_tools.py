@@ -68,19 +68,13 @@ class FeatureCreateTests(FeatureToolTestCase):
         self.assertEqual(len(features), 1)
         self.assertEqual(features[0]["status"], "draft")
 
-    def test_description_and_status(self):
-        result = feature_create(self.store, "F", description="d",
-                                status="running")
-        self.assertIn("status: running", result)
+    def test_description_only(self):
+        result = feature_create(self.store, "F", description="d")
+        self.assertIn("status: draft", result)
         self.assertIn("d", result)
 
     def test_empty_title_is_error(self):
         self.assertTrue(feature_create(self.store, "   ").startswith("error:"))
-
-    def test_invalid_status_is_error(self):
-        result = feature_create(self.store, "F", status="nonsense")
-        self.assertTrue(result.startswith("error:"))
-        self.assertIn("invalid status", result)
 
 
 class FeatureListTests(FeatureToolTestCase):
@@ -294,10 +288,11 @@ class FeatureCreateChatIdTests(unittest.TestCase):
 
     def test_existing_callers_keep_working(self):
         store = FakeStore()
-        feature_create(store, "F", "desc", status="draft")
+        feature_create(store, "F", "desc")
         self.assertEqual(store.feature_kwargs["title"], "F")
-        self.assertEqual(store.feature_kwargs["status"], "draft")
+        self.assertEqual(store.feature_kwargs["description"], "desc")
         self.assertIsNone(store.feature_kwargs["chat_id"])
+        self.assertNotIn("status", store.feature_kwargs)
 
 
 if __name__ == "__main__":

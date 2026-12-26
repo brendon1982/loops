@@ -53,9 +53,10 @@ TOOL_SPEC_CREATE = {
         "name": TOOL_NAME_CREATE,
         "description": (
             "Create a feature (a feature-level work entity that groups "
-            "goals). New features start in 'draft' unless a status "
-            "is given; use 'todo'-style intent by creating the feature "
-            "and its goals with goal_create(feature_id=...)."
+            "goals). Features are always created in 'draft'; start one "
+            "via feature_update once it is fully composed. Use "
+            "'todo'-style intent by creating the feature and its goals "
+            "with goal_create(feature_id=...)."
         ),
         "parameters": {
             "type": "object",
@@ -67,14 +68,6 @@ TOOL_SPEC_CREATE = {
                 "description": {
                     "type": "string",
                     "description": "Feature description.",
-                },
-                "status": {
-                    "type": "string",
-                    "enum": list(FEATURE_STATUSES),
-                    "description": (
-                        "Starting status (default: draft). Use 'running' "
-                        "when the bot is told to start work on it."
-                    ),
                 },
             },
             "required": ["title"],
@@ -313,8 +306,8 @@ def _positive_int(value, name: str, maximum: int):
 # -- the tools ------------------------------------------------------------------
 
 def feature_create(store, title: str, description: str = None,
-                   status: str = None, chat_id: str = None) -> str:
-    """Create a feature (default status 'draft').
+                   chat_id: str = None) -> str:
+    """Create a feature; it always starts in 'draft'.
 
     ``chat_id`` is the id of the chat the feature was created from (the
     dispatch layer supplies it; it is never a model-visible parameter).
@@ -324,14 +317,9 @@ def feature_create(store, title: str, description: str = None,
     title = str(title or "").strip()
     if not title:
         return "error: title must not be empty"
-    status = str(status).strip() if status else None
-    if status is not None and status not in FEATURE_STATUSES:
-        return (f"error: invalid status {status!r} "
-                f"(allowed: {', '.join(FEATURE_STATUSES)})")
     try:
         feature = store.create_feature(title, description=description or "",
-                                       chat_id=chat_id,
-                                       **({"status": status} if status else {}))
+                                       chat_id=chat_id)
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
     return "created feature:\n" + _fmt_feature_record(feature)
