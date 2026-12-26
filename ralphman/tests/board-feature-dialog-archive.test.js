@@ -8,7 +8,7 @@
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const helpers = require("./board-feature-dialog-test-helpers.js");
-const { FEATURES, FEATURE_HISTORY, SYSTEM_RUNNING, calls,
+const { feature, FEATURES, FEATURE_HISTORY, SYSTEM_RUNNING, calls,
   featureDiv } = helpers;
 
 // Per-boot handles; setup() captures them (the same capture pattern as
@@ -83,11 +83,34 @@ describe("feature dialog archive", () => {
     await board.refresh();
     await board.openFeature("f2");
     // The server 409s an archive while the loop is in flight, so the
-    // button is hidden by the same in-flight rule as Stop.
+    // button is hidden (the same in-flight half of the rule Stop runs).
     expect(dom.getElementById("btn-feature-archive").hidden).toBe(true);
     // A non-running feature shows it.
     await board.openFeature("f1");
     expect(dom.getElementById("btn-feature-archive").hidden).toBeFalsy();
+  });
+
+  it("the feature dialog's Archive button hides for an already-archived feature", async () => {
+    // An archived feature is reachable only through the archive view
+    // (GET /api/board/features filters archived rows out), so its
+    // route is bespoke here.
+    const archived = feature("f6", "archived", "Archived feature", 6);
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f6", body: archived },
+      { method: "GET", url: "/api/board/features/f6/history",
+        body: { history: [] } },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_RUNNING },
+    ]);
+    await board.refresh();
+    await board.openFeature("f6");
+    // There is nothing left to archive: the button is hidden. Unarchive
+    // lives in the archive view's card flyout, not this dialog.
+    expect(dom.getElementById("btn-feature-archive").hidden).toBe(true);
+    // The dialog still opens on the archived feature (title rendered).
+    expect(dom.getElementById("feature-dialog").hidden).toBeFalsy();
+    expect(dom.getElementById("feature-dialog-title").textContent)
+      .toBe("Archived feature");
   });
 });
 

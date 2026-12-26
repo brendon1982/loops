@@ -118,11 +118,12 @@ function createFeatureDialogModule(deps) {
       && system.running
       && system.currentFeatureId === feature.id;
     setHidden(el.btnFeatureStop, !inFlight);
-    // Archive mirrors the Stop visibility: the server 409s an archive
-    // while the feature's loop is in flight, so the doomed button is
-    // hidden by the same in-flight rule (every other state is
-    // archivable).
-    setHidden(el.btnFeatureArchive, inFlight);
+    // Archive hides on two conditions: the server 409s an archive
+    // while the feature's loop is in flight, and an already-archived
+    // feature has nothing left to archive (the archive view's card
+    // flyout owns Unarchive, never this dialog).
+    setHidden(el.btnFeatureArchive,
+      inFlight || feature.status === "archived");
     renderEditButton();
     renderDescription(feature);
     renderEditForm(feature);

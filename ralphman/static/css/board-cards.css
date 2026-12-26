@@ -100,12 +100,18 @@
    (popover-position.js) with inline offsets from the trigger's
    measured rect (the .popover class supplies the chrome); the CSS
    position seats it at the panel's top-right when no layout engine
-   measures. */
+   measures. width: max-content is REQUIRED, not cosmetic: an
+   absolutely-positioned panel without an explicit width sizes against
+   the available width left of its `right`/`left` offset, so without
+   it the panel stretched toward the positioned ancestor's edge.
+   max-content makes the placed width hug the widest option label --
+   the same contract as .chat-row-menu in chat.css. */
 .board-card-flyout {
   position: absolute;
   right: 8px;
   top: 42px;
   z-index: 10;
+  width: max-content;
   min-width: 140px;
   padding: 4px;
 }
