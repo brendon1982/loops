@@ -3,25 +3,28 @@
      detail/edit actions happen in the feature/goal dialogs. Manual
      creation is gone from the UI (the chat bot is the only creator). -->
       <section id="board-view" class="view view-single board-view" hidden>
-        <div class="panel board-panel">
+        <div class="panel board-panel" id="board-panel">
           <div class="panel-header">
             <h2>Board</h2>
             <div class="btn-cluster">
               <!-- Icons painted by board.js; the buttons are icon-only
                    (title + aria-label live here, the partial's job).
+                   DOM order: the archive toggle sits LEFT of the
+                   system switch (the chat sidebar's arrangement —
+                   view-mode toggles left of the primary actions).
                    board-archive.js owns the view-mode flip: while the
                    archive view shows, the header cluster carries
                    exactly ONE button — the archive toggle flipped to
                    its back state — and the system switch hides. -->
+              <button id="btn-board-archive" class="icon-only"
+                      title="Show archived features"
+                      aria-label="Show archived features"></button>
               <button id="btn-system-start" class="icon-only"
                       title="Start the background work scheduler"
                       aria-label="Start the background work scheduler"></button>
               <button id="btn-system-stop" class="danger icon-only" hidden
                       title="Stop the background work scheduler"
                       aria-label="Stop the background work scheduler"></button>
-              <button id="btn-board-archive" class="icon-only"
-                      title="Show archived features"
-                      aria-label="Show archived features"></button>
             </div>
           </div>
           <p id="system-status" class="scheduler-status">System stopped</p>

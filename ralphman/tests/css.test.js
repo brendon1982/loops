@@ -241,6 +241,37 @@ describe("shared icon-button treatment", () => {
     expect(body).toContain("padding: 0");
   });
 
+  it("icon-only buttons never receive the global brightness hover", () => {
+    // The icon-hover rule (docs/css-components.md): an icon button
+    // never gets the grey-out/brightness hover on the icon itself —
+    // the accent/danger surface is the affordance. The global
+    // button:hover brightness is neutralized once, for every
+    // .icon-only button, in forms.css.
+    const forms = readCss("forms.css");
+    expect(forms).toContain("button:hover { filter: brightness(1.1); }");
+    const hover = ruleBody(forms, "button.icon-only:hover");
+    expect(hover).toBeTruthy();
+    expect(hover).toContain("filter: none");
+  });
+
+  it("the chrome-less icon contract keeps colour lightening and filter off", () => {
+    // A chrome-less icon (no button chrome) is the one that gets a
+    // hover effect: muted at rest lightening to --text, with the
+    // global brightness filter neutralized at rest AND hover. The
+    // chat-row three-dots button is the reference contract.
+    const chat = readCss("chat.css");
+    const rest = ruleBody(chat, ".chat-row-menu-button");
+    expect(rest).toBeTruthy();
+    expect(rest).toContain("background: none");
+    expect(rest).toContain("border: none");
+    expect(rest).toContain("color: var(--muted)");
+    expect(rest).toContain("filter: none");
+    const hover = ruleBody(chat, ".chat-row-menu-button:hover");
+    expect(hover).toBeTruthy();
+    expect(hover).toContain("color: var(--text)");
+    expect(hover).toContain("filter: none");
+  });
+
   it("every board view button that is icon-only carries the class", () => {
     const html = assembleIndexHtml();
     const boardPartial = fs.readFileSync(

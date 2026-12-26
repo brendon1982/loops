@@ -1,0 +1,282 @@
+"use strict";
+
+// Tests for the feature-card three-dots flyout (board-card-flyout.js):
+// the header trigger's shape (icon via html, accessible name, no
+// direct archive-box button), the flyout's open/anchor/option path,
+// the Archive option's routing to the archive endpoint, the
+// exclusivity rules (one flyout at a time; opening closes an open
+// ask-agent menu through the shared popover registry) and the
+// outside-click / Escape dismissal. Shared fixtures live in
+// board-fixtures.js.
+
+const { describe, it, expect, flush, run } = require("./harness.js");
+const { feature, FEATURES, SYSTEM_STOPPED, bootBoard } = require("./board-fixtures.js");
+
+let dom, ctx, board, fetchMock, streamStub;
+
+function setup(routes) {
+  ({ dom, ctx, board, fetchMock, streamStub } = bootBoard(routes));
+}
+
+async function drain() {
+  for (let i = 0; i < 8; i++) await flush();
+}
+
+function featureCard(column, id) {
+  return Array.from(dom.getElementById("board-col-" + column).children)
+    .find((c) => c.dataset.featureId === id);
+}
+
+function headerOf(card) {
+  return Array.from(card.children)
+    .find((c) => c.hasClass("board-card-header"));
+}
+
+function triggerOf(card) {
+  return Array.from(headerOf(card).children)
+    .find((c) => c.hasClass("board-card-flyout-button"));
+}
+
+// The board panel is the flyout's host (the positioned ancestor the
+// module appends the open panel to).
+function panel() {
+  return dom.getElementById("board-panel");
+}
+
+function openMenu() {
+  return panel().querySelector(".board-card-flyout");
+}
+
+function optionLabels() {
+  const menu = openMenu();
+  if (!menu) return null;
+  return [...menu.querySelectorAll(".board-card-flyout-item")]
+    .map((el) => el.textContent);
+}
+
+// Fire the document-level click handlers directly: the harness's
+// element click() bubbles ancestors but never dispatches to the
+// document, so an outside click is simulated by invoking the doc
+// listeners the way a real document-level click would.
+function docClick(target) {
+  for (const fn of dom.listeners.click || []) fn({ target });
+}
+
+const ARCHIVE_ROUTE = {
+  method: "GET", url: "/api/board/features", body: FEATURES,
+};
+
+describe("feature card flyout", () => {
+  // -- the trigger ------------------------------------------------------------
+
+  it("a live card's header carries the three-dots trigger, not an archive button", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    const card = featureCard("draft", "f1");
+    const header = headerOf(card);
+    const trigger = triggerOf(card);
+    expect(trigger).toBeTruthy();
+    expect(trigger.hasClass("icon-only")).toBe(true);
+    // Icon-only buttons carry the accessible name (title +
+    // aria-label; aria-label via setAttribute — h()'s plain-property
+    // path cannot set the hyphenated key).
+    expect(trigger.getAttribute("aria-label")).toBe("Feature actions");
+    expect(trigger.getAttribute("title")).toBe("Feature actions");
+    // The glyph renders through the html prop: a real <svg> element
+    // referencing the VERTICAL three-dots sprite symbol, never raw
+    // markup text.
+    const svg = trigger.find((node) => node.tagName === "SVG");
+    expect(svg).toBeTruthy();
+    expect(trigger.innerHTML).toContain("outline-ellipsis-vertical");
+    for (const text of trigger.findAll((node) => node.tagName === "#TEXT")) {
+      expect(text.textContent).not.toContain("<svg");
+    }
+    // The direct archive-box button is gone.
+    expect(Array.from(header.children)
+      .some((c) => c.hasClass("board-card-archive"))).toBe(false);
+    // Every live card carries one (all four columns render cards).
+    for (const column of ["draft", "running", "complete", "attention"]) {
+      expect(triggerOf(dom.getElementById("board-col-" + column)
+        .children[0])).toBeTruthy();
+    }
+  });
+
+  it("clicking the trigger does not open the feature dialog", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    // The trigger's click stops propagation: the card's open-dialog
+    // click never fires and no dialog fetch happens.
+    expect(board.state.selectedFeature).toBe(null);
+    expect(dom.getElementById("feature-dialog").hidden).toBeTruthy();
+    expect(fetchMock.calls.some(
+      (c) => c.url === "/api/board/features/f1")).toBeFalsy();
+  });
+
+  // -- the flyout ----------------------------------------------------------------
+
+  it("the trigger click opens the flyout with exactly one Archive option", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    expect(openMenu()).toBe(null);
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    const menu = openMenu();
+    expect(menu).toBeTruthy();
+    expect(menu.hasClass("popover")).toBe(true);
+    expect(optionLabels()).toEqual(["Archive"]);
+    // The trigger's click stopped propagation: the card's click did
+    // not fire either (no dialog opened).
+    expect(board.state.selectedFeature).toBe(null);
+  });
+
+  it("the Archive option posts the archive endpoint and drops the card", async () => {
+    setup([
+      ARCHIVE_ROUTE,
+      { method: "POST", url: "/api/board/features/f1/archive",
+        body: feature("f1", "archived", "Draft feature", 1) },
+    ]);
+    await board.refresh();
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    const option = openMenu().querySelector(".board-card-flyout-item");
+    option.click();
+    await drain();
+    const posts = fetchMock.calls.filter(
+      (c) => c.method === "POST"
+        && String(c.url).indexOf("/api/board/features/") === 0);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe("/api/board/features/f1/archive");
+    // The optimistic local drop: the card leaves the live columns.
+    const ids = Array.from(dom.getElementById("board-col-draft").children)
+      .map((c) => c.dataset.featureId);
+    expect(ids).toEqual([]);
+    // Selecting the option closes the flyout.
+    expect(openMenu()).toBe(null);
+  });
+
+  // -- exclusivity -----------------------------------------------------------------
+
+  it("opening a second card's flyout closes the first", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    expect(openMenu()).toBeTruthy();
+    triggerOf(featureCard("running", "f2")).click();
+    await drain();
+    // One panel at a time, re-anchored to the newest trigger.
+    expect([...panel().children].filter(
+      (c) => c.hasClass("board-card-flyout"))).toHaveLength(1);
+    expect(openMenu()).toBeTruthy();
+    expect(optionLabels()).toEqual(["Archive"]);
+  });
+
+  it("clicking the same trigger again closes the flyout", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    const trigger = triggerOf(featureCard("draft", "f1"));
+    trigger.click();
+    await drain();
+    expect(openMenu()).toBeTruthy();
+    trigger.click();
+    await drain();
+    expect(openMenu()).toBe(null);
+  });
+
+  it("an outside click closes the open flyout", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    expect(openMenu()).toBeTruthy();
+    // A click on the board's message line is outside the menu.
+    docClick(dom.getElementById("board-message"));
+    expect(openMenu()).toBe(null);
+    // A click inside the menu does not close it (the option's click
+    // stops propagation; a panel click must not count as outside).
+    const trigger = triggerOf(featureCard("draft", "f1"));
+    trigger.click();
+    await drain();
+    const menu = openMenu();
+    docClick(menu);
+    expect(openMenu()).toBeTruthy();
+  });
+
+  it("Escape closes the open flyout", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    expect(openMenu()).toBeTruthy();
+    dom.getElementById("board-message").keydown("Escape");
+    expect(openMenu()).toBe(null);
+  });
+
+  it("opening the flyout closes an open edit popover (shared registry)", async () => {
+    // The shared popover registry (board-action-wiring.js) enforces
+    // cross-surface exclusivity: the flyout's onBeforeOpen closes any
+    // other open popover — here, the feature dialog's edit form.
+    setup([
+      ARCHIVE_ROUTE,
+      { method: "GET", url: "/api/board/features/f1",
+        body: FEATURES.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: [] } },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-edit").click();
+    expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    // The flyout opens; the edit popover it displaced is closed.
+    expect(openMenu()).toBeTruthy();
+    expect(dom.getElementById("feature-edit-form").hidden).toBeTruthy();
+  });
+
+  it("opening an ask-agent menu closes an open flyout (shared registry)", async () => {
+    setup([
+      ARCHIVE_ROUTE,
+      { method: "GET", url: "/api/board/features/f1",
+        body: FEATURES.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: [] } },
+      { method: "GET", url: "/api/chats/ask-agent/options",
+        body: { feature: { draft: [
+          { id: "start-feature", label: "Start and manage feature" }] } } },
+    ]);
+    await board.refresh();
+    triggerOf(featureCard("draft", "f1")).click();
+    await drain();
+    expect(openMenu()).toBeTruthy();
+    await board.openFeature("f1");
+    dom.getElementById("btn-feature-ask-agent").click();
+    await drain();
+    // The menu opens; the card flyout it displaced is closed.
+    expect(dom.getElementById("feature-dialog")
+      .querySelectorAll(".board-action-menu")).toHaveLength(1);
+    expect(openMenu()).toBe(null);
+  });
+
+  it("the flyout's registry entry leaves the active set on close", async () => {
+    // The deregistration half of the wiring: after a close, the next
+    // open re-registers cleanly (a fresh panel, no stale-entry error).
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    const trigger = triggerOf(featureCard("draft", "f1"));
+    trigger.click();
+    await drain();
+    expect(openMenu()).toBeTruthy();
+    trigger.click();
+    await drain();
+    expect(openMenu()).toBe(null);
+    trigger.click();
+    await drain();
+    expect(openMenu()).toBeTruthy();
+    expect(optionLabels()).toEqual(["Archive"]);
+  });
+});
+
+run();

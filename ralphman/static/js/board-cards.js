@@ -21,7 +21,10 @@
 //   api        — the board API client (same object board.js uses).
 //   shared     — accessors shared with the rest of the board module:
 //                findFeature(id), renderSystem(), refresh(),
-//                openFeature(id), openGoal(id), archiveFeature(id).
+//                openFeature(id), openGoal(id), and cardFlyout — the
+//                card three-dots flyout instance (board-card-flyout.js)
+//                whose header trigger opens the Archive option,
+//                routed to the shell's archive seam.
 //
 // The shared builders it reads as globals live in board-helpers.js
 // (buildGoalRow, GOAL_COLUMN_LABELS), dom.js (renderList, renderListInto,
@@ -31,7 +34,8 @@
 function createBoardCardsModule(deps) {
   const { el, state, COLUMNS, GOAL_COLUMNS, DESC_MAX, api, shared } = deps;
   // Local aliases for the shared accessors board.js hands in.
-  const { findFeature, renderSystem, refresh, openFeature, openGoal } = shared;
+  const { findFeature, renderSystem, refresh, openFeature, openGoal,
+          cardFlyout } = shared;
 
   // -- board rendering ------------------------------------------------------
 
@@ -103,21 +107,12 @@ function createBoardCardsModule(deps) {
         shared.stopFeature(div.dataset.featureId);
       } },
     }, h("span", { html: icon("stop", { size: "sm" }) }));
-    // The Archive action: always on a live card (the archive view
-    // itself is reached from the header toggle). Icon-only like Stop;
-    // the shell routes it to the archive listing module.
-    const archive = h("button", {
-      type: "button",
-      class: "board-card-archive icon-only",
-      title: "Archive this feature",
-      "aria-label": "Archive this feature",
-      on: { click: (event) => {
-        event.stopPropagation();
-        shared.archiveFeature(div.dataset.featureId);
-      } },
-    }, h("span", { html: icon("archive-box", { size: "sm" }) }));
+    // The three-dots actions trigger (the chat row's affordance, on
+    // the board): the flyout carries the card's actions (Archive
+    // today); the flyout instance (board-card-flyout.js) owns the
+    // trigger's markup and the anchored panel.
     header.appendChild(title);
-    header.appendChild(archive);
+    header.appendChild(cardFlyout.buildTrigger(feature.id));
     header.appendChild(stop);
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,

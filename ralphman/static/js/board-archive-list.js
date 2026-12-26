@@ -23,6 +23,9 @@
 //   onRender   — the shell's render entry point: board.js renderBoard.
 //   setMessage — the board's message line writer (text, severity).
 //   schedule   — the rAF seam for the scroll-append throttle.
+//   dropFromColumns — (featureId) => void: drops the feature from the
+//                live board columns (board.js state.columns), the local
+//                half of the unarchive/archive SSE apply.
 // The page limit (50, matching the server default), the 600px append
 // margin and the 250ms search debounce mirror chat-status-list.js.
 
@@ -33,7 +36,7 @@ const BOARD_ARCHIVE_APPEND_MARGIN_PX = 600;
 const BOARD_ARCHIVE_SEARCH_DEBOUNCE_MS = 250;
 
 function createBoardArchiveListModule(deps) {
-  const { el, state, api, onRender, setMessage, schedule } = deps;
+  const { el, state, api, onRender, setMessage, schedule, dropFromColumns } = deps;
 
   // -- paging state ---------------------------------------------------------
 
@@ -218,11 +221,15 @@ function createBoardArchiveListModule(deps) {
 
   // Archive one feature: POST the archive endpoint. The server is
   // authoritative (the feature_archived SSE event drives the board
-  // refresh); the local drop is the optimistic half of the same apply.
+  // refresh); the local drops are the optimistic half of the same
+  // apply — the card leaves the live columns immediately (so the column
+  // clears without waiting on the SSE echo) and, when the archive
+  // listing happens to be loaded, from it too (idempotent).
   async function archive(featureId) {
     try {
       await api.archiveFeature(featureId);
       setMessage("");
+      if (dropFromColumns) dropFromColumns(featureId);
       removeFeature(featureId);
       onRender();
     } catch (err) {
@@ -232,8 +239,9 @@ function createBoardArchiveListModule(deps) {
   }
 
   // Unarchive one feature: POST the unarchive endpoint. Same
-  // discipline: the SSE event refetches the live board; the local drop
-  // is the optimistic half.
+  // discipline: the SSE event refetches the live board (bringing the
+  // feature back into its column); the optimistic half is the local
+  // drop from the archive listing.
   async function unarchive(featureId) {
     try {
       await api.unarchiveFeature(featureId);

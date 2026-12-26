@@ -212,6 +212,7 @@ function bootBoard(routes) {
       attention: dom.getElementById("board-col-attention"),
     },
     boardMessage: dom.getElementById("board-message"),
+    boardPanel: dom.getElementById("board-panel"),
     // Feature dialog.
     featureDialog: dom.getElementById("feature-dialog"),
     featureDialogTitle: dom.getElementById("feature-dialog-title"),

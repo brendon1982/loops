@@ -9,6 +9,9 @@
 // board-fixtures.js; the paging/search coverage lives in
 // board-archive-list.test.js.
 
+const fs = require("fs");
+const path = require("path");
+
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, FEATURES, SYSTEM_RUNNING, bootBoard } = require("./board-fixtures.js");
 
@@ -142,6 +145,8 @@ describe("board archive view mode", () => {
     const cards = Array.from(list.children);
     expect(cards).toHaveLength(3);
     expect(cards[0].hasClass("board-card")).toBeTruthy();
+    // The fixed-width class (board.css pins .board-feature-archived to
+    // 400px — see the CSS-audit block below).
     expect(cards[0].hasClass("board-feature-archived")).toBeTruthy();
     expect(cards.map((c) => c.dataset.featureId))
       .toEqual(["a0", "a1", "a2"]);
@@ -198,8 +203,9 @@ describe("board archive view mode", () => {
     ]);
     const card = Array.from(dom.getElementById("board-archive-list").children)
       .find((c) => c.dataset.featureId === "a1");
-    const button = Array.from(card.children)
-      .find((c) => c.hasClass("board-card-unarchive"));
+    const button = Array.from(Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header")).children)
+      .find((c) => c.hasClass("board-card-unarchive-button"));
     button.click();
     await drain();
     const posts = fetchMock.calls.filter(
@@ -213,21 +219,94 @@ describe("board archive view mode", () => {
     expect(ids).toEqual(["a0"]);
   });
 
-  it("an Archive action on a live card posts the archive endpoint", async () => {
+  it("the header cluster puts the archive toggle left of the system buttons", () => {
+    // DOM order is the placement: the toggle (a view-mode switch) sits
+    // LEFT of the system Start/Stop switch — the chat sidebar's
+    // arrangement, primary actions rightmost.
+    const html = fs.readFileSync(
+      path.join(__dirname, "..", "static", "partials", "view-board.html"),
+      "utf-8");
+    const cluster = /<div class="btn-cluster">([\s\S]*?)<\/div>/.exec(html);
+    expect(cluster).toBeTruthy();
+    const ids = (cluster[1].match(/id="([^"]+)"/g) || [])
+      .map((m) => m.slice(4, -1));
+    expect(ids).toEqual(["btn-board-archive", "btn-system-start",
+      "btn-system-stop"]);
+  });
+
+  it("the archive card's top row carries the Unarchive icon trigger", async () => {
     await enterArchive([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/features\/archived/,
+        body: archivedRows(1) },
+    ]);
+    const card = Array.from(dom.getElementById("board-archive-list").children)[0];
+    const header = Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header"));
+    expect(header).toBeTruthy();
+    // The header's FIRST child is the title; the Unarchive trigger is
+    // its right-side sibling.
+    const kids = Array.from(header.children);
+    expect(kids[0].hasClass("board-card-title")).toBeTruthy();
+    const button = kids[1];
+    expect(button.hasClass("board-card-unarchive-button")).toBeTruthy();
+    // An icon button: the glyph is the whole label (rendered via the
+    // html prop, so no visible text), and aria-label + title carry the
+    // accessible name (the icon-only contract).
+    expect(button.textContent).not.toContain("Unarchive");
+    expect(button.innerHTML).toContain("archive-box");
+    expect(button.getAttribute("aria-label")).toBe("Unarchive this feature");
+    expect(button.getAttribute("title")).toBe("Unarchive this feature");
+    // No bottom-row text button: the card body holds only the header,
+    // the attention indicator and the description — never a button.
+    expect(Array.from(card.children)
+      .every((c) => c.tagName !== "BUTTON")).toBeTruthy();
+  });
+
+  it("clicking the Unarchive icon trigger does not open the dialog", async () => {
+    await enterArchive([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/features\/archived/,
+        body: archivedRows(1) },
+      { method: "POST", url: "/api/board/features/a0/unarchive",
+        body: feature("a0", "attention", "Archived 0", 1) },
+    ]);
+    const card = Array.from(dom.getElementById("board-archive-list").children)[0];
+    const button = Array.from(Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header")).children)
+      .find((c) => c.hasClass("board-card-unarchive-button"));
+    button.click();
+    await drain();
+    // The trigger stops propagation: the card's click path never runs.
+    expect(board.state.selectedFeature).toBe(null);
+    expect(dom.getElementById("feature-dialog").hidden).toBeTruthy();
+  });
+
+  it("an Archive action on a live card posts the archive endpoint", async () => {
+    // The flyout path on a live card lives in
+    // board-card-flyout.test.js; this one keeps the view-mode coverage
+    // (setupArchive drives the board-mode boot the action needs).
+    await setupArchive([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "POST", url: "/api/board/features/f1/archive",
         body: feature("f1", "archived", "Draft feature", 1) },
       { method: "GET", url: /\/api\/board\/features\/archived/,
         body: archivedRows(1) },
     ]);
+    // Board mode, live card: the header's three-dots trigger opens
+    // the flyout and its Archive option runs the archive path.
     const card = dom.getElementById("board-col-draft").children[0];
     expect(card.dataset.featureId).toBe("f1");
     const header = Array.from(card.children)
       .find((c) => c.hasClass("board-card-header"));
-    const button = Array.from(header.children)
-      .find((c) => c.hasClass("board-card-archive"));
-    button.click();
+    const trigger = Array.from(header.children)
+      .find((c) => c.hasClass("board-card-flyout-button"));
+    trigger.click();
+    await drain();
+    const option = dom.getElementById("board-panel")
+      .querySelector(".board-card-flyout-item");
+    expect(option.textContent).toBe("Archive");
+    option.click();
     await drain();
     const posts = fetchMock.calls.filter(
       (c) => c.method === "POST"
@@ -258,6 +337,34 @@ describe("board archive view mode", () => {
       data: { featureId: "f1" } });
     expect(board.state.selectedFeature).toBe(null);
     expect(dom.getElementById("feature-dialog").hidden).toBeTruthy();
+  });
+
+  // -- the archive view's stylesheet contract (structural CSS audit) ---------
+  //
+  // The fake DOM has no layout engine, so the two board.css rules the
+  // archive view's chrome depends on are asserted on the sheet
+  // directly (the chat-sidebar-css.test.js / css.test.js approach).
+
+  it("the archived card carries the fixed 400px width rule", () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "board.css"), "utf-8");
+    const rule = /\.board-feature-archived\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    expect(rule[1]).toContain("width: 400px");
+    // flex-shrink 0: the width is a hard minimum in the wrapping
+    // listing, never squeezed below 400px by a long description.
+    expect(rule[1]).toMatch(/flex: 0 0 400px/);
+  });
+
+  it("the search strip keeps a bottom gap above the listing well", () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "board.css"), "utf-8");
+    const rule = /\.board-archive-search\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    // A non-zero bottom padding: the well's dark surface starts below
+    // the strip, not flush against the input.
+    expect(rule[1]).toMatch(/padding: 8px 0 6px/);
+    expect(rule[1]).not.toMatch(/padding: 8px 0 0\b/);
   });
 });
 

@@ -56,9 +56,13 @@
    clear of the centered thumbnail (the thumbnail's centered column
    never reaches the chip's edge, so the overlay sits over the chip's
    own corner fill, not the image). Accent button chrome per the global
-   button rule; filter:none keeps the hover color shift (not the
-   brightness lift) as the affordance — the .chat-attach-button
-   precedent. */
+   button rule — an ICON BUTTON per the hover rule (docs/
+   css-components.md): the accent surface is the affordance, the icon
+   never brightens, so the global button:hover brightness is
+   neutralized here (forms.css owns the shared .icon-only
+   neutralization; this button does not carry the class, so it
+   carries its own filter:none). No color lightening: it is a real
+   button, not a chrome-less icon. */
 .chat-attachment-remove {
   position: absolute;
   top: 2px;
@@ -70,8 +74,11 @@
   filter: none;
 }
 
+/* Hover: the accent surface is the affordance; the global
+   brightness filter stays off on hover too (resting filter:none
+   does not cover :hover, where button:hover re-applies it). */
 .chat-attachment-remove:hover {
-  color: var(--text);
+  filter: none;
 }
 
 /* The paperclip button: absolutely positioned INSIDE the input area,

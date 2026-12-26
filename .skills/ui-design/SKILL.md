@@ -205,6 +205,26 @@ already the primary action; you only add a modifier for the exceptions:
   `h()` child (it renders as visible text; enforced by a semgrep rule).
 - Group actions in a `.btn-cluster` inside the panel header.
 
+**Icon buttons vs chrome-less icons — the hover rule.** There are two
+distinct icon affordances and only one of them gets a hover effect:
+
+- **ICON BUTTON** — a real `.icon-only` button. Hover is the standard
+  button treatment MINUS any grey-out/brightness on the icon: forms.css
+  neutralises the global `button:hover` brightness for
+  `.icon-only` (`button.icon-only:hover { filter: none }`), so the
+  accent/danger surface stays visible as the affordance and the icon
+  itself never brightens or greys. Use for: board header toggles,
+  dialog cluster buttons, system start/stop, chat header buttons.
+- **CHROME-LESS ICON** — an icon with no button chrome (no
+  background, no border). This is the ONE that gets the hover effect:
+  muted at rest, lightening to `--text` on hover, with `filter: none`
+  at rest and hover so the global brightness never touches it
+  (the `.chat-row-menu-button` contract in chat.css; also
+  `.board-card-flyout-button`, `.chat-attach-button`).
+
+Full wording and the surface map live in `docs/css-components.md`
+("Icon buttons vs chrome-less icons").
+
 There is **no global `input`/`textarea`/`select` rule** — control
 styling comes from the shared `.input-field` class or the
 `<stylized-field>` component (below), never from a bare element rule.

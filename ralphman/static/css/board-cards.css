@@ -6,7 +6,10 @@
 
 .board-view .panel { height: 100%; min-height: 0; }
 
-.board-panel { padding: 0.75rem; overflow: hidden; }
+/* The panel is the card flyout's positioned ancestor: the open flyout
+   (.board-card-flyout) is absolutely positioned inside it, anchored by
+   inline offsets from the trigger's measured rect. */
+.board-panel { padding: 0.75rem; overflow: hidden; position: relative; }
 
 /* The columns sit in a horizontal grid, one auto-sized track each;
    each column scrolls independently. Auto flow/columns (rather than a
@@ -55,10 +58,11 @@
   cursor: pointer;
 }
 
-/* The card's header row: the title left, the card's action buttons
-   (the Stop control, visible only while the feature's loop runs)
-   right. The shared icon-only sizing keeps the action comfortably
-   clickable; the flex row keeps it from shrinking. */
+/* The card's header row: the title left, the card's controls (the
+   three-dots actions trigger, and the Stop control visible only while
+   the feature's loop runs) right. The shared icon-only sizing keeps
+   the controls comfortably clickable; the flex row keeps them from
+   shrinking. */
 .board-card-header {
   display: flex;
   align-items: center;
@@ -74,29 +78,74 @@
   flex: 0 0 auto;
 }
 
-/* The Archive action on a live feature card: the shared icon-only
-   square (forms.css), quiet until the card or the button is hovered
-   so the header stays title-first. */
-.board-card-archive {
+/* The three-dots actions trigger on a feature card's header (the
+   .chat-row-menu-button contract in chat.css): a plain icon with no
+   button chrome — muted at rest, hover lightens it to the normal text
+   color, and the global button:hover brightness filter is neutralized
+   (resting and hovered) so the icon never brightens. */
+.board-card-flyout-button {
+  background: none;
+  border: none;
   color: var(--muted);
+  filter: none;
 }
 
-.board-card:hover .board-card-archive,
-.board-card-archive:hover { color: var(--text); }
+.board-card-flyout-button:hover {
+  color: var(--text);
+  filter: none;
+}
 
-/* The Unarchive action on an archive-view card: a small quiet text
-   button (the .board-goal-open sizing idiom), bottom-right of the
-   card body. */
-.board-card-unarchive {
-  align-self: flex-end;
-  margin-top: 2px;
-  font-size: 0.68rem;
-  padding: 1px 6px;
-  color: var(--muted);
+/* The open flyout: anchored by inline offsets set from the trigger's
+   measured rect (the .popover class supplies the chrome); the CSS
+   position seats it at the panel's top-right when no layout engine
+   measures. */
+.board-card-flyout {
+  position: absolute;
+  right: 8px;
+  top: 42px;
+  z-index: 10;
+  min-width: 140px;
+  padding: 4px;
+}
+
+/* One flyout option row (the .chat-row-menu-item idiom). */
+.board-card-flyout-item {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: left;
   cursor: pointer;
 }
 
-.board-card-unarchive:hover { color: var(--text); }
+.board-card-flyout-item:hover {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
+/* The Unarchive trigger in an archive-view card's header: the same
+   chrome-less icon contract as the three-dots trigger
+   (.board-card-flyout-button / .chat-row-menu-button) — muted at rest,
+   hover lightens it to the normal text color, and the global
+   button:hover brightness filter is neutralized (resting and hovered)
+   so the icon never brightens. */
+.board-card-unarchive-button {
+  flex: 0 0 auto;
+  background: none;
+  border: none;
+  color: var(--muted);
+  filter: none;
+}
+
+.board-card-unarchive-button:hover {
+  color: var(--text);
+  filter: none;
+}
 
 .board-card[draggable="true"] { cursor: grab; }
 

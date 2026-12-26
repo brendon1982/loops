@@ -45,6 +45,11 @@ header {
 
 .workspace-switcher-trigger:hover {
   color: var(--text);
+  /* Chrome-less icon contract (docs/css-components.md): the muted
+     → text lightening is the hover effect; keep any brightness
+     filter off. A <span>, so the global button:hover cannot reach
+     it — the rule is stated for the contract, not the cascade. */
+  filter: none;
 }
 
 .workspace-switcher-flyout {
