@@ -58,6 +58,21 @@ def scheduler_stop_current() -> tuple[bool, str]:
     return True, "Loop stop requested."
 
 
+def scheduler_force_progress_current() -> tuple[bool, str]:
+    """Ask the currently running loop for a forced progress report.
+
+    The loop ends its work phase at the next step boundary and runs the
+    dedicated end-of-iteration progress phase; in-flight tool
+    subprocesses are not killed.
+    """
+    sched = paths.scheduler
+    if sched is None or not sched.is_running:
+        return False, "Scheduler is not running."
+    if not sched.force_progress_current():
+        return False, "No loop is running."
+    return True, "Forced progress requested."
+
+
 # -- feature coordinator control -----------------------------------
 #
 # The coordinator is wired like the scheduler (a daemon thread in this

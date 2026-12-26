@@ -109,8 +109,9 @@ function createChatModule(deps) {
     el, state, window: { attach: () => windowModule.attach() },
     openLightbox: (attachment) => attachments.openLightbox(attachment),
     thinking,
-    // The dots affordance's seam: open the per-message menu anchored
-    // to the clicked icon.
+    // The per-message menu's seam: open it anchored to the clicked
+    // dots icon, or at the right-click cursor point (a {x, y} object;
+    // the menu seats points at the cursor, nodes below-left).
     onMessageMenu: (anchor, message) =>
       messageMenu.open(anchor, message),
     // Lazy seam: `panels` (chat-panels.js, constructed further down)
@@ -275,8 +276,11 @@ function createChatModule(deps) {
 
   const list = createChatListModule({
     el, state, api, refresh, renderList, open, remove,
-    openRowMenu: (chatId, button) =>
-      statusModules[statusOf(state.viewMode)].openRowMenu(chatId, button),
+    // Forwards the optional cursor point (right-click anchoring):
+    // undefined simply means node-anchored (the three-dots path).
+    openRowMenu: (chatId, button, point) =>
+      statusModules[statusOf(state.viewMode)]
+        .openRowMenu(chatId, button, point),
   });
 
   // Image attachments (composer side): the pending tray, the attach

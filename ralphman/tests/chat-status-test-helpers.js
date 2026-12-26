@@ -140,6 +140,7 @@ module.exports = {
   drain, tick, rowIds,
   statusCalls, enterStatus, scrollNearBottom, sentinel, searchInput,
   get dom() { return acc.dom; },
+  get ctx() { return acc.ctx; },
   get chat() { return acc.chat; },
   get fetchMock() { return acc.fetchMock; },
   get streamStub() { return acc.streamStub; },

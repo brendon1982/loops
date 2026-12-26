@@ -1,13 +1,12 @@
 "use strict";
 
-// The workspaces add/edit form screen: the open/close/submit
-// lifecycle, unsaved-change tracking, the validation failure surfaces
-// (toast + field error state + status line; the rules live in
+// The workspaces add/edit form screen: the open/close/submit lifecycle,
+// unsaved-change tracking, the validation failure surfaces (toast +
+// field error + status line; the rules live in
 // workspaces-form-validation.js), the add-mode suggestions and the
 // payload collection. Extracted from workspaces.js so the shell keeps
 // the list screen, the status fetch, the supervision actions and the
-// wiring. Loaded before workspaces.js in control_foot.html and the
-// tests' explicit file list (control-plane only).
+// wiring. Loaded before workspaces.js in control_foot.html.
 //
 // Closure dependencies are explicit (createWorkspacesFormModule(deps)):
 //   el, state — the shell's element map and module state (state.form /
@@ -433,6 +432,8 @@ function createWorkspacesFormModule(deps) {
         await api.updateWorkspace(state.form, payload);
       }
     } catch (err) {
+      // Toast is primary; the line is the per-surface secondary.
+      toast(err.message, "error");
       callbacks.setMessage(err.message, true);
       return;
     }

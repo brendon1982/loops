@@ -39,8 +39,8 @@ fields resolve to ``None`` (nothing usable to estimate from).
 """
 
 from shared.context_pressure import (
-    NUDGE_RESERVE_TOKENS,
     budget_limit,
+    effective_reserve,
     trigger_line,
 )
 
@@ -95,7 +95,7 @@ def _percent(numerator, denominator):
 def build_context_stats(*, context_window, max_tokens,
                         last_prompt_tokens, observed_growth=None,
                         appended_delta_tokens=0,
-                        reserve=NUDGE_RESERVE_TOKENS,
+                        reserve=None,
                         nudge_fired=False) -> dict:
     """One context-budget stats dict for ``context_window_stats``.
 
@@ -110,8 +110,10 @@ def build_context_stats(*, context_window, max_tokens,
       guard counts; see :func:`shared.context_overflow.appended_tokens`).
     - ``observed_growth`` — the run's observed per-turn token growth
       (``None``/0 allowed: the trigger line then widens by nothing).
-    - ``reserve`` — the nudge-band reserve (default
-      :data:`NUDGE_RESERVE_TOKENS`).
+    - ``reserve`` — the nudge-band reserve (``None`` — the default —
+      derives it via
+      :func:`shared.context_pressure.effective_reserve`; an explicit
+      non-negative number overrides it verbatim).
     - ``nudge_fired`` — whether the engine's nudge already fired.
 
     The returned dict's ``estimated_current_prompt_tokens`` is the
@@ -125,7 +127,10 @@ def build_context_stats(*, context_window, max_tokens,
     """
     window = _usable_int(context_window)
     cap = _usable_int(max_tokens)
-    keep = _usable_int(reserve)
+    # The same derivation the nudge decision uses: None derives the
+    # band-percentage reserve (and None on malformed window/cap);
+    # an explicit reserve overrides it verbatim.
+    keep = effective_reserve(window, cap, reserve=reserve)
     budget_ok = (
         window is not None and cap is not None and keep is not None
         and window >= 1 and cap >= 0 and keep >= 0

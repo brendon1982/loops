@@ -3,25 +3,28 @@
      detail/edit actions happen in the feature/goal dialogs. Manual
      creation is gone from the UI (the chat bot is the only creator). -->
       <section id="board-view" class="view view-single board-view" hidden>
-        <div class="panel board-panel">
+        <div class="panel board-panel" id="board-panel">
           <div class="panel-header">
             <h2>Board</h2>
             <div class="btn-cluster">
               <!-- Icons painted by board.js; the buttons are icon-only
                    (title + aria-label live here, the partial's job).
+                   DOM order: the archive toggle sits LEFT of the
+                   system switch (the chat sidebar's arrangement —
+                   view-mode toggles left of the primary actions).
                    board-archive.js owns the view-mode flip: while the
                    archive view shows, the header cluster carries
                    exactly ONE button — the archive toggle flipped to
                    its back state — and the system switch hides. -->
+              <button id="btn-board-archive" class="icon-only"
+                      title="Show archived features"
+                      aria-label="Show archived features"></button>
               <button id="btn-system-start" class="icon-only"
                       title="Start the background work scheduler"
                       aria-label="Start the background work scheduler"></button>
               <button id="btn-system-stop" class="danger icon-only" hidden
                       title="Stop the background work scheduler"
                       aria-label="Stop the background work scheduler"></button>
-              <button id="btn-board-archive" class="icon-only"
-                      title="Show archived features"
-                      aria-label="Show archived features"></button>
             </div>
           </div>
           <p id="system-status" class="scheduler-status">System stopped</p>
@@ -60,7 +63,6 @@
           <div id="board-archive-view" class="board-archive-view" hidden>
             <div id="board-archive-list" class="board-archive-list"></div>
           </div>
-          <p id="board-message" class="board-message-line status-line"></p>
         </div>
 
         <!-- Feature dialog: edit title/description, the feature's goal
@@ -88,6 +90,9 @@
                 <button id="btn-feature-stop" class="danger icon-only" hidden
                         title="Stop this feature's running loop"
                         aria-label="Stop this feature's running loop"></button>
+                <button id="btn-feature-archive" class="icon-only" hidden
+                        title="Archive this feature"
+                        aria-label="Archive this feature"></button>
                 <button id="btn-feature-close" class="icon-only"
                         title="Close the feature dialog"
                         aria-label="Close the feature dialog"></button>
@@ -106,11 +111,8 @@
             <div id="feature-goals" class="board-dialog-section inset-card"></div>
             <div id="feature-history" class="board-dialog-section inset-card" hidden></div>
             <!-- The dialog's own status line: this dialog's messages
-                 (edit-form validation, save failures). The board-level
-                 #board-message sits under the board panel, which the
-                 fixed dialog overlay covers, so it is invisible from an
-                 open dialog. -->
-            <p id="feature-message" class="board-message-line status-line"></p>
+                 (edit-form validation, save failures). -->
+            <p id="feature-message" class="status-line"></p>
           </div>
         </div>
 
@@ -135,6 +137,9 @@
                 <button id="btn-goal-ask-agent" class="icon-only"
                         title="Ask agent about this goal"
                         aria-label="Ask agent about this goal"></button>
+                <button id="btn-goal-force-progress" class="icon-only" hidden
+                        title="End this iteration's work now and request a progress report"
+                        aria-label="End this iteration's work now and request a progress report"></button>
                 <button id="btn-goal-edit" class="icon-only"
                         title="Edit this goal"
                         aria-label="Edit this goal"></button>
@@ -172,9 +177,8 @@
             </div>
             <div id="goal-history" class="board-history inset-card" hidden></div>
             <!-- The dialog's own status line: this dialog's messages
-                 (edit-form validation, save failures), visible above the
-                 dialog overlay the board-level #board-message sits under. -->
-            <p id="goal-message" class="board-message-line status-line"></p>
+                 (edit-form validation, save failures). -->
+            <p id="goal-message" class="status-line"></p>
             <p id="goal-thinking" class="board-thinking status-line" hidden>Thinking...</p>
           </div>
         </div>

@@ -44,8 +44,8 @@
 // The stash half of the mode is re-exported for the shell: absorbLive
 // / dropStashedLive keep the stashed live catalogue current while a
 // non-live view is showing (a refresh replaces its contents in place,
-// a status event drops one id) so leaving the mode never renders rows
-// the server has since moved.
+// a status event drops one id, a promotion inserts one) so leaving the
+// mode never renders rows the server has since moved.
 
 // The header toggles and headings, per view mode. Each instance
 // paints the WHOLE header (the paint is a pure mirror of the mode),
@@ -224,27 +224,31 @@ function createChatStatusModule(deps) {
     return menu;
   }
 
-  // Open the row's flyout, anchored to its three-dots button: the panel
-  // is appended to the sidebar panel (position: relative) and the
-  // button's measured rect sets the offsets, with the CSS fallback
-  // seating it under the header row in environments without layout
-  // (the test shim — same discipline as board-action-menu.js).
-  function openRowMenu(chatId, button) {
+  // Open the row's flyout. The positioning discipline lives in the
+  // shared popover-position.js helper: the caller appends the menu to
+  // the panel (position: relative) and then hands the helper the host,
+  // the anchor (a NODE — the three-dots button, or a right-click whose
+  // event carried no cursor coordinates — or a POINT {x, y} in viewport
+  // coordinates), and the preferred side ("below" for the node anchor,
+  // "bottom-right" for the point anchor: the menu's top-left corner at
+  // the point by default). The helper measures AFTER the append (the
+  // shim-guard discipline) and flips/clamps so the menu stays fully
+  // inside the viewport; environments without a layout engine report
+  // zero rects and the CSS fallback seating stands (same discipline as
+  // board-action-menu.js).
+  function openRowMenu(chatId, button, point) {
     const already = menuPanel && menuPanel.parentNode === button.parentNode;
     closeRowMenu();
     if (already) return;
     const menu = buildRowMenu(chatId);
     menuPanel = menu;
-    if (button && button.getBoundingClientRect
-        && panel && panel.getBoundingClientRect) {
-      const buttonRect = button.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
-      if (buttonRect && panelRect) {
-        menu.style.left = (buttonRect.left - panelRect.left) + "px";
-        menu.style.top = (buttonRect.bottom - panelRect.top + 4) + "px";
-      }
-    }
     panel.appendChild(menu);
+    positionAnchoredPopover(menu, {
+      host: panel,
+      anchor: point ? { x: point.x, y: point.y } : button,
+      side: point ? "bottom-right" : "below",
+      gap: 4,
+    });
   }
 
   // -- status transitions (flyout actions) ------------------------------------
@@ -280,11 +284,13 @@ function createChatStatusModule(deps) {
 
   // Restore one do-later chat to live (the row flyout of the Do
   // Later view): POST, then leave the do-later view with the live
-  // list — the row was rendered from the do-later listing, so the
-  // live catalogue (restored from the stash) never held it, and the
-  // chat joins the live list on the next refresh (the accepted gap
-  // for an event-only delivery, same discipline as unarchive).
+  // list. This tab has the row it clicked (this view's catalogue
+  // entry), so it inserts the record into the live catalogue in
+  // place — the chat shows immediately, no refetch (the server's
+  // chat_undolater event, carrying the same trio, applies silently
+  // on top).
   async function restoreToLive(chatId) {
+    const row = state.chats.find((c) => c.id === chatId);
     try {
       await api.undoLaterChat(chatId);
     } catch (err) {
@@ -295,6 +301,14 @@ function createChatStatusModule(deps) {
     if (index !== -1) state.chats.splice(index, 1);
     state.viewMode = "live";
     list.exit();
+    // The view exited, so state.chats IS the restored live stash:
+    // the insert lands the chat in the live catalogue in place. With
+    // no row rendered here (paging lag) the mode flip stands alone
+    // and the chat joins on the next refresh.
+    if (row) {
+      onPromotedChat(chatId, { id: row.id, title: row.title,
+                               position: row.position });
+    }
     render();
     paintHeader();
   }
@@ -314,10 +328,10 @@ function createChatStatusModule(deps) {
   // insertion, or view-row drop), so a duplicate apply — e.g. the
   // chat was already live here — adds no noise. `message` overrides
   // the toast; `record` is the chat record to insert into the live
-  // catalogue when this tab does not already know the chat (the send
-  // path has it from the row this tab rendered; a bare stream event
-  // from another tab may not — the row then joins on the next
-  // catalogue refresh, the accepted gap for an event-only delivery).
+  // catalogue when this tab does not already know the chat: every
+  // delivery path carries the row (the send path from the row this
+  // tab rendered; the status events from the published
+  // id/title/position trio), so the insert needs no refetch.
     function applyPromotion(chatId, record, message) {
     let changed = false;
     const selected = state.selected === chatId;
@@ -337,17 +351,23 @@ function createChatStatusModule(deps) {
         changed = true;
       }
     } else if (isViewing()) {
-      // The chat is not open here: it left this view's listing — and
-      // the stash must lose it in the same step, or it reappears in
-      // the live catalogue on the way back (the dropLocalChat
-      // discipline: the live catalogue is stale about a chat the
-      // server has moved again).
+      // The chat is not open here: it left this view's listing.
+      // The stash must reconcile in the same step: a promotion
+      // carrying the record lands the row in the stashed live
+      // catalogue so it is there on the way back; a bare id-only
+      // apply keeps the drop discipline (the live catalogue must not
+      // carry a chat the server has moved again — the dropLocalChat
+      // discipline).
       const index = state.chats.findIndex((c) => c.id === chatId);
       if (index !== -1) {
         state.chats.splice(index, 1);
         changed = true;
       }
-      onDropChat(chatId);
+      if (record) {
+        list.insertStashedLive(record);
+      } else {
+        onDropChat(chatId);
+      }
       render();
     }
     paintHeader();

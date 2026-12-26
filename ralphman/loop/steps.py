@@ -74,6 +74,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     # phase: the model updates the progress record there instead of doing work.
     work_steps = max(1, settings.max_steps - settings.progress_steps)
     progress_phase = False
+    forced_progress = False
     truncated_retries = 0
     length_truncated_retries = 0
 
@@ -95,14 +96,23 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
         state.iteration_steps += 1
         state.steps += 1
 
-        if step > work_steps and not progress_phase:
+        # The forced signal (set out of band, e.g. by the scheduler's
+        # ``force_progress_current``) ends the work phase at this step
+        # boundary: the progress phase starts immediately instead of
+        # waiting for the step count. It never kills in-flight tool
+        # subprocesses — step boundaries are all it is observed at.
+        forced_request = state.force_progressed() and not progress_phase
+        if (step > work_steps or forced_request) and not progress_phase:
             progress_phase = True
+            forced_progress = state.force_progressed()
             messages.append({
                 "role": "user",
-                "content": progress_message(settings.progress_steps),
+                "content": progress_message(settings.progress_steps,
+                                            forced=forced_progress),
             })
             state.emit(iteration, "progress_phase", step, {
                 "progress_steps": settings.progress_steps,
+                "forced": forced_progress,
             })
 
         # Pre-flight: never send a request that provably cannot fit the
@@ -149,9 +159,10 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
 
         # The model call with its reactive backstop: when the estimate
         # was wrong and the provider still rejects the request as
-        # context-exceeded, run the same recovery ladder once and
-        # retry. A second failure — or any non-context error —
-        # propagates untouched.
+        # context-exceeded, run the FORCED recovery path once (collapse
+        # unconditionally — the rejection disproves the estimate — then
+        # the usual rewind loop) and retry. A second failure — or any
+        # non-context error — propagates untouched.
         try:
             message = chat(messages)
         except Exception as exc:
@@ -159,9 +170,9 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                 raise
             logger.warning(
                 "model call rejected as context-exceeded; running the "
-                "recovery ladder once (iteration=%d step=%d)",
+                "forced recovery path once (iteration=%d step=%d)",
                 iteration, step, exc_info=True)
-            recovery.recover(
+            recovery.recover_after_rejection(
                 lambda kind, payload, step=step: _emit_recovery_event(
                     state, iteration, step, kind, payload))
             message = chat(messages)
@@ -271,13 +282,18 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
 
         if content:
             if COMPLETE_RE.search(content):
-                if progress_phase:
+                # In a FORCED progress phase the markers are honored:
+                # the forced report is the iteration's natural end, so
+                # the model must be able to declare done. The
+                # unforced (step-count-triggered) phase keeps ignoring
+                # them.
+                if progress_phase and not forced_progress:
                     state.emit(iteration, "complete_ignored", step,
                                {"content": content})
                     continue
                 return {"status": "complete", "final": content}
             if BLOCKED_RE.search(content):
-                if progress_phase:
+                if progress_phase and not forced_progress:
                     state.emit(iteration, "blocked_ignored", step,
                                {"content": content})
                     continue

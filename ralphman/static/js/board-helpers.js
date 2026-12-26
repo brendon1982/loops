@@ -60,6 +60,9 @@ function wireTabs({ tabs, onSelect }) {
 //     dialog from the row itself).
 //   onMove(goalId) — the Move button (feature dialog only).
 //   canMove(column) — the Move button's visibility rule.
+//   onContextMenuStop — true swallows the row's contextmenu (no
+//     preventDefault) so the card's flyout handler never sees it —
+//     goal-row context menus are reserved for future work.
 function buildGoalRow(goal, options) {
   const opts = options || {};
   const title = h("span", { class: "board-goal-title" });
@@ -85,15 +88,27 @@ function buildGoalRow(goal, options) {
       } },
     });
   }
-  const row = h("div", {
-    class: "board-goal-row board-goal-" + (goal.column || "?"),
-    dataset: { goalId: goal.id },
-    on: opts.onRowClick ? { click: (event) => {
+  const rowHandlers = {};
+  if (opts.onRowClick) {
+    rowHandlers.click = (event) => {
       // Clicking the goal opens the goal dialog (the feature card's
       // own click handler must not fire).
       event.stopPropagation();
       opts.onRowClick(goal.id);
-    } } : {},
+    };
+  }
+  if (opts.onContextMenuStop) {
+    rowHandlers.contextmenu = (event) => {
+      // Goal-row context menus are reserved for future work: the row
+      // swallows the contextmenu so the card's flyout handler never
+      // sees it. No preventDefault — the native menu stands for now.
+      event.stopPropagation();
+    };
+  }
+  const row = h("div", {
+    class: "board-goal-row board-goal-" + (goal.column || "?"),
+    dataset: { goalId: goal.id },
+    on: rowHandlers,
   }, title, column, failed, moveButton);
 
   function update(next) {
@@ -151,20 +166,10 @@ function positionedDialogHost(dialog) {
   return (inner && inner.length) ? inner[0] : dialog;
 }
 
-// Thin board wrapper: resolves the #board-message element itself so
-// board.js and the board-level modules keep calling setMessage(text,
-// severity). The dialogs do NOT use this for their own messages: the
-// overlay covers the board panel, so the board line is invisible from an
-// open dialog (setDialogMessage writes the dialog's own line instead).
-function setMessage(text, severity) {
-  domSetMessage(byId("board-message"), text, severity);
-}
-
 // Thin dialog wrapper: resolves the dialog's own status line (#goal-
 // message / #feature-message) so each dialog module keeps a single
-// local setMessage(text, severity) call for its messages. The board
-// wrapper above stays for board-level events; a dialog message must
-// never land on the board line, which the overlay hides.
+// local setMessage(text, severity) call for its messages. Board-level
+// outcomes surface as toasts (toast.js) instead of a shared line.
 function setDialogMessage(id, text, severity) {
   domSetMessage(byId(id), text, severity);
 }
@@ -224,9 +229,14 @@ function createBoardIconButtons(buttons) {
     // Ask agent: question-mark-circle before the (empty) icon-only label.
     [buttons.btnFeatureAskAgent, icon("question-mark-circle"), true],
     [buttons.btnGoalAskAgent, icon("question-mark-circle"), true],
+    // Force progress: flag before the (empty) icon-only label.
+    [buttons.btnGoalForceProgress, icon("flag"), true],
     // Stop: plain square stop before the label (dialog + system variants).
     [buttons.btnFeatureStop, icon("stop"), true],
     [buttons.btnGoalStop, icon("stop"), true],
+    // Archive: archive-box on the dialog's Archive button (icon-only;
+    // the partial owns the aria-label, title and empty content).
+    [buttons.btnFeatureArchive, icon("archive-box"), true],
     // Close: icon-only compact buttons (the partial owns the
     // aria-label, title and empty content).
     [buttons.btnFeatureClose, icon("x-mark"), true],
@@ -262,24 +272,37 @@ function createBoardIconButtons(buttons) {
 // detached nodes) or a measurement fails, the CSS fallback (a `top`
 // offset clearing the header row) keeps the form below the cluster,
 // and a failed measurement is reported via logClientError.
+// anchorEditFormToHeader(dialog, button, form) — seat the inline edit
+// form's floating popover directly against its Edit button through the
+// shared positioning helper (popover-position.js), the same
+// anchoring convention as the ask-agent menu (board-action-menu.js):
+// the form's top edge lands 4px below the button's bottom edge and
+// its left edge aligns with the button's left edge, measured against
+// the form's positioned ancestor (the inner .board-dialog, resolved
+// via positionedDialogHost — measuring the viewport-spanning overlay
+// instead would seat the form in the wrong place). The helper flips
+// the form above the button near the viewport bottom (whose seat is
+// the form's CSS fallback, top: 0 on the host). A failed measurement
+// is reported via logClientError; the CSS fallback otherwise stands
+// when no layout engine is available (the test shim, detached nodes).
 function anchorEditFormToHeader(dialog, button, form) {
   if (!dialog || !button || !form) return;
   try {
     const host = positionedDialogHost(dialog);
-    if (!host || !host.getBoundingClientRect
-        || !button.getBoundingClientRect) {
-      return;
-    }
-    const hostRect = host.getBoundingClientRect();
-    const buttonRect = button.getBoundingClientRect();
-    if (!hostRect || !buttonRect) return;
-    if (form.style) {
-      form.style.left = (buttonRect.left - hostRect.left) + "px";
-      form.style.top = (buttonRect.bottom - hostRect.top + 4) + "px";
-    }
+    if (!host) return;
+    // The form lives in the dialog partial's own DOM (the dialogs
+    // toggle it via the hidden attribute); only the measured offsets
+    // move it — the helper never relocates the node.
+    positionAnchoredPopover(form, {
+      host,
+      anchor: button,
+      side: "below-left",
+      gap: 4,
+    });
   } catch (err) {
     if (typeof logClientError === "function") {
       logClientError("board edit form anchor", err);
     }
   }
 }
+

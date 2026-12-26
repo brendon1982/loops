@@ -1,7 +1,8 @@
 "use strict";
 
 // Row flyout tests for the chat sidebar's status machinery: the flyout
-// opens on the three-dots click, dismisses on Escape/outside click,
+// opens on the three-dots click and on a row right-click (contextmenu),
+// dismisses on Escape/outside click,
 // carries the Do later + Archive + Delete actions from the live list,
 // the status actions' optimistic applies (POST + row drop + no
 // confirmation), and Delete's confirmed path (confirm dialogue +
@@ -10,7 +11,7 @@
 // status-event propagation) is covered in chat-status-views.test.js;
 // the paging machinery in chat-status-list-paging.test.js.
 
-const { describe, it, expect, flush, run } = require("./harness.js");
+const { describe, it, expect, flush, run, FakeElement } = require("./harness.js");
 const H = require("./chat-status-test-helpers.js");
 
 describe("Chat status views: the row flyout menu and its actions", () => {
@@ -63,6 +64,16 @@ describe("Chat status views: the row flyout menu and its actions", () => {
       .map((el) => el.textContent);
   }
 
+  // Right-click an element: dispatch a cancelable contextmenu event
+  // (bubbling like a real browser) and return the event so the test
+  // can assert the native context menu was suppressed.
+  function contextmenu(el) {
+    const event = { type: "contextmenu", defaultPrevented: false,
+                    preventDefault() { this.defaultPrevented = true; } };
+    el.dispatchEvent(event);
+    return event;
+  }
+
   // -- the row flyout menu ---------------------------------------------------
 
   it("the three-dots click opens the flyout with Do later, Archive and Delete", async () => {
@@ -82,6 +93,155 @@ describe("Chat status views: the row flyout menu and its actions", () => {
     const menu = panel().querySelector(".chat-row-menu");
     expect(menu).toBeTruthy();
     expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("a right-click on the row opens the same flyout the button opens", async () => {
+    await setup();
+    const li = dom.getElementById("chat-list").children[0];
+    expect(panel().querySelector(".chat-row-menu")).toBe(null);
+    const event = contextmenu(li);
+    await flush();
+    // The native context menu is suppressed.
+    expect(event.defaultPrevented).toBe(true);
+    // Same menu, same option labels as the three-dots path.
+    const menu = panel().querySelector(".chat-row-menu");
+    expect(menu).toBeTruthy();
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("a right-click on the item button area opens the flyout too", async () => {
+    await setup();
+    const li = dom.getElementById("chat-list").children[0];
+    // Right-clicking the item button bubbles to the row's listener:
+    // the whole row area is the right-click surface.
+    contextmenu(li.children[0]);
+    await flush();
+    expect(panel().querySelector(".chat-row-menu")).toBeTruthy();
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("right-clicking a second row closes the first menu and opens the second", async () => {
+    await setup();
+    const items = dom.getElementById("chat-list").children;
+    contextmenu(items[0]);
+    await flush();
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+    expect(panel().querySelectorAll(".chat-row-menu")).toHaveLength(1);
+    contextmenu(items[1]);
+    await flush();
+    // Exactly one menu open, rebuilt for the newly right-clicked row.
+    expect(panel().querySelectorAll(".chat-row-menu")).toHaveLength(1);
+    expect(optionLabels()).toEqual(["Do later", "Archive", "Delete"]);
+  });
+
+  it("a right-click on a do-later view row offers the restore actions", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
+      { method: "GET", url: "/api/chats/do-later?limit=50&offset=0",
+        body: H.doLaterPage },
+    ]);
+    dom.getElementById("btn-toggle-do-later").click();
+    await H.drain();
+    const li = dom.getElementById("chat-list").children[0];
+    const event = contextmenu(li);
+    await flush();
+    expect(event.defaultPrevented).toBe(true);
+    expect(optionLabels()).toEqual(["Restore to live", "Archive", "Delete"]);
+  });
+
+  it("a right-click on an archived view row offers only Delete", async () => {
+    await setup([
+      { method: "GET", url: "/api/chats", body: { chats: H.chatsFixture() } },
+      { method: "GET", url: "/api/chats/c1", body: H.CHAT_C1 },
+      { method: "GET", url: "/api/chats/archived?limit=50&offset=0",
+        body: H.archivedPage },
+    ]);
+    dom.getElementById("btn-toggle-archive").click();
+    await H.drain();
+    const li = dom.getElementById("chat-list").children[0];
+    const event = contextmenu(li);
+    await flush();
+    expect(event.defaultPrevented).toBe(true);
+    expect(optionLabels()).toEqual(["Delete"]);
+  });
+
+  // -- viewport-bottom flip --------------------------------------------------
+
+  it("a row near the viewport bottom flips the menu above its anchor", async () => {
+    await setup();
+    // Simulate layout: the shim window has no innerHeight and the fake
+    // DOM has no rects, so the flip's guards would skip it. Give the
+    // context window a viewport height, the panel a rect at the origin,
+    // and the anchor a rect whose below placement passes the viewport
+    // bottom (the real bug the flip fixes).
+    const win = H.ctx.window;
+    const savedHeight = win.innerHeight;
+    win.innerHeight = 400;
+    const host = panel();
+    // The right-click anchor is the row <li> itself (chat-list.js
+    // anchors the right-click flyout to the row), not the panel's
+    // first child (the header).
+    const anchor = host.querySelector(".item-list").children[0];
+    const savedRect = FakeElement.prototype.getBoundingClientRect;
+    FakeElement.prototype.getBoundingClientRect = function () {
+      if (this === host) return { left: 0, top: 0, width: 320, height: 900 };
+      if (this === anchor) {
+        return { left: 0, top: 620, right: 320, bottom: 644, width: 320 };
+      }
+      // Any other element (the menu): the shim's stand-in for real
+      // layout — a 120px-tall panel seated by its inline top.
+      const top = parseFloat(this.style.top) || 0;
+      return { left: 0, top, right: 140, bottom: top + 120,
+               width: 140, height: 120 };
+    };
+    try {
+      contextmenu(anchor);
+      await flush();
+      const menu = panel().querySelector(".chat-row-menu");
+      expect(menu).toBeTruthy();
+      // The below placement (top 648, bottom 768) passes the viewport
+      // bottom (400): the menu flips above the anchor — top 620 (the
+      // anchor's top) - 120 (menu height) - 4 (gap) = 496, so its
+      // bottom (616) sits above the anchor's top (620).
+      expect(menu.style.top).toBe("496px");
+    } finally {
+      FakeElement.prototype.getBoundingClientRect = savedRect;
+      win.innerHeight = savedHeight;
+    }
+  });
+
+  it("a row with room below keeps the menu under its anchor", async () => {
+    await setup();
+    // Same fake layout, but the anchor sits high enough that the
+    // below placement fits: the default seating is untouched.
+    const win = H.ctx.window;
+    const savedHeight = win.innerHeight;
+    win.innerHeight = 400;
+    const host = panel();
+    const anchor = host.querySelector(".item-list").children[0];
+    const savedRect = FakeElement.prototype.getBoundingClientRect;
+    FakeElement.prototype.getBoundingClientRect = function () {
+      if (this === host) return { left: 0, top: 0, width: 320, height: 900 };
+      if (this === anchor) {
+        return { left: 0, top: 100, right: 320, bottom: 124, width: 320 };
+      }
+      const top = parseFloat(this.style.top) || 0;
+      return { left: 0, top, right: 140, bottom: top + 120,
+               width: 140, height: 120 };
+    };
+    try {
+      contextmenu(anchor);
+      await flush();
+      const menu = panel().querySelector(".chat-row-menu");
+      expect(menu).toBeTruthy();
+      // Below placement: anchor bottom 124 + the 4px gap = 128, and
+      // the menu's bottom (248) stays within the viewport.
+      expect(menu.style.top).toBe("128px");
+    } finally {
+      FakeElement.prototype.getBoundingClientRect = savedRect;
+      win.innerHeight = savedHeight;
+    }
   });
 
   it("the menu button click does not open the chat (no swallowed click)", async () => {

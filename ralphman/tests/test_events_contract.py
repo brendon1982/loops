@@ -176,8 +176,13 @@ class ContractShapeTests(unittest.TestCase):
                                         contract.make_card_id_event(
                                             event_type, "c1"))
         rows = self._rows(events_log.BOARD_CHANNEL)
-        self.assertEqual(len(rows), 2)
+        # One row per id-only event type: the count follows the
+        # constant the loop above published from, so adding a kind to
+        # CARD_ID_EVENTS is covered here without a manual bump.
+        self.assertEqual(len(rows), len(contract.CARD_ID_EVENTS))
         for row in rows:
+            self.assertIn(contract.board_event_type(row),
+                          contract.CARD_ID_EVENTS)
             self.assertEqual(contract.decode_board_card_id(row), "c1")
 
     def test_board_api_feature_events_round_trip(self):

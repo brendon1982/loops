@@ -22,6 +22,11 @@
 //   open — the chat module's item action: the item button opens the
 //               chat, reading the id from the node's dataset so a
 //               reused item keeps working across keyed re-renders.
+//   openRowMenu — the flyout trigger: opens the row's status menu,
+//               anchored to the node passed as second argument (the
+//               three-dots button or, on right-click, the row),
+//               optionally at the {x, y} cursor point passed as third
+//               argument (right-click only; absent = node anchor).
 //   renderList — the chat module's own re-render callback (refresh,
 //               open, reorder): called after a reorder so the list
 //               reconciles. Watch out: chat.js's local renderList
@@ -37,10 +42,10 @@
 // state object) switches the sidebar between the live catalogue and a
 // non-live status's listing. In a non-live view the rows are NOT
 // draggable (no drag-reorder) — the DnD handlers no-op — while every
-// view keeps the three-dots flyout trigger (the menu's options follow
-// the view mode). The status lists
-// themselves are fetched by chat-status.js and rendered through the
-// same keyed path.
+// view keeps the flyout triggers: the three-dots button and a
+// right-click on the row (the menu's options follow the view mode).
+// The status lists themselves are fetched by chat-status.js and
+// rendered through the same keyed path.
 
 // dom.js's keyed renderList, captured at top level: the `renderList`
 // dep (chat.js's sidebar-list entry point) shadows the global inside
@@ -195,8 +200,9 @@ function createChatListModule(deps) {
       (chat) => buildChatItem(chat));
   }
 
-  // One chat list item: the two-line item button plus the three-dots
-  // flyout trigger. Built once per chat id; later
+  // One chat list item: the two-line item button, the three-dots
+  // flyout trigger, and a right-click handler that opens the same
+  // flyout anchored to the row. Built once per chat id; later
   // renders call `update` to mutate the
   // node in place (the click handlers read the id from the node's
   // dataset, so a reused item keeps working).
@@ -227,6 +233,24 @@ function createChatListModule(deps) {
       on: {
         dragstart: (event) => onChatDragStart(event, li.dataset.chatId),
         dragend: onChatDragEnd,
+        // Right-click anywhere on the row opens the same flyout the
+        // three-dots button opens (the native context menu is
+        // suppressed), anchored AT THE CURSOR: the point argument
+        // seats the menu's corner at the cursor with viewport-edge
+        // flips (popover-position.js positionAnchoredPopover). The
+        // DnD-style shim events carry plain properties, so
+        // clientX/clientY are read
+        // with a presence guard — without them the menu falls back to
+        // the row anchor. Like the other handlers, the id is read
+        // from the node's dataset at event time so a reused item
+        // keeps working across keyed re-renders.
+        contextmenu: (event) => {
+          if (event.preventDefault) event.preventDefault();
+          const point = (typeof event.clientX === "number"
+                         && typeof event.clientY === "number")
+            ? { x: event.clientX, y: event.clientY } : null;
+          openRowMenu(li.dataset.chatId, li, point);
+        },
       },
     }, button);
     // The row's three-dots flyout trigger: a SECOND child of the li

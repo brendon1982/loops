@@ -235,16 +235,26 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
         finally:
             conn.close()
 
-    def _start_fake_scheduler(self, result_status="stopped"):
+    def _start_fake_scheduler(self, result_status="stopped",
+                              observe_force=False):
         """Start a scheduler with a fake runner; wait until it runs a loop.
 
         The card must already be in ``todo``. Returns the started event
         that fires when the fake runner is invoked.
+
+        With ``observe_force`` the runner captures the ``cancel_event``
+        and ``force_progress_event`` it was handed into the returned
+        dict, so a test can drive the scheduler's
+        ``force_progress_current()`` and assert on the exact per-run
+        signals that loop received.
         """
         started = threading.Event()
+        signals = {}
 
-        def fake_runner(card_arg, cancel_event):
+        def fake_runner(card_arg, cancel_event, force_progress_event=None):
             started.set()
+            signals["cancel"] = cancel_event
+            signals["force_progress"] = force_progress_event
             cancel_event.wait(timeout=5)
             return _FakeResult(result_status)
 
@@ -253,3 +263,16 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
         paths.scheduler.start()
         self.assertTrue(started.wait(timeout=10),
                         "fake scheduler never started the loop")
+        return signals
+
+    def _board_rows(self, event_type=None):
+        """Durable board-channel rows from this test's event log.
+
+        ``event_type`` filters on the row's durable ``type`` column.
+        """
+        import events_log  # noqa: F401  (re-exported by this module)
+        rows = events_log.read_events("force-progress-test",
+                                      channel=events_log.BOARD_CHANNEL)
+        if event_type is not None:
+            rows = [row for row in rows if row["type"] == event_type]
+        return rows

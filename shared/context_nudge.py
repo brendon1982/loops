@@ -28,7 +28,6 @@ parent first while this module is still loading is a circular import.
 
 from shared.context_pressure import (
     CHARS_PER_TOKEN,
-    NUDGE_RESERVE_TOKENS,
     budget_threshold,
     growth_widening,
     prompt_tokens,
@@ -119,7 +118,9 @@ class NudgeDecision:
       most once per instance, ever.
     - **Budget check.** A nudge is only due when the last known prompt
       tokens exceed :func:`budget_threshold` — the window minus the
-      response cap minus the reserve minus the growth widening.
+      response cap minus the nudge-band reserve (a percentage of the
+      band, derived in :func:`shared.context_pressure.effective_reserve`)
+      minus the growth widening.
     - **Growth-aware band.** ``observe`` also remembers the per-turn
       growth (the delta between consecutive usable observations, kept
       as the max of the most recent turn's growth). ``should_nudge``
@@ -172,16 +173,19 @@ class NudgeDecision:
         return tokens
 
     def should_nudge(self, messages, *, context_window, max_tokens,
-                     reserve=NUDGE_RESERVE_TOKENS) -> bool:
+                     reserve=None) -> bool:
         """Whether to inject the nudge message before the next call.
 
         ``messages`` is the current in-memory API message list (only
         its shape is inspected: whether anything is compactable).
         ``context_window`` and ``max_tokens`` are the engine's budget
-        inputs (see :func:`budget_threshold`); the trigger band is
-        widened by :attr:`observed_growth` (capped — see
-        :func:`growth_widening`), so a fast-growing run is nudged
-        before its next turn can skip the band. Returns ``True`` at
+        inputs (see :func:`budget_threshold`); ``reserve`` is ``None``
+        by default — the band-percentage reserve derived by
+        :func:`shared.context_pressure.effective_reserve` — or an
+        explicit override. The trigger band is widened by
+        :attr:`observed_growth` (capped — see :func:`growth_widening`),
+        so a fast-growing run is nudged before its next turn can skip
+        the band. Returns ``True`` at
         most once per instance; the guard is consumed only when a
         nudge is actually due, so a suppressed (nothing-compactable)
         check does not burn the one nudge.
@@ -197,10 +201,11 @@ class NudgeDecision:
         self.nudged = True
         return True
 
-    def room_left(self, context_window, max_tokens,
-                  reserve=NUDGE_RESERVE_TOKENS) -> int | None:
+    def room_left(self, context_window, max_tokens, reserve=None) -> int | None:
         """Tokens between the last prompt and the budget trigger line.
 
+        ``reserve`` follows :meth:`should_nudge` (``None`` — the
+        derived band-percentage reserve — or an explicit override).
         The nudge wording interpolates this number, so it is computed
         against the SAME growth-widened trigger line that
         :meth:`should_nudge` decided against (never a bare fixed-reserve

@@ -54,7 +54,8 @@ Durable topics (written to ``events_log`` by the retrofit sites in
 
 * ``board`` — board-scoped lifecycle events (``card_created``,
   ``card_updated``, ``card_deleted``, ``card_moved``,
-  ``card_stop_requested``, ``feature_created``, ``feature_moved``,
+  ``card_stop_requested``, ``card_force_progress_requested``,
+  ``feature_created``, ``feature_moved``,
   ``feature_updated``, ``feature_deleted``, ``feature_stop_requested``,
   ``scheduler_status``, ``coordinator_status``). The ``type`` field of
   the payload names the specific event.

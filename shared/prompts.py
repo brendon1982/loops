@@ -106,8 +106,15 @@ def worktree_note() -> str:
     return WORKTREE_CLAUSE
 
 
-def progress_message(steps: int) -> str:
-    """Instruction for the dedicated end-of-iteration progress phase."""
+def progress_message(steps: int, *, forced: bool = False) -> str:
+    """Instruction for the dedicated end-of-iteration progress phase.
+
+    ``forced`` marks the phase as ending the work phase early (the
+    out-of-band force signal) instead of by step count: the marker
+    rule differs, so the instruction text differs.
+    """
+    if forced:
+        return _progress_message_forced(steps)
     return f"""The working steps for this iteration are done. You now have a dedicated
 end-of-iteration phase with {steps} step(s) to update the progress record.
 
@@ -128,6 +135,38 @@ Using at most {steps} step(s):
 
 Do not run `git add`, `git commit`, `git push`, or any other Git write command
 in this phase. Only update the progress record and reply with the summary.
+
+Do not start new work in this phase."""
+
+
+def _progress_message_forced(steps: int) -> str:
+    """Forced variant: the work phase ended early; markers are allowed.
+
+    The forced progress report is the iteration's natural end, so the
+    model must be able to declare done (COMPLETE) or blocked (BLOCKED)
+    here instead of having the markers ignored.
+    """
+    return f"""The work phase for this iteration was ended early at your operator's request.
+You now have a dedicated end-of-iteration phase with {steps} step(s) to
+update the progress record.
+
+Using at most {steps} step(s):
+1. Update the progress record via `progress_update` so it records what this
+   iteration accomplished, the current state of the work, and the concrete
+   next step for the next iteration. Use mode "append" to add a section, or
+   mode "replace" (with `content` for a wholesale rewrite, or `edits` with
+   exact-match {{find, replace}} hunks for a precise edit).
+2. Keep the record concise and factual; never claim work you did not run.
+3. Keep the record under the prompt limit: if it is long, condense earlier
+   sections in this phase (mode "replace" or "replace" with edits) instead
+   of only appending; the record must stay under the limit.
+4. When the record is updated, reply with a short plain-text summary of the
+   update. This phase is the iteration's natural end: when the work is done,
+   reply with <promise>COMPLETE</promise>; when it cannot continue,
+   reply with <promise>BLOCKED</promise>. Either marker ends the loop.
+
+Do not run `git add`, `git commit`, `git push`, or any other Git write command
+in this phase. Only update the progress record and reply.
 
 Do not start new work in this phase."""
 

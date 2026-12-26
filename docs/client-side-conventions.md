@@ -30,7 +30,8 @@ Two script orders exist, in the foot partials:
   before its consumers), then the chat group
   (`chat-helpers` … `chat-actions`, `chat-subagents` + its split
   modules, `chat` last), the board group
-  (`board-helpers` … `board-cards, board-system, board-stream`, `board`
+  (`board-helpers` … `board-action-wiring`, `board-cards, board-system,
+  board-stream, board-archive-list, board-archive`, `board`
   last), and finally the remaining views (`runs, events-view,
   health-view, settings-validation, settings-skills, settings,
   instance-indicator, main`).

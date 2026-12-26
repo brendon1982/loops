@@ -21,21 +21,20 @@
 //   shared  — accessors for the state this module shares with board.js:
 //             getSelectedFeature(), getSystem(), findFeature(id),
 //             attachStreams(), refresh(), stopFeature(id),
-//             openGoal(cardId). Everything else (the edit-form flag,
-//             the tab state) is private to this module.
+//             archiveFeature(id), openGoal(cardId). Everything else
+//             (the edit-form flag, the tab state) is private to this
+//             module.
 //
 // The shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
 // wireTabs) live in board-helpers.js and are read as shared globals,
 // like textNode, clear and renderList from dom.js. The dialog's own
-// messages go to its status line (#feature-message), not the board-wide
-// #board-message the overlay hides.
+// messages go to its status line (#feature-message).
 
 function createFeatureDialogModule(deps) {
   const { api, el, shared } = deps;
 
-  // This dialog's own status line. The board-wide #board-message sits
-  // under the board panel, which this dialog's fixed overlay covers, so
-  // every message the dialog owns is written here instead.
+  // This dialog's own status line: every message the dialog owns is
+  // written here.
   const dialogMessage = (text, severity) =>
     setDialogMessage("feature-message", text, severity);
 
@@ -117,6 +116,12 @@ function createFeatureDialogModule(deps) {
       && system.running
       && system.currentFeatureId === feature.id;
     setHidden(el.btnFeatureStop, !inFlight);
+    // Archive hides on two conditions: the server 409s an archive
+    // while the feature's loop is in flight, and an already-archived
+    // feature has nothing left to archive (the archive view's card
+    // flyout owns Unarchive, never this dialog).
+    setHidden(el.btnFeatureArchive,
+      inFlight || feature.status === "archived");
     renderEditButton();
     renderDescription(feature);
     renderEditForm(feature);
@@ -388,6 +393,16 @@ function createFeatureDialogModule(deps) {
       if (shared.getSelectedFeature()) {
         shared.stopFeature(shared.getSelectedFeature());
       }
+    });
+    el.btnFeatureArchive.addEventListener("click", async () => {
+      const featureId = shared.getSelectedFeature();
+      if (!featureId) return;
+      // Archive through the shared seam (POST + optimistic local drop),
+      // then close: the feature_archived SSE echo would close the
+      // dialog too, but the local close keeps the dialog from lingering
+      // on a feature that is no longer a board card.
+      await shared.archiveFeature(featureId);
+      close();
     });
     el.featureTabGoals.addEventListener("click", () => setFeatureTab("goals"));
     el.featureTabHistory.addEventListener("click", () => setFeatureTab("history"));

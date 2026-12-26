@@ -29,8 +29,8 @@ from ralphman.loop.tests.engine_test_base import GOAL, EngineTestBase  # noqa: E
 from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
 
 #: Window plus a small response cap so the scripted usages sit on
-#: either side of the budget trigger line: window 1,000 - cap 20 -
-#: reserve 512 = 468.
+#: either side of the budget trigger line: window 1,000 - cap 20 ->
+#: a tiny band, so the reserve is the 512 floor; line = 468.
 WINDOW = 1000
 CAP = 20
 

@@ -11,8 +11,8 @@ source of truth for the shared concepts:
 - :func:`prompt_tokens` — the prompt-token count of one call (never
   zeros, never garbage).
 - :func:`budget_threshold` — the derived token-budget trigger: a
-  nudge is due when the last prompt exceeds
-  ``context_window - max_tokens - reserve``.
+  nudge is due when the last prompt exceeds the derived trigger line
+  ``context_window - max_tokens - reserve - widening``.
 - :class:`NudgeDecision` — the once-per-run nudge state machine:
   track the last known prompt tokens and per-turn growth, nudge at
   most once (over a growth-widened band), skip when nothing is
@@ -46,9 +46,11 @@ response cap, and the last observed prompt — so the warning scales with
 the usable headroom.
 
 The early-warning band sits between the trigger line and the cliff.
-Its floor (:data:`NUDGE_RESERVE_TOKENS`) covers the injected nudge
-message itself; on top of the floor, the band widens by the run's
-observed per-turn growth (see :class:`NudgeDecision`). Why the
+Its reserve is a percentage of the band (:data:`NUDGE_RESERVE_BAND_PERCENT`,
+derived by :func:`effective_reserve`) floored at
+:data:`NUDGE_RESERVE_TOKENS`; on top of the reserve the band widens
+by the run's observed per-turn growth (see
+:class:`NudgeDecision`). Why the
 widening exists: a fixed band narrower than one turn's growth is
 structurally skippable — the trigger only ever compares the LAST
 OBSERVED prompt against the line, so a single agent-style turn (large
@@ -105,12 +107,24 @@ _CONTEXT_CODES = (
 )
 
 
-#: The floor of the early-warning band between the trigger line and
-#: the response cap's cliff (see the module docstring): it covers the
-#: injected nudge message itself. On top of the floor the band widens
-#: by the run's observed per-turn growth (:class:`NudgeDecision`),
-#: which is what makes the band unskippable by a single large turn.
+#: The FLOOR of the early-warning band between the trigger line and
+#: the response cap's cliff (see the module docstring). The effective
+#: reserve is a percentage of the band (window minus cap) —
+#: :data:`NUDGE_RESERVE_BAND_PERCENT` — floored at this value so tiny
+#: bands keep the historic fixed reserve. On top of the reserve the
+#: band widens by the run's observed per-turn growth
+#: (:class:`NudgeDecision`), which is what makes the band unskippable
+#: by a single large turn.
 NUDGE_RESERVE_TOKENS = 512
+
+#: The nudge-band reserve as a percentage of the band (context window
+#: minus the response cap), floored at :data:`NUDGE_RESERVE_TOKENS`.
+#: A percentage of the band self-scales across window/cap
+#: configurations: a real run (window 131,072, cap 16,384) with only a
+#: fixed ~0.5k floor left essentially no warning room beyond the nudge
+#: text itself, and a model that ignored the nudge grew straight past
+#: the cliff. Derivation lives in :func:`effective_reserve`.
+NUDGE_RESERVE_BAND_PERCENT = 0.03
 
 #: The maximum share of the trigger-to-cliff band that the observed
 #: per-turn growth may widen by. Keeps the widened trigger line at
@@ -149,16 +163,18 @@ def prompt_tokens(usage) -> int | None:
 
 
 def budget_threshold(last_prompt_tokens, context_window, max_tokens,
-                     reserve=NUDGE_RESERVE_TOKENS, growth=0) -> bool:
+                     reserve=None, growth=0) -> bool:
     """Whether the token budget says a pressure nudge is due.
 
     The trigger line is ``context_window - max_tokens - reserve -
     widening``: the window minus the response reservation the next
-    call must fit, minus the reserve covering the nudge message, minus
-    the growth widening. ``growth`` is the observed per-turn token
-    growth of this run (0 when unknown); the widening moves the line
-    earlier by the growth so one turn cannot skip the band — but only
-    up to :data:`GROWTH_WIDENING_MAX_FRACTION` of the trigger-to-cliff
+    call must fit, minus the nudge-band reserve (``None`` — the
+    default — derives it via :func:`effective_reserve`; an explicit
+    non-negative number overrides it verbatim), minus the growth
+    widening. ``growth`` is the observed per-turn token growth of this
+    run (0 when unknown); the widening moves the line earlier by the
+    growth so one turn cannot skip the band — but only up to
+    :data:`GROWTH_WIDENING_MAX_FRACTION` of the trigger-to-cliff
     band, further capped at :data:`GROWTH_WIDENING_MAX_TOKENS`. The
     nudge is due when ``last_prompt_tokens`` is not None and exceeds
     the line.
@@ -177,23 +193,59 @@ def budget_threshold(last_prompt_tokens, context_window, max_tokens,
         cap = int(max_tokens)
     except (TypeError, ValueError):
         return False
-    try:
-        keep = int(reserve)
-    except (TypeError, ValueError):
-        return False
-    if window < 1 or cap < 0 or keep < 0:
+    keep = effective_reserve(window, cap, reserve=reserve)
+    if keep is None or window < 1 or cap < 0:
         return False
     return last_prompt_tokens > trigger_line(
         window, cap, keep, growth=growth)
 
 
-def trigger_line(context_window, max_tokens, reserve=NUDGE_RESERVE_TOKENS,
-                 growth=0) -> int | None:
+
+def effective_reserve(context_window, max_tokens, reserve=None) -> int | None:
+    """The effective nudge-band reserve for one run's budget inputs.
+
+    ``max(NUDGE_RESERVE_TOKENS, int(band * NUDGE_RESERVE_BAND_PERCENT))``
+    where ``band = context_window - max_tokens``: a percentage of the
+    band self-scales across window/cap configurations, with the fixed
+    floor keeping tiny bands on the historic fixed reserve. An
+    explicit ``reserve`` overrides the derivation verbatim (negative
+    values are not usable).
+
+    ``None`` when the window or cap is unusable AND no explicit
+    reserve was given — the malformed-input contract that feeds
+    :func:`trigger_line` / :func:`budget_threshold`. An explicit
+    non-negative ``reserve`` is usable on its own (the malformed
+    window/cap never get consulted), so a garbage band combined with
+    a valid override still derives a line from the override.
+    """
+    if reserve is not None:
+        try:
+            keep = int(reserve)
+        except (TypeError, ValueError):
+            return None
+        return keep if keep >= 0 else None
+    try:
+        window = int(context_window)
+    except (TypeError, ValueError):
+        return None
+    try:
+        cap = int(max_tokens)
+    except (TypeError, ValueError):
+        return None
+    if window < 1 or cap < 0:
+        return None
+    band = window - cap
+    return max(NUDGE_RESERVE_TOKENS, int(band * NUDGE_RESERVE_BAND_PERCENT))
+
+
+def trigger_line(context_window, max_tokens, reserve=None, growth=0) -> int | None:
     """The nudge trigger line for one run's budget inputs.
 
     ``context_window - max_tokens - reserve - widening`` (see
-    :func:`budget_threshold`): the widening is derived from the
-    observed per-turn ``growth``, capped at
+    :func:`budget_threshold`): ``reserve`` is ``None`` by default —
+    the band-percentage reserve derived by :func:`effective_reserve` —
+    or an explicit non-negative override. The widening is derived
+    from the observed per-turn ``growth``, capped at
     :data:`GROWTH_WIDENING_MAX_FRACTION` of the trigger-to-cliff band
     and at :data:`GROWTH_WIDENING_MAX_TOKENS` in absolute terms. A
     non-positive growth widens by nothing, so the line is the plain
@@ -208,11 +260,8 @@ def trigger_line(context_window, max_tokens, reserve=NUDGE_RESERVE_TOKENS,
         cap = int(max_tokens)
     except (TypeError, ValueError):
         return None
-    try:
-        keep = int(reserve)
-    except (TypeError, ValueError):
-        return None
-    if window < 1 or cap < 0 or keep < 0:
+    keep = effective_reserve(window, cap, reserve=reserve)
+    if keep is None or window < 1 or cap < 0:
         return None
     return window - cap - keep - growth_widening(
         window, cap, keep, growth=growth)

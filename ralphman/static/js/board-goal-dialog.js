@@ -41,12 +41,28 @@
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
 
-  // This dialog's own status line. The board-wide #board-message sits
-  // under the board panel, which this dialog's fixed overlay covers, so
-  // every message the dialog owns is written here instead (visible, and
-  // cleared when the dialog closes).
+  // This dialog's own status line: every message the dialog owns is
+  // written here (visible, and cleared when the dialog closes).
   const dialogMessage = (text, severity) =>
     setDialogMessage("goal-message", text, severity);
+
+  // The force-progress button's label (the partial seeds it; the
+  // visibility toggle below must keep the two in sync so the tooltip
+  // never describes a hidden state).
+  const FORCE_PROGRESS_LABEL =
+    "End this iteration's work now and request a progress report";
+
+  // The force-progress button is only actionable on a wip goal (the
+  // server answers 409 otherwise), so it shows — with its label — only
+  // while that holds. The partial ships it hidden.
+  function renderForceProgressButton() {
+    const card = state.goalDetailCard;
+    const actionable = Boolean(card && card.column === "wip");
+    setHidden(el.btnGoalForceProgress, !actionable);
+    if (!actionable) return;
+    el.btnGoalForceProgress.title = FORCE_PROGRESS_LABEL;
+    el.btnGoalForceProgress.setAttribute("aria-label", FORCE_PROGRESS_LABEL);
+  }
 
   // Dialog-local state: the event thread (replay/dedupe),
   // the Events tab's iteration rail, the Goal tab's blocks, and the
@@ -152,6 +168,8 @@ function createGoalDialogModule(deps) {
       // is opened (the edit module's renderGoalEditButton owns its
       // visibility/label).
       setHidden(el.btnGoalEdit, true);
+      // Same for the force-progress button: no goal, no action.
+      setHidden(el.btnGoalForceProgress, true);
       state.goalEvents = [];
       state.goalIterations = [];
       state.goalIterationSelection = null;
@@ -192,6 +210,7 @@ function createGoalDialogModule(deps) {
       el.goalDialogTitle.textContent = card.title || "Goal";
       edit.renderGoalEditForm(card);
       detail.renderGoalDetail();
+      renderForceProgressButton();
       // Page through the whole event history: the server caps each
       // page, so a single fetch would silently drop every event past
       // the first page. The seq tracker dedupes any overlap with the
@@ -267,12 +286,30 @@ function createGoalDialogModule(deps) {
     }
   }
 
-  // The dialog's own buttons (close / edit / save). The Stop button
-  // stays in board.js: stopping the loop is a board-level action.
+  // The dialog's own buttons (close / edit / save / force-progress).
+  // The Stop button stays in board.js: stopping the loop is a
+  // board-level action.
   function wire() {
     el.btnGoalClose.addEventListener("click", close);
     el.btnGoalEdit.addEventListener("click", edit.toggleEdit);
     el.btnSaveGoal.addEventListener("click", saveEdit);
+    // Force-progress: end the running iteration's work now and request
+    // a progress report. The outcome lands on this dialog's own message
+    // line and an error toast: a transient confirmation on success, the
+    // server's message on a 409/404; the SSE progress_phase events
+    // render the rest.
+    el.btnGoalForceProgress.addEventListener("click", async () => {
+      const cardId = shared.getSelectedGoal();
+      if (!cardId) return;
+      try {
+        await api.forceProgressCard(cardId);
+        dialogMessage("Progress report requested.");
+      } catch (err) {
+        logClientError("goal dialog force progress", err);
+        toast(err.message, "error");
+        dialogMessage(err.message, "error");
+      }
+    });
     el.goalTabGoal.addEventListener("click", () => setGoalTab("goal"));
     el.goalTabEvents.addEventListener("click", () => setGoalTab("events"));
     el.goalTabHistory.addEventListener("click", () => setGoalTab("history"));

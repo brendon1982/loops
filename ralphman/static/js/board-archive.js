@@ -21,20 +21,23 @@
 //           boardArchiveList).
 //   state — the board.js state object (state.viewMode,
 //           state.archiveFeatures), read by reference.
-//   list  — the paging/list module (board-archive-list.js): enter/
-//           exit drive the first page and the fetch teardown;
-//           archive/unarchive are the card actions.
 //   renderBoard — the shell's render entry point: the mode flip ends
 //           in a full renderBoard() so the header, the columns and
 //           the listing stay one consistent mirror.
 //   openFeature(featureId) — the shell's feature-dialog seam (the
 //           archive card's click path).
+//   list  — the paging/list module (board-archive-list.js): enter/
+//           exit drive the first page and the fetch teardown.
+//   cardFlyout — the board's three-dots flyout instance
+//           (board-card-flyout.js): the archive card's header carries
+//           the SAME trigger as a live card, built with the module's
+//           `archived` flag so its menu offers Unarchive.
 
 // The description snippet cap on an archive card (board.js's DESC_MAX).
 const ARCHIVE_DESC_MAX = 160;
 
 function createBoardArchiveModule(deps) {
-  const { el, state, list, renderBoard, openFeature } = deps;
+  const { el, state, list, renderBoard, openFeature, cardFlyout } = deps;
 
   function isArchiveView() {
     return state.viewMode === "archive";
@@ -94,13 +97,18 @@ function createBoardArchiveModule(deps) {
   // -- archive listing render -------------------------------------------------
 
   // One archived-feature card: the same feature-card chrome as the
-  // board (title, description snippet, needs-attention indicator, an
-  // Unarchive action), minus drag (the archive view has no columns to
-  // reorder into). Clicking the card opens the feature dialog — the
-  // same dialog path as a board card; the lean archived row carries no
-  // goal payload, and the dialog fetches the full record itself.
+  // board (a header row with the title and the three-dots trigger,
+  // description snippet, an attention indicator), minus drag (the
+  // archive view has no columns to reorder into). Clicking the card
+  // opens the feature dialog — the same dialog path as a board card;
+  // the lean archived row carries no goal payload, and the dialog
+  // fetches the full record itself.
   function buildArchiveCard(feature) {
+    // The card's header row: the title left, the three-dots trigger
+    // right — the live card's .board-card-header idiom and DOM order
+    // (title, then trigger), so the two surfaces read identically.
     const title = h("div", { class: "board-card-title" });
+    const header = h("div", { class: "board-card-header" });
     // The icon renders via the html: prop (icon() returns a trusted
     // markup string; a direct h() child would become visible text).
     const attention = h("div", {
@@ -109,20 +117,39 @@ function createBoardArchiveModule(deps) {
     }, h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
       " needs attention");
     const desc = h("div", { class: "board-card-desc" });
-    const unarchive = h("button", {
-      type: "button",
-      class: "board-card-unarchive",
-      text: "Unarchive",
-      on: { click: (event) => {
-        event.stopPropagation();
-        list.unarchive(div.dataset.featureId);
-      } },
-    });
+    header.appendChild(title);
+    // The three-dots trigger, built with the `archived` flag: the
+    // shared flyout instance opens one Unarchive option (no Archive —
+    // there is nothing to archive, and no Stop — an archived feature
+    // runs no loop) routed to the listing module's unarchive().
+    header.appendChild(cardFlyout.buildTrigger(feature.id, true));
     const div = h("div", {
       class: "board-card board-feature board-feature-archived",
       dataset: { featureId: feature.id },
-      on: { click: () => openFeature(div.dataset.featureId) },
-    }, title, attention, desc, unarchive);
+      on: {
+        // Right-click anywhere on the card opens the same flyout the
+        // three-dots button opens (the native context menu is
+        // suppressed), anchored AT THE CURSOR (the chat row's
+        // point-anchor contract, the live card's contextmenu path).
+        // The shim events carry plain properties, so clientX/clientY
+        // are read with a presence guard. The id is read from the
+        // node's dataset at event time (a reused card keeps working
+        // across keyed re-renders).
+        contextmenu: (event) => {
+          if (event.preventDefault) event.preventDefault();
+          const point = (typeof event.clientX === "number"
+                         && typeof event.clientY === "number")
+            ? { x: event.clientX, y: event.clientY } : null;
+          if (point) {
+            // The archived flag: every archive card's flyout offers
+            // Unarchive (no Archive, no Stop).
+            cardFlyout.openFor(div.dataset.featureId, point,
+              undefined, true);
+          }
+        },
+        click: () => openFeature(div.dataset.featureId),
+      },
+    }, header, attention, desc);
 
     function update(next) {
       title.textContent = displayName(next);

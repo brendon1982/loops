@@ -27,7 +27,9 @@ function createBoardModule(deps) {
       complete: byId("board-col-complete"),
       attention: byId("board-col-attention"),
     },
-    boardMessage: byId("board-message"),
+    // The board panel: the positioned ancestor (and append target)
+    // for the feature-card flyout's anchored popover.
+    boardPanel: byId("board-panel"),
     // Feature dialog.
     featureDialog: byId("feature-dialog"),
     featureDialogTitle: byId("feature-dialog-title"),
@@ -44,6 +46,7 @@ function createBoardModule(deps) {
     btnFeatureEdit: byId("btn-feature-edit"),
     btnSaveFeature: byId("btn-feature-save"),
     btnFeatureStop: byId("btn-feature-stop"),
+    btnFeatureArchive: byId("btn-feature-archive"),
     btnFeatureClose: byId("btn-feature-close"),
     // Goal dialog.
     goalDialog: byId("goal-dialog"),
@@ -70,6 +73,7 @@ function createBoardModule(deps) {
     goalTabEvents: byId("goal-tab-events"),
     goalTabHistory: byId("goal-tab-history"),
     btnGoalAskAgent: byId("btn-goal-ask-agent"),
+    btnGoalForceProgress: byId("btn-goal-force-progress"),
     goalDialogCluster: byId("goal-dialog-cluster"),
     btnGoalEdit: byId("btn-goal-edit"),
     btnSaveGoal: byId("btn-goal-save"),
@@ -132,120 +136,44 @@ function createBoardModule(deps) {
     expandedSeqs: new Set(),
   };
 
-  // The ask-agent menus live in board-action-menu.js; this shell owns
-  // which card the dialog shows and the navigation callback.
-  // Navigate to the chat the ask-agent endpoint returned: close the
-  // open dialog first (so the user does not land back on the board),
-  // The ask-agent menus live in board-action-menu.js; this shell owns
-  // which card the dialog shows and the navigation callback.
+  // Tracks the last refresh-failure toast message; suppresses re-toasting
+  // the identical error until a refresh succeeds (avoids toast storms on
+  // persistent board-API failures where SSE fires refresh repeatedly).
+  let lastRefreshError = null;
+
+  // The ask-agent menus + popover registry live in
+  // board-action-wiring.js; the shell supplies the selection accessors
+  // and the navigation callback. The wiring module runs at this point
+  // (before the dialogs) exactly as the inline construction it replaced
+  // did — its deps are function declarations (hoisted) and its state
+  // accessors are lazy closures, so the later-initialized bindings are
+  // only read when a menu opens.
+  const { onEditOpened, onEditClosed, featureActionMenu,
+          goalActionMenu, popoverRegistry } = createBoardActionWiringModule({
+    el, state, api,
+    findFeature: (id) => findFeature(id),
+    findGoalCard: (id) => findGoalCard(id),
+    openChatForCard: (chatId) => openChatForCard(chatId),
+  });
+  // Deregistration handle for the card flyout's registry entry (set
+  // when the flyout registers in the shared popover registry on open).
+  let cardFlyoutClose = null;
   // Navigate to the chat the ask-agent endpoint returned: close the
   // open dialog first, switch views through the nav seam main.js
   // provides, then open the chat. Without the seam (an isolated boot)
-  // the id is only reported on the message line.
+  // the id is only reported on an info toast.
   function openChatForCard(chatId) {
     if (state.selectedFeature) featureDialog.close();
     if (state.selectedGoal) goalDialog.close();
     const chatModule = deps.nav && deps.nav.module("chat");
     if (!deps.nav || !chatModule) {
-      setMessage("Agent chat opened: " + chatId);
+      toast("Agent chat opened: " + chatId, "info");
       return;
     }
     deps.nav.show("chat");
     chatModule.open(chatId);
   }
 
-  // One popover at a time across the board: the popovers (each
-  // dialog's ask-agent menu and inline edit form) register here, and
-  // opening one closes any other open popover first (board-helpers.js
-  // owns the registry factory). The menu instances pass their key at
-  // open time via onBeforeOpen; the dialogs register their edit form
-  // (under the shared "edit" key — only one dialog is open at a time,
-  // so re-registering replaces the other dialog's close entry) when
-  // their edit form opens via onEditOpened.
-  const popoverRegistry = createBoardPopoverRegistry();
-  // Deregistration handles for the menu instances: each menu registers
-  // itself in the registry on open (onBeforeOpen) and hands its close
-  // entry back here; onAfterClose (fired by close()) calls it so the
-  // registry never carries a closed menu. Identity-guarded by the
-  // registry, so a stale handle is a no-op.
-  const menuClose = {};
-  // Deregistration handle + generation token for the dialogs' edit
-  // form: the dialog hands the form's close closure in via onEditOpened
-  // (keyed — both dialogs share the edit key). Each open takes a fresh
-  // token; onEditClosed only clears the handle when it still belongs
-  // to the caller's generation. Without the token, a close re-entering
-  // during a re-registration (the previous close closure runs inside
-  // register() and re-renders the dialog) would clear — or worse,
-  // re-run — the NEW handle the re-registering call is about to store.
-  // The registry's own identity guard makes a stale handle a no-op,
-  // but the token is what keeps the generation bookkeeping correct.
-  let editClose = null;
-  let editToken = null;
-  const onEditOpened = (key, closeFn) => {
-    editToken = {};
-    editClose = popoverRegistry.register(key, closeFn);
-    // One popover at a time: registering replaces any prior edit-form
-    // entry, and closing any other open popover (an ask-agent menu in
-    // any dialog) enforces the exclusivity when edit opens.
-    popoverRegistry.closeOthers(key);
-  };
-  const onEditClosed = (key, token) => {
-    if (token && token !== editToken) return;
-    if (editClose) editClose();
-    editClose = null;
-  };
-
-  const featureActionMenu = createBoardActionMenuModule({
-    api,
-    el: {
-      btnAskAgent: el.btnFeatureAskAgent,
-      btnCluster: el.featureDialogCluster,
-      dialog: el.featureDialog,
-    },
-    onBeforeOpen: () => {
-      menuClose["feature-ask"] = popoverRegistry.register(
-        "feature-ask", () => featureActionMenu.close());
-      popoverRegistry.closeOthers("feature-ask");
-    },
-    onAfterClose: () => {
-      if (menuClose["feature-ask"]) menuClose["feature-ask"]();
-    },
-    shared: {
-      getCardKind: () => "feature",
-      getCardId: () => state.selectedFeature,
-      getState: () => {
-        const feature = findFeature(state.selectedFeature);
-        return feature ? feature.status : null;
-      },
-    },
-    onAsk: openChatForCard,
-  });
-
-  const goalActionMenu = createBoardActionMenuModule({
-    api,
-    el: {
-      btnAskAgent: el.btnGoalAskAgent,
-      btnCluster: el.goalDialogCluster,
-      dialog: el.goalDialog,
-    },
-    onBeforeOpen: () => {
-      menuClose["goal-ask"] = popoverRegistry.register(
-        "goal-ask", () => goalActionMenu.close());
-      popoverRegistry.closeOthers("goal-ask");
-    },
-    onAfterClose: () => {
-      if (menuClose["goal-ask"]) menuClose["goal-ask"]();
-    },
-    shared: {
-      getCardKind: () => "goal",
-      getCardId: () => state.selectedGoal,
-      getState: () => {
-        const card = findGoalCard(state.selectedGoal);
-        return card ? card.column : null;
-      },
-    },
-    onAsk: openChatForCard,
-  });
 
   // The feature dialog: its own module (board-feature-dialog.js) owns
   // the dialog's rendering and mutation; board.js keeps the selection
@@ -268,6 +196,10 @@ function createBoardModule(deps) {
       attachStreams: (...args) => streamModule.attachStreams(...args),
       refresh,
       stopFeature: (...args) => systemModule.stopFeature(...args),
+      // The archive seam: the shared archive listing module's archive
+      // (POST + the optimistic local drop); the dialog closes itself
+      // after the POST resolves.
+      archiveFeature: (featureId) => archiveListModule.archive(featureId),
       openGoal: (cardId) => goalDialog.open(cardId),
     },
   });
@@ -312,10 +244,36 @@ function createBoardModule(deps) {
   const systemModule = createBoardSystemModule({
     el, state, COLUMNS, api,
     shared: {
-      setMessage,
       renderSystem: () => systemModule.renderSystem(),
       refresh: () => refresh(),
     },
+  });
+
+  // The feature-card three-dots flyout (board-card-flyout.js): one
+  // instance per board, appended to the board panel (position:
+  // relative) and anchored to the trigger that opened it. Its Archive
+  // option runs the same archive path the direct button used; the
+  // Stop option (running features only) runs the same feature-stop
+  // path the former header Stop button used. The Unarchive option
+  // (archive-view cards only — board-archive.js builds their triggers
+  // with the archived flag) runs the same unarchive path; the board
+  // panel is the positioned ancestor for BOTH surfaces, so one shared
+  // instance serves the live columns and the archive listing.
+  const cardFlyout = createBoardCardFlyoutModule({
+    host: el.boardPanel,
+    panel: el.boardPanel,
+    onBeforeOpen: () => {
+      cardFlyoutClose = popoverRegistry.register(
+        "card-flyout", () => cardFlyout.close());
+      popoverRegistry.closeOthers("card-flyout");
+    },
+    onAfterClose: () => {
+      if (cardFlyoutClose) cardFlyoutClose();
+      cardFlyoutClose = null;
+    },
+    onArchive: (featureId) => archiveListModule.archive(featureId),
+    onStop: (featureId) => systemModule.stopFeature(featureId),
+    onUnarchive: (featureId) => archiveListModule.unarchive(featureId),
   });
 
   const cardsModule = createBoardCardsModule({
@@ -327,9 +285,20 @@ function createBoardModule(deps) {
       openFeature: (featureId) => featureDialog.open(featureId),
       openGoal: (cardId) => goalDialog.open(cardId),
       stopFeature: (featureId) => systemModule.stopFeature(featureId),
-      archiveFeature: (featureId) => archiveListModule.archive(featureId),
+      cardFlyout,
     },
   });
+
+  // Drop one feature from the live columns, in place (idempotent): the
+  // optimistic local half of the archive/unarchive mutations, so the
+  // board reconciles before the SSE echo (or without it).
+  function dropFromColumns(featureId) {
+    for (const column of COLUMNS) {
+      const rows = state.columns[column];
+      const index = rows.findIndex((f) => f.id === featureId);
+      if (index !== -1) rows.splice(index, 1);
+    }
+  }
 
   // The archive view mode: the listing's paging machinery (list) and
   // the view flip (archive), reaching the shell only through the seams
@@ -337,13 +306,14 @@ function createBoardModule(deps) {
   const archiveListModule = createBoardArchiveListModule({
     el, state, api,
     onRender: () => renderBoard(),
-    setMessage,
     schedule: (fn) => requestAnimationFrame(fn),
+    dropFromColumns,
   });
   const archiveModule = createBoardArchiveModule({
     el, state, list: archiveListModule,
     renderBoard: () => renderBoard(),
     openFeature: (featureId) => featureDialog.open(featureId),
+    cardFlyout,
   });
 
   const streamModule = createBoardStreamModule({
@@ -371,8 +341,7 @@ function createBoardModule(deps) {
     return null;
   }
 
-  // truncate and formatDate live in format.js; setMessage lives in
-  // board-helpers.js (both loaded before this file).
+  // truncate and formatDate live in format.js (loaded before this file).
 
   // The feature-card rendering and drag-and-drop live in
   // board-cards.js; the Start/Stop work switch and the stop actions in
@@ -394,9 +363,13 @@ function createBoardModule(deps) {
         grouped[column].push(feature);
       }
       state.columns = grouped;
+      lastRefreshError = null;
     } catch (err) {
       logClientError("board refresh", err);
-      setMessage(err.message, "error");
+      if (err.message !== lastRefreshError) {
+        lastRefreshError = err.message;
+        toast(err.message, "error");
+      }
       return;
     }
     // The selected feature may have been deleted elsewhere; drop it.
@@ -453,6 +426,8 @@ function createBoardModule(deps) {
     // The archive toggle and its search box (the archive module owns
     // the view flip; the listing module owns the debounced search).
     archiveModule.wire();
+    // The card flyout's outside-click/Escape dismissal.
+    cardFlyout.wireOutside();
   }
 
   // Re-export the sub-module surfaces unchanged (renderBoard is the
@@ -472,6 +447,7 @@ function createBoardModule(deps) {
 
   return {
     refresh, renderBoard, toggleArchive,
+    archiveFeature: archiveListModule.archive,
     openFeature: featureDialog.open, closeFeature: featureDialog.close,
     openGoal: goalDialog.open, closeGoal: goalDialog.close,
     moveFeature, moveGoal: featureDialog.moveGoal,

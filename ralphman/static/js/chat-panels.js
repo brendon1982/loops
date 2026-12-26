@@ -31,13 +31,16 @@ function createChatPanelsModule(deps) {
   const { el, state, messages, thinking, window: windowModule,
           attachments, queue, subagents, stream } = deps;
 
-  // The Stop button is visible whenever the chat is in a stoppable
-  // state — a turn is running, a watch is pending, or the chat-level
-  // stop flag is set — not only while a turn is running.
+  // The Stop button is visible while the chat is genuinely stoppable:
+  // a turn is running, or a watch/subagent is parked (a parked chat's
+  // dangling call is stoppable even with no turn running). The durable
+  // stop flag (state.stopFlagged) is server STATE mirrored here, not a
+  // visibility term: flagged-and-idle has nothing left to stop, so the
+  // button hides; a flagged chat stays visible through the watchPending
+  // term while parked.
   function updateStopButton() {
     if (!el.btnStopChat) return;
-    const stoppable = state.turnRunning || state.watchPending
-      || state.stopFlagged;
+    const stoppable = state.turnRunning || state.watchPending;
     setHidden(el.btnStopChat, !stoppable);
   }
 
@@ -54,7 +57,9 @@ function createChatPanelsModule(deps) {
   // would be disabled, so the button must match. All composer state
   // derives here, refreshed by every flag setter (setTurnRunning,
   // setWatchPending, setStopFlagged) so the Stop button's visibility
-  // (updateStopButton) and the composer can never drift apart.
+  // (updateStopButton) and the composer can never drift apart. The
+  // stop flag affects neither Send's enabled state nor the Stop
+  // button's visibility on its own — it is mirrored server state.
   function updateComposerEnabled() {
     if (el.btnSendChat) {
       el.btnSendChat.disabled = state.turnRunning;

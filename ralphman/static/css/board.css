@@ -44,7 +44,21 @@
    slim strip above the listing, mirroring .chat-status-search. The
    input stretches to the strip's full inner width; the shared
    .input-field owns the resting box. The strip's label is
-   screen-reader-only (chat.css owns the clip pattern). */
-.board-archive-search { padding: 8px 0 0; }
+   screen-reader-only (chat.css owns the clip pattern). The bottom
+   padding separates the strip from the dark well below: the listing
+   carries its own surface background, so the input must not sit
+   flush against it. */
+.board-archive-search { padding: 8px 0 6px; }
+
+/* The archived card's fixed width: 400px regardless of content, so a
+   long description cannot stretch a card (the live grid keeps its
+   content-driven sizing). flex-shrink 0 keeps the width a hard
+   minimum in the wrapping listing; box-sizing is border-box
+   (base.css), so 400px is the whole box. The card's text truncates
+   inside (.board-card-title / .board-card-desc own the ellipsis). */
+.board-feature-archived {
+  width: 400px;
+  flex: 0 0 400px;
+}
 
 .board-archive-search input { width: 100%; }

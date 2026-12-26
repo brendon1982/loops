@@ -137,6 +137,9 @@ so controls never jump — that colour-modifiers promote.
   the `.error`/`.warning` colour promotion.
 - **Caller owns**: margins specific to its surface.
 
+A `.status-line` is a *secondary* channel: a user-actionable failure
+also toasts. When to use lines vs. toasts: `docs/error-surfacing.md`.
+
 ### `.severity-left-warning` / `-error` / `-ok`
 
 The 3px coloured left-border idiom marking a row as needing attention
@@ -200,6 +203,37 @@ summary toggle): with no border to accent, the standard focus idiom
 has nothing to recolour, so these carry a small accent outline
 (`--accent`, offset 2px). Kept in one place so the variant is
 deliberate, not scattered.
+
+## Icon buttons vs chrome-less icons — the hover rule
+
+There are two distinct icon affordances and only one of them gets a
+hover effect. The rule, shared by the ui-design skill (Buttons
+playbook) and this doc:
+
+- **ICON BUTTON** — a real button carrying `.icon-only` (the fixed
+  `1.75rem` square from `forms.css`). Hover is the standard button
+  treatment MINUS any grey-out/brightness on the icon itself: the
+  global `button:hover { filter: brightness(1.1) }` is neutralised for
+  these via `button.icon-only:hover { filter: none }` in `forms.css`,
+  so the accent (or danger) surface stays visible as the affordance
+  and the icon never brightens or greys. Surfaces that use it: board
+  header toggles, dialog cluster buttons, system start/stop,
+  chat header buttons, the workspaces row actions, the events/health/
+  logs/prompts/settings refresh buttons.
+- **CHROME-LESS ICON** — an icon with no button chrome: no
+  background, no border, `filter: none` at rest AND on hover, muted
+  at rest, lightening to `--text` on hover. This is the one that gets
+  the hover effect (the colour lightening, never a brightness
+  shift). Surfaces that use it: `.chat-row-menu-button` (the chat
+  row three-dots), `.chat-attach-button`, `.chat-attachment-remove`,
+  `.board-card-flyout-button`,
+  `.workspace-switcher-trigger`.
+
+`filter` and `color` are independent properties, so a chrome-less
+icon that also carries `.icon-only` (e.g. `.chat-row-menu-button`,
+`.board-card-flyout-button` keep the class for sizing) still gets its
+colour lightening — the shared `filter: none` only removes the
+brightness shift.
 
 ## The `<stylized-field>` component
 

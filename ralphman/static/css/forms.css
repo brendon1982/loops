@@ -16,6 +16,20 @@ button:hover { filter: brightness(1.1); }
 button.danger { background: var(--danger); }
 button:disabled { opacity: 0.5; cursor: default; }
 
+/* The icon-hover rule, shared: an ICON BUTTON (one carrying .icon-only
+   below) never receives a grey-out/brightness hover on the icon — the
+   accent (or danger) surface is the affordance, so the global
+   brightness filter is neutralized here, once, for every icon button.
+   A CHROME-LESS ICON (no button chrome — .chat-row-menu-button,
+   .board-card-flyout-button, .chat-attach-button and friends) is the
+   one that gets a hover effect: its muted colour lightens to
+   var(--text), with its own filter:none at rest and hover. Both
+   idioms are documented in docs/css-components.md ("Icon buttons vs
+   chrome-less icons"). filter:none and colour are independent
+   properties, so a chrome-less icon that also carries .icon-only
+   keeps its colour lightening. */
+button.icon-only:hover { filter: none; }
+
 /* Shared icon-button treatment: every icon-only button in the app is
    one fixed square (same width and height, glyph centered), so icon
    buttons render at the same size on every surface regardless of the

@@ -78,6 +78,11 @@ const BOARD_EVENTS = [
   "card_stop_requested", "scheduler_status", "card_event",
   "feature_created", "feature_updated", "feature_moved",
   "feature_deleted", "feature_stop_requested",
+  // Feature lifecycle: feature_archived / feature_unarchived must be
+  // registered as DOM listeners on the channel stream — an
+  // unregistered event name is never received on that EventSource, so
+  // the board's archive reconcile (board-stream.js refresh) never ran.
+  "feature_archived", "feature_unarchived",
 ];
 
 function createEventStream(deps) {

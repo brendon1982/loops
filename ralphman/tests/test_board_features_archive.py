@@ -2,7 +2,7 @@
 """Feature archive tests for the board store (ralphman/board): the
 archive/unarchive status ops (idempotency, history rows, the in-flight
 refusal) and the paged archived listing (paging bounds, ordering, and
-the FTS-backed title filter).
+the case-insensitive substring title filter).
 
 Run with:  python -m unittest ralphman.tests.test_board_features_archive -v
 """
@@ -132,7 +132,7 @@ class FeatureArchiveStoreTest(BoardTemplateMixin, unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.store.list_archived_features(**kwargs)
 
-    def test_list_archived_title_filter_uses_fts_index(self):
+    def test_list_archived_title_filter_is_partial_word_substring(self):
         keep = self.store.create_feature("Login flow refactor")
         drop = self.store.create_feature("Billing export")
         self.store.archive_feature(keep["id"])
@@ -140,12 +140,46 @@ class FeatureArchiveStoreTest(BoardTemplateMixin, unittest.TestCase):
         rows = self.store.list_archived_features(50,
                                                  title_filter="login")
         self.assertEqual([r["id"] for r in rows], [keep["id"]])
-        # No match -> empty page; the filter is a phrase match, not a
-        # LIKE substring scan (FTS tokenizes on word boundaries).
+        # Substring, not whole-word: "con" hits "context" even though
+        # "con" is not a word on its own (the chat archive's contract).
+        context = self.store.create_feature("Context window handling")
+        self.store.archive_feature(context["id"])
+        rows = self.store.list_archived_features(50, title_filter="con")
+        self.assertIn(context["id"], [r["id"] for r in rows])
+        # No match -> empty page.
         self.assertEqual(self.store.list_archived_features(
             50, title_filter="nonexistentterm"), [])
 
-    def test_list_archived_title_filter_quotes_special_characters(self):
+    def test_list_archived_title_filter_is_case_insensitive(self):
+        upper = self.store.create_feature("Upper Case Title")
+        mixed = self.store.create_feature("MiXeD CaSe Title")
+        self.store.archive_feature(upper["id"])
+        self.store.archive_feature(mixed["id"])
+        # Both titles match under every casing of the term.
+        for term in ("TITLE", "title", "TiTlE"):
+            ids = set(r["id"]
+                      for r in self.store.list_archived_features(
+                          50, title_filter=term))
+            self.assertEqual(ids, {upper["id"], mixed["id"]})
+
+    def test_list_archived_title_filter_escapes_like_wildcards(self):
+        # A literal percent in the filter matches only literal
+        # percents: a LIKE wildcard would otherwise match every title.
+        literal = self.store.create_feature("Progress 100% done")
+        other = self.store.create_feature("Half measure")
+        self.store.archive_feature(literal["id"])
+        self.store.archive_feature(other["id"])
+        rows = self.store.list_archived_features(50, title_filter="100%")
+        self.assertEqual([r["id"] for r in rows], [literal["id"]])
+        # The escaped wildcard matches nothing else: the same query
+        # does not sweep in titles without a literal percent.
+        self.assertNotIn(other["id"], [r["id"] for r in rows])
+        # An underscore is literal too: "100_" does not match
+        # "100%" (a LIKE "_" would match any single character).
+        self.assertEqual(self.store.list_archived_features(
+            50, title_filter="100_"), [])
+
+    def test_list_archived_title_filter_matches_literal_special_text(self):
         feature = self.store.create_feature('Beta -"quoted" title')
         self.store.archive_feature(feature["id"])
         rows = self.store.list_archived_features(

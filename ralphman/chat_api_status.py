@@ -47,17 +47,21 @@ def do_later_chat(chat_id: str) -> dict:
 def undo_later_chat(chat_id: str) -> dict:
     """Restore a chat to ``live`` and publish ``chat_undolater``.
 
-    Idempotent, like the store op. The payload mirrors
-    ``chat_do_later``: the event tells every tab to drop the row from
-    its do-later listing (the live list picks the chat up on the next
-    fetch — the client reconciles via the refetch).
+    Idempotent, like the store op. The payload carries the restored
+    row's ``chatId`` / ``title`` / ``position`` (the ``chat_created``
+    trio) so every tab inserts the chat into its live catalogue in
+    place — no refetch. The same event also tells tabs showing a
+    do-later listing to drop the row.
     """
     chat = paths.get_chat_store().set_status(chat_id, "live")
     import chat_api
     chat_api._publish_catalogue_event("chat_undolater", {
         "chatId": chat["id"],
+        "title": chat["title"],
+        "position": chat["position"],
     })
     return chat
+
 
 
 def list_do_later_chats(limit: int = None, offset: int = None,

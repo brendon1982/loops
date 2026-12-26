@@ -7,7 +7,7 @@
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, FEATURE_HISTORY,
   SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED,
-  INDEX_HTML, bootBoard } = require("./board-fixtures.js");
+  INDEX_HTML, bootBoard, toastTexts } = require("./board-fixtures.js");
 
 // Per-boot handles; setup() fills them so the test bodies keep the
 // exact names from the monolith.
@@ -28,13 +28,11 @@ function featureDiv(column, id) {
     .find((c) => c.dataset.featureId === id);
 }
 
-// The card's header row holds the title and the Stop control; look
-// there for the stop button instead of flat-scanning card children.
-function stopButton(card) {
-  const header = Array.from(card.children)
+// The card's header row: the title plus the three-dots flyout
+// trigger (the card's actions live in the flyout's menu).
+function headerOf(card) {
+  return Array.from(card.children)
     .find((c) => c.hasClass("board-card-header"));
-  return Array.from(header.children)
-    .find((c) => c.hasClass("board-card-stop"));
 }
 
 describe("feature cards and drag-and-drop", () => {
@@ -148,36 +146,23 @@ describe("feature cards and drag-and-drop", () => {
     }
   });
   
-  it("running features get a Stop button, other columns do not", async () => {
-    setup();
-    await board.refresh();
-    const stop = stopButton(featureDiv("running", "f2"));
-    expect(stop).toBeTruthy();
-    // Keyed rendering keeps the node and hides it instead of removing it.
-    const draftStop = stopButton(featureDiv("draft", "f1"));
-    expect(draftStop.hidden).toBe(true);
-  });
-  
-  it("the feature card's Stop button lives in the card's header row", async () => {
+  it("the feature card's header carries only the title and the flyout trigger", async () => {
     setup();
     await board.refresh();
     for (const [column, id] of [["running", "f2"], ["draft", "f1"]]) {
       const card = featureDiv(column, id);
-      const header = Array.from(card.children)
-        .find((c) => c.hasClass("board-card-header"));
+      const header = headerOf(card);
       expect(header).toBeTruthy();
-      // The header row carries the card title and the Stop control;
-      // the Stop button is no longer a card-level child.
+      // The header row carries the card title and the three-dots
+      // trigger — and nothing else: the header's action buttons are
+      // gone (the card's actions live in the flyout's menu).
       const title = Array.from(header.children)
         .find((c) => c.hasClass("board-card-title"));
       expect(title).toBeTruthy();
-      const stop = Array.from(header.children)
-        .find((c) => c.hasClass("board-card-stop"));
-      expect(stop).toBeTruthy();
-      expect(stop.hasClass("danger")).toBe(true);
-      expect(stop.hasClass("icon-only")).toBe(true);
-      expect(Array.from(card.children)
-        .some((c) => c.hasClass("board-card-stop"))).toBe(false);
+      const trigger = Array.from(header.children)
+        .find((c) => c.hasClass("board-card-flyout-button"));
+      expect(trigger).toBeTruthy();
+      expect(header.children).toHaveLength(2);
     }
   });
   
@@ -188,11 +173,12 @@ describe("feature cards and drag-and-drop", () => {
   it("icon sites render real svg elements, never raw markup text", async () => {
     setup();
     await board.refresh();
-    // Collect every icon-bearing site on the running feature card: the
-    // Stop button's icon span, plus the attention card's needs-attention
-    // indicator and nested failed-goal indicator (the other sites built
-    // the same way).
-    const stop = stopButton(featureDiv("running", "f2"));
+    // Collect every icon-bearing site on the feature cards: the
+    // attention card's needs-attention indicator and nested
+    // failed-goal indicator (built the same way), plus the running
+    // card's flyout trigger (the header's other icon site).
+    const stop = Array.from(headerOf(featureDiv("running", "f2")).children)
+      .find((c) => c.hasClass("board-card-flyout-button"));
     const attention = Array.from(featureDiv("attention", "f5").children)
       .find((c) => c.hasClass("board-feature-attention"));
     const goals = Array.from(featureDiv("attention", "f5").children)
@@ -213,7 +199,7 @@ describe("feature cards and drag-and-drop", () => {
       const textNodes = site.findAll((node) => node.tagName === "#TEXT");
       if (site === stop) {
         expect(textNodes).toHaveLength(0);
-        expect(stop.title).toContain("Stop");
+        expect(stop.title).toContain("Feature actions");
       } else {
         expect(textNodes.length > 0).toBe(true);
       }
@@ -251,7 +237,7 @@ describe("feature cards and drag-and-drop", () => {
     expect(calls("POST", "/move")).toHaveLength(0);
   });
   
-  it("a refused move (loop in flight) shows the error and refreshes", async () => {
+  it("a refused move (loop in flight) toasts the error and refreshes", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "POST", url: /\/move/, status: 409,
@@ -265,9 +251,10 @@ describe("feature cards and drag-and-drop", () => {
     board.state.dragging = { id: "f2", from: "running" };
     draftList.listeners.drop[0](dragEvent);
     await flush();
-    expect(dom.getElementById("board-message").textContent)
+    expect(toastTexts(dom).join("\n"))
       .toContain("Cannot move a feature out of running");
-    expect(dom.getElementById("board-message").hasClass("error")).toBeTruthy();
+    // The refresh after the failed move keeps the control flow.
+    expect(calls("GET", "/api/board/features")).toHaveLength(2);
   });
   
 });

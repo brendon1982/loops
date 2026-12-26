@@ -45,17 +45,21 @@ def archive_chat(chat_id: str) -> dict:
 def unarchive_chat(chat_id: str) -> dict:
     """Unarchive a chat and publish ``chat_unarchived`` on ``chats``.
 
-    Idempotent, like the store op. The payload mirrors
-    ``chat_archived``: the event tells every tab to drop the row from
-    its archived listing (the live list picks the chat up on the next
-    fetch — the client reconciles via the refetch).
+    Idempotent, like the store op. The payload carries the restored
+    row's ``chatId`` / ``title`` / ``position`` (the ``chat_created``
+    trio) so every tab inserts the chat into its live catalogue in
+    place — no refetch. The same event also tells tabs showing an
+    archived listing to drop the row.
     """
     chat = paths.get_chat_store().unarchive_chat(chat_id)
     import chat_api
     chat_api._publish_catalogue_event("chat_unarchived", {
         "chatId": chat["id"],
+        "title": chat["title"],
+        "position": chat["position"],
     })
     return chat
+
 
 
 def list_archived_chats(limit: int = None, offset: int = None,

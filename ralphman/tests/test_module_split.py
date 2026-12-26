@@ -69,6 +69,7 @@ class ModuleSplitSmokeTest(unittest.TestCase):
             "_run_card_loop", "get_scheduler",
             "get_log_exporter", "scheduler_status", "scheduler_start",
             "scheduler_stop", "scheduler_stop_current",
+            "scheduler_force_progress_current",
             "get_coordinator", "coordinator_status_payload",
             "coordinator_start", "coordinator_stop",
             "system_start", "system_stop", "system_status",
