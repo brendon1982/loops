@@ -230,22 +230,47 @@ function createChatStatusModule(deps) {
   // and the anchor's measured rect sets the offsets, with the CSS
   // fallback seating it under the header row in environments without
   // layout (the test shim — same discipline as board-action-menu.js).
+  // flipAboveRowMenu then moves the menu above its anchor when the
+  // below placement would pass the viewport bottom.
   function openRowMenu(chatId, button) {
     const already = menuPanel && menuPanel.parentNode === button.parentNode;
     closeRowMenu();
     if (already) return;
     const menu = buildRowMenu(chatId);
     menuPanel = menu;
+    let anchorRect = null;
+    let panelRect = null;
     if (button && button.getBoundingClientRect
         && panel && panel.getBoundingClientRect) {
-      const buttonRect = button.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
-      if (buttonRect && panelRect) {
-        menu.style.left = (buttonRect.left - panelRect.left) + "px";
-        menu.style.top = (buttonRect.bottom - panelRect.top + 4) + "px";
+      anchorRect = button.getBoundingClientRect();
+      panelRect = panel.getBoundingClientRect();
+      if (anchorRect && panelRect) {
+        menu.style.left = (anchorRect.left - panelRect.left) + "px";
+        menu.style.top = (anchorRect.bottom - panelRect.top + 4) + "px";
       }
     }
     panel.appendChild(menu);
+    if (anchorRect && panelRect) flipAboveRowMenu(menu, anchorRect, panelRect);
+  }
+
+  // Viewport-bottom guard: the below placement hangs the menu's top
+  // edge 4px under the anchor, so an anchor near the viewport bottom
+  // would render the menu off-screen. When the menu's bottom edge
+  // would pass window.innerHeight, flip it ABOVE the anchor: its
+  // bottom sits 4px above the anchor's top edge. Measured after
+  // append (chat-message-menu.js clampToViewport's discipline);
+  // environments without a layout engine report zero rects and skip
+  // the flip. The flyout lives in the sidebar (left edge), so
+  // horizontal clamping is deliberately not done here.
+  function flipAboveRowMenu(menu, anchorRect, panelRect) {
+    if (typeof window === "undefined") return;
+    if (!menu.getBoundingClientRect || !window.innerHeight) return;
+    const rect = menu.getBoundingClientRect();
+    if (!rect || !rect.width) return;
+    if (rect.bottom <= window.innerHeight) return;
+    if (!menu.style) return;
+    const menuHeight = rect.height || (rect.bottom - (rect.top || 0));
+    menu.style.top = (anchorRect.top - panelRect.top - menuHeight - 4) + "px";
   }
 
   // -- status transitions (flyout actions) ------------------------------------
