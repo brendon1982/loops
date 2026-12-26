@@ -13,6 +13,8 @@
 const { describe, it, expect, flush, run, FakeElement } =
   require("./harness.js");
 const { feature, FEATURES, SYSTEM_STOPPED, bootBoard } = require("./board-fixtures.js");
+const fs = require("fs");
+const path = require("path");
 
 let dom, ctx, board, fetchMock, streamStub;
 
@@ -413,6 +415,21 @@ describe("feature card flyout", () => {
     await drain();
     expect(openMenu()).toBeTruthy();
     expect(optionLabels()).toEqual(["Archive"]);
+  });
+
+  it("board-cards.css gives the flyout an explicit max-content width", () => {
+    // The CSS half of the width contract, asserted structurally (the
+    // fake DOM has no layout engine, the chat-status-flyout-cursor idiom):
+    // the rule must carry `width: max-content` so the panel hugs its
+    // widest option label instead of stretching toward the positioned
+    // ancestor -- the same contract as .chat-row-menu in chat.css.
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "board-cards.css"), "utf-8");
+    const rule = /\.board-card-flyout\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    expect(rule[1]).toMatch(/width:\s*max-content/);
+    // min-width keeps the compact floor shared with the chat row menu.
+    expect(rule[1]).toMatch(/min-width:\s*140px/);
   });
 });
 
