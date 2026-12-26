@@ -99,7 +99,7 @@ class _RaisingRunner:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, card, cancel_event):
+    def __call__(self, card, cancel_event, force_progress_event=None):
         self.calls.append(card["id"])
         raise KeyboardInterrupt("loop exploded")
 

@@ -44,10 +44,10 @@ class FakeResult:
 class FakeRunner:
     """Scripted loop runner: one result per card, in call order.
 
-    Records every call as ``(card_id, cancel_event)``. When a scripted
-    result is the string ``"wait"``, the runner blocks until its cancel
-    event is set (simulating a loop that observes a user stop), then
-    returns status ``stopped``.
+    Records every call as ``(card_id, cancel_event, force_progress_event)``.
+    When a scripted result is the string ``"wait"``, the runner blocks
+    until its cancel event is set (simulating a loop that observes a user
+    stop), then returns status ``stopped``.
     """
 
     def __init__(self, results):
@@ -55,9 +55,10 @@ class FakeRunner:
         self.calls = []
         self._lock = threading.Lock()
 
-    def __call__(self, card, cancel_event):
+    def __call__(self, card, cancel_event, force_progress_event=None):
         with self._lock:
-            self.calls.append((card["id"], cancel_event))
+            self.calls.append((card["id"], cancel_event,
+                               force_progress_event))
             index = len(self.calls) - 1
         result = self.results[index] if index < len(self.results) \
             else self.results[-1]

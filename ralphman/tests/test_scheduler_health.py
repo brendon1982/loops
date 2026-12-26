@@ -75,7 +75,7 @@ class _StopAfterFirstCard:
         self.scheduler = scheduler
         self.calls = []
 
-    def __call__(self, card, cancel_event):
+    def __call__(self, card, cancel_event, force_progress_event=None):
         self.calls.append(card["id"])
         self.scheduler._stop_event.set()
         return FakeResult("complete")
@@ -126,7 +126,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
 
         # The runner stops the loop after the first card ran, so the
         # loop exits right after the degraded publish.
-        def runner(card_, cancel_event):
+        def runner(card_, cancel_event, force_progress_event=None):
             scheduler._stop_event.set()
             return FakeResult("complete")
 
@@ -168,7 +168,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         class _ThreadKiller(BaseException):
             pass
 
-        def runner(card_, cancel_event):
+        def runner(card_, cancel_event, force_progress_event=None):
             raise _ThreadKiller("thread killer")
 
         scheduler.loop_runner = runner
@@ -235,7 +235,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         # The second pass finds no card (the first one moved to wip),
         # so the idle-path wait stops the loop; give the runner a
         # trivial result in case a card is ever picked.
-        scheduler.loop_runner = lambda card, cancel_event: FakeResult(
+        scheduler.loop_runner = lambda card, cancel_event, force_progress_event=None: FakeResult(
             "complete")
         scheduler._run()
         self.assertEqual(len(bus.reports), 2)
@@ -248,7 +248,7 @@ class SchedulerHeartbeatTests(SchedulerTestBase):
         self.store.create_card("one", column="todo", feature_id=_fid(self.store))
         scheduler = self._scheduler(None)
 
-        def runner(card, cancel_event):
+        def runner(card, cancel_event, force_progress_event=None):
             scheduler._stop_event.set()
             return FakeResult("complete")
 

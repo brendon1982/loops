@@ -217,7 +217,8 @@ def resolve_workspace_directory(card: dict) -> str:
     return resolve_source_base()
 
 
-def _run_card_loop(card: dict, cancel_event: threading.Event):
+def _run_card_loop(card: dict, cancel_event: threading.Event,
+                   force_progress_event: threading.Event | None = None):
     """Production loop runner: run the v2 loop engine for one card.
 
     Called by the scheduler on its worker thread. The card's goal text
@@ -256,6 +257,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
         sink=sink,
         settings=_build_loop_settings(),
         cancel_event=cancel_event,
+        force_progress_event=force_progress_event,
         shell=shell,
         shell_kind=shell_kind,
         shell_label=shell_label,

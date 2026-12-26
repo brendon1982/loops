@@ -243,7 +243,7 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
         """
         started = threading.Event()
 
-        def fake_runner(card_arg, cancel_event):
+        def fake_runner(card_arg, cancel_event, force_progress_event=None):
             started.set()
             cancel_event.wait(timeout=5)
             return _FakeResult(result_status)

@@ -130,6 +130,7 @@ def run_loop(
     settings: Settings | None = None,
     cancel_event: threading.Event | None = None,
     *,
+    force_progress_event: threading.Event | None = None,
     chat=None,
     shell: list[str] | None = None,
     shell_kind: str | None = None,
@@ -147,6 +148,13 @@ def run_loop(
     (defaults in :class:`~ralphman.loop.settings.Settings`). ``cancel_event`` is
     checked between steps and polled during tool subprocesses; when set,
     the run stops and returns status ``stopped``.
+
+    ``force_progress_event`` is the per-run out-of-band signal that ends
+    the current work phase at the next step boundary and runs the
+    dedicated end-of-iteration progress report (see
+    :mod:`ralphman.loop.steps`). It is observed at step boundaries only;
+    it never kills in-flight tool subprocesses. Defaults to a fresh
+    ``threading.Event`` (same pattern as ``cancel_event``).
 
     ``chat`` is the model client: a callable taking the message list and
     returning one assistant message dict (``content``, ``tool_calls``).
@@ -186,6 +194,8 @@ def run_loop(
     settings = settings or Settings()
     if cancel_event is None:
         cancel_event = threading.Event()
+    if force_progress_event is None:
+        force_progress_event = threading.Event()
     shell, shell_kind, shell_label = resolve_shell(shell, shell_kind,
                                                    shell_label)
     if chat is None:
@@ -196,6 +206,7 @@ def run_loop(
         workspace=workspace,
         settings=settings,
         cancel_event=cancel_event,
+        force_progress_event=force_progress_event,
         shell=shell,
         shell_kind=shell_kind,
         shell_label=shell_label,

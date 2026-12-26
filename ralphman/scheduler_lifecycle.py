@@ -155,7 +155,8 @@ def apply_result(scheduler, card_id: str, result) -> None:
             scheduler._current_card_id = None
 
 
-def run_in_worker(scheduler, card: dict, cancel_event: threading.Event):
+def run_in_worker(scheduler, card: dict, cancel_event: threading.Event,
+                  force_progress_event: threading.Event | None = None):
     """Run the loop runner on a worker thread and wait for it.
 
     The runner executes on a separate thread so ``stop()`` can
@@ -168,7 +169,8 @@ def run_in_worker(scheduler, card: dict, cancel_event: threading.Event):
 
     def target():
         try:
-            box["result"] = scheduler.loop_runner(card, cancel_event)
+            box["result"] = scheduler.loop_runner(card, cancel_event,
+                                                  force_progress_event)
         except BaseException as exc:  # noqa: BLE001 - reported as failure
             box["error"] = exc
 
