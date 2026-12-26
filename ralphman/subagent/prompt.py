@@ -64,12 +64,14 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
 
     1. ``subagent_intro`` - the standing "You are a subagent..."
        paragraph (always).
-    2. ``project_guidance_hint`` - the settings' guidance preamble
+    2. ``compact_guidance_note`` - the compaction-guidance note
+       (always).
+    3. ``project_guidance_hint`` - the settings' guidance preamble
        (when the guidance sections are present and the hint is set).
-    3. ``guidance:<file-header>`` - one section per guidance file
+    4. ``guidance:<file-header>`` - one section per guidance file
        (when the configured prompt files resolve).
-    4. ``skills_listing`` - the pre-built listing (when supplied).
-    5. ``brief_context`` - the brief's context half, above the
+    5. ``skills_listing`` - the pre-built listing (when supplied).
+    6. ``brief_context`` - the brief's context half, above the
        ``## Task`` heading (when the brief carries one).
 
     The stable boilerplate leads and the per-run ``brief_context``
@@ -91,6 +93,14 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
         "subagent_intro", _SUBAGENT_INTRO,
         provenance="the standing subagent paragraph "
                    "(ralphman.subagent.prompt)",
+        condition="always")
+    # The compaction guidance rides on every run (same append pattern
+    # as the loop's compact-tool note): the run's context is finite and
+    # the model must know compact exists as a survival tool even when
+    # the brief text steers otherwise.
+    composer.append(
+        "compact_guidance_note", COMPACT_GUIDANCE_NOTE,
+        provenance="ralphman.subagent.prompt (subagent constant)",
         condition="always")
     guidance = guidance_sections(
         workspace, settings.prompt_files,
@@ -121,6 +131,23 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
         return composer.render(), composer.sections()
     return composer.render()
 
+
+
+#: The compaction-guidance note for the subagent system prompt: the
+#: run's compaction is store-backed (``record_subagent_compaction``),
+#: so the mechanics sentence describes the durable record and the
+#: mode-shaped view - NOT the loop's in-memory keep-recent collapse.
+COMPACT_GUIDANCE_NOTE = (
+    "A compact tool is available for managing context: this run's "
+    "context is finite, so on a long run call it early - or whenever "
+    "older tool results no longer matter, or a context-pressure "
+    "nudge arrives - with a summary that is fully self-contained "
+    "(file paths, decisions, test results, current state): anything "
+    "you may need later must be in the summary, because dropped "
+    "material is otherwise gone. The summary survives once in this "
+    "tool call's own arguments; compaction reshapes what you see in "
+    "later calls per the run's mode."
+)
 
 
 #: The standing paragraph that tells the model it is a scoped worker

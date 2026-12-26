@@ -33,7 +33,10 @@ def tearDownModule():
     """Uninstall the per-module network guard."""
     network_guard.tearDownModule()
 
-from ralphman.subagent.prompt import build_subagent_prompt  # noqa: E402
+from ralphman.subagent.prompt import (  # noqa: E402
+    COMPACT_GUIDANCE_NOTE,
+    build_subagent_prompt,
+)
 from ralphman.subagent.settings import SubagentSettings  # noqa: E402
 
 BRIEF = ("STANDINGS MARKER: keep the board tidy.\n\n"
@@ -53,7 +56,8 @@ class SubagentSectionRecipeTest(unittest.TestCase):
         prompt, sections = build_subagent_prompt(
             "## Task\n\nDo the thing.", collect_sections=True)
         names = [section.name for section in sections]
-        self.assertEqual(names, ["subagent_intro"])
+        self.assertEqual(
+            names, ["subagent_intro", "compact_guidance_note"])
         self.assertTrue(all(section.condition for section in sections))
         self.assertTrue(all(section.provenance for section in sections))
         joined = "\n\n".join(section.text for section in sections)
@@ -86,7 +90,8 @@ class SubagentSectionRecipeTest(unittest.TestCase):
         names = [section.name for section in sections]
         self.assertEqual(
             names,
-            ["subagent_intro", "project_guidance_hint",
+            ["subagent_intro", "compact_guidance_note",
+             "project_guidance_hint",
              "guidance:AGENTS.md", "skills_listing", "brief_context"])
         joined = "\n\n".join(section.text for section in sections)
         self.assertEqual(joined, prompt)
@@ -106,13 +111,80 @@ class SubagentSectionRecipeTest(unittest.TestCase):
         self.assertNotIn("project_guidance_hint", names)
         self.assertEqual(
             names,
-            ["subagent_intro", "guidance:AGENTS.md", "brief_context"])
+            ["subagent_intro", "compact_guidance_note",
+             "guidance:AGENTS.md", "brief_context"])
         joined = "\n\n".join(section.text for section in sections)
         self.assertEqual(joined, prompt)
 
     def test_plain_return_unchanged_with_collect_sections_off(self):
         # Existing callers keep the plain string return.
         self.assertIsInstance(build_subagent_prompt(BRIEF), str)
+
+
+class SubagentCompactGuidanceTest(unittest.TestCase):
+    """The compaction-guidance note rides every run.
+
+    The model must know the compact tool exists as a survival tool
+    regardless of what the brief says, so the note is an unconditional
+    named section (the loop's ``compact_tool_note`` append pattern):
+    present under its name in a default build and in a section list,
+    and worded for the subagent's store-backed compaction.
+    """
+
+    def test_present_in_default_build_and_under_its_name(self):
+        prompt, sections = build_subagent_prompt(
+            "## Task\n\nDo the thing.", collect_sections=True)
+        by_name = {section.name: section for section in sections}
+        self.assertIn("compact_guidance_note", by_name)
+        self.assertIn(COMPACT_GUIDANCE_NOTE, prompt)
+        self.assertEqual(by_name["compact_guidance_note"].text,
+                         COMPACT_GUIDANCE_NOTE)
+
+    def test_present_with_a_guidance_files_workspace_build(self):
+        # The note is appended before the guidance sections, so every
+        # build shape carries it (stable-leading ordering).
+        tmpdir = tempfile.mkdtemp(prefix="ralphman-subagent-compact-")
+        try:
+            Path(tmpdir, "AGENTS.md").write_text(
+                "GUIDANCE SENTINEL TEXT\n", encoding="utf-8")
+            settings = SubagentSettings(prompt_files=["AGENTS.md"])
+            _, sections = build_subagent_prompt(
+                BRIEF, workspace=tmpdir, settings=settings,
+                collect_sections=True)
+            names = [section.name for section in sections]
+            self.assertIn("compact_guidance_note", names)
+            self.assertLess(names.index("subagent_intro"),
+                            names.index("compact_guidance_note"))
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+
+    def test_text_names_the_tool_and_the_self_contained_rule(self):
+        prompt = build_subagent_prompt(BRIEF)
+        # The compact tool is named, the self-contained-summary rule
+        # is stated, and the mechanics describe store-backed
+        # compaction - not the loop's in-memory keep-recent collapse.
+        self.assertIn("compact tool", prompt)
+        self.assertIn("self-contained", prompt)
+        self.assertIn("nudge", prompt)
+        self.assertNotIn("keep-recent", prompt)
+
+    def test_note_follows_intro_and_precedes_guidance(self):
+        # Position: right after the standing intro, before anything
+        # per-run or workspace-specific, so the stable leading prefix
+        # stays cacheable.
+        tmpdir = tempfile.mkdtemp(prefix="ralphman-subagent-compact-")
+        try:
+            Path(tmpdir, "AGENTS.md").write_text(
+                "GUIDANCE SENTINEL TEXT\n", encoding="utf-8")
+            settings = SubagentSettings(prompt_files=["AGENTS.md"])
+            prompt = build_subagent_prompt(
+                BRIEF, workspace=tmpdir, settings=settings)
+            self.assertLess(prompt.index("You are a subagent"),
+                            prompt.index(COMPACT_GUIDANCE_NOTE))
+            self.assertLess(prompt.index(COMPACT_GUIDANCE_NOTE),
+                            prompt.index("GUIDANCE SENTINEL TEXT"))
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 if __name__ == "__main__":
