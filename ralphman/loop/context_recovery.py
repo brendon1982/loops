@@ -145,7 +145,11 @@ class ContextRecovery:
         accumulator resets: the fresh anchor already reflects the
         collapsed state, so carrying the savings would double-count
         them. Unusable usage is skipped entirely (skip-don't-zero):
-        neither the anchor nor the marker moves.
+        neither the anchor nor the marker moves. The marker moves with
+        the anchor, so after a ``compact`` re-arm (which clears the
+        anchor) the first usable observation resets it — the pre-compact
+        span a stale marker would count is never counted against the
+        brand-new anchor.
         """
         tokens = self.nudge.observe(usage)
         if tokens is not None:

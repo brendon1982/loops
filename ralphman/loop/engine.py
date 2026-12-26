@@ -88,6 +88,7 @@ def _make_default_chat(settings: Settings):
     ``run_command`` description always names the run's shell.
     """
     from .api import chat
+    from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
     from shared.provider_capabilities import capabilities_for
     from tools.compact import LOOP_TOOL_NAME, loop_compact_spec_for
     from tools.loop_registry_v2 import tools_for
@@ -105,6 +106,10 @@ def _make_default_chat(settings: Settings):
                       if spec.get("function", {}).get("name") ==
                       LOOP_TOOL_NAME else spec
                       for spec in loop_tools]
+        # The context-stats spec needs no per-turn interpolation (no
+        # parameters): a plain append, dispatched by
+        # ``ralphman.loop.tool_calls.execute_calls``.
+        loop_tools = loop_tools + [CONTEXT_WINDOW_STATS_TOOL_SPEC]
         state = default_chat.attach_shell_state.get("state")
         if state is not None:
             loop_tools = shell_aware_specs(
