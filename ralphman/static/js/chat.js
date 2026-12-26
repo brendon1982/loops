@@ -275,8 +275,11 @@ function createChatModule(deps) {
 
   const list = createChatListModule({
     el, state, api, refresh, renderList, open, remove,
-    openRowMenu: (chatId, button) =>
-      statusModules[statusOf(state.viewMode)].openRowMenu(chatId, button),
+    // Forwards the optional cursor point (right-click anchoring):
+    // undefined simply means node-anchored (the three-dots path).
+    openRowMenu: (chatId, button, point) =>
+      statusModules[statusOf(state.viewMode)]
+        .openRowMenu(chatId, button, point),
   });
 
   // Image attachments (composer side): the pending tray, the attach
