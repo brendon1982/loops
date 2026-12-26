@@ -6,7 +6,7 @@ One map per card kind, keyed by state:
 * :data:`GOAL_OPTIONS` keyed by board column (``backlog``, ``todo``,
   ``wip``, ``done``, ``failed``).
 * :data:`FEATURE_OPTIONS` keyed by feature status (``draft``,
-  ``running``, ``complete``, ``attention``).
+  ``running``, ``complete``, ``attention``, ``archived``).
 
 Each option is one dict — ``{id, label, template}`` — and each
 template is a pure string carrying ONLY the ``{title}`` and ``{id}``

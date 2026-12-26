@@ -62,8 +62,9 @@ from tools.watch_support import (
 )
 
 #: The statuses a feature leaves ``running`` for (the ``left_running``
-#: condition's terminal-ish set; mirrors the dispatcher's predicate).
-LEFT_RUNNING_STATUSES = ("complete", "attention", "draft")
+#: condition's terminal-ish set; mirrors the dispatcher's predicate —
+#: archiving counts: it is a move out of ``running``).
+LEFT_RUNNING_STATUSES = ("complete", "attention", "draft", "archived")
 
 TOOL_SPEC_WATCH = {
     "type": "function",

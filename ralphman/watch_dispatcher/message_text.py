@@ -26,9 +26,10 @@ from ._common import HISTORY_ROWS
 
 #: The statuses a feature moves out of ``running`` for (the
 #: ``left_running`` terminal-ish set; mirrors the dispatcher's
-#: predicate). A fire with a status outside this set plus the
-#: needs-attention flag was triggered by the flag.
-TERMINALISH_STATUSES = ("complete", "attention", "draft")
+#: predicate — archiving counts: it is a move out of ``running``).
+#: A fire with a status outside this set plus the needs-attention
+#: flag was triggered by the flag.
+TERMINALISH_STATUSES = ("complete", "attention", "draft", "archived")
 
 #: The columns a goal may be counted as failed under in a feature's
 #: goals summary (the fire's terminal column; any other non-terminal

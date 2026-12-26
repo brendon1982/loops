@@ -80,8 +80,25 @@ class FeatureCreateTests(FeatureToolTestCase):
 class FeatureListTests(FeatureToolTestCase):
     def test_empty_board_lists_all_statuses(self):
         result = feature_list(self.store)
-        for status in ("draft", "running", "complete", "attention"):
+        for status in ("draft", "running", "complete", "attention",
+                       "archived"):
             self.assertIn(f"{status} (0):", result)
+
+    def test_archived_features_are_grouped_listed(self):
+        # Archived features stay visible in the tool listing (the chat
+        # bot needs to see them to discuss them); they never set the
+        # status themselves — archiving is user-driven via the board.
+        self._create("Live", status="running")
+        archived = self._create("Gone")
+        self.store.archive_feature(archived["id"])
+        result = feature_list(self.store)
+        self.assertIn("archived (1):", result)
+        self.assertIn("Gone", result)
+        self.assertIn("running (1):", result)
+        # The status filter accepts 'archived' explicitly.
+        filtered = feature_list(self.store, status="archived")
+        self.assertIn("Gone", filtered)
+        self.assertNotIn("Live", filtered)
 
     def test_grouped_by_status_in_board_order(self):
         self._create("A")

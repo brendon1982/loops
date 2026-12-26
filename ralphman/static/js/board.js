@@ -382,13 +382,14 @@ function createBoardModule(deps) {
   // the wiring, and composes the three sub-modules above — their
   // destructured names re-export unchanged (public surface identical).
 
-  // -- refresh --------------------------------------------------------------------
-
   async function refresh() {
     try {
       const data = await api.listFeatures();
       const grouped = { draft: [], running: [], complete: [], attention: [] };
+      // The server filters archived features out; skip a stray row
+      // defensively so it never lands in the draft bucket.
       for (const feature of data.features || []) {
+        if (feature.status === "archived") continue;
         const column = grouped[feature.status] ? feature.status : "draft";
         grouped[column].push(feature);
       }
@@ -423,8 +424,6 @@ function createBoardModule(deps) {
       goalDialog.loadGoalIterations(state.selectedGoal);
     }
   }
-
-  // -- wiring ----------------------------------------------------------------------
 
   // The static icon-button table lives in board-helpers.js
   // (createBoardIconButtons); this module passes its button refs once.

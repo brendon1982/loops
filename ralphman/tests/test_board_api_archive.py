@@ -147,6 +147,23 @@ class BoardApiArchiveTest(BoardApiTestCase):
         self.assertEqual([f["title"] for f in body["features"]],
                          ["Login flow"])
 
+    def test_live_listing_excludes_archived_features(self):
+        """GET /api/board/features is the live-columns source: an
+        archived feature must never appear there (it would land in the
+        client's draft bucket); it is reachable only through the
+        archived listing."""
+        live = self._create_feature("Live")
+        archived = self._create_feature("Gone")
+        _request(self.base + "/api/board/features/%s/archive" % archived["id"],
+                 "POST", {})
+        status, body = _request(self.base + "/api/board/features")
+        self.assertEqual(status, 200)
+        self.assertEqual([f["id"] for f in body["features"]], [live["id"]])
+        # The archived listing still carries it.
+        status, body = _request(self.base + "/api/board/features/archived")
+        self.assertEqual([f["id"] for f in body["features"]],
+                         [archived["id"]])
+
     def test_archived_not_parsed_as_feature_id(self):
         """The archived route dispatches before the generic feature-id
         branch: "archived" must never reach id validation (a 404)."""
