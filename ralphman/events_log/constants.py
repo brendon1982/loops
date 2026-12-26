@@ -17,6 +17,12 @@ MAX_ROWS = 100_000
 GOAL_TRANSITION_TOPIC = "goal.transition"
 FEATURE_TRANSITION_TOPIC = "feature.transition"
 
+#: The durable iteration-finished topic: the scheduler's loop runner
+#: publishes it on every loop-iteration finish (every status, including
+#: the terminal ones), so the watch dispatcher can fire
+#: ``iteration_completed`` subscriptions on the edge the event carries.
+GOAL_ITERATION_TOPIC = "goal.iteration"
+
 #: The chat-classification handoff topic: the turn worker
 #: publishes it after a chat's first turn completes (cheap guards only,
 #: no claim); the chat consumer thread reads it, claims the chat with

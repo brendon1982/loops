@@ -280,6 +280,42 @@ class DecoderRejectionTests(unittest.TestCase):
         with self.assertRaises(contract.ContractError):
             contract.decode_transition(row, "cardId")
 
+    def test_goal_iteration_without_card_id_is_rejected(self):
+        row = self._row(1, events_log.GOAL_ITERATION_TOPIC,
+                        contract.make_goal_iteration("", 1, "complete"))
+        with self.assertRaises(contract.ContractError):
+            contract.decode_goal_iteration(row)
+
+    def test_goal_iteration_without_iteration_number_is_rejected(self):
+        payload = contract.make_goal_iteration("c1", 1, "complete")
+        del payload["iteration"]
+        row = self._row(1, events_log.GOAL_ITERATION_TOPIC, payload)
+        with self.assertRaises(contract.ContractError):
+            contract.decode_goal_iteration(row)
+
+    def test_goal_iteration_without_status_is_rejected(self):
+        payload = contract.make_goal_iteration("c1", 1, "complete")
+        payload["status"] = ""
+        row = self._row(1, events_log.GOAL_ITERATION_TOPIC, payload)
+        with self.assertRaises(contract.ContractError):
+            contract.decode_goal_iteration(row)
+
+    def test_goal_iteration_without_steps_is_valid(self):
+        # ``steps`` is decoration: absent is well-formed.
+        payload = contract.make_goal_iteration("c1", 2, "stopped")
+        del payload["steps"]
+        row = self._row(1, events_log.GOAL_ITERATION_TOPIC, payload)
+        decoded = contract.decode_goal_iteration(row)
+        self.assertEqual(decoded["cardId"], "c1")
+        self.assertIsNone(decoded.get("steps"))
+
+    def test_goal_iteration_with_non_integer_steps_is_rejected(self):
+        payload = contract.make_goal_iteration("c1", 1, "complete",
+                                               steps="many")
+        row = self._row(1, events_log.GOAL_ITERATION_TOPIC, payload)
+        with self.assertRaises(contract.ContractError):
+            contract.decode_goal_iteration(row)
+
     def test_non_dict_payload_is_rejected(self):
         row = self._row(1, events_log.BOARD_CHANNEL, "not-a-dict")
         with self.assertRaises(contract.ContractError):

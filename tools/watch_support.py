@@ -34,7 +34,12 @@ against the board state):
 * ``done``   — fires when the card's ``column`` becomes ``'done'``;
 * ``failed`` — fires when the card's ``column`` becomes ``'failed'``;
 * ``any``    — fires when the card leaves ``'wip'`` (i.e. reaches
-  ``done`` or ``failed``).
+  ``done`` or ``failed``);
+* ``iteration_completed`` — fires on the durable iteration-finished
+  event (``goal.iteration``): one-shot per registration, fired for
+  every loop-iteration status including the terminal ones. It is an
+  edge condition with no re-evaluable state — the dispatcher's state
+  predicates never satisfy it and the sweep skips it.
 
 ``feature`` (target: a row in ``features``):
 
@@ -50,7 +55,12 @@ status condition (a flagged feature is not complete).
   failed);
 * ``left_running`` — fires when the feature leaves ``'running'``
   (any terminal-ish move: ``complete``, ``attention``, back to
-  ``draft``, or archived) or the flag is set.
+  ``draft``, or archived) or the flag is set;
+* ``iteration_completed`` — fires when any of the feature's goals
+  finishes a loop iteration (the durable iteration-finished event;
+  one-shot per registration, every iteration status including the
+  terminal ones; an edge condition the state predicates never satisfy
+  and the sweep skips).
 
 The module is store-agnostic: it only needs a ``BoardStore``-shaped
 object exposing ``_board()`` (the connection context manager),
@@ -64,9 +74,13 @@ import time
 #: The target kinds a subscription may watch.
 TARGET_KINDS = ("goal", "feature")
 
-#: Condition vocabulary per target kind.
-GOAL_CONDITIONS = ("done", "failed", "any")
-FEATURE_CONDITIONS = ("complete", "attention", "left_running")
+#: Condition vocabulary per target kind. ``iteration_completed`` is an
+#: edge condition on the durable iteration-finished event (not a state
+#: predicate): the dispatcher fires it on the event and the sweep never
+#: re-evaluates it.
+GOAL_CONDITIONS = ("done", "failed", "any", "iteration_completed")
+FEATURE_CONDITIONS = ("complete", "attention", "left_running",
+                      "iteration_completed")
 
 CONDITIONS_BY_KIND = {
     "goal": GOAL_CONDITIONS,

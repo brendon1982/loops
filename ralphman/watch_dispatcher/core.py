@@ -11,7 +11,7 @@ Design (settled per the goal)
 
 * **Dedicated consumer thread** fed by the durable queue
   (:mod:`events_log`): the thread reads the durable topics
-  (``goal.transition``, ``feature.transition``
+  (``goal.transition``, ``feature.transition``, ``goal.iteration``
   and the durable ``board`` channel) and evaluates the pending
   subscriptions the event touches. The coordinator's housekeeping
   sweep (:meth:`WatchDispatcher.sweep`, called from the coordinator's
@@ -62,6 +62,10 @@ focused submodules (no file exceeds ~500 lines):
   :class:`~ralphman.watch_dispatcher.evaluation.EvaluationMixin`
   (authoritative-state condition checks, the idempotent fire, the
   sweep backstop);
+* :mod:`ralphman.watch_dispatcher.iteration_eval` — the
+  :class:`~ralphman.watch_dispatcher.iteration_eval.IterationEvaluationMixin`
+  (the ``goal.iteration`` edge condition: goal + parent-feature
+  fires);
 * :mod:`ralphman.watch_dispatcher.delivery` — the
   :class:`~ralphman.watch_dispatcher.delivery.DeliveryMixin`
   (per-chat notification serialization);
@@ -97,6 +101,7 @@ from shared.clock import RealClock
 from .delivery import DeliveryMixin
 from .delivery_drain import DrainMixin
 from .evaluation import EvaluationMixin
+from .iteration_eval import IterationEvaluationMixin
 from .replay import ReplayMixin
 
 try:
@@ -140,7 +145,8 @@ def _resolve_publish():
     return event_bus_module.bus.publish
 
 
-class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
+class WatchDispatcher(ThreadedService, EvaluationMixin,
+                      IterationEvaluationMixin, DeliveryMixin,
                       DrainMixin, ReplayMixin):
     """Evaluates pending watch subscriptions and fires them per chat.
 
@@ -331,6 +337,18 @@ class WatchDispatcher(ThreadedService, EvaluationMixin, DeliveryMixin,
             if channel == events_log.FEATURE_TRANSITION_TOPIC:
                 self.evaluate_feature(
                     contract.decode_transition(row, "featureId"))
+                self._last_processed_seq = row.get("seq")
+                return HANDLED
+            if channel == events_log.GOAL_ITERATION_TOPIC:
+                # Edge condition: the iteration context the event
+                # carries is what the delivery renders (there is no
+                # state predicate to re-evaluate).
+                payload = contract.decode_goal_iteration(row)
+                self.evaluate_iteration(
+                    payload["cardId"],
+                    {"iteration": payload.get("iteration"),
+                     "status": payload.get("status"),
+                     "steps": payload.get("steps")})
                 self._last_processed_seq = row.get("seq")
                 return HANDLED
         except Exception:

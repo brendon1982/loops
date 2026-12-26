@@ -222,7 +222,10 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
 
     Called by the scheduler on its worker thread. The card's goal text
     comes from its goal database; events go to the goal database via
-    :class:`ralphman.loop.sinks.SqliteEventSink`. The workspace is
+    :class:`ralphman.loop.sinks.SqliteEventSink`, wrapped in
+    :class:`ralphman.loop.sink_publish.PublishingSink` so every
+    iteration finish also publishes the durable ``goal.iteration``
+    topic. The workspace is
     resolved from the card's feature (:func:`resolve_workspace_directory`).
     Returns a :class:`ralphman.loop.engine.LoopResult`.
     """
@@ -230,6 +233,7 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     from ralphman.loop.engine import run_loop
     from ralphman.loop.progress_store import ProgressStore
     from ralphman.loop.sinks import SqliteEventSink
+    from ralphman.loop.sink_publish import PublishingSink
     from tools import sqlite_conn
 
     goal_db = resolve_goal_db(card.get("goal_db"), card.get("id"))
@@ -247,6 +251,11 @@ def _run_card_loop(card: dict, cancel_event: threading.Event):
     if row:
         goal_text = "\n\n".join(part for part in row if part)
     sink = SqliteEventSink(goal_db)
+    # The durable ``goal.iteration`` publish is composed here (scheduler
+    # side): the engine stays sink-agnostic, and the wrapper keeps the
+    # sink pure — every ``iteration_finish`` forwards to the SQLite
+    # sink, then publishes the topic best-effort.
+    sink = PublishingSink(sink, card.get("id"))
     progress_store = ProgressStore(goal_db)
     comments_provider = _make_comments_provider(card)
     shell, shell_kind, shell_label = _detect_chat_shell()
