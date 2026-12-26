@@ -128,19 +128,24 @@
   border-color: var(--border);
 }
 
-/* The Unarchive action on an archive-view card: a small quiet text
-   button (the .board-goal-open sizing idiom), bottom-right of the
-   card body. */
-.board-card-unarchive {
-  align-self: flex-end;
-  margin-top: 2px;
-  font-size: 0.68rem;
-  padding: 1px 6px;
+/* The Unarchive trigger in an archive-view card's header: the same
+   chrome-less icon contract as the three-dots trigger
+   (.board-card-flyout-button / .chat-row-menu-button) — muted at rest,
+   hover lightens it to the normal text color, and the global
+   button:hover brightness filter is neutralized (resting and hovered)
+   so the icon never brightens. */
+.board-card-unarchive-button {
+  flex: 0 0 auto;
+  background: none;
+  border: none;
   color: var(--muted);
-  cursor: pointer;
+  filter: none;
 }
 
-.board-card-unarchive:hover { color: var(--text); }
+.board-card-unarchive-button:hover {
+  color: var(--text);
+  filter: none;
+}
 
 .board-card[draggable="true"] { cursor: grab; }
 

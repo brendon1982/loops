@@ -94,13 +94,18 @@ function createBoardArchiveModule(deps) {
   // -- archive listing render -------------------------------------------------
 
   // One archived-feature card: the same feature-card chrome as the
-  // board (title, description snippet, needs-attention indicator, an
-  // Unarchive action), minus drag (the archive view has no columns to
-  // reorder into). Clicking the card opens the feature dialog — the
+  // board (a header row with the title, description snippet, an
+  // attention indicator), minus drag (the archive view has no columns
+  // to reorder into). Clicking the card opens the feature dialog — the
   // same dialog path as a board card; the lean archived row carries no
   // goal payload, and the dialog fetches the full record itself.
   function buildArchiveCard(feature) {
+    // The card's header row: the title left, the Unarchive trigger
+    // right (the live card's .board-card-header idiom — a chrome-less
+    // icon at rest muted, hover lightening it to the normal text
+    // color; board-cards.css).
     const title = h("div", { class: "board-card-title" });
+    const header = h("div", { class: "board-card-header" });
     // The icon renders via the html: prop (icon() returns a trusted
     // markup string; a direct h() child would become visible text).
     const attention = h("div", {
@@ -109,20 +114,29 @@ function createBoardArchiveModule(deps) {
     }, h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
       " needs attention");
     const desc = h("div", { class: "board-card-desc" });
+    // The Unarchive trigger: an icon-only button with no button
+    // chrome. h()'s plain-property path cannot set aria-label (the
+    // hyphenated key would land as an own property, not an attribute);
+    // it is set the way the partial does (the flyout trigger's
+    // precedent in board-card-flyout.js).
     const unarchive = h("button", {
       type: "button",
-      class: "board-card-unarchive",
-      text: "Unarchive",
+      class: "board-card-unarchive-button",
+      title: "Unarchive this feature",
+      html: icon("archive-box"),
       on: { click: (event) => {
         event.stopPropagation();
         list.unarchive(div.dataset.featureId);
       } },
     });
+    unarchive.setAttribute("aria-label", "Unarchive this feature");
+    header.appendChild(title);
+    header.appendChild(unarchive);
     const div = h("div", {
       class: "board-card board-feature board-feature-archived",
       dataset: { featureId: feature.id },
       on: { click: () => openFeature(div.dataset.featureId) },
-    }, title, attention, desc, unarchive);
+    }, header, attention, desc);
 
     function update(next) {
       title.textContent = displayName(next);

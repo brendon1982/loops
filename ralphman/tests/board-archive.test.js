@@ -9,6 +9,9 @@
 // board-fixtures.js; the paging/search coverage lives in
 // board-archive-list.test.js.
 
+const fs = require("fs");
+const path = require("path");
+
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, FEATURES, SYSTEM_RUNNING, bootBoard } = require("./board-fixtures.js");
 
@@ -198,8 +201,9 @@ describe("board archive view mode", () => {
     ]);
     const card = Array.from(dom.getElementById("board-archive-list").children)
       .find((c) => c.dataset.featureId === "a1");
-    const button = Array.from(card.children)
-      .find((c) => c.hasClass("board-card-unarchive"));
+    const button = Array.from(Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header")).children)
+      .find((c) => c.hasClass("board-card-unarchive-button"));
     button.click();
     await drain();
     const posts = fetchMock.calls.filter(
@@ -211,6 +215,69 @@ describe("board archive view mode", () => {
     const ids = Array.from(dom.getElementById("board-archive-list").children)
       .map((c) => c.dataset.featureId);
     expect(ids).toEqual(["a0"]);
+  });
+
+  it("the header cluster puts the archive toggle left of the system buttons", () => {
+    // DOM order is the placement: the toggle (a view-mode switch) sits
+    // LEFT of the system Start/Stop switch — the chat sidebar's
+    // arrangement, primary actions rightmost.
+    const html = fs.readFileSync(
+      path.join(__dirname, "..", "static", "partials", "view-board.html"),
+      "utf-8");
+    const cluster = /<div class="btn-cluster">([\s\S]*?)<\/div>/.exec(html);
+    expect(cluster).toBeTruthy();
+    const ids = (cluster[1].match(/id="([^"]+)"/g) || [])
+      .map((m) => m.slice(4, -1));
+    expect(ids).toEqual(["btn-board-archive", "btn-system-start",
+      "btn-system-stop"]);
+  });
+
+  it("the archive card's top row carries the Unarchive icon trigger", async () => {
+    await enterArchive([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/features\/archived/,
+        body: archivedRows(1) },
+    ]);
+    const card = Array.from(dom.getElementById("board-archive-list").children)[0];
+    const header = Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header"));
+    expect(header).toBeTruthy();
+    // The header's FIRST child is the title; the Unarchive trigger is
+    // its right-side sibling.
+    const kids = Array.from(header.children);
+    expect(kids[0].hasClass("board-card-title")).toBeTruthy();
+    const button = kids[1];
+    expect(button.hasClass("board-card-unarchive-button")).toBeTruthy();
+    // An icon button: the glyph is the whole label (rendered via the
+    // html prop, so no visible text), and aria-label + title carry the
+    // accessible name (the icon-only contract).
+    expect(button.textContent).not.toContain("Unarchive");
+    expect(button.innerHTML).toContain("archive-box");
+    expect(button.getAttribute("aria-label")).toBe("Unarchive this feature");
+    expect(button.getAttribute("title")).toBe("Unarchive this feature");
+    // No bottom-row text button: the card body holds only the header,
+    // the attention indicator and the description — never a button.
+    expect(Array.from(card.children)
+      .every((c) => c.tagName !== "BUTTON")).toBeTruthy();
+  });
+
+  it("clicking the Unarchive icon trigger does not open the dialog", async () => {
+    await enterArchive([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/features\/archived/,
+        body: archivedRows(1) },
+      { method: "POST", url: "/api/board/features/a0/unarchive",
+        body: feature("a0", "attention", "Archived 0", 1) },
+    ]);
+    const card = Array.from(dom.getElementById("board-archive-list").children)[0];
+    const button = Array.from(Array.from(card.children)
+      .find((c) => c.hasClass("board-card-header")).children)
+      .find((c) => c.hasClass("board-card-unarchive-button"));
+    button.click();
+    await drain();
+    // The trigger stops propagation: the card's click path never runs.
+    expect(board.state.selectedFeature).toBe(null);
+    expect(dom.getElementById("feature-dialog").hidden).toBeTruthy();
   });
 
   it("an Archive action on a live card posts the archive endpoint", async () => {
