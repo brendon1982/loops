@@ -150,7 +150,7 @@ function loadClientModules(files) {
                       "board-goal-events.js", "board-goal-detail.js", "board-goal-edit.js",
                       "board-feature-dialog.js", "instance-indicator.js", "workspace-name.js",
                       "workspace-switcher.js",
-                      "board-cards.js", "board-system.js", "board-stream.js",
+                      "board-card-flyout.js", "board-cards.js", "board-system.js", "board-stream.js",
                       "board-archive-list.js", "board-archive.js",
                       "board.js",
                       "runs-list-items.js", "runs.js", "events-view.js",

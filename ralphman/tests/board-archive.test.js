@@ -214,20 +214,30 @@ describe("board archive view mode", () => {
   });
 
   it("an Archive action on a live card posts the archive endpoint", async () => {
-    await enterArchive([
+    // The flyout path on a live card lives in
+    // board-card-flyout.test.js; this one keeps the view-mode coverage
+    // (setupArchive drives the board-mode boot the action needs).
+    await setupArchive([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "POST", url: "/api/board/features/f1/archive",
         body: feature("f1", "archived", "Draft feature", 1) },
       { method: "GET", url: /\/api\/board\/features\/archived/,
         body: archivedRows(1) },
     ]);
+    // Board mode, live card: the header's three-dots trigger opens
+    // the flyout and its Archive option runs the archive path.
     const card = dom.getElementById("board-col-draft").children[0];
     expect(card.dataset.featureId).toBe("f1");
     const header = Array.from(card.children)
       .find((c) => c.hasClass("board-card-header"));
-    const button = Array.from(header.children)
-      .find((c) => c.hasClass("board-card-archive"));
-    button.click();
+    const trigger = Array.from(header.children)
+      .find((c) => c.hasClass("board-card-flyout-button"));
+    trigger.click();
+    await drain();
+    const option = dom.getElementById("board-panel")
+      .querySelector(".board-card-flyout-item");
+    expect(option.textContent).toBe("Archive");
+    option.click();
     await drain();
     const posts = fetchMock.calls.filter(
       (c) => c.method === "POST"

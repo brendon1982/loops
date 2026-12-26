@@ -28,6 +28,9 @@ function createBoardModule(deps) {
       attention: byId("board-col-attention"),
     },
     boardMessage: byId("board-message"),
+    // The board panel: the positioned ancestor (and append target)
+    // for the feature-card flyout's anchored popover.
+    boardPanel: byId("board-panel"),
     // Feature dialog.
     featureDialog: byId("feature-dialog"),
     featureDialogTitle: byId("feature-dialog-title"),
@@ -141,12 +144,15 @@ function createBoardModule(deps) {
   // accessors are lazy closures, so the later-initialized bindings are
   // only read when a menu opens.
   const { onEditOpened, onEditClosed, featureActionMenu,
-          goalActionMenu } = createBoardActionWiringModule({
+          goalActionMenu, popoverRegistry } = createBoardActionWiringModule({
     el, state, api,
     findFeature: (id) => findFeature(id),
     findGoalCard: (id) => findGoalCard(id),
     openChatForCard: (chatId) => openChatForCard(chatId),
   });
+  // Deregistration handle for the card flyout's registry entry (set
+  // when the flyout registers in the shared popover registry on open).
+  let cardFlyoutClose = null;
   // Navigate to the chat the ask-agent endpoint returned: close the
   // open dialog first, switch views through the nav seam main.js
   // provides, then open the chat. Without the seam (an isolated boot)
@@ -235,6 +241,25 @@ function createBoardModule(deps) {
     },
   });
 
+  // The feature-card three-dots flyout (board-card-flyout.js): one
+  // instance per board, appended to the board panel (position:
+  // relative) and anchored to the trigger that opened it. Its Archive
+  // option runs the same archive path the direct button used.
+  const cardFlyout = createBoardCardFlyoutModule({
+    host: el.boardPanel,
+    panel: el.boardPanel,
+    onBeforeOpen: () => {
+      cardFlyoutClose = popoverRegistry.register(
+        "card-flyout", () => cardFlyout.close());
+      popoverRegistry.closeOthers("card-flyout");
+    },
+    onAfterClose: () => {
+      if (cardFlyoutClose) cardFlyoutClose();
+      cardFlyoutClose = null;
+    },
+    onArchive: (featureId) => archiveListModule.archive(featureId),
+  });
+
   const cardsModule = createBoardCardsModule({
     el, state, COLUMNS, GOAL_COLUMNS, DESC_MAX, api,
     shared: {
@@ -244,7 +269,7 @@ function createBoardModule(deps) {
       openFeature: (featureId) => featureDialog.open(featureId),
       openGoal: (cardId) => goalDialog.open(cardId),
       stopFeature: (featureId) => systemModule.stopFeature(featureId),
-      archiveFeature: (featureId) => archiveListModule.archive(featureId),
+      cardFlyout,
     },
   });
 
@@ -382,6 +407,8 @@ function createBoardModule(deps) {
     // The archive toggle and its search box (the archive module owns
     // the view flip; the listing module owns the debounced search).
     archiveModule.wire();
+    // The card flyout's outside-click/Escape dismissal.
+    cardFlyout.wireOutside();
   }
 
   // Re-export the sub-module surfaces unchanged (renderBoard is the
