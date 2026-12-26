@@ -176,6 +176,7 @@ it("reconnect with a running turn re-seeds the mode from the record", async () =
   expect(acc.thinkingNodes).toHaveLength(1);
   expect(thinkingText()).toContain("Executing tool...");
 });
+
 it("reconciles the context meter on the reconnect event", async () => {
   // After a dropped SSE connection the meter must reconcile
   // from the refetched record instead of keeping a stale value.
