@@ -159,6 +159,22 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     expect(css).toMatch(/\.chat-message\s*\{[^}]*padding:\s*8px 24px/);
   });
 
+  it("the dots rest at full-opacity muted, matching the chat-list row trigger", async () => {
+    // Colour parity with .chat-row-menu-button (chat-sidebar-css.test.js):
+    // the affordance rests at var(--muted) with NO opacity dimming, and
+    // hover shifts it to var(--text) — the sidebar idiom exactly.
+    const css = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "static", "css", "chat.css"),
+      "utf8");
+    const base = css.match(/\.chat-message-dots\s*\{([^}]*)\}/)[1];
+    expect(base).toMatch(/color:\s*var\(--muted\)/);
+    expect(base).not.toMatch(/opacity/);
+    const hover = css.match(
+      /\.chat-message:hover \.chat-message-dots\s*\{([^}]*)\}/)[1];
+    expect(hover).toMatch(/color:\s*var\(--text\)/);
+    expect(hover).not.toMatch(/opacity/);
+  });
+
   // -- the menu ----------------------------------------------------------------
 
   it("clicking the dots opens the menu with the branch item", async () => {

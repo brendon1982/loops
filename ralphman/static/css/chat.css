@@ -258,12 +258,13 @@
    vertical-ellipsis icon at the bubble's top-right corner. It is
    vertically centred in the FIRST CONTENT ROW (top = the wrapper's
    padding offset; height = the row height — the role line on bubbles
-   that carry one, the body/tool-bubble summary line otherwise), muted
-   at rest and lit on bubble hover (the .chat-message-summary:hover
-   muted→text token shift). It stays a plain span — a clickable icon,
-   never a button element — and reserves its width so the row content
-   (the usage readout on the role line) shifts left of it via the
-   padding reservation below, never overlapping. */
+   that carry one, the body/tool-bubble summary line otherwise). Its
+   colour matches the chat-list row trigger (.chat-row-menu-button):
+   muted at rest, lit on bubble hover, at full opacity — no dimming.
+   It stays a plain span — a clickable icon, never a button element —
+   and reserves its width so the row content (the usage readout on the
+   role line) shifts left of it via the padding reservation below,
+   never overlapping. */
 .chat-message-dots {
   position: absolute;
   top: 8px;
@@ -272,13 +273,11 @@
   display: inline-flex;
   align-items: center;
   color: var(--muted);
-  opacity: 0.35;
   cursor: pointer;
 }
 
 .chat-message:hover .chat-message-dots {
   color: var(--text);
-  opacity: 1;
 }
 
 /* The open per-message menu: seated by the shared positioning helper

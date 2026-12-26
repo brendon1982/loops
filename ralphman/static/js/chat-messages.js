@@ -40,7 +40,8 @@ function createChatMessagesModule(deps) {
   // The per-message overflow affordance: a floating three-vertical-dots
   // icon at every bubble's top-right corner (chat.css .chat-message-dots:
   // absolute, top-right, vertically centred in the first content row;
-  // muted at rest, lit on bubble hover). The icon markup is a trusted
+  // full-opacity muted at rest — matching the sidebar row trigger —
+  // lit on bubble hover). The icon markup is a trusted
   // constant string shared by every bubble, rendered via the html: prop
   // (the icon() contract — never a direct h() child). Clicking it opens
   // the per-message menu (chat-message-menu.js) via the deps.onMessageMenu
