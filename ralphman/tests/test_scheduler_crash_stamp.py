@@ -75,7 +75,7 @@ class _RaisingRunner:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, card, cancel_event):
+    def __call__(self, card, cancel_event, force_progress_event=None):
         self.calls.append(card["id"])
         raise KeyboardInterrupt("loop exploded")
 
@@ -90,7 +90,7 @@ class _BlockingRunner:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, card, cancel_event):
+    def __call__(self, card, cancel_event, force_progress_event=None):
         self.calls.append(card["id"])
         cancel_event.wait(10)
         return None
@@ -99,7 +99,7 @@ class _BlockingRunner:
 class _IdleRunner:
     """Loop runner that never runs (no card should be picked)."""
 
-    def __call__(self, card, cancel_event):  # pragma: no cover
+    def __call__(self, card, cancel_event, force_progress_event=None):  # pragma: no cover
         raise AssertionError("runner should not be called")
 
 

@@ -52,6 +52,13 @@ class _RunState:
     #: fold in the peak prompt size even though only the completion
     #: sum is reported. ``None`` until the first usable call.
     _token_total: dict | None = None
+    #: Per-run signal asking the loop to end the current work phase at
+    #: the next step boundary and run the dedicated end-of-iteration
+    #: progress report (set by the scheduler's ``force_progress_current``).
+    #: Observed at step boundaries only; in-flight tool subprocesses are
+    #: never killed by it.
+    force_progress_event: threading.Event = field(
+        default_factory=threading.Event)
     started: float = field(default_factory=time.time)
     #: The progress record store (goal C). ``None`` keeps the file-based
     #: PROGRESS.md fallback for standalone CLI use and tests.
@@ -102,6 +109,10 @@ class _RunState:
 
     def cancelled(self) -> bool:
         return self.cancel_event.is_set()
+
+    def force_progressed(self) -> bool:
+        """True when the end-of-iteration progress signal has been set."""
+        return self.force_progress_event.is_set()
 
     def emit(self, iteration: int, kind: str, step: int | None,
              payload: dict) -> None:

@@ -55,6 +55,7 @@ from .status import (
 from .lifecycle import (
     coordinator_start,
     coordinator_stop,
+    scheduler_force_progress_current,
     scheduler_start,
     scheduler_stop,
     scheduler_stop_current,
@@ -88,6 +89,7 @@ __all__ = [
     "resolve_loop_instructions",
     "run_stuck_chat_sweep",
     "run_watchdog_pass",
+    "scheduler_force_progress_current",
     "scheduler_start",
     "scheduler_status",
     "scheduler_stop",

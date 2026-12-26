@@ -152,7 +152,7 @@ class EligibilityTest(CoordinatorTestBase):
         new_card = self.make_card(new["id"], title="new card")
         runner_calls = []
 
-        def loop_runner(card, cancel_event):
+        def loop_runner(card, cancel_event, force_progress_event=None):
             runner_calls.append(card["id"])
             return FakeResult("complete")
 
@@ -238,7 +238,7 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
         card = self.make_card(feature["id"], column="todo")
         scheduler = Scheduler(
             self.store,
-            lambda card_arg, cancel_event: FakeResult("complete"),
+            lambda card_arg, cancel_event, force_progress_event=None: FakeResult("complete"),
             poll_interval=0.01,
             eligibility=self.coordinator.card_eligible,
             order_key=self.coordinator.feature_order_key,
@@ -268,7 +268,7 @@ class SchedulerIntegrationTest(CoordinatorTestBase):
         self.start_coordinator()
         calls = []
 
-        def loop_runner(card, cancel_event):
+        def loop_runner(card, cancel_event, force_progress_event=None):
             calls.append(card["id"])
             if card["id"] == card1["id"]:
                 return FakeResult("failed", error="boom")

@@ -104,7 +104,7 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="todo")
         scheduler = self.make_wired_scheduler(
-            lambda c, cancel_event: FakeResult("complete"))
+            lambda c, cancel_event, force_progress_event=None: FakeResult("complete"))
         self.run_scheduler_to_done(scheduler, card["id"])
         self.assertEqual(len(self.create_calls), 1)
         call = self.create_calls[0]
@@ -124,7 +124,7 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
         feature = self.make_feature()
         card1 = self.make_card(feature["id"], title="first", column="todo")
         scheduler = self.make_wired_scheduler(
-            lambda c, cancel_event: FakeResult("complete"))
+            lambda c, cancel_event, force_progress_event=None: FakeResult("complete"))
         self.run_scheduler_to_done(scheduler, card1["id"])
         self.assertEqual(len(self.create_calls), 1)
         # The feature is complete after the single card; a fresh card
@@ -145,7 +145,7 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
             raise RuntimeError("boom")
 
         scheduler = self.make_wired_scheduler(
-            lambda c, cancel_event: FakeResult("complete"))
+            lambda c, cancel_event, force_progress_event=None: FakeResult("complete"))
         scheduler.on_card_started = broken_hook
         self.run_scheduler_to_done(scheduler, card["id"])
         self.assertEqual(self.create_calls, [])
@@ -156,7 +156,7 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
         feature = self.make_feature()
         card = self.make_card(feature["id"], column="todo")
         scheduler = self.make_wired_scheduler(
-            lambda c, cancel_event: FakeResult("complete"))
+            lambda c, cancel_event, force_progress_event=None: FakeResult("complete"))
         self.run_scheduler_to_done(scheduler, card["id"])
         self.assertEqual(self.store.get_feature(feature["id"])["status"],
                          "complete")
