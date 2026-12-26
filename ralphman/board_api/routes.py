@@ -16,6 +16,11 @@ from ._common import (
     validate_card_id,
     validate_feature_id,
 )
+from . import routes_cards
+from .routes_archive import (
+    handle_archived_get,
+    handle_feature_archive_post,
+)
 from .cards import (
     board_snapshot,
     card_events,
@@ -56,13 +61,24 @@ from ._common import board_module
 
 
 def handle_board_get(handler, path: str, parsed) -> None:
-    """Serve GET /api/board, /api/board/history, /api/board/cards/... ."""
+    """Serve GET /api/board, /api/board/features/... , /api/board/cards/...
+
+    The card branches are delegated to :func:`.routes_cards.handle_card_get`
+    (extracted with the feature-archive branches to keep this module
+    small); everything else stays here.
+    """
     if path == "/api/board":
         return handler._send_json({"columns": board_snapshot()})
     if path == "/api/board/features":
         return handler._send_json({"features": list_features()})
+    if path == "/api/board/features/archived":
+        # Checked BEFORE the generic feature-id branch: otherwise
+        # "archived" would be parsed as a feature id (a 404).
+        return handle_archived_get(handler, parsed)
     if path.startswith("/api/board/features/"):
         return handle_feature_get(handler, path, parsed)
+    if path.startswith("/api/board/cards/"):
+        return routes_cards.handle_card_get(handler, path, parsed)
     if path == "/api/board/history":
         params = _query_params(parsed.query)
         try:
@@ -76,48 +92,7 @@ def handle_board_get(handler, path: str, parsed) -> None:
                 limit=limit, offset=offset)})
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
-    if path.startswith("/api/board/cards/"):
-        parts = [p for p in unquote(
-            path[len("/api/board/cards/"):]).split("/") if p]
-        try:
-            card_id = validate_card_id(parts[0])
-            if len(parts) == 1:
-                return handler._send_json(get_board_card(card_id))
-            if len(parts) == 2 and parts[1] == "events":
-                after_seq = 0
-                limit = 200
-                params = _query_params(parsed.query)
-                if "after_seq" in params:
-                    after_seq = int(params["after_seq"])
-                if "limit" in params:
-                    limit = int(params["limit"])
-                if after_seq < 0 or limit < 0:
-                    raise ValueError("after_seq and limit must be >= 0.")
-                return handler._send_json(
-                    card_events(card_id, after_seq=after_seq, limit=limit))
-            if len(parts) == 2 and parts[1] == "history":
-                return handler._send_json(
-                    {"history": card_history(card_id)})
-            if len(parts) == 2 and parts[1] == "iterations":
-                return handler._send_json(
-                    {"iterations": card_iterations(card_id)})
-            if len(parts) == 2 and parts[1] == "tags":
-                return handler._send_json({"tags": card_tags(card_id)})
-            if len(parts) == 2 and parts[1] == "links":
-                return handler._send_json({"links": card_links(card_id)})
-            if len(parts) == 2 and parts[1] == "comments":
-                return handler._send_json(
-                    {"comments": card_comments(card_id)})
-            raise ValueError("Not found.")
-        except board_module.CardNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            message = str(exc)
-            if message == "Not found.":
-                return handler._send_error_json(message, 404)
-            if message.startswith("Card not found"):
-                return handler._send_error_json(message, 404)
-            return handler._send_error_json(message, 400)
+
 
 
 def handle_feature_get(handler, path: str, parsed) -> None:
@@ -165,6 +140,19 @@ def handle_board_post(handler, path: str, parsed) -> None:
             if "Invalid feature status" in message:
                 return handler._send_error_json(message, 400)
             return handler._send_error_json(message, 400)
+    if path.startswith("/api/board/features/") \
+            and (path.endswith("/archive") or path.endswith("/unarchive")):
+        # .../archive or .../unarchive (the longer suffix is checked
+        # first so "/unarchive" is not misread as "/archive").
+        if path.endswith("/unarchive"):
+            action = "unarchive"
+            feature_id = unquote(
+                path[len("/api/board/features/"):-len("/unarchive")])
+        else:
+            action = "archive"
+            feature_id = unquote(
+                path[len("/api/board/features/"):-len("/archive")])
+        return handle_feature_archive_post(handler, feature_id, action)
     if path.startswith("/api/board/features/") \
             and path.endswith("/move"):
         feature_id = unquote(

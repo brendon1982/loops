@@ -191,7 +191,9 @@ class ContractShapeTests(unittest.TestCase):
                                         contract.make_feature_id_event(
                                             event_type, "f1"))
         rows = self._rows(events_log.BOARD_CHANNEL)
-        self.assertEqual(len(rows), 5)
+        self.assertEqual(
+            len(rows),
+            len(contract.FEATURE_RECORD_EVENTS) + len(contract.FEATURE_ID_EVENTS))
         for row in rows:
             self.assertTrue(contract.is_feature_event(
                 contract.board_event_type(row)))

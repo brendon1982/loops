@@ -294,10 +294,12 @@ class CardsMixin:
           predecessors gate the whole feature). A vanished predecessor
           feature counts as unmet (the requirement cannot be proven
           met), mirroring the card-level deleted-dependency rule.
-        * ``queue_blocked`` — True when any feature is in
-          ``attention`` or has ``needs_attention`` set:
-          the whole queue is halted regardless of the individual
-          cards.
+        * ``queue_blocked`` — True when any live feature is in
+          ``attention`` or has ``needs_attention`` set: the whole
+          queue is halted regardless of the individual cards.
+          Archived features never halt the queue (nothing runs on
+          them; a stale attention flag on an archived feature is
+          inert).
         """
         with self._board() as conn:
             rows = conn.execute(
@@ -326,8 +328,8 @@ class CardsMixin:
                 tuple(row["id"] for row in rows),
             ).fetchall()
             blocker = conn.execute(
-                "SELECT 1 FROM features WHERE status = "
-                "'attention' OR needs_attention = 1 "
+                "SELECT 1 FROM features WHERE status != 'archived' AND "
+                "(status = 'attention' OR needs_attention = 1) "
                 "LIMIT 1").fetchone()
         cards = []
         for row in rows:

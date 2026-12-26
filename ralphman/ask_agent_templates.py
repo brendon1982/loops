@@ -133,6 +133,15 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
         {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],
+    "archived": [
+        {"id": "unarchive", "label": "Unarchive",
+         "template": "Restore feature {title} ({id}) from the archived "
+                     "listing: move it back to the board."},
+        {"id": "delete", "label": "Delete",
+         "template": "Delete feature {title} ({id}) from the board."},
+        {"id": "ask-question", "label": "Ask a custom question",
+         "template": "I have a question about feature {title} ({id})."},
+    ],
     "attention": [
         {"id": "remediate", "label": "Remediate",
          "template": "Feature {title} ({id}) needs attention. Remediate "

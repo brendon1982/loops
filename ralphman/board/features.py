@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Feature CRUD, scoping, and rollup for BoardStore."""
+"""Feature CRUD, scoping, rollup, and archive for BoardStore."""
 
 from __future__ import annotations
 
@@ -14,6 +14,13 @@ from ._common import (
     _HISTORY_FIELDS,
     FeatureNotFoundError,
     publish_created,
+)
+
+#: The lean listing row fields for the archived listing (no worktree
+#: triple — the listing is a catalogue view, not a worktree view).
+_ARCHIVED_LIST_FIELDS = (
+    "id", "title", "description", "status", "position",
+    "needs_attention", "created", "updated",
 )
 
 
@@ -228,6 +235,100 @@ class FeaturesMixin:
         for feature in self.list_features():
             grouped.setdefault(feature["status"], []).append(feature)
         return grouped
+
+    # -- archive -----------------------------------------------------------
+
+    def archive_feature(self, feature_id: str) -> dict:
+        """Move a feature to ``archived`` (idempotent) + history row.
+
+        The in-flight guard mirrors :meth:`update_feature`'s status
+        validation: a feature whose goal loop is in flight (a ``wip``
+        child card currently picked by the scheduler) is refused with
+        :class:`ValueError` — stop the feature first. Re-archiving an
+        already-archived feature succeeds (no history row, the
+        ``updated`` timestamp is not rewritten either: nothing
+        changed).
+        """
+        return self._set_feature_archive(feature_id, "archived")
+
+    def unarchive_feature(self, feature_id: str) -> dict:
+        """Restore an archived feature to ``draft`` (idempotent).
+
+        Same in-flight guard as :meth:`archive_feature`. Unarchiving a
+        feature that is not archived restores ``draft`` (the status a
+        feature is born with; the previous status is not remembered
+        past the archive transition). Re-unarchiving a ``draft``
+        feature is a no-op (no history row).
+        """
+        return self._set_feature_archive(feature_id, "draft")
+
+    def _set_feature_archive(self, feature_id: str, target: str) -> dict:
+        """The archive/unarchive status write (shared by both ops).
+
+        The wip-child guard stands in for the scheduler-boundary check
+        the API layer runs (``tools.feature_stop_support``): a ``wip``
+        card is by definition the one currently being worked, so a
+        feature with a wip child is refused the archive transition.
+        The history row (reason ``status``) records the transition from
+        the previous status; a no-op write records nothing.
+        """
+        self.get_feature(feature_id)  # existence check
+        before = self._feature_status(feature_id)
+        if before == target:
+            return self.get_feature(feature_id)
+        wip = self.cards_for_feature(feature_id)
+        if any(card["column"] == "wip" for card in wip):
+            raise ValueError(
+                "Cannot archive a feature with a goal loop in flight; "
+                "stop the feature first.")
+        with self._board() as conn:
+            conn.execute(
+                "UPDATE features SET status = ?, updated = ? WHERE id = ?",
+                (target, time.time(), feature_id))
+            self._record_feature_history(
+                conn, feature_id, before, target, "status")
+        return self.get_feature(feature_id)
+
+    def list_archived_features(self, limit: int, offset: int = 0,
+                               title_filter: str = None) -> list[dict]:
+        """One page of archived features, most recently updated first.
+
+        Lean rows: ``{id, title, description, status, position,
+        needs_attention, created, updated}`` — no goal ``cards``
+        payload (the archived listing is a catalogue view). Both
+        paging arguments must be non-negative ints (``ValueError``
+        otherwise; bools are rejected) and are passed as bound
+        parameters, never interpolated into the SQL. ``title_filter``
+        matches through the ``card_search`` FTS5 index (feature rows,
+        ``source='feature'``) — the same mechanism the feature search
+        uses — rather than a LIKE scan, so archived-title filtering
+        keeps one search vocabulary with the rest of the board.
+        """
+        for name, value in (("limit", limit), ("offset", offset)):
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or value < 0:
+                raise ValueError("%s must be a non-negative int, got %r"
+                                 % (name, value))
+        # The title filter goes through the card_search FTS5 index
+        # (MATCH against the joined feature-text row, so the index
+        # drives the filtering instead of a LIKE scan): a
+        # user-supplied term is wrapped in double quotes so FTS5
+        # treats it as one literal phrase (the standard escape for
+        # arbitrary user text).
+        sql = ("SELECT %s FROM features AS f "
+               % ", ".join("f." + name for name in _ARCHIVED_LIST_FIELDS))
+        params: list = []
+        if title_filter:
+            sql += ("JOIN card_search AS s "
+                    "ON s.card_id = f.id AND s.source = 'feature' "
+                    "AND card_search MATCH ? ")
+            params.append('"%s"' % title_filter.replace('"', '""'))
+        sql += "WHERE f.status = 'archived' "
+        sql += "ORDER BY f.updated DESC, f.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        with self._board() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return [dict(row) for row in rows]
 
     def set_card_feature(self, card_id: str, feature_id: str = None) -> dict:
         """Scope a card to a feature.
