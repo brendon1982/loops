@@ -299,32 +299,28 @@ class FeaturesMixin:
         paging arguments must be non-negative ints (``ValueError``
         otherwise; bools are rejected) and are passed as bound
         parameters, never interpolated into the SQL. ``title_filter``
-        matches through the ``card_search`` FTS5 index (feature rows,
-        ``source='feature'``) — the same mechanism the feature search
-        uses — rather than a LIKE scan, so archived-title filtering
-        keeps one search vocabulary with the rest of the board.
+        is a case-insensitive substring match applied before paging
+        (the chat archive's contract, chats/status_ops.py).
         """
         for name, value in (("limit", limit), ("offset", offset)):
             if isinstance(value, bool) or not isinstance(value, int) \
                     or value < 0:
                 raise ValueError("%s must be a non-negative int, got %r"
                                  % (name, value))
-        # The title filter goes through the card_search FTS5 index
-        # (MATCH against the joined feature-text row, so the index
-        # drives the filtering instead of a LIKE scan): a
-        # user-supplied term is wrapped in double quotes so FTS5
-        # treats it as one literal phrase (the standard escape for
-        # arbitrary user text).
-        sql = ("SELECT %s FROM features AS f "
-               % ", ".join("f." + name for name in _ARCHIVED_LIST_FIELDS))
+        sql = ("SELECT %s FROM features WHERE status = 'archived' "
+               % ", ".join(_ARCHIVED_LIST_FIELDS))
         params: list = []
         if title_filter:
-            sql += ("JOIN card_search AS s "
-                    "ON s.card_id = f.id AND s.source = 'feature' "
-                    "AND card_search MATCH ? ")
-            params.append('"%s"' % title_filter.replace('"', '""'))
-        sql += "WHERE f.status = 'archived' "
-        sql += "ORDER BY f.updated DESC, f.id DESC LIMIT ? OFFSET ?"
+            # Case-insensitive substring match: lower() both sides, with
+            # LIKE's wildcard characters in the filter escaped (and
+            # declared with ESCAPE '\' so they stay literal) — the
+            # chat archive's contract (chats/status_ops.py).
+            escaped = (title_filter.lower()
+                       .replace("\\", "\\\\").replace("%", "\\%")
+                       .replace("_", "\\_"))
+            sql += "AND LOWER(title) LIKE ? ESCAPE '\\' "
+            params.append("%" + escaped + "%")
+        sql += "ORDER BY updated DESC, id DESC LIMIT ? OFFSET ?"
         params.extend([limit, offset])
         with self._board() as conn:
             rows = conn.execute(sql, params).fetchall()

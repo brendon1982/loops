@@ -145,6 +145,8 @@ describe("board archive view mode", () => {
     const cards = Array.from(list.children);
     expect(cards).toHaveLength(3);
     expect(cards[0].hasClass("board-card")).toBeTruthy();
+    // The fixed-width class (board.css pins .board-feature-archived to
+    // 400px — see the CSS-audit block below).
     expect(cards[0].hasClass("board-feature-archived")).toBeTruthy();
     expect(cards.map((c) => c.dataset.featureId))
       .toEqual(["a0", "a1", "a2"]);
@@ -335,6 +337,34 @@ describe("board archive view mode", () => {
       data: { featureId: "f1" } });
     expect(board.state.selectedFeature).toBe(null);
     expect(dom.getElementById("feature-dialog").hidden).toBeTruthy();
+  });
+
+  // -- the archive view's stylesheet contract (structural CSS audit) ---------
+  //
+  // The fake DOM has no layout engine, so the two board.css rules the
+  // archive view's chrome depends on are asserted on the sheet
+  // directly (the chat-sidebar-css.test.js / css.test.js approach).
+
+  it("the archived card carries the fixed 400px width rule", () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "board.css"), "utf-8");
+    const rule = /\.board-feature-archived\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    expect(rule[1]).toContain("width: 400px");
+    // flex-shrink 0: the width is a hard minimum in the wrapping
+    // listing, never squeezed below 400px by a long description.
+    expect(rule[1]).toMatch(/flex: 0 0 400px/);
+  });
+
+  it("the search strip keeps a bottom gap above the listing well", () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "board.css"), "utf-8");
+    const rule = /\.board-archive-search\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    // A non-zero bottom padding: the well's dark surface starts below
+    // the strip, not flush against the input.
+    expect(rule[1]).toMatch(/padding: 8px 0 6px/);
+    expect(rule[1]).not.toMatch(/padding: 8px 0 0\b/);
   });
 });
 
