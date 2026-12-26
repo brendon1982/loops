@@ -121,13 +121,21 @@ is executed, but no tool result is returned in it and the turn ends
 there — do not expect to continue after a watch call. When the watch
 condition fires, the dispatcher appends the result against that same
 call and starts a new turn; respond to the notification then. Never
-poll a watched condition — the watch is the mechanism.
+poll a watched condition — the watch is the mechanism. Both watches
+offer two `until` conditions:
 
-A `complete` watch on a feature only fires once ALL of its goals are
-done (the coordinator's rollup auto-completes the feature). A feature
-with goals still in backlog can never complete — the scheduler only
-runs todo goals — so a 'complete' watch against it is a watch that
-can never fire. Promote the goals first.
+- `any` (default) — the watched goal/feature reaches a terminal
+  outcome: for a goal it leaves `wip` (done or failed); for a feature
+  it leaves `running` (complete, attention, draft, archived) or a goal
+  fails.
+- `iteration_completed` — fires when any iteration of the watched
+  target's goal finishes, whatever that iteration's status (including
+  an errored iteration or the run completing). It is one-shot: the
+  subscription is consumed when it fires, so re-register (another
+  `iteration_completed` or `any`) if you want continued coverage.
+
+The watch survives restarts; if the watched target is deleted before
+the condition fires, the watch expires silently.
 
 ## Goal-brief quality
 
