@@ -95,7 +95,7 @@ function createBoardStreamModule(deps) {
       appendEvent(event);
       if (event.kind === "goal_phase") {
         const payload = event.payload || {};
-        setGoalPhase(payload.phase);
+        setGoalPhase(payload.mode);
       }
       if (isRunningKind(event.kind)) setRunning(true);
       if (TERMINAL_KINDS.has(event.kind)) setRunning(false);
@@ -143,7 +143,7 @@ function createBoardStreamModule(deps) {
   ]);
 
   // The indicator's two modes and their labels, keyed by the payload
-  // ``phase`` of a ``goal_phase`` event.
+  // ``mode`` of a ``goal_phase`` event.
   const GOAL_PHASE_MODES = new Set(["thinking", "executing"]);
   const GOAL_PHASE_TEXT = {
     thinking: "Thinking...",

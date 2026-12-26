@@ -316,7 +316,7 @@ class RewindTests(EngineTestBase):
                          + ["goal_phase", "model_message"]
                          + ["complete"])
         self.assertEqual(
-            [e["payload"]["phase"] for e in sink.events
+            [e["payload"]["mode"] for e in sink.events
              if e["kind"] == "goal_phase"],
             ["thinking", "executing"] * 3
             + ["thinking", "thinking", "executing", "thinking"])
