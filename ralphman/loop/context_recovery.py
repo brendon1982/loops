@@ -15,8 +15,11 @@ around each ``chat(messages)`` call:
 - :func:`is_context_exceeded` — re-exported from
   :mod:`shared.context_pressure` (the conservative classifier for a
   provider's context-exceeded 400): a mis-estimated request that the
-  server still rejects triggers the same ladder once instead of the
-  exception escaping and killing the run.
+  server still rejects triggers the forced recovery path
+  (:meth:`ContextRecovery.recover_after_rejection`) instead of the
+  exception escaping and killing the run. A server rejection is proof
+  the estimate is too low, so that path collapses without consulting
+  the estimate first.
 
 The loop's message list is disposable — the engine's contract: previous
 iterations persist only through files, git, and the progress record. A
@@ -294,4 +297,28 @@ class ContextRecovery:
                 while self.over_budget():
                     if not self.rewind(emit):
                         return False
+        return not self.over_budget()
+
+    def recover_after_rejection(self, emit) -> bool:
+        """Forced recovery after a context-exceeded rejection.
+
+        The reactive path: the provider just rejected the request the
+        estimate said fits, so the estimate is *disproven* for the
+        request that was sent. The ladder must never re-consult it
+        before acting — the predictive path's ``over_budget()`` gate
+        would see "fits" and return True doing nothing, and the
+        identical retry would draw the identical rejection.
+
+        Instead: collapse unconditionally (engine-driven, deterministic,
+        guaranteed relief that frees the older tool results regardless
+        of what the estimate says), then re-estimate and proceed per
+        the normal contract — stop if the estimate now fits, otherwise
+        rewind one turn boundary at a time until it fits or the
+        checkpoints run out.
+        """
+        self.collapse(emit)
+        if self.over_budget():
+            while self.over_budget():
+                if not self.rewind(emit):
+                    return False
         return not self.over_budget()
