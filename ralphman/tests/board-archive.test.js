@@ -4,8 +4,9 @@
 // header toggle flips the view (columns + system switch hide, the
 // search strip + wrapping archive column show), the back-button label,
 // the archive card render (title, description, attention indicator,
-// Unarchive action), the card's feature-dialog click path and the
-// board card's Archive action. Shared fixtures live in
+// Unarchive action via the three-dots flyout), the card's
+// feature-dialog click path and the board card's Archive action.
+// Shared fixtures live in
 // board-fixtures.js; the paging/search coverage lives in
 // board-archive-list.test.js.
 
@@ -33,6 +34,18 @@ function archivedRows(count, extra) {
     features.push(feature("a" + i, "archived", "Archived " + i, i + 1, extra));
   }
   return { features, limit: 50, offset: 0 };
+}
+
+// The archive card's header, as a live card's: the title first, then
+// the three-dots flyout trigger.
+function archiveCardHeader(card) {
+  return Array.from(card.children)
+    .find((c) => c.hasClass("board-card-header"));
+}
+
+function archiveTrigger(card) {
+  return Array.from(archiveCardHeader(card).children)
+    .find((c) => c.hasClass("board-card-flyout-button"));
 }
 
 function archiveCalls() {
@@ -193,7 +206,7 @@ describe("board archive view mode", () => {
 
   // -- the actions ----------------------------------------------------------------
 
-  it("the Unarchive action posts the unarchive endpoint and drops the row", async () => {
+  it("the flyout's Unarchive option posts the unarchive endpoint and drops the row", async () => {
     await enterArchive([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "GET", url: /\/api\/board\/features\/archived/,
@@ -203,10 +216,14 @@ describe("board archive view mode", () => {
     ]);
     const card = Array.from(dom.getElementById("board-archive-list").children)
       .find((c) => c.dataset.featureId === "a1");
-    const button = Array.from(Array.from(card.children)
-      .find((c) => c.hasClass("board-card-header")).children)
-      .find((c) => c.hasClass("board-card-unarchive-button"));
-    button.click();
+    archiveTrigger(card).click();
+    await drain();
+    // The archive card's flyout carries Unarchive alone.
+    const option = Array.from(dom.getElementById("board-panel")
+      .querySelectorAll(".board-card-flyout-item"))
+      .find((el) => el.textContent === "Unarchive");
+    expect(option).toBeTruthy();
+    option.click();
     await drain();
     const posts = fetchMock.calls.filter(
       (c) => c.method === "POST"
@@ -234,52 +251,72 @@ describe("board archive view mode", () => {
       "btn-system-stop"]);
   });
 
-  it("the archive card's top row carries the Unarchive icon trigger", async () => {
+  it("the archive card's top row carries the three-dots trigger, not an unarchive button", async () => {
     await enterArchive([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "GET", url: /\/api\/board\/features\/archived/,
         body: archivedRows(1) },
     ]);
     const card = Array.from(dom.getElementById("board-archive-list").children)[0];
-    const header = Array.from(card.children)
-      .find((c) => c.hasClass("board-card-header"));
+    const header = archiveCardHeader(card);
     expect(header).toBeTruthy();
-    // The header's FIRST child is the title; the Unarchive trigger is
-    // its right-side sibling.
+    // The header's FIRST child is the title; the three-dots trigger is
+    // its right-side sibling (the live card's DOM order).
     const kids = Array.from(header.children);
     expect(kids[0].hasClass("board-card-title")).toBeTruthy();
-    const button = kids[1];
-    expect(button.hasClass("board-card-unarchive-button")).toBeTruthy();
-    // An icon button: the glyph is the whole label (rendered via the
-    // html prop, so no visible text), and aria-label + title carry the
-    // accessible name (the icon-only contract).
-    expect(button.textContent).not.toContain("Unarchive");
-    expect(button.innerHTML).toContain("archive-box");
-    expect(button.getAttribute("aria-label")).toBe("Unarchive this feature");
-    expect(button.getAttribute("title")).toBe("Unarchive this feature");
+    const trigger = kids[1];
+    expect(trigger.hasClass("board-card-flyout-button")).toBeTruthy();
+    expect(trigger.hasClass("icon-only")).toBeTruthy();
+    expect(trigger.getAttribute("aria-label")).toBe("Feature actions");
+    expect(trigger.getAttribute("title")).toBe("Feature actions");
+    // The VERTICAL three-dots glyph, via the html prop (never a text
+    // node holding raw markup).
+    expect(trigger.find((node) => node.tagName === "SVG")).toBeTruthy();
+    expect(trigger.innerHTML).toContain("outline-ellipsis-vertical");
+    // The direct unarchive icon button is gone from the header.
+    expect(kids.some((c) => c.hasClass("board-card-unarchive-button")))
+      .toBe(false);
     // No bottom-row text button: the card body holds only the header,
     // the attention indicator and the description — never a button.
     expect(Array.from(card.children)
       .every((c) => c.tagName !== "BUTTON")).toBeTruthy();
   });
 
-  it("clicking the Unarchive icon trigger does not open the dialog", async () => {
+  it("clicking the archive card's trigger does not open the dialog", async () => {
     await enterArchive([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "GET", url: /\/api\/board\/features\/archived/,
         body: archivedRows(1) },
-      { method: "POST", url: "/api/board/features/a0/unarchive",
-        body: feature("a0", "attention", "Archived 0", 1) },
     ]);
     const card = Array.from(dom.getElementById("board-archive-list").children)[0];
-    const button = Array.from(Array.from(card.children)
-      .find((c) => c.hasClass("board-card-header")).children)
-      .find((c) => c.hasClass("board-card-unarchive-button"));
-    button.click();
+    archiveTrigger(card).click();
     await drain();
-    // The trigger stops propagation: the card's click path never runs.
+    // The trigger stops propagation: the card's click path never runs;
+    // the flyout opened instead, offering Unarchive.
     expect(board.state.selectedFeature).toBe(null);
     expect(dom.getElementById("feature-dialog").hidden).toBeTruthy();
+    expect(Array.from(dom.getElementById("board-panel")
+      .querySelectorAll(".board-card-flyout-item"))
+      .map((el) => el.textContent)).toEqual(["Unarchive"]);
+    expect(fetchMock.calls.some(
+      (c) => c.url === "/api/board/features/a0")).toBeFalsy();
+  });
+
+  it("the archive card's flyout offers Unarchive alone", async () => {
+    await enterArchive([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/features\/archived/,
+        body: archivedRows(2) },
+    ]);
+    const card = Array.from(dom.getElementById("board-archive-list").children)[0];
+    archiveTrigger(card).click();
+    await drain();
+    // No Archive (nothing left to archive) and no Stop (an archived
+    // feature runs no loop) — the archived trigger's menu is Unarchive
+    // only.
+    expect(Array.from(dom.getElementById("board-panel")
+      .querySelectorAll(".board-card-flyout-item"))
+      .map((el) => el.textContent)).toEqual(["Unarchive"]);
   });
 
   it("an Archive action on a live card posts the archive endpoint", async () => {

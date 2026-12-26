@@ -246,7 +246,11 @@ function createBoardModule(deps) {
   // relative) and anchored to the trigger that opened it. Its Archive
   // option runs the same archive path the direct button used; the
   // Stop option (running features only) runs the same feature-stop
-  // path the former header Stop button used.
+  // path the former header Stop button used. The Unarchive option
+  // (archive-view cards only — board-archive.js builds their triggers
+  // with the archived flag) runs the same unarchive path; the board
+  // panel is the positioned ancestor for BOTH surfaces, so one shared
+  // instance serves the live columns and the archive listing.
   const cardFlyout = createBoardCardFlyoutModule({
     host: el.boardPanel,
     panel: el.boardPanel,
@@ -261,6 +265,7 @@ function createBoardModule(deps) {
     },
     onArchive: (featureId) => archiveListModule.archive(featureId),
     onStop: (featureId) => systemModule.stopFeature(featureId),
+    onUnarchive: (featureId) => archiveListModule.unarchive(featureId),
   });
 
   const cardsModule = createBoardCardsModule({
@@ -301,6 +306,7 @@ function createBoardModule(deps) {
     el, state, list: archiveListModule,
     renderBoard: () => renderBoard(),
     openFeature: (featureId) => featureDialog.open(featureId),
+    cardFlyout,
   });
 
   const streamModule = createBoardStreamModule({
