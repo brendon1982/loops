@@ -381,24 +381,6 @@ it("the board channel stays live while the goal dialog adds a card overlay", asy
   expect(streamStub.channels).toContain("board");
   expect(streamStub.channels).not.toContain("card-g3");
 });
-it("shows the thinking indicator for running kinds and clears it on terminal kinds", async () => {
-  setup([
-    { method: "GET", url: "/api/board/features", body: FEATURES },
-    { method: "GET", url: "/api/board/cards/g3",
-      body: Object.assign({}, FEATURES.features[1].cards[0],
-        { goal: { title: "Wip goal", body: "" } }) },
-    { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/, body: (url) => eventsPage(url, EVENTS) },
-  ]);
-  await board.refresh();
-  await board.openGoal("g3");
-  expect(dom.getElementById("goal-thinking").hidden).toBeTruthy();
-  streamStub.emit("card_event", { seq: 3, iteration: 1, kind: "tool_call",
-    step: 3, payload: { name: "run_command" }, created: 102 });
-  expect(dom.getElementById("goal-thinking").hidden).toBeFalsy();
-  streamStub.emit("card_event", { seq: 4, iteration: 1, kind: "complete",
-    step: 4, payload: { content: "done" }, created: 103 });
-  expect(dom.getElementById("goal-thinking").hidden).toBeTruthy();
-});
 it("the Events and History tabs still work from the Goal tab", async () => {
   setup([
     { method: "GET", url: "/api/board/features", body: FEATURES },

@@ -220,6 +220,7 @@ function createChatModule(deps) {
     callbacks: {
       showThinking: thinking.showThinking,
       hideThinking: thinking.hideThinking,
+      setTurnThinkingMode: thinking.setThinkingMode,
       renderMessages, setTurnRunning, setWatchPending,
       setStopFlagged, syncPanels, showThread, renderList,
       applyChatRecord, dropLocalChat, closePreviousChatStream,
@@ -326,6 +327,7 @@ function createChatModule(deps) {
       appendMessage, setTurnRunning, renderContextMeter,
       showThinking: thinking.showThinking,
       hideThinking: thinking.hideThinking,
+      setTurnThinkingMode: thinking.setThinkingMode,
       renderMessages, renderList, refresh, markCompactedSet,
       setWatchPending, setStopFlagged, refreshQueue: queue.refresh,
       appendQueueRow: queue.appendRow, removeQueueRow: queue.removeRow,

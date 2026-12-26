@@ -162,6 +162,13 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 executed_ids=executed_ids)
 
         for call in tool_calls:
+            # The client placeholder's "executing" phase event, fired
+            # per call at the top of the execution path — before any
+            # dispatch decision: a batch is executing from the client's
+            # point of view, so the ladder-blocked / stats / error
+            # paths (which run inside it) belong to the executing
+            # phase too. No per-call label is carried.
+            emit("turn_status", {"chatId": chat_id, "mode": "executing"})
             if should_cancel():
                 _cancel()
             call_id = call.get("id")

@@ -18,6 +18,9 @@
 // Event types the server publishes on the chat stream.
 const KNOWN_EVENTS = [
   "message", "turn_started", "turn_completed", "turn_cancelled", "turn_error",
+  // One in-flight phase transition ({chatId, mode: "thinking" |
+  // "executing"}) — relabels the turn-running placeholder.
+  "turn_status",
   "duplicate_warning", "duplicate_blocked", "chat_updated",
   "context_usage", "compaction_recorded", "watch_parked",
   "watch_resumed", "subagent_parked", "subagent_resumed",

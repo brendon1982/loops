@@ -38,9 +38,12 @@ class TestEventSequence(EngineTestBase):
             [
                 "iteration_start",
                 "system_prompt",
+                "goal_phase",
                 "model_message",
+                "goal_phase",
                 "tool_call",
                 "tool_result",
+                "goal_phase",
                 "model_message",
                 "complete",
             ],

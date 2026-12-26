@@ -223,6 +223,7 @@ function createBoardModule(deps) {
       attachStreams: (...args) => streamModule.attachStreams(...args),
       refresh,
       setRunning: (...args) => streamModule.setRunning(...args),
+      resetGoalPhase: (...args) => streamModule.resetGoalPhase(...args),
     },
   });
 
@@ -387,7 +388,9 @@ function createBoardModule(deps) {
     if (state.viewMode === "archive") archiveListModule.loadPage(0, true);
     // Keep the running feature's thinking indicator in sync with the
     // server: a wip goal with a running scheduler is running; anything
-    // else is not.
+    // else is not. The two-mode label is deliberately untouched here:
+    // the mode lives on the goal_phase events, and a re-show keeps the
+    // last known mode ("thinking" is the default until one arrives).
     if (state.selectedGoal) {
       const card = findGoalCard(state.selectedGoal);
       setRunning(Boolean(card && card.column === "wip"

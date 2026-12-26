@@ -299,6 +299,27 @@ class RewindTests(EngineTestBase):
         self.assertTrue(_no_orphaned_tool_calls(
             chat.conversation_snapshots[4]))
         self.assertEqual(sink.iterations[-1]["status"], "complete")
+        # A thinking phase precedes EVERY model call, including the
+        # post-recovery retry: step 4 emits its usual thinking phase,
+        # then the forced collapse, then a SECOND thinking phase for
+        # the retry (the duplicate is harmless — the client mode is
+        # already thinking). Four read turns execute, so four
+        # thinking and four executing phases.
+        kinds = sink.kinds(1)
+        step_block = ["goal_phase", "model_message",
+                      "goal_phase", "tool_call", "tool_result"]
+        self.assertEqual(kinds, ["iteration_start", "system_prompt"]
+                         + step_block * 3
+                         + ["goal_phase", "context_collapse_forced",
+                            "goal_phase", "model_message",
+                            "goal_phase", "tool_call", "tool_result"]
+                         + ["goal_phase", "model_message"]
+                         + ["complete"])
+        self.assertEqual(
+            [e["payload"]["phase"] for e in sink.events
+             if e["kind"] == "goal_phase"],
+            ["thinking", "executing"] * 3
+            + ["thinking", "thinking", "executing", "thinking"])
 
 
 class RewindExhaustedTests(EngineTestBase):

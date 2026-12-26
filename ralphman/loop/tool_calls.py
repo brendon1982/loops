@@ -218,6 +218,11 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                         decision_state.blocked_count += 1
                         blocked_commands.append(command)
                 else:
+                    # The ``goal_phase`` executing event marks the tool
+                    # phase boundary for the client's status indicator
+                    # (mirrors the tool_call emit below).
+                    state.emit(iteration, "goal_phase", step,
+                               {"phase": "executing"})
                     state.emit(iteration, "tool_call", step, {
                         "call_id": call_id,
                         "name": name,

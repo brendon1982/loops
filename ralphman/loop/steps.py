@@ -50,6 +50,11 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     ``context_exhausted`` is the loop's own addition: the context
     recovery ladder ran out of checkpoints and no request could be
     sent without crossing the window.
+
+    Every model call is preceded by a ``goal_phase`` event carrying
+    ``{"phase": "thinking"}`` — the client's in-flight status indicator
+    keys on it (the tool-execution half of the indicator is emitted per
+    tool call in :mod:`ralphman.loop.tool_calls`).
     """
     settings = state.settings
     duplicate_states: dict[str, DuplicateState] = {}
@@ -163,6 +168,11 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
         # unconditionally — the rejection disproves the estimate — then
         # the usual rewind loop) and retry. A second failure — or any
         # non-context error — propagates untouched.
+        #
+        # The ``goal_phase`` thinking event fires just before the call
+        # (and once per attempt: a forced-recovery retry is still a
+        # model call in flight).
+        state.emit(iteration, "goal_phase", step, {"phase": "thinking"})
         try:
             message = chat(messages)
         except Exception as exc:
@@ -175,6 +185,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
             recovery.recover_after_rejection(
                 lambda kind, payload, step=step: _emit_recovery_event(
                     state, iteration, step, kind, payload))
+            state.emit(iteration, "goal_phase", step, {"phase": "thinking"})
             message = chat(messages)
 
         content = (message.get("content") or "").strip()
