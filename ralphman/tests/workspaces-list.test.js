@@ -154,7 +154,7 @@ it("renders an empty-state placeholder for an empty registry", async () => {
   expect(placeholder().textContent).toContain("No workspaces");
 });
 
-it("surfaces a failed list fetch as the error message", async () => {
+it("surfaces a failed list fetch as a toast plus the error message", async () => {
   setup({ extraRoutes: [{ method: "GET", url: "/api/workspaces",
     status: 500, body: { error: "registry down" } }] });
   // The route order matters: the later-registered failure route would
@@ -173,6 +173,10 @@ it("surfaces a failed list fetch as the error message", async () => {
   await flush();
   expect(message().textContent).toContain("registry down");
   expect(message().hasClass("error")).toBeTruthy();
+  // The status line is the secondary channel; the failure also toasts
+  // (docs/error-surfacing.md).
+  expect(acc.toastTexts[0]).toContain("registry down");
+  expect(acc.toastCards[0].hasClass("error")).toBeTruthy();
 });
 
 // -- navigation to the workspace UI --------------------------------------

@@ -63,7 +63,6 @@
           <div id="board-archive-view" class="board-archive-view" hidden>
             <div id="board-archive-list" class="board-archive-list"></div>
           </div>
-          <p id="board-message" class="board-message-line status-line"></p>
         </div>
 
         <!-- Feature dialog: edit title/description, the feature's goal
@@ -112,11 +111,8 @@
             <div id="feature-goals" class="board-dialog-section inset-card"></div>
             <div id="feature-history" class="board-dialog-section inset-card" hidden></div>
             <!-- The dialog's own status line: this dialog's messages
-                 (edit-form validation, save failures). The board-level
-                 #board-message sits under the board panel, which the
-                 fixed dialog overlay covers, so it is invisible from an
-                 open dialog. -->
-            <p id="feature-message" class="board-message-line status-line"></p>
+                 (edit-form validation, save failures). -->
+            <p id="feature-message" class="status-line"></p>
           </div>
         </div>
 
@@ -181,9 +177,8 @@
             </div>
             <div id="goal-history" class="board-history inset-card" hidden></div>
             <!-- The dialog's own status line: this dialog's messages
-                 (edit-form validation, save failures), visible above the
-                 dialog overlay the board-level #board-message sits under. -->
-            <p id="goal-message" class="board-message-line status-line"></p>
+                 (edit-form validation, save failures). -->
+            <p id="goal-message" class="status-line"></p>
             <p id="goal-thinking" class="board-thinking status-line" hidden>Thinking...</p>
           </div>
         </div>

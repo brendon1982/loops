@@ -280,8 +280,12 @@ it("quick-add validation covers only name and folder", async () => {
   dirHost.control.dispatchEvent({ type: "input" });
   expect(dirHost.error).toBe("");
   // The hidden fields were never flagged: this create added no field
-  // error, and its fetch failure toasts nothing (the status line only).
-  expect(acc.toastTexts).toHaveLength(2);
+  // error. Its fetch failure (the mock has no POST route) surfaces on
+  // both channels: the error toast plus the status line
+  // (docs/error-surfacing.md).
+  expect(acc.toastTexts).toHaveLength(3);
+  expect(acc.toastTexts[2]).toContain("/api/workspaces");
+  expect(visibleMessage().hasClass("error")).toBeTruthy();
   for (const id of ["workspace-name", "workspace-directory",
                     "workspace-data-dir", "workspace-port",
                     "workspace-dist-dir", "workspace-launch-command"]) {

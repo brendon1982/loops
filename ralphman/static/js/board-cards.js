@@ -233,17 +233,16 @@ function createBoardCardsModule(deps) {
 
   // Move a feature to a status (appended at the end). The server is
   // authoritative: on success the SSE `feature_moved` event re-renders
-  // the board; on failure the error is shown and the next refresh
-  // reconciles.
+  // the board; on failure the error surfaces as a toast and the next
+  // refresh reconciles.
   async function moveFeature(featureId, status, position) {
     if (position === undefined) position = endPosition(status);
     try {
       await api.moveFeature(featureId, status, position);
-      setMessage("");
     } catch (err) {
       logClientError("board move feature", err);
       await refresh();
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 

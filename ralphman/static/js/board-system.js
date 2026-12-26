@@ -20,11 +20,11 @@
 //   COLUMNS — the feature column list, shared by board.js.
 //   api  — the board API client (same object board.js uses).
 //   shared — accessors shared with the rest of the board module:
-//            setMessage(text, kind), refresh().
+//            refresh().
 //
-// The shared builders it reads as globals live in board-helpers.js
-// (setMessage) and format.js (truncate), dom.js (setHidden,
-// logClientError) — all loaded before this file.
+// The shared builders it reads as globals live in board-helpers.js and
+// format.js (truncate), dom.js (setHidden, logClientError), toast.js
+// (toast) — all loaded before this file.
 
 // Normalize a scheduler-status payload (the fetch body or the
 // `scheduler_status` SSE event — same shape) into state.system, keeping
@@ -45,7 +45,7 @@ function applySystemStatus(state, data) {
 function createBoardSystemModule(deps) {
   const { el, state, COLUMNS, api, shared } = deps;
   // Local aliases for the shared accessors board.js hands in.
-  const { setMessage, refresh } = shared;
+  const { refresh } = shared;
 
   // -- system controls ---------------------------------------------------------
 
@@ -121,12 +121,11 @@ function createBoardSystemModule(deps) {
   async function startSystem() {
     try {
       await api.systemStart();
-      setMessage("");
       state.system.running = true;
       renderSystem();
     } catch (err) {
       logClientError("board start system", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
     await refreshSystem();
   }
@@ -134,12 +133,11 @@ function createBoardSystemModule(deps) {
   async function stopSystem() {
     try {
       await api.systemStop();
-      setMessage("");
       state.system.running = false;
       renderSystem();
     } catch (err) {
       logClientError("board stop system", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
     await refreshSystem();
   }
@@ -148,10 +146,10 @@ function createBoardSystemModule(deps) {
   async function stopGoal(cardId) {
     try {
       await api.stopCard(cardId);
-      setMessage("Loop stop requested.");
+      toast("Loop stop requested.", "info");
     } catch (err) {
       logClientError("board stop goal", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 
@@ -160,10 +158,10 @@ function createBoardSystemModule(deps) {
   async function stopFeature(featureId) {
     try {
       const result = await api.stopFeature(featureId);
-      setMessage((result && result.message) || "Loop stop requested.");
+      toast((result && result.message) || "Loop stop requested.", "info");
     } catch (err) {
       logClientError("board stop feature", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     }
   }
 

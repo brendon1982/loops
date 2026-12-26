@@ -41,10 +41,8 @@
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
 
-  // This dialog's own status line. The board-wide #board-message sits
-  // under the board panel, which this dialog's fixed overlay covers, so
-  // every message the dialog owns is written here instead (visible, and
-  // cleared when the dialog closes).
+  // This dialog's own status line: every message the dialog owns is
+  // written here (visible, and cleared when the dialog closes).
   const dialogMessage = (text, severity) =>
     setDialogMessage("goal-message", text, severity);
 
@@ -297,9 +295,9 @@ function createGoalDialogModule(deps) {
     el.btnSaveGoal.addEventListener("click", saveEdit);
     // Force-progress: end the running iteration's work now and request
     // a progress report. The outcome lands on this dialog's own message
-    // line (the board-wide line sits under the overlay): a transient
-    // confirmation on success, the server's message on a 409/404; the
-    // SSE progress_phase events render the rest.
+    // line and an error toast: a transient confirmation on success, the
+    // server's message on a 409/404; the SSE progress_phase events
+    // render the rest.
     el.btnGoalForceProgress.addEventListener("click", async () => {
       const cardId = shared.getSelectedGoal();
       if (!cardId) return;
@@ -308,6 +306,7 @@ function createGoalDialogModule(deps) {
         dialogMessage("Progress report requested.");
       } catch (err) {
         logClientError("goal dialog force progress", err);
+        toast(err.message, "error");
         dialogMessage(err.message, "error");
       }
     });

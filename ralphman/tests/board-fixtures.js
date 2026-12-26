@@ -8,6 +8,7 @@
 
 const { describe, it, buildDom, installFetch } = require("./harness.js");
 const { loadClientModules, assembleIndexHtml } = require("./load.js");
+const { makeToastTimerShim } = require("./chat-test-helpers.js");
 
 const INDEX_HTML = assembleIndexHtml();
 
@@ -187,8 +188,15 @@ function createNavStub(ctx) {
 // returns the handles every board test file needs. `routes` replaces the
 // default fixture routes when provided.
 function bootBoard(routes) {
-  const dom = buildDom(INDEX_HTML);
   const ctx = loadClientModules();
+  // Install the toast timer shim BEFORE buildDom so the <toast-host>
+  // upgrade picks it up; no real timer is ever waited on (the hook is
+  // resolved per toast, so this ordering is safe either way --
+  // chat-test-helpers.js pattern).
+  const toastTimers = makeToastTimerShim();
+  ctx.window._toastScheduler = toastTimers.schedule;
+  ctx.window._toastCanceller = toastTimers.cancel;
+  const dom = buildDom(INDEX_HTML);
   ctx.document = dom;
   const fetchMock = installFetch(routes || [
     { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -211,7 +219,6 @@ function bootBoard(routes) {
       complete: dom.getElementById("board-col-complete"),
       attention: dom.getElementById("board-col-attention"),
     },
-    boardMessage: dom.getElementById("board-message"),
     boardPanel: dom.getElementById("board-panel"),
     // Feature dialog.
     featureDialog: dom.getElementById("feature-dialog"),
@@ -277,10 +284,22 @@ function bootBoard(routes) {
   return { dom, ctx, board, confirmDialog, fetchMock, streamStub, navStub };
 }
 
+// The toast cards in the host's shadow stack (oldest first) and their
+// texts -- the assertion surface for the board's action toasts.
+function toastCards(dom) {
+  const host = dom && dom.querySelector("toast-host");
+  return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+}
+
+function toastTexts(dom) {
+  return Array.prototype.map.call(toastCards(dom), (card) =>
+    card.querySelector(".toast-text").textContent);
+}
+
 module.exports = {
   INDEX_HTML, feature, goal, FEATURES, CARD_G1, EVENTS,
   EVENTS_DB: EVENTS, ITERATIONS, HISTORY,
   FEATURE_HISTORY, FEATURE_HISTORY_ATTENTION,
   SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED, eventsPage,
-  createStreamStub, createNavStub, bootBoard,
+  createStreamStub, createNavStub, bootBoard, toastCards, toastTexts,
 };
