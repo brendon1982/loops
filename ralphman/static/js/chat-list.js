@@ -24,7 +24,9 @@
 //               reused item keeps working across keyed re-renders.
 //   openRowMenu — the flyout trigger: opens the row's status menu,
 //               anchored to the node passed as second argument (the
-//               three-dots button or, on right-click, the row).
+//               three-dots button or, on right-click, the row),
+//               optionally at the {x, y} cursor point passed as third
+//               argument (right-click only; absent = node anchor).
 //   renderList — the chat module's own re-render callback (refresh,
 //               open, reorder): called after a reorder so the list
 //               reconciles. Watch out: chat.js's local renderList
@@ -232,13 +234,21 @@ function createChatListModule(deps) {
         dragstart: (event) => onChatDragStart(event, li.dataset.chatId),
         dragend: onChatDragEnd,
         // Right-click anywhere on the row opens the same flyout the
-        // three-dots button opens, anchored to the row itself (the
-        // native context menu is suppressed). Like the other
-        // handlers, the id is read from the node's dataset at event
-        // time so a reused item keeps working across keyed re-renders.
+        // three-dots button opens (the native context menu is
+        // suppressed), anchored AT THE CURSOR: the point argument
+        // seats the menu's corner at the cursor with viewport-edge
+        // flips (chat-status.js seatMenuAtPoint). The DnD-style shim
+        // events carry plain properties, so clientX/clientY are read
+        // with a presence guard — without them the menu falls back to
+        // the row anchor. Like the other handlers, the id is read
+        // from the node's dataset at event time so a reused item
+        // keeps working across keyed re-renders.
         contextmenu: (event) => {
           if (event.preventDefault) event.preventDefault();
-          openRowMenu(li.dataset.chatId, li);
+          const point = (typeof event.clientX === "number"
+                         && typeof event.clientY === "number")
+            ? { x: event.clientX, y: event.clientY } : null;
+          openRowMenu(li.dataset.chatId, li, point);
         },
       },
     }, button);
