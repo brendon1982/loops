@@ -23,6 +23,7 @@ from .cards import (
     card_iterations,
     create_board_card,
     delete_board_card,
+    force_progress_board_card,
     get_board_card,
     move_board_card,
     stop_board_card,
@@ -271,6 +272,21 @@ def handle_board_post(handler, path: str, parsed) -> None:
         card_id = unquote(path[len("/api/board/cards/"):-len("/stop")])
         try:
             ok, message = stop_board_card(card_id)
+        except board_module.CardNotFoundError as exc:
+            return handler._send_error_json(str(exc), 404)
+        except ValueError as exc:
+            message = str(exc)
+            if message.startswith("Card not found"):
+                return handler._send_error_json(message, 404)
+            return handler._send_error_json(message, 409)
+        return handler._send_json({"ok": ok, "message": message},
+                                  200 if ok else 409)
+    if path.startswith("/api/board/cards/") \
+            and path.endswith("/force-progress"):
+        card_id = unquote(
+            path[len("/api/board/cards/"):-len("/force-progress")])
+        try:
+            ok, message = force_progress_board_card(card_id)
         except board_module.CardNotFoundError as exc:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:

@@ -353,6 +353,96 @@ class BoardApiCardsTest(BoardApiTestCase):
             self.base + "/api/board/cards/%s/stop" % UNKNOWN_ID, "POST")
         self.assertEqual(status, 404)
 
+    # -- POST /api/board/cards/<id>/force-progress --------------------------
+
+    def test_force_progress_non_wip_card_is_409(self):
+        card = self._create_card()
+        status, body = _request(
+            self.base + "/api/board/cards/%s/force-progress" % card["id"],
+            "POST")
+        self.assertEqual(status, 409)
+        self.assertFalse(body["ok"])
+
+    def test_force_progress_without_scheduler_is_409(self):
+        card = self._create_card()
+        self._move(card["id"], column="wip")
+        status, body = _request(
+            self.base + "/api/board/cards/%s/force-progress" % card["id"],
+            "POST")
+        self.assertEqual(status, 409)
+        self.assertFalse(body["ok"])
+        self.assertIn("Scheduler is not running", body["message"])
+
+    def test_force_progress_running_loop_is_200(self):
+        import paths  # noqa: F401  (re-exported by board_api_helpers)
+        card = self._create_card()
+        self._move(card["id"], column="todo")
+        try:
+            signals = self._start_fake_scheduler(observe_force=True)
+            status, body = _request(
+                self.base + "/api/board/cards/%s/force-progress" % card["id"],
+                "POST")
+            self.assertEqual(status, 200, body)
+            self.assertTrue(body["ok"])
+            # The running loop's per-run signal was set and its cancel
+            # event left alone: forcing progress is not a stop.
+            self.assertTrue(signals["force_progress"].is_set())
+            self.assertFalse(signals["cancel"].is_set())
+            self.assertTrue(paths.scheduler.is_running)
+        finally:
+            paths.scheduler.stop()
+            paths.scheduler = None
+
+    def test_force_progress_wrong_card_is_409(self):
+        import paths  # noqa: F401  (re-exported by board_api_helpers)
+        card = self._create_card()
+        other = self._create_card()
+        self._move(card["id"], column="todo")
+        try:
+            signals = self._start_fake_scheduler(observe_force=True)
+            status, body = _request(
+                self.base + "/api/board/cards/%s/force-progress"
+                % other["id"], "POST")
+            self.assertEqual(status, 409)
+            self.assertFalse(body["ok"])
+            # The running loop was not signalled at all.
+            self.assertFalse(signals["force_progress"].is_set())
+        finally:
+            paths.scheduler.stop()
+            paths.scheduler = None
+
+    def test_force_progress_unknown_card_is_404(self):
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/force-progress" % UNKNOWN_ID,
+            "POST")
+        self.assertEqual(status, 404)
+
+    def test_force_progress_publishes_durable_board_event(self):
+        import paths  # noqa: F401  (re-exported by board_api_helpers)
+        card = self._create_card()
+        self._move(card["id"], column="todo")
+        try:
+            self._start_fake_scheduler(observe_force=True)
+            status, _ = _request(
+                self.base + "/api/board/cards/%s/force-progress"
+                % card["id"], "POST")
+            self.assertEqual(status, 200)
+            rows = self._board_rows("card_force_progress_requested")
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["payload"]["cardId"], card["id"])
+        finally:
+            paths.scheduler.stop()
+            paths.scheduler = None
+
+    def test_refused_force_progress_publishes_no_event(self):
+        card = self._create_card()
+        status, _ = _request(
+            self.base + "/api/board/cards/%s/force-progress" % card["id"],
+            "POST")
+        self.assertEqual(status, 409)
+        self.assertEqual(self._board_rows("card_force_progress_requested"),
+                         [])
+
 
 if __name__ == "__main__":
     unittest.main()
