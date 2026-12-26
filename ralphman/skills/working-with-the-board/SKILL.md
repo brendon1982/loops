@@ -65,6 +65,15 @@ rescue the feature: it fires when a goal finishes, not when one is
 added. (Once the new goal reaches done, the coordinator flips the
 feature back to complete — the rollup working as designed.)
 
+A review of completed work feeds the comment-and-send-back loop below
+(see "Review and rework"): findings attach as `goal_comment`s on the
+existing goals rather than becoming new ones. Findings can be
+**distributed in one pass** — each routed to the done goal whose area
+it touches, and only those goals moved back to todo, keeping each fix
+with its original scope instead of stranding it as an orphan goal.
+Reserve new goals for work that is durable, large, or needs its own
+depends_on sequencing.
+
 ## Ordering: links, not prose
 
 Ordering lives in links (`depends_on`), not in prose — `depends_on`
