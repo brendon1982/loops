@@ -308,6 +308,25 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         self.assertEqual(seen["base_url"], "http://127.0.0.1:8080/v1")
         self.assertEqual(seen["model"], "test-model")
 
+    def test_set_mode_callable_receives_the_expected_sequence(self):
+        """A provided ``set_mode`` sees the phase sequence the client
+        would see: thinking before every model call, executing per
+        executed call. The default (no ``set_mode``) is covered by every
+        other call site in this suite (they pass none)."""
+        responses = [
+            {"content": "", "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "write_file",
+                              "arguments":
+                                  '{"path": "p.txt", "content": "x"}'}},
+            ]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        modes = []
+        self._turn(chat_fn, set_mode=modes.append)
+        self.assertEqual(modes, ["thinking", "executing", "thinking"])
+
     def test_api_key_defaults_to_environment(self):
         os.environ["RALPH_API_KEY"] = "env-key"
         try:

@@ -79,6 +79,12 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
         user_attachments=attachments,
         emit=lambda event_type, payload: event_bus_module.bus.publish(
             chat_id, event_type, payload),
+        # Mirror the engine's in-flight phase into the turn manager so
+        # the getChat record carries ``turnMode``: a chat opened
+        # mid-turn shows the CURRENT mode without waiting for the next
+        # phase event.
+        set_mode=lambda mode: turn_manager_module.manager.set_turn_mode(
+            chat_id, mode),
         # Treat a server shutdown like a cancellation: the engine
         # checks this at the loop top and between tool calls, so a
         # turn in flight stops before the chat store is closed.

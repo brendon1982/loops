@@ -54,15 +54,17 @@ function createChatActionsModule(deps) {
     await loadGuarded(
       () => api.getChat(id),
       (chat) => {
-        // Selection change resets the placeholder's mode: the
-        // thinking module is per-view but the selection changes under
-        // it, so the new chat's turn must never flash the previous
-        // chat's mode. The reset does NOT show the placeholder — if a
-        // turn runs on this chat, its own turn_started / turn_status
-        // events (or the fetched record's turnRunning restore below)
-        // drive visibility. A same-chat re-show (no hide in between)
-        // still preserves the mode; hide never resets it.
-        callbacks.setTurnThinkingMode(STATUS_MODE_DEFAULT);
+        // The placeholder's mode is seeded FROM THE FETCHED RECORD
+        // (``turnMode``): a chat opened mid-turn shows the CURRENT
+        // mode (a long tool call would otherwise show "Thinking..."
+        // until the next phase transition). The previous chat's mode
+        // can never flash here: the value comes from the newly
+        // fetched record, not the retained module state. The seed
+        // does NOT show the placeholder (setTurnThinkingMode with no
+        // node only records the mode) — if a turn runs on this chat,
+        // the record's turnRunning restore below (or its own
+        // turn_started / turn_status events) drives visibility.
+        callbacks.setTurnThinkingMode(chat.turnMode || STATUS_MODE_DEFAULT);
         // Opening a chat (even the same one again) starts with all tool
         // bubbles collapsed: expansion state never leaks across opens.
         state.expandedSeqs.clear();

@@ -124,12 +124,13 @@ function createChatStreamModule(deps) {
     // before every model call (the API client is non-streaming, so
     // "in flight" is the semantics) and "executing" per tool call.
     // It relabels the placeholder only; visibility stays owned by
-    // turn_started / the terminal events. A MISSED event is a
-    // deliberately accepted gap: the placeholder keeps the last
-    // known mode (thinking is the default) until the next phase
-    // transition — same discipline as the parked-banner gap, and
-    // reconcile() likewise leaves the mode alone (it reconciles
-    // visibility only).
+    // turn_started / the terminal events. A MISSED `turn_status`
+    // event is fire-and-forget SSE (no replay), so the accepted gap
+    // is only a missed TRANSITION between the record refetches:
+    // every chat open and every reconnect refetch re-seeds the mode
+    // from the record's `turnMode` (the server mirrors each phase
+    // onto it), so the placeholder never carries a stale label for
+    // long.
     stream.subscribe("turn_status", (payload) => {
       if (!state.selected || payload.chatId !== state.selected) return;
       setTurnThinkingMode(payload.mode);
@@ -392,6 +393,10 @@ function createChatStreamModule(deps) {
       // A turn still running server-side restores the placeholder (a
       // turn_started event never re-fires for a turn that started
       // before the connection dropped); a finished turn hides it.
+      // The mode is re-seeded from the record too (`turnMode` rides
+      // the refetch): a phase event missed while the connection was
+      // down must not leave the placeholder on a stale label.
+      setTurnThinkingMode(payload.turnMode || STATUS_MODE_DEFAULT);
       if (running) {
         showThinking();
       } else {
@@ -454,7 +459,14 @@ function createChatStreamModule(deps) {
     // (renderMessages dedupes by seq); scroll-neutral so a scrolled-up
     // view keeps its position.
     renderMessages(chat.messages || [], { follow: false });
-    if (chat.turnRunning) return;
+    if (chat.turnRunning) {
+      // Still running: re-seed the mode from the record so a
+      // `turn_status` transition missed while the server's bus was
+      // busy cannot leave a stale label (the record mirrors every
+      // phase the manager applied).
+      setTurnThinkingMode(chat.turnMode || STATUS_MODE_DEFAULT);
+      return;
+    }
     // The missed terminal state may have dispatched the queued batch
     // (its `queue_drained` event was missed too — that is why the
     // reconcile ran). KEEP: recovery path, the refetch is the
