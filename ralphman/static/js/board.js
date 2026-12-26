@@ -47,6 +47,7 @@ function createBoardModule(deps) {
     btnFeatureEdit: byId("btn-feature-edit"),
     btnSaveFeature: byId("btn-feature-save"),
     btnFeatureStop: byId("btn-feature-stop"),
+    btnFeatureArchive: byId("btn-feature-archive"),
     btnFeatureClose: byId("btn-feature-close"),
     // Goal dialog.
     goalDialog: byId("goal-dialog"),
@@ -191,6 +192,10 @@ function createBoardModule(deps) {
       attachStreams: (...args) => streamModule.attachStreams(...args),
       refresh,
       stopFeature: (...args) => systemModule.stopFeature(...args),
+      // The archive seam: the shared archive listing module's archive
+      // (POST + the optimistic local drop); the dialog closes itself
+      // after the POST resolves.
+      archiveFeature: (featureId) => archiveListModule.archive(featureId),
       openGoal: (cardId) => goalDialog.open(cardId),
     },
   });

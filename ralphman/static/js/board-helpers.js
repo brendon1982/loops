@@ -229,6 +229,9 @@ function createBoardIconButtons(buttons) {
     // Stop: plain square stop before the label (dialog + system variants).
     [buttons.btnFeatureStop, icon("stop"), true],
     [buttons.btnGoalStop, icon("stop"), true],
+    // Archive: archive-box on the dialog's Archive button (icon-only;
+    // the partial owns the aria-label, title and empty content).
+    [buttons.btnFeatureArchive, icon("archive-box"), true],
     // Close: icon-only compact buttons (the partial owns the
     // aria-label, title and empty content).
     [buttons.btnFeatureClose, icon("x-mark"), true],
