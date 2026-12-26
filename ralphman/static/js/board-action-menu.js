@@ -16,8 +16,7 @@
 //   el     — the dialog entries from board.js's element map: the
 //            ask-agent trigger button, the dialog backdrop overlay
 //            (the inner .board-dialog panel is resolved from it and is
-//            the menu's positioned ancestor + append target) and the
-//            board message line (errors surface through setMessage).
+//            the menu's positioned ancestor + append target).
 //            The trigger button lives in the dialog's header cluster;
 //            the popover floats below it, seated by the shared
 //            positioning helper (popover-position.js).
@@ -112,7 +111,7 @@ function createBoardActionMenuModule(deps) {
       }
     } catch (err) {
       logClientError("board action menu options", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
       return;
     }
     const cardKind = shared.getCardKind();
@@ -120,7 +119,7 @@ function createBoardActionMenuModule(deps) {
     const cardState = shared.getState();
     const options = ((state.optionMaps[cardKind] || {})[cardState]) || [];
     if (!options.length) {
-      setMessage("No agent actions available for this card.");
+      toast("No agent actions available for this card.", "info");
       return;
     }
     const panel = buildMenu(options);
@@ -195,7 +194,7 @@ function createBoardActionMenuModule(deps) {
       if (onAsk) onAsk(result.chat_id);
     } catch (err) {
       logClientError("board action menu ask", err);
-      setMessage(err.message, "error");
+      toast(err.message, "error");
     } finally {
       state.busy = false;
     }

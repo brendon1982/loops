@@ -28,15 +28,13 @@
 // The shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
 // wireTabs) live in board-helpers.js and are read as shared globals,
 // like textNode, clear and renderList from dom.js. The dialog's own
-// messages go to its status line (#feature-message), not the board-wide
-// #board-message the overlay hides.
+// messages go to its status line (#feature-message).
 
 function createFeatureDialogModule(deps) {
   const { api, el, shared } = deps;
 
-  // This dialog's own status line. The board-wide #board-message sits
-  // under the board panel, which this dialog's fixed overlay covers, so
-  // every message the dialog owns is written here instead.
+  // This dialog's own status line: every message the dialog owns is
+  // written here.
   const dialogMessage = (text, severity) =>
     setDialogMessage("feature-message", text, severity);
 

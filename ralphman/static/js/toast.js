@@ -38,7 +38,12 @@
 // z-index 110, above the confirm modal's 100: a toast may fire from a
 // dialog context.
 //
-// No existing view is migrated to toasts yet — the host is standalone.
+// Error-surfacing policy: failures reach the user as error toasts;
+// inline .status-line elements are per-surface secondary channels
+// (dialog lines, settings/workspaces form lines), never the sole
+// channel for a user-actionable failure. Success/info outcomes use
+// info/success toasts or the surface's line where it doubles as quiet
+// feedback. Full rules: docs/error-surfacing.md.
 
 // Auto-dismiss delay for the transient severities (info/success).
 const TOAST_LIFETIME_MS = 4000;

@@ -7,7 +7,7 @@
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { feature, goal, FEATURES, FEATURE_HISTORY,
   SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED,
-  INDEX_HTML, bootBoard } = require("./board-fixtures.js");
+  INDEX_HTML, bootBoard, toastTexts } = require("./board-fixtures.js");
 
 // Per-boot handles; setup() fills them so the test bodies keep the
 // exact names from the monolith.
@@ -237,7 +237,7 @@ describe("feature cards and drag-and-drop", () => {
     expect(calls("POST", "/move")).toHaveLength(0);
   });
   
-  it("a refused move (loop in flight) shows the error and refreshes", async () => {
+  it("a refused move (loop in flight) toasts the error and refreshes", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "POST", url: /\/move/, status: 409,
@@ -251,9 +251,10 @@ describe("feature cards and drag-and-drop", () => {
     board.state.dragging = { id: "f2", from: "running" };
     draftList.listeners.drop[0](dragEvent);
     await flush();
-    expect(dom.getElementById("board-message").textContent)
+    expect(toastTexts(dom).join("\n"))
       .toContain("Cannot move a feature out of running");
-    expect(dom.getElementById("board-message").hasClass("error")).toBeTruthy();
+    // The refresh after the failed move keeps the control flow.
+    expect(calls("GET", "/api/board/features")).toHaveLength(2);
   });
   
 });

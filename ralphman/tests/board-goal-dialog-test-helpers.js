@@ -7,7 +7,8 @@
 // monolithic board-goal-dialog.test.js during its split.
 
 const { feature, goal, FEATURES, CARD_G1, EVENTS, ITERATIONS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage, bootBoard } =
+  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage, bootBoard,
+  toastCards: sharedToastCards, toastTexts: sharedToastTexts } =
   require("./board-fixtures.js");
 
 // A goal with two engine runs: iteration 1 exists in both, stamped
@@ -45,16 +46,14 @@ const RUN_ITERATIONS = { iterations: [
 
 let dom, ctx, board, confirmDialog, fetchMock, streamStub;
 
-// The toast cards in the host's shadow stack (oldest first) and their
-// texts — the assertion surface for the dialogs' error toasts.
+// The assertion surface for the dialogs' error toasts: the shared
+// fixtures' readers, bound to this module's current DOM.
 function toastCards() {
-  const host = dom && dom.querySelector("toast-host");
-  return host ? host.shadowRoot.querySelector(".toast-stack").children : [];
+  return sharedToastCards(dom);
 }
 
 function toastTexts() {
-  return Array.prototype.map.call(toastCards(), (card) =>
-    card.querySelector(".toast-text").textContent);
+  return sharedToastTexts(dom);
 }
 
 // Boot the board and return the per-boot handles; each test module

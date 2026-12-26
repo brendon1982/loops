@@ -319,6 +319,59 @@ describe("SSE re-render and keyed rendering", () => {
     expect(goalRow(dom.getElementById("feature-goals"), "g1")).toBe(row);
     expect(row.hasClass("board-goal-todo")).toBe(true);
   });
+
+  // -- refresh-failure toast suppression ------------------------------------
+
+  it("repeated refresh failures with the same error toast only once", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", status: 500,
+        body: { error: "Internal server error" } },
+    ]);
+    // First refresh fires the error toast.
+    await board.refresh();
+    const host = dom.querySelector("toast-host");
+    expect(host).toBeTruthy();
+    const texts = Array.prototype.map.call(
+      host.shadowRoot.querySelector(".toast-stack").children,
+      (c) => c.querySelector(".toast-text").textContent);
+    expect(texts).toContain("Internal server error");
+    // Subsequent SSE-triggered refreshes suppress duplicate toasts.
+    streamStub.emit("board", { type: "feature_moved", data: {} });
+    await flush();
+    streamStub.emit("board", { type: "feature_updated", data: {} });
+    await flush();
+    const textsAfter = Array.prototype.map.call(
+      host.shadowRoot.querySelector(".toast-stack").children,
+      (c) => c.querySelector(".toast-text").textContent);
+    // Still only one "Internal server error" toast (not three).
+    const errCount = textsAfter.filter((t) => t === "Internal server error").length;
+    expect(errCount).toBe(1);
+  });
+
+  it("a changed refresh error toasts again", async () => {
+    // Call-count-based route: first call fails with error A, subsequent
+    // calls fail with a different error B.
+    let callCount = 0;
+    setup([
+      { method: "GET", url: "/api/board/features", status: 500,
+        body: () => {
+          callCount++;
+          return { error: callCount === 1 ? "First failure" : "Service unavailable" };
+        } },
+    ]);
+    // The fixture boot itself triggers a refresh (via board.refresh()
+    // called explicitly below). First call -> "First failure".
+    await board.refresh();
+    // Trigger another refresh: now call #2 -> "Service unavailable".
+    streamStub.emit("board", { type: "feature_moved", data: {} });
+    await flush();
+    const host = dom.querySelector("toast-host");
+    const texts = Array.prototype.map.call(
+      host.shadowRoot.querySelector(".toast-stack").children,
+      (c) => c.querySelector(".toast-text").textContent);
+    expect(texts).toContain("First failure");
+    expect(texts).toContain("Service unavailable");
+  });
 });
 
 run();
