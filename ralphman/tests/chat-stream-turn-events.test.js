@@ -211,11 +211,12 @@ it("an unknown mode falls back to the thinking default", async () => {
   expect(thinkingText()).toContain("Thinking...");
 });
 
-it("switching chats resets the placeholder mode to the default", async () => {
-  // Selection change resets the mode (chat-actions.js open calls
-  // setTurnThinkingMode with the default): chat A's last mode must
-  // never flash on chat B's turn. A hide (A's turn completing) does
-  // NOT reset — the reset happens on the SELECTION change only.
+it("switching chats seeds the placeholder mode from the record", async () => {
+  // The mode is seeded FROM THE FETCHED RECORD (chat-actions.js open
+  // reads the record's turnMode): chat A's retained mode can never
+  // flash on chat B's turn because the value comes from B's newly
+  // fetched record, not the module state. A hide (A's turn
+  // completing) does NOT reset — only a new fetch seeds.
   await setup([
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
     { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
@@ -236,8 +237,9 @@ it("switching chats resets the placeholder mode to the default", async () => {
   streamStub.emit("turn_completed", { chatId: "c1" });
   await flush();
   expect(acc.thinkingNodes).toHaveLength(0);
-  // Switch to chat B and start a turn there: the placeholder shows
-  // "Thinking..." — never A's "Executing tool..." — until a
+  // Switch to chat B: its record carries no turnMode (no turn
+  // running), so the seed is the default — never A's "Executing
+  // tool...". A turn started there shows "Thinking..." until a
   // turn_status event of B's own lands.
   dom.getElementById("chat-list").children[1].children[0].click();
   await flush();
@@ -248,6 +250,23 @@ it("switching chats resets the placeholder mode to the default", async () => {
   // B's own phase event relabels in place.
   streamStub.emit("turn_status", { chatId: "c2", mode: "executing" });
   await flush();
+  expect(thinkingText()).toContain("Executing tool...");
+});
+
+it("opening a chat mid-tool-execution seeds the executing mode", async () => {
+  // The record carries the running turn's in-flight mode (turnMode,
+  // decorated server-side from the turn manager): a chat opened
+  // while a tool executes shows "Executing tool..." immediately,
+  // instead of "Thinking..." until the next turn_status transition.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1",
+      body: { ...CHAT_C1, turnRunning: true, turnMode: "executing" } },
+  ]);
+  await chat.refresh();
+  await chat.open("c1");
+  expect(chat.state.turnRunning).toBeTruthy();
+  expect(acc.thinkingNodes).toHaveLength(1);
   expect(thinkingText()).toContain("Executing tool...");
 });
 

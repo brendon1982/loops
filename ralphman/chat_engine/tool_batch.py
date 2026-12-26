@@ -70,7 +70,7 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         duplicate_states, tool_result_images,
                         should_cancel, refresh_history,
                         rebuild_messages, state_box,
-                        context_stats_fn=None):
+                        context_stats_fn=None, set_mode=None):
     """Build ``run_batch`` for one chat turn.
 
     ``run_batch`` executes one assistant message's complete tool-call
@@ -104,6 +104,9 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
     ``context_window_stats`` result builder (see
     :mod:`chat_engine.context_stats_fn`); without one a stats call
     reports ``error:`` — the turn never reaches dispatch that way.
+    ``set_mode(mode)`` (optional) mirrors the executing phase into the
+    caller's own state right next to the ``turn_status`` event (the
+    turn manager in production); default None mirrors nothing.
     """
     def run_batch(tool_calls):
         """Execute one tool-call batch, mutating ``messages`` in place.
@@ -251,6 +254,8 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                     # engine's goal_phase semantics).
                     emit("turn_status", {"chatId": chat_id,
                                          "mode": "executing"})
+                    if set_mode is not None:
+                        set_mode("executing")
                     # The in-flight cancel: a tool that observes the
                     # cancel check (run_command kills its subprocess
                     # tree) polls it from deep inside execution; the
