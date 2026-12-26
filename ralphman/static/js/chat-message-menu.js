@@ -1,10 +1,11 @@
 "use strict";
 
-// The per-message overflow menu: the "Branch from here" action on the
-// floating three-dots affordance (chat-messages.js) at every bubble's
-// top-right corner. One menu is open at a time; opening a second
-// affordance closes the first, and the menu closes on any outside
-// click or Escape (chat-status.js's row-flyout discipline).
+// The per-message overflow menu: the "Branch from here" action, opened
+// by the floating three-dots affordance (chat-messages.js) at every
+// bubble's top-right corner or by right-clicking the bubble itself at
+// the cursor. One menu is open at a time; opening a second affordance
+// closes the first, and the menu closes on any outside click or Escape
+// (chat-status.js's row-flyout discipline).
 //
 // Plain browser script (no modules): loaded after chat-messages.js in
 // foot.html / tests/load.js; chat.js constructs it once.
@@ -13,9 +14,10 @@
 //   el        — the chat module's element map; chatMessages (the
 //               transcript scroll container) is the menu's positioned
 //               host and append target: the shared positioning helper
-//               (popover-position.js) measures the dots icon against
-//               it (hostScroll keeps the offsets in content
-//               coordinates).
+//               (popover-position.js) measures the anchor against it.
+//               The host is SCROLLABLE, so hostScroll keeps the offsets
+//               in content coordinates on BOTH anchor kinds (the dots
+//               node and the right-click cursor point).
 //   state     — the chat module's state object, read by reference
 //               (state.selected: the open chat the branch POST targets).
 //   api       — the API client (branchChat).
@@ -33,8 +35,11 @@ function createChatMessageMenuModule(deps) {
   // The open menu's panel node, or null when closed. One menu is open
   // at a time; opening a second affordance closes the first.
   let menuPanel = null;
-  // The dots trigger the open menu is anchored to (its rect sets the
-  // measured offsets).
+  // The anchor the open menu is seated against: a node (the dots icon,
+  // measured via its rect) or a POINT {x, y} in viewport coordinates
+  // (the right-click cursor). Re-opening the same anchor toggles the
+  // menu closed; a point is re-seated on every open (two right-clicks
+  // at different spots open the menu at the latest cursor).
   let menuAnchor = null;
   // Outside dismissal is wired once: the flag keeps re-entrant
   // wire() calls from stacking listeners.
@@ -76,17 +81,37 @@ function createChatMessageMenuModule(deps) {
     return menu;
   }
 
-  // Open the menu for one message, anchored under its dots icon: the
-  // panel is appended to the transcript container (its positioning
-  // context) and the shared positioning helper (popover-position.js)
-  // seats it below-left of the icon with viewport-safe flip/shift —
-  // the host is SCROLLABLE, so hostScroll keeps the offsets in
-  // content coordinates and shift keeps the panel inside the viewport
-  // near the right edge (a user bubble's dots sit at the thread's far
-  // right). The CSS fallback seating stands when no layout engine
-  // measures (the test shim — the chat-row-menu discipline).
+  // True when the anchor is a POINT {x, y} in viewport coordinates
+  // (the right-click cursor) rather than a node (the dots icon).
+  function isPointAnchor(anchor) {
+    return !!anchor && typeof anchor.x === "number"
+      && typeof anchor.y === "number";
+  }
+
+  // The toggle identity of an anchor: node anchors compare by identity
+  // (re-opening the same dots closes the menu); point anchors have no
+  // identity (a cursor point is always a new seat), so they never match
+  // — the comparison uses a unique sentinel, not null (null is also the
+  // closed menu's anchor value and would read as "already open").
+  const NO_TOGGLE_KEY = Symbol("point-anchor");
+  function anchorKeyOf(anchor) {
+    return isPointAnchor(anchor) ? NO_TOGGLE_KEY : anchor;
+  }
+
+  // Open the menu for one message. A node anchor (the dots icon) seats
+  // the panel below-left of the icon with viewport-safe flip/shift;
+  // a point anchor (the right-click cursor) seats the panel's corner at
+  // the point with viewport-edge flips (popover-position.js
+  // "bottom-right"). Either way the panel is appended to the transcript
+  // container (its positioning context) and the shared positioning
+  // helper keeps the offsets in content coordinates — the host is
+  // SCROLLABLE — and shift (node anchors only) keeps the panel inside
+  // the viewport near the right edge (a user bubble's dots sit at the
+  // thread's far right). The CSS fallback seating stands when no
+  // layout engine measures (the test shim — the chat-row-menu
+  // discipline).
   function open(anchor, message) {
-    const already = menuAnchor === anchor;
+    const already = menuAnchor === anchorKeyOf(anchor);
     close();
     if (already) return;
     const menu = buildMenu(message);
@@ -94,7 +119,12 @@ function createChatMessageMenuModule(deps) {
     menuAnchor = anchor;
     el.chatMessages.appendChild(menu);
     if (anchor) {
-      positionAnchoredPopover(menu, {
+      positionAnchoredPopover(menu, isPointAnchor(anchor) ? {
+        host: el.chatMessages,
+        anchor,
+        side: "bottom-right",
+        hostScroll: true,
+      } : {
         host: el.chatMessages,
         anchor,
         side: "below-left",
