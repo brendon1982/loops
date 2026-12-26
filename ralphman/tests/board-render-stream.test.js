@@ -33,13 +33,20 @@ function goalRow(container, id) {
   return Array.from(container.children).find((c) => c.dataset.goalId === id);
 }
 
-// The card's header row holds the title and the Stop control; look
-// there for the stop button instead of flat-scanning card children.
-function stopButton(card) {
+// The card's actions live in its flyout: open the header trigger and
+// collect the menu's option labels.
+function flyoutOptionLabels(card) {
   const header = Array.from(card.children)
     .find((c) => c.hasClass("board-card-header"));
-  return Array.from(header.children)
-    .find((c) => c.hasClass("board-card-stop"));
+  const trigger = Array.from(header.children)
+    .find((c) => c.hasClass("board-card-flyout-button"));
+  trigger.click();
+  const menu = dom.getElementById("board-panel")
+    .querySelector(".board-card-flyout");
+  const labels = [...menu.querySelectorAll(".board-card-flyout-item")]
+    .map((el) => el.textContent);
+  trigger.click();
+  return labels;
 }
 
 describe("SSE re-render and keyed rendering", () => {
@@ -215,7 +222,7 @@ describe("SSE re-render and keyed rendering", () => {
     await board.refresh();
     const card = featureDiv("draft", "f1");
     // The server moved the feature: the keyed render moves the same node
-    // into the running column (and the Stop button appears on it).
+    // into the running column (and its flyout gains the Stop option).
     listBody = { features: [
       feature("f1", "running", "Draft feature", 1),
     ] };
@@ -225,7 +232,9 @@ describe("SSE re-render and keyed rendering", () => {
     expect(featureDiv("running", "f1")).toBe(card);
     expect(card.dataset.column).toBe("running");
     expect(card.hasClass("board-feature-running")).toBe(true);
-    expect(stopButton(card).hidden).toBe(false);
+    // The moved card's flyout now offers Stop (the running-only
+    // option), read live from the node's column dataset.
+    expect(flyoutOptionLabels(card)).toEqual(["Archive", "Stop"]);
   });
   
   it("a deleted feature's node is gone after the re-render", async () => {

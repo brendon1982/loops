@@ -47,6 +47,7 @@ function createBoardModule(deps) {
     btnFeatureEdit: byId("btn-feature-edit"),
     btnSaveFeature: byId("btn-feature-save"),
     btnFeatureStop: byId("btn-feature-stop"),
+    btnFeatureArchive: byId("btn-feature-archive"),
     btnFeatureClose: byId("btn-feature-close"),
     // Goal dialog.
     goalDialog: byId("goal-dialog"),
@@ -191,6 +192,10 @@ function createBoardModule(deps) {
       attachStreams: (...args) => streamModule.attachStreams(...args),
       refresh,
       stopFeature: (...args) => systemModule.stopFeature(...args),
+      // The archive seam: the shared archive listing module's archive
+      // (POST + the optimistic local drop); the dialog closes itself
+      // after the POST resolves.
+      archiveFeature: (featureId) => archiveListModule.archive(featureId),
       openGoal: (cardId) => goalDialog.open(cardId),
     },
   });
@@ -244,7 +249,13 @@ function createBoardModule(deps) {
   // The feature-card three-dots flyout (board-card-flyout.js): one
   // instance per board, appended to the board panel (position:
   // relative) and anchored to the trigger that opened it. Its Archive
-  // option runs the same archive path the direct button used.
+  // option runs the same archive path the direct button used; the
+  // Stop option (running features only) runs the same feature-stop
+  // path the former header Stop button used. The Unarchive option
+  // (archive-view cards only — board-archive.js builds their triggers
+  // with the archived flag) runs the same unarchive path; the board
+  // panel is the positioned ancestor for BOTH surfaces, so one shared
+  // instance serves the live columns and the archive listing.
   const cardFlyout = createBoardCardFlyoutModule({
     host: el.boardPanel,
     panel: el.boardPanel,
@@ -258,6 +269,8 @@ function createBoardModule(deps) {
       cardFlyoutClose = null;
     },
     onArchive: (featureId) => archiveListModule.archive(featureId),
+    onStop: (featureId) => systemModule.stopFeature(featureId),
+    onUnarchive: (featureId) => archiveListModule.unarchive(featureId),
   });
 
   const cardsModule = createBoardCardsModule({
@@ -298,6 +311,7 @@ function createBoardModule(deps) {
     el, state, list: archiveListModule,
     renderBoard: () => renderBoard(),
     openFeature: (featureId) => featureDialog.open(featureId),
+    cardFlyout,
   });
 
   const streamModule = createBoardStreamModule({

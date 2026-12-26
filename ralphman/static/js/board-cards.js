@@ -23,8 +23,9 @@
 //                findFeature(id), renderSystem(), refresh(),
 //                openFeature(id), openGoal(id), and cardFlyout — the
 //                card three-dots flyout instance (board-card-flyout.js)
-//                whose header trigger opens the Archive option,
-//                routed to the shell's archive seam.
+//                whose header trigger opens the card's actions
+//                (Archive; Stop while running), routed to the shell's
+//                seams.
 //
 // The shared builders it reads as globals live in board-helpers.js
 // (buildGoalRow, GOAL_COLUMN_LABELS), dom.js (renderList, renderListInto,
@@ -69,10 +70,12 @@ function createBoardCardsModule(deps) {
   }
 
   // One feature card: title, description snippet, needs-attention
-  // indicator, goal count + per-column summary, the nested goal list,
-  // and the Stop button while a loop is in flight.
-  // Built once per feature id; later renders call `update` to mutate
-  // the node in place (the dragstart handler reads the current feature
+  // indicator, goal count + per-column summary, the nested goal list.
+  // The header carries only the title and the flyout trigger; the
+  // card's actions (Archive; Stop while a loop is in flight) live in
+  // the flyout's menu. Built once per feature id; later renders call
+  // `update` to mutate the node in place (the dragstart handler reads
+  // the current feature
   // and column from the node's dataset, so a moved card keeps working).
   function buildFeatureCard(feature, column) {
     const title = h("div", { class: "board-card-title" });
@@ -94,26 +97,13 @@ function createBoardCardsModule(deps) {
     const goals = h("div", { class: "board-feature-goals" });
     // The card's header row: the title left, the actions right.
     const header = h("div", { class: "board-card-header" });
-    // The Stop button appears only while this feature's loop runs.
-    // Icon-only: the title/aria-label carry the action description
-    // (the svg is aria-hidden, per the trusted-markup rule in icons.js).
-    const stop = h("button", {
-      type: "button",
-      class: "danger board-card-stop icon-only",
-      title: "Stop this feature's running loop",
-      "aria-label": "Stop this feature's running loop",
-      on: { click: (event) => {
-        event.stopPropagation();
-        shared.stopFeature(div.dataset.featureId);
-      } },
-    }, h("span", { html: icon("stop", { size: "sm" }) }));
     // The three-dots actions trigger (the chat row's affordance, on
-    // the board): the flyout carries the card's actions (Archive
-    // today); the flyout instance (board-card-flyout.js) owns the
-    // trigger's markup and the anchored panel.
+    // the board): the flyout carries the card's actions (Archive;
+    // Stop while the feature's loop runs); the flyout instance
+    // (board-card-flyout.js) owns the trigger's markup and the
+    // anchored panel.
     header.appendChild(title);
     header.appendChild(cardFlyout.buildTrigger(feature.id));
-    header.appendChild(stop);
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,
       dataset: { featureId: feature.id, column: column },
@@ -126,6 +116,27 @@ function createBoardCardsModule(deps) {
             div.dataset.column);
         },
         dragend: onDragEnd,
+        // Right-click anywhere on the card opens the same flyout the
+        // three-dots button opens (the native context menu is
+        // suppressed), anchored AT THE CURSOR (the chat row's
+        // point-anchor contract). The shim events carry plain
+        // properties, so clientX/clientY are read with a presence
+        // guard — a contextmenu without coordinates opens nothing (a
+        // real browser event always carries them). The id is read
+        // from the node's dataset at event time so a reused card keeps
+        // working across keyed re-renders. The running flag is
+        // resolved from the card's column dataset so a right-click on
+        // a running card's body offers Stop like its trigger does.
+        contextmenu: (event) => {
+          if (event.preventDefault) event.preventDefault();
+          const point = (typeof event.clientX === "number"
+                         && typeof event.clientY === "number")
+            ? { x: event.clientX, y: event.clientY } : null;
+          if (point) {
+            cardFlyout.openFor(div.dataset.featureId, point,
+              div.dataset.column === "running");
+          }
+        },
         // Clicking the card opens the feature dialog.
         click: () => openFeature(div.dataset.featureId),
       },
@@ -143,8 +154,8 @@ function createBoardCardsModule(deps) {
       renderList(goals, next.cards || [], (goal) => goal.id,
         (goal) => buildGoalRow(goal, {
           onRowClick: (goalId) => openGoal(goalId),
+          onContextMenuStop: true,
         }));
-      setHidden(stop, nextColumn !== "running");
     }
 
     update(feature, column);

@@ -21,8 +21,9 @@
 //   shared  — accessors for the state this module shares with board.js:
 //             getSelectedFeature(), getSystem(), findFeature(id),
 //             attachStreams(), refresh(), stopFeature(id),
-//             openGoal(cardId). Everything else (the edit-form flag,
-//             the tab state) is private to this module.
+//             archiveFeature(id), openGoal(cardId). Everything else
+//             (the edit-form flag, the tab state) is private to this
+//             module.
 //
 // The shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
 // wireTabs) live in board-helpers.js and are read as shared globals,
@@ -117,6 +118,11 @@ function createFeatureDialogModule(deps) {
       && system.running
       && system.currentFeatureId === feature.id;
     setHidden(el.btnFeatureStop, !inFlight);
+    // Archive mirrors the Stop visibility: the server 409s an archive
+    // while the feature's loop is in flight, so the doomed button is
+    // hidden by the same in-flight rule (every other state is
+    // archivable).
+    setHidden(el.btnFeatureArchive, inFlight);
     renderEditButton();
     renderDescription(feature);
     renderEditForm(feature);
@@ -388,6 +394,16 @@ function createFeatureDialogModule(deps) {
       if (shared.getSelectedFeature()) {
         shared.stopFeature(shared.getSelectedFeature());
       }
+    });
+    el.btnFeatureArchive.addEventListener("click", async () => {
+      const featureId = shared.getSelectedFeature();
+      if (!featureId) return;
+      // Archive through the shared seam (POST + optimistic local drop),
+      // then close: the feature_archived SSE echo would close the
+      // dialog too, but the local close keeps the dialog from lingering
+      // on a feature that is no longer a board card.
+      await shared.archiveFeature(featureId);
+      close();
     });
     el.featureTabGoals.addEventListener("click", () => setFeatureTab("goals"));
     el.featureTabHistory.addEventListener("click", () => setFeatureTab("history"));

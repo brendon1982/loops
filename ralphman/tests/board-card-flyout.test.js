@@ -2,8 +2,9 @@
 
 // Tests for the feature-card three-dots flyout (board-card-flyout.js):
 // the header trigger's shape (icon via html, accessible name, no
-// direct archive-box button), the flyout's open/anchor/option path,
-// the Archive option's routing to the archive endpoint, the
+// direct archive-box button), the flyout's open/anchor/option path
+// (Archive always; Stop only while the feature's loop runs), the
+// Archive and Stop options' routing to their endpoints, the
 // exclusivity rules (one flyout at a time; opening closes an open
 // ask-agent menu through the shared popover registry) and the
 // outside-click / Escape dismissal. Shared fixtures live in
@@ -92,9 +93,13 @@ describe("feature card flyout", () => {
     for (const text of trigger.findAll((node) => node.tagName === "#TEXT")) {
       expect(text.textContent).not.toContain("<svg");
     }
-    // The direct archive-box button is gone.
+    // The direct archive-box button is gone, and so is the former
+    // header Stop button: the header carries title + trigger only
+    // (every action lives in the flyout's menu).
     expect(Array.from(header.children)
       .some((c) => c.hasClass("board-card-archive"))).toBe(false);
+    expect(Array.from(header.children)
+      .some((c) => c.hasClass("board-card-stop"))).toBe(false);
     // Every live card carries one (all four columns render cards).
     for (const column of ["draft", "running", "complete", "attention"]) {
       expect(triggerOf(dom.getElementById("board-col-" + column)
@@ -117,7 +122,7 @@ describe("feature card flyout", () => {
 
   // -- the flyout ----------------------------------------------------------------
 
-  it("the trigger click opens the flyout with exactly one Archive option", async () => {
+  it("the trigger click opens the flyout with the Archive option", async () => {
     setup([ARCHIVE_ROUTE]);
     await board.refresh();
     expect(openMenu()).toBe(null);
@@ -126,10 +131,19 @@ describe("feature card flyout", () => {
     const menu = openMenu();
     expect(menu).toBeTruthy();
     expect(menu.hasClass("popover")).toBe(true);
+    // A non-running card's menu carries Archive only (no Stop).
     expect(optionLabels()).toEqual(["Archive"]);
     // The trigger's click stopped propagation: the card's click did
     // not fire either (no dialog opened).
     expect(board.state.selectedFeature).toBe(null);
+  });
+
+  it("a running feature's flyout offers Archive plus Stop", async () => {
+    setup([ARCHIVE_ROUTE]);
+    await board.refresh();
+    triggerOf(featureCard("running", "f2")).click();
+    await drain();
+    expect(optionLabels()).toEqual(["Archive", "Stop"]);
   });
 
   it("the Archive option posts the archive endpoint and drops the card", async () => {
@@ -157,6 +171,29 @@ describe("feature card flyout", () => {
     expect(openMenu()).toBe(null);
   });
 
+  it("the Stop option posts the stop endpoint and closes the flyout", async () => {
+    setup([
+      ARCHIVE_ROUTE,
+      { method: "POST", url: "/api/board/features/f2/stop",
+        body: { ok: true, message: "Loop stop requested." } },
+    ]);
+    await board.refresh();
+    triggerOf(featureCard("running", "f2")).click();
+    await drain();
+    const option = [...openMenu().querySelectorAll(".board-card-flyout-item")]
+      .find((el) => el.textContent === "Stop");
+    option.click();
+    await drain();
+    // The same seam the former header Stop button used.
+    const posts = fetchMock.calls.filter(
+      (c) => c.method === "POST"
+        && String(c.url).indexOf("/api/board/features/") === 0);
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe("/api/board/features/f2/stop");
+    // Selecting the option closes the flyout.
+    expect(openMenu()).toBe(null);
+  });
+
   // -- exclusivity -----------------------------------------------------------------
 
   it("opening a second card's flyout closes the first", async () => {
@@ -171,7 +208,8 @@ describe("feature card flyout", () => {
     expect([...panel().children].filter(
       (c) => c.hasClass("board-card-flyout"))).toHaveLength(1);
     expect(openMenu()).toBeTruthy();
-    expect(optionLabels()).toEqual(["Archive"]);
+    // The re-anchored menu is f2's (running): Archive + Stop.
+    expect(optionLabels()).toEqual(["Archive", "Stop"]);
   });
 
   it("clicking the same trigger again closes the flyout", async () => {
