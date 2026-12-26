@@ -201,14 +201,14 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     expect(openMenu()).toBeFalsy();
   });
 
-  it("a panel overflowing the viewport's right edge is clamped back in", async () => {
+  it("a panel overflowing the viewport's right edge is shifted back in", async () => {
     await openShapes();
     // Simulate layout: the vm context's window (the shim) has no
-    // innerWidth and the fake DOM has no rects, so the clamp's guards
-    // would silently skip it. Give the context window a viewport width
-    // and a rect shim that reports the user bubble's dots hugging the
-    // right edge (the real bug the clamp fixes) with a panel wider
-    // than the space to its right.
+    // innerWidth and the fake DOM has no rects, so the shared
+    // helper's guards would silently skip it. Give the context window
+    // a viewport width and a rect shim that reports the user bubble's
+    // dots hugging the right edge (the real bug the shift fixes) with
+    // a panel wider than the space to its right.
     const win = acc.ctx.window;
     const savedWidth = win.innerWidth;
     win.innerWidth = 1280;
@@ -218,24 +218,29 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     // shimmable via the instance: patch the shared harness element
     // class so every element's rect follows the shims — the anchor and
     // host keep hand-set rects; any other element reports a fixed-width
-    // panel positioned by its inline left.
+    // panel positioned by its inline left (zero offsets read as a
+    // zero-size box — the helper's no-layout skip — until the helper's
+    // own write seats it).
     const saved = FakeElement.prototype.getBoundingClientRect;
     const rectWith = (width) => function () {
-      if (this === dots) return { left: 1000, bottom: 300, width: 16 };
-      if (this === host) return { left: 0, top: 0, width: 1016 };
+      if (this === dots) { return { left: 1000, top: 200, bottom: 300,
+        right: 1016, width: 16, height: 100 }; }
+      if (this === host) { return { left: 0, top: 0, width: 1016 };
+      }
       const left = parseFloat(this.style.left) || 0;
-      return { left, bottom: 300, right: left + width, width };
+      const top = parseFloat(this.style.top) || 0;
+      return { left, top, bottom: top + 60, right: left + width,
+        width, height: 60 };
     };
     FakeElement.prototype.getBoundingClientRect = rectWith(400);
     try {
       dots.click();
       const menu = openMenu();
       expect(menu).toBeTruthy();
-      // Anchor left 1000 (icon 1000 - host 0; top carries the 4px gap)
-      // + panel width 400 = right 1400 > 1280: overflow 128; the panel
-      // shifts to left 872 so its right edge (1272) fits with the 8px
-      // margin.
-      expect(menu.style.left).toBe("872px");
+      // Anchor left 1000 (icon 1000 - host 0) + panel width 400 =
+      // right 1400 > 1280: the helper shifts the panel left so its
+      // right edge lands exactly at the viewport edge (left 880).
+      expect(menu.style.left).toBe("880px");
       // A menu that fits is left untouched.
       dots.click();
       FakeElement.prototype.getBoundingClientRect = rectWith(100);
@@ -258,13 +263,23 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
     // (the click appears to do nothing).
     host.scrollTop = 250;
     // The shim lacks getBoundingClientRect (open() skips measurement
-    // without it), so patch it like the clamp test: the anchor reports
-    // a fixed bottom, the host reports a zero origin.
+    // without it), so patch it like the shift test: the anchor reports
+    // a fixed bottom, the host reports a zero origin, and the panel
+    // measures as a real box (the helper's no-layout skip reads a
+    // zero-size rect).
+    const win = acc.ctx.window;
+    const savedHeight = win.innerHeight;
+    win.innerHeight = 900;
     const saved = FakeElement.prototype.getBoundingClientRect;
     FakeElement.prototype.getBoundingClientRect = function () {
-      if (this === dots) return { left: 100, bottom: 300, width: 16 };
-      if (this === host) return { left: 0, top: 0, width: 1016 };
-      return { left: 0, top: 0, width: 0 };
+      if (this === dots) { return { left: 100, top: 200, bottom: 300,
+        right: 116, width: 16, height: 100 }; }
+      if (this === host) { return { left: 0, top: 0, width: 1016 };
+      }
+      const left = parseFloat(this.style.left) || 0;
+      const top = parseFloat(this.style.top) || 0;
+      return { left, top, right: left + 140, bottom: top + 60,
+        width: 140, height: 60 };
     };
     try {
       dots.click();
@@ -275,7 +290,41 @@ describe("Chat message overflow menu: dots affordance + branch flow", () => {
       expect(menu.style.top).toBe("554px");
     } finally {
       FakeElement.prototype.getBoundingClientRect = saved;
+      win.innerHeight = savedHeight;
       host.scrollTop = 0;
+    }
+  });
+
+  it("flips the menu above the dots icon near the viewport bottom", async () => {
+    await openShapes();
+    const dots = dotsOf(messageDivs()[0]);
+    const host = dom.getElementById("chat-messages");
+    // A low anchor in a short viewport: the below seat (icon bottom
+    // 360 + 4 + panel height 60 = 424) clips the 400 bottom, so the
+    // shared helper flips the menu above the icon — its bottom edge
+    // lands 4px over the icon's top edge (300 - 60 - 4 = 236).
+    const win = acc.ctx.window;
+    const savedHeight = win.innerHeight;
+    win.innerHeight = 400;
+    const saved = FakeElement.prototype.getBoundingClientRect;
+    FakeElement.prototype.getBoundingClientRect = function () {
+      if (this === dots) { return { left: 100, top: 300, bottom: 360,
+        right: 116, width: 16, height: 60 }; }
+      if (this === host) { return { left: 0, top: 0, width: 1016 };
+      }
+      const left = parseFloat(this.style.left) || 0;
+      const top = parseFloat(this.style.top) || 0;
+      return { left, top, right: left + 140, bottom: top + 60,
+        width: 140, height: 60 };
+    };
+    try {
+      dots.click();
+      const menu = openMenu();
+      expect(menu).toBeTruthy();
+      expect(menu.style.top).toBe("236px");
+    } finally {
+      FakeElement.prototype.getBoundingClientRect = saved;
+      win.innerHeight = savedHeight;
     }
   });
 

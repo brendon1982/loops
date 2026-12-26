@@ -264,24 +264,37 @@ function createBoardIconButtons(buttons) {
 // detached nodes) or a measurement fails, the CSS fallback (a `top`
 // offset clearing the header row) keeps the form below the cluster,
 // and a failed measurement is reported via logClientError.
+// anchorEditFormToHeader(dialog, button, form) — seat the inline edit
+// form's floating popover directly against its Edit button through the
+// shared positioning helper (popover-position.js), the same
+// anchoring convention as the ask-agent menu (board-action-menu.js):
+// the form's top edge lands 4px below the button's bottom edge and
+// its left edge aligns with the button's left edge, measured against
+// the form's positioned ancestor (the inner .board-dialog, resolved
+// via positionedDialogHost — measuring the viewport-spanning overlay
+// instead would seat the form in the wrong place). The helper flips
+// the form above the button near the viewport bottom (whose seat is
+// the form's CSS fallback, top: 0 on the host). A failed measurement
+// is reported via logClientError; the CSS fallback otherwise stands
+// when no layout engine is available (the test shim, detached nodes).
 function anchorEditFormToHeader(dialog, button, form) {
   if (!dialog || !button || !form) return;
   try {
     const host = positionedDialogHost(dialog);
-    if (!host || !host.getBoundingClientRect
-        || !button.getBoundingClientRect) {
-      return;
-    }
-    const hostRect = host.getBoundingClientRect();
-    const buttonRect = button.getBoundingClientRect();
-    if (!hostRect || !buttonRect) return;
-    if (form.style) {
-      form.style.left = (buttonRect.left - hostRect.left) + "px";
-      form.style.top = (buttonRect.bottom - hostRect.top + 4) + "px";
-    }
+    if (!host) return;
+    // The form lives in the dialog partial's own DOM (the dialogs
+    // toggle it via the hidden attribute); only the measured offsets
+    // move it — the helper never relocates the node.
+    positionAnchoredPopover(form, {
+      host,
+      anchor: button,
+      side: "below-left",
+      gap: 4,
+    });
   } catch (err) {
     if (typeof logClientError === "function") {
       logClientError("board edit form anchor", err);
     }
   }
 }
+

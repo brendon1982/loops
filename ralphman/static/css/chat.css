@@ -64,14 +64,22 @@
   filter: none;
 }
 
-/* The open flyout: anchored by inline offsets set from the button's
-   measured rect (the .popover class supplies the chrome); the CSS
-   position seats it under the row when no layout engine measures. */
+/* The open flyout: anchored by inline offsets set from the anchor's
+   measured rect (popover-position.js; the .popover class supplies the
+   chrome); the CSS position seats it under the row when no layout
+   engine measures. width: max-content is REQUIRED, not cosmetic: an
+   absolutely-positioned shrink-to-fit box sizes against the available
+   width left of the inline `left` offset, so without an explicit
+   width the panel stretched from the click point to the panel's right
+   edge (wide when clicking left, natural when clicking near the right
+   edge). An explicit max-content width makes the placed width the
+   natural content width regardless of where the user clicks. */
 .chat-row-menu {
   position: absolute;
   right: 8px;
   top: 42px;
   z-index: 10;
+  width: max-content;
   min-width: 140px;
   padding: 4px;
 }
@@ -273,10 +281,11 @@
   opacity: 1;
 }
 
-/* The open per-message menu: anchored by inline offsets set from the
-   dots icon's measured rect against the transcript container
-   (.chat-messages is position: relative below); the CSS position seats
-   it near the container's top-right when no layout engine measures. */
+/* The open per-message menu: seated by the shared positioning helper
+   (popover-position.js) with inline offsets from the dots icon's
+   measured rect against the transcript container (.chat-messages is
+   position: relative below); the CSS position seats it near the
+   container's top-right when no layout engine measures. */
 .chat-message-menu {
   position: absolute;
   right: 8px;

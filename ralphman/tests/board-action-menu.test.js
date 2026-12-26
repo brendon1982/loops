@@ -5,9 +5,14 @@
 // server's declarative option maps (GET /api/chats/ask-agent/options),
 // filters them by the open card's kind + state, sends the chosen option
 // through the ask-agent endpoint, and collects free text for the
-// "ask-question" option. Booted through the full board (board-fixtures).
+// "ask-question" option, and anchors itself through the shared
+// positioning helper (popover-position.js). The popover lifecycle
+// (exclusivity, dialog-close cleanup, Escape) lives in
+// board-action-menu-popover-lifecycle.test.js. Booted through the full
+// board (board-fixtures).
 
-const { describe, it, expect, flush, run } = require("./harness.js");
+const { describe, it, expect, flush, run, FakeElement } =
+  require("./harness.js");
 const { FEATURES, SYSTEM_STOPPED, bootBoard, createNavStub } =
   require("./board-fixtures.js");
 
@@ -117,6 +122,19 @@ describe("Board view: ask-agent action menu", () => {
       && c.url === "/api/chats/ask-agent");
   }
 
+// A getBoundingClientRect stand-in for placed popovers: a fixed
+// width x height box at the element's inline left/top (zero offsets
+// read as a zero-size box — the helper's no-layout skip — until the
+// helper's own write seats it).
+function placedRect(width, height) {
+  return function () {
+    const left = parseFloat(this.style.left) || 0;
+    const top = parseFloat(this.style.top) || 0;
+    return { left, top, width, height,
+             right: left + width, bottom: top + height };
+  };
+}
+
 // -- rendering ---------------------------------------------------------------
 
 it("clicking Ask agent… opens the menu filtered by the feature's status", async () => {
@@ -150,8 +168,12 @@ it("the panel is appended to the dialog and anchored below the trigger", async (
   setup();
   await board.refresh();
   await board.openFeature("f1");
-  // The shim DOM has no layout engine; fake measured rects so the
-  // module's positioning step computes offsets from button vs dialog.
+  // The shim DOM has no layout engine; fake measured rects and a
+  // viewport so the shared positioning helper computes offsets from
+  // button vs dialog.
+  const win = ctx.window;
+  const savedH = win.innerHeight;
+  win.innerHeight = 700;
   dom.getElementById("btn-feature-ask-agent").getBoundingClientRect =
     () => ({ left: 120, top: 30, right: 210, bottom: 58 });
   // The positioned ancestor is the inner .board-dialog panel, not the
@@ -160,20 +182,69 @@ it("the panel is appended to the dialog and anchored below the trigger", async (
     .querySelectorAll("div").find((d) => d.hasClass("board-dialog"));
   dialogPanel.getBoundingClientRect =
     () => ({ left: 100, top: 20, right: 720, bottom: 700 });
-  dom.getElementById("btn-feature-ask-agent").click();
-  await settle();
-  const panel = menuPanel();
-  expect(panel).toBeTruthy();
-  // Appended to the dialog itself, not the button cluster: the dialog
-  // content never flows around the popover.
-  expect(panel.parentNode).toBe(dialogPanel);
-  // Anchored below the button, floating downward from the header
-  // cluster: the panel's top edge sits 4px below the button's bottom
-  // edge (button bottom 58 - host top 20 + 4), left-aligned with the
-  // button (button left 120 - host left 100).
-  expect(panel.style.left).toBe("20px");
-  expect(panel.style.top).toBe("42px");
-  expect(panel.style.bottom).toBe(undefined);
+  // The panel sizes itself: a fixed 300x120 box at whatever offsets
+  // the helper writes (the real stylesheet's explicit width). Zero
+  // offsets read as a zero-size box — the helper's no-layout skip —
+  // until the helper's own first write seats it, so a second open
+  // measures the placed geometry.
+  const savedRect = FakeElement.prototype.getBoundingClientRect;
+  FakeElement.prototype.getBoundingClientRect = placedRect(300, 120);
+  try {
+    dom.getElementById("btn-feature-ask-agent").click();
+    await settle();
+    const panel = menuPanel();
+    expect(panel).toBeTruthy();
+    // Appended to the dialog itself, not the button cluster: the
+    // dialog content never flows around the popover.
+    expect(panel.parentNode).toBe(dialogPanel);
+    // Anchored below the button, floating downward from the header
+    // cluster (the shared helper's below-left seat): the panel's top
+    // edge sits 4px below the button's bottom edge (button bottom 58
+    // - host top 20 + 4), left-aligned with the button (button left
+    // 120 - host left 100).
+    expect(panel.style.left).toBe("20px");
+    expect(panel.style.top).toBe("42px");
+    expect(panel.style.bottom).toBe(undefined);
+  } finally {
+    FakeElement.prototype.getBoundingClientRect = savedRect;
+    win.innerHeight = savedH;
+  }
+});
+
+it("the panel flips above the trigger when the viewport bottom clips", async () => {
+  setup();
+  await board.refresh();
+  await board.openFeature("f1");
+  // The trigger sits low in a short viewport: the below-left seat
+  // (button bottom 188 + 4 + panel height 120 = 312) passes the 300
+  // bottom, so the helper flips the panel above the button — its
+  // bottom edge lands 4px over the button's top edge.
+  const win = ctx.window;
+  const savedH = win.innerHeight;
+  win.innerHeight = 300;
+  dom.getElementById("btn-feature-ask-agent").getBoundingClientRect =
+    () => ({ left: 120, top: 160, right: 210, bottom: 188 });
+  const dialogPanel = dom.getElementById("feature-dialog")
+    .querySelectorAll("div").find((d) => d.hasClass("board-dialog"));
+  dialogPanel.getBoundingClientRect =
+    () => ({ left: 100, top: 20, right: 720, bottom: 700 });
+  const savedRect = FakeElement.prototype.getBoundingClientRect;
+  FakeElement.prototype.getBoundingClientRect = placedRect(300, 120);
+  try {
+    dom.getElementById("btn-feature-ask-agent").click();
+    await settle();
+    const panel = menuPanel();
+    expect(panel).toBeTruthy();
+    // Below seat (188 + 4 + 120 = 312) clips the 300 bottom: flipped
+    // above — bottom edge 4px over the button's top edge
+    // (button top 160 - height 120 - gap 4 = 36 viewport, minus the
+    // host's top 20), left edge still aligned with the button.
+    expect(panel.style.top).toBe("16px");
+    expect(panel.style.left).toBe("20px");
+  } finally {
+    FakeElement.prototype.getBoundingClientRect = savedRect;
+    win.innerHeight = savedH;
+  }
 });
 
 it("clicking the trigger again closes the menu", async () => {
@@ -347,154 +418,6 @@ it("a failed goal offers remediate (goal kind in the payload)", async () => {
   });
 });
 
-// -- exclusivity (one popover open at a time) --------------------------------
-
-  it("opening ask-agent closes an open edit popover", async () => {
-    setup();
-    await board.refresh();
-    await board.openFeature("f1");
-    dom.getElementById("btn-feature-edit").click();
-    expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
-    // Opening the ask-agent menu must close the edit popover: only one
-    // board popover is open at a time.
-    dom.getElementById("btn-feature-ask-agent").click();
-    await settle();
-    expect(menuPanel()).toBeTruthy();
-    expect(dom.getElementById("feature-edit-form").hidden).toBeTruthy();
-    // The Edit button's label reset with the editing state: no stale
-    // "Cancel" after the external close.
-    expect(dom.getElementById("btn-feature-edit").title)
-      .toBe("Edit this feature");
-  });
-
-  it("opening the edit popover closes an open ask-agent menu", async () => {
-    setup();
-    await board.refresh();
-    await board.openGoal("g1");
-    dom.getElementById("btn-goal-ask-agent").click();
-    await settle();
-    expect(goalMenuPanel()).toBeTruthy();
-    // Opening Edit while the ask-agent menu is open: the menu closes
-    // and the edit popover opens.
-    dom.getElementById("btn-goal-edit").click();
-    expect(goalMenuPanel()).toBeFalsy();
-    expect(dom.getElementById("goal-edit-form").hidden).toBeFalsy();
-  });
-
-  it("opening one dialog's ask-agent menu closes the other dialog's edit popover", async () => {
-    setup();
-    await board.refresh();
-    await board.openFeature("f1");
-    dom.getElementById("btn-feature-edit").click();
-    expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
-    // The exclusivity scope spans dialogs (the popovers are created
-    // once per page): opening the goal dialog's ask-agent menu closes
-    // the feature dialog's edit popover.
-    await board.openGoal("g1");
-    dom.getElementById("btn-goal-ask-agent").click();
-    await settle();
-    expect(goalMenuPanel()).toBeTruthy();
-    expect(dom.getElementById("feature-edit-form").hidden).toBeTruthy();
-  });
-
-// -- closing --------------------------------------------------------------------
-
-  it("closing the feature dialog closes the menu (reopened dialog shows no popover)", async () => {
-    setup();
-    await board.refresh();
-    await board.openFeature("f1");
-    dom.getElementById("btn-feature-ask-agent").click();
-    await settle();
-    expect(menuPanel()).toBeTruthy();
-    // Type into the ask-question textarea so any surviving panel
-    // content would be visible in the next open too.
-    menuPanel().querySelector("textarea.board-action-menu-question")
-      .value = "leftover text";
-    dom.getElementById("btn-feature-close").click();
-    expect(menuPanel()).toBeNull();
-    // Reopen: the dialog itself is back, but the menu must be closed.
-    await board.openFeature("f1");
-    expect(menuPanel()).toBeNull();
-    // Opening again builds a fresh panel: empty question textarea.
-    dom.getElementById("btn-feature-ask-agent").click();
-    await settle();
-    const panel = menuPanel();
-    expect(panel).toBeTruthy();
-    expect(panel.querySelector("textarea.board-action-menu-question").value)
-      .toBe("");
-  });
-
-  it("closing the goal dialog closes the menu (reopened dialog shows no popover)", async () => {
-    setup();
-    await board.refresh();
-    await board.openGoal("g1");
-    dom.getElementById("btn-goal-ask-agent").click();
-    await settle();
-    expect(goalMenuPanel()).toBeTruthy();
-    dom.getElementById("btn-goal-close").click();
-    expect(goalMenuPanel()).toBeNull();
-    await board.openGoal("g1");
-    expect(goalMenuPanel()).toBeNull();
-    dom.getElementById("btn-goal-ask-agent").click();
-    await settle();
-    const panel = goalMenuPanel();
-    expect(panel).toBeTruthy();
-    expect(panel.querySelector("textarea.board-action-menu-question").value)
-      .toBe("");
-  });
-
-  it("an in-flight ask cleared by a dialog close does not stay busy", async () => {
-    // Close the dialog while the ask-agent POST is in flight: the menu
-    // module's busy flag must reset, so the next open is interactive.
-    const gated = [];
-    const gatedRoutes = routes(postBody).map((r) => {
-      if (r.method === "POST" && r.url === "/api/chats/ask-agent") {
-        return { method: "POST", url: r.url,
-          body: (opts) => new Promise((resolve) => {
-            gated.push(() => resolve({ chat_id: "c9" }));
-            opts && opts.body && (postBody.value = opts.body);
-          }) };
-      }
-      return r;
-    });
-    ({ dom, ctx, board, fetchMock, streamStub, navStub } =
-      bootBoard(gatedRoutes));
-    await board.refresh();
-    await board.openFeature("f1");
-    dom.getElementById("btn-feature-ask-agent").click();
-    await settle();
-    menuPanel().querySelectorAll("button")
-      .find((b) => b.dataset.optionId === "start-feature").click();
-    await settle();
-    // The POST is pending; close the dialog mid-flight.
-    dom.getElementById("btn-feature-close").click();
-    // Let the request settle (navigation may fire; the board view is
-    // what the assertions care about).
-    for (const done of gated) done();
-    await settle();
-    // Reopen and use the menu: buttons must be enabled (not stuck busy).
-    await board.openFeature("f1");
-    dom.getElementById("btn-feature-ask-agent").click();
-    await settle();
-    const panel = menuPanel();
-    expect(panel).toBeTruthy();
-    for (const button of panel.querySelectorAll("button")) {
-      expect(button.disabled).toBe(false);
-    }
-  });
-
-it("Escape closes the menu", async () => {
-  setup();
-  await board.refresh();
-  await board.openFeature("f1");
-  dom.getElementById("btn-feature-ask-agent").click();
-  await settle();
-  expect(menuPanel()).toBeTruthy();
-  for (const handler of dom.listeners.keydown || []) {
-    handler({ key: "Escape", target: dom.body });
-  }
-  expect(menuPanel()).toBeNull();
-});
 });
 
 run();

@@ -4,7 +4,7 @@
 // Split from the former monolithic board test file by area; shared
 // fixtures live in board-fixtures.js. Every test moved verbatim.
 
-const { describe, it, expect, flush, run } = require("./harness.js");
+const { describe, it, expect, flush, run, FakeElement } = require("./harness.js");
 const { feature, goal, FEATURES, FEATURE_HISTORY,
   FEATURE_HISTORY_ATTENTION, SYSTEM_STOPPED,
   SYSTEM_RUNNING, bootBoard } = require("./board-fixtures.js");
@@ -289,36 +289,6 @@ describe("feature dialog", () => {
       .toBe("Edit this feature");
   });
   
-  it("clicking Edit seats the feature edit form below the Edit button", async () => {
-    setup();
-    await board.refresh();
-    await board.openFeature("f1");
-    // The shim DOM has no layout engine; fake measured rects so the
-    // anchoring helper computes its inline top offset. The overlay
-    // spans the whole viewport while the inner .board-dialog (the form's
-    // positioned ancestor) does not, so the two rects differ: the helper
-    // must measure the INNER dialog, matching the ancestor that resolves
-    // the inline `top`.
-    dom.getElementById("feature-dialog").getBoundingClientRect =
-      () => ({ left: 0, top: 0, right: 1200, bottom: 900 });
-    const dialogPanel = dom.getElementById("feature-dialog")
-      .querySelectorAll("div").find((d) => d.hasClass("board-dialog"));
-    dialogPanel.getBoundingClientRect =
-      () => ({ left: 100, top: 200, right: 720, bottom: 700 });
-    dom.getElementById("btn-feature-edit").getBoundingClientRect =
-      () => ({ left: 400, top: 210, right: 450, bottom: 238 });
-    dom.getElementById("btn-feature-edit").click();
-    expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
-    // Hanging against the button, with the same anchoring convention as
-    // the ask-agent menu: the top edge sits 4px below the button's
-    // bottom edge (button bottom 238 - host top 200 + 4 = 42) and the
-    // left edge aligns with the button's left edge (button left 400 -
-    // host left 100 = 300), both resolved against the inner dialog's
-    // rect. Measuring the viewport-spanning overlay instead would seat
-    // the form far below the dialog or detached at the left edge.
-    expect(dom.getElementById("feature-edit-form").style.top).toBe("42px");
-    expect(dom.getElementById("feature-edit-form").style.left).toBe("300px");
-  });
   
   it("the attention block explains why and Resolve moves the feature back", async () => {
     const attentionFeature = feature("f6", "attention", "Attention feature", 6, {

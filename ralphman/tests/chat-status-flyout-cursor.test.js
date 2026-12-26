@@ -1,16 +1,20 @@
 "use strict";
 
 // Cursor-anchored row flyout tests: the right-click point seat
-// (chat-status.js seatMenuAtPoint) — the menu's top-left corner at
-// the cursor by default, the bottom edge at the point near the
-// viewport bottom, the right edge at the point near the right edge
-// (clamped to >= 0), and the row-anchor fallback when the event
-// carries no clientX/clientY. The node-anchored (three-dots) seat
-// and its viewport-bottom flip are covered in
-// chat-status-flyout.test.js and must stay green.
+// (popover-position.js positionAnchoredPopover, the chat row
+// flyout's point anchor) — the menu's top-left corner at the cursor
+// by default, the bottom edge at the point near the viewport bottom,
+// the right edge at the point near the right edge (clamped to >= 0),
+// the width-neutralising rule (the placed width never varies with
+// the click x), and the row-anchor fallback when the event carries
+// no clientX/clientY. The node-anchored (three-dots) seat and its
+// viewport-bottom flip are covered in chat-status-flyout.test.js
+// and must stay green.
 
 const { describe, it, expect, flush, run, FakeElement } =
   require("./harness.js");
+const fs = require("fs");
+const path = require("path");
 const H = require("./chat-status-test-helpers.js");
 
 describe("Chat status views: the cursor-anchored row flyout", () => {
@@ -23,6 +27,17 @@ describe("Chat status views: the cursor-anchored row flyout", () => {
   // The row <li> (the right-click surface) inside the item list.
   function row() {
     return panel().querySelector(".item-list").children[0];
+  }
+
+  // Close any open flyout (Escape through the document-level
+  // listener the status module wired): the width regression opens a
+  // fresh menu per click x.
+  function closeFlyout() {
+    const menu = panel().querySelector(".chat-row-menu");
+    if (!menu) return;
+    for (const fn of H.dom.listeners.keydown || []) {
+      if (fn) fn({ key: "Escape" });
+    }
   }
 
   // Right-click with an explicit cursor point (the shim's events are
@@ -134,6 +149,62 @@ describe("Chat status views: the cursor-anchored row flyout", () => {
     } finally {
       restore();
     }
+  });
+
+  // -- the width bug: placement width never varies with the click x -----------
+
+  it("the placed width is the natural content width at any click x", async () => {
+    // The width bug the flyout carried: .chat-row-menu is absolutely
+    // positioned with an inline `left` from the cursor x, and an
+    // absolutely-positioned shrink-to-fit box sizes against the
+    // available width LEFT of that `left` — so clicking left of the
+    // menu stretched the panel to the panel's right edge while
+    // clicking near the right edge gave the natural width. The
+    // neutraliser is chat.css's explicit `width: max-content` on the
+    // menu, asserted structurally in the next test (the fake DOM has
+    // no layout engine to measure the shrink-to-fit against).
+    // What this behavioral test pins is the placement path itself:
+    // every click x opens the menu at its own point seat (the x at
+    // the right edge takes the right-edge seat, left = 300 - 140 =
+    // 160 — the documented flip), one menu at a time, and the
+    // shim-measured rect carries the natural content width (140) at
+    // every position — the same width the max-content rule lands in
+    // a real browser.
+    await H.setup();
+    const restore = fakeLayout();
+    const widths = [];
+    try {
+      for (const [x, left] of [[10, 10], [80, 80], [160, 160],
+                               [300, 160]]) {
+        closeFlyout();
+        contextmenuAt(row(), x, 100);
+        await flush();
+        const menu = panel().querySelector(".chat-row-menu");
+        expect(menu).toBeTruthy();
+        // The point seat landed where the helper's flip rules put
+        // it (host at the origin).
+        expect(menu.style.left).toBe(left + "px");
+        widths.push(menu.getBoundingClientRect().width);
+      }
+      expect(Array.from(new Set(widths))).toHaveLength(1);
+      // The natural content width the shim's stand-in reports.
+      expect(widths[0]).toBe(140);
+    } finally {
+      restore();
+    }
+  });
+
+  it("chat.css gives the row menu an explicit max-content width", () => {
+    // The CSS half of the fix, asserted structurally (the fake DOM
+    // has no layout engine): the rule must carry `width: max-content`
+    // so the shrink-to-fit width does not depend on the inline `left`
+    // offset (chat.css's comment on the rule explains why).
+    const css = fs.readFileSync(
+      path.join(path.join(__dirname, "..", "static"), "css",
+                "chat.css"), "utf-8");
+    const rule = /\.chat-row-menu\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    expect(rule[1]).toMatch(/width:\s*max-content/);
   });
 
   it("a right-click without cursor coordinates falls back to the row anchor", async () => {

@@ -7,8 +7,9 @@
 .board-view .panel { height: 100%; min-height: 0; }
 
 /* The panel is the card flyout's positioned ancestor: the open flyout
-   (.board-card-flyout) is absolutely positioned inside it, anchored by
-   inline offsets from the trigger's measured rect. */
+   (.board-card-flyout) is absolutely positioned inside it, seated by
+   the shared positioning helper (popover-position.js) from the
+   trigger's measured rect. */
 .board-panel { padding: 0.75rem; overflow: hidden; position: relative; }
 
 /* The columns sit in a horizontal grid, one auto-sized track each;
@@ -95,7 +96,8 @@
   filter: none;
 }
 
-/* The open flyout: anchored by inline offsets set from the trigger's
+/* The open flyout: seated by the shared positioning helper
+   (popover-position.js) with inline offsets from the trigger's
    measured rect (the .popover class supplies the chrome); the CSS
    position seats it at the panel's top-right when no layout engine
    measures. */

@@ -18,9 +18,9 @@
 //            (the inner .board-dialog panel is resolved from it and is
 //            the menu's positioned ancestor + append target) and the
 //            board message line (errors surface through setMessage).
-//            The trigger button lives in the dialog's header cluster
-//            at the dialog's bottom-right corner, so the popover
-//            floats UPWARD from it.
+//            The trigger button lives in the dialog's header cluster;
+//            the popover floats below it, seated by the shared
+//            positioning helper (popover-position.js).
 //   shared — accessors for the state the menu reads when it opens:
 //            getCardKind() -> "goal" | "feature",
 //            getCardId(), getState() — the open card's column/status.
@@ -130,41 +130,24 @@ function createBoardActionMenuModule(deps) {
     // dismissals).
     panel.addEventListener("click", (event) => event.stopPropagation());
     // The panel is absolutely positioned relative to the inner dialog
-    // panel (position: relative), floating downward from the trigger
-    // button in the header cluster via positionPanel()'s measured
-    // offsets, with a CSS fallback just below the header row. The
-    // panel is capped by its max-height when it outgrows the space
-    // below the button (see positionPanel). Appending it to the
-    // dialog rather than the button cluster keeps the dialog's content
-    // from flowing around it.
-    const host = positionedHost();
-    positionPanel(panel);
-    (host || el.dialog).appendChild(panel);
-  }
-
-  // Measure the trigger button against the dialog and express the
-  // popover's anchor as inline offsets, so it floats directly below
-  // the button regardless of where the button sits in the header
-  // cluster: the panel's top edge lands 4px below the button's bottom
-  // edge (top = buttonBottom - hostTop + gap).
-  //
-  // Edge case: a tall panel (e.g. the ask-question row) can outgrow
-  // the space below the button. Rather than overflowing the viewport,
-  // the panel is height-capped (.board-action-menu max-height) and
-  // scrolls its own overflow.
-  function positionPanel(panel) {
-    const host = positionedHost();
-    if (!host || !host.style) return;
-    // Geometry is optional: environments without a layout engine (the
-    // test shim, detached nodes) report no usable rects, and the CSS
-    // fallback positioning then seats the panel below the header row.
-    if (!host.getBoundingClientRect || !el.btnAskAgent.getBoundingClientRect)
-      return;
-    const buttonRect = el.btnAskAgent.getBoundingClientRect();
-    const hostRect = host.getBoundingClientRect();
-    if (!buttonRect || !hostRect) return;
-    panel.style.left = (buttonRect.left - hostRect.left) + "px";
-    panel.style.top = (buttonRect.bottom - hostRect.top + 4) + "px";
+    // panel (position: relative) and seated by the shared positioning
+    // helper (popover-position.js) directly below the trigger button
+    // in the header cluster, flipping above it near the viewport
+    // bottom; the CSS fallback (top: 0 — the panel's top edge, which
+    // is exactly where the flipped seat lands) stands in environments
+    // without a layout engine. A tall panel (e.g. the ask-question
+    // row) is height-capped (.board-action-menu max-height) and
+    // scrolls its own overflow. Appending it to the dialog rather
+    // than the button cluster keeps the dialog's content from flowing
+    // around it.
+    const host = positionedHost() || el.dialog;
+    host.appendChild(panel);
+    positionAnchoredPopover(panel, {
+      host,
+      anchor: el.btnAskAgent,
+      side: "below-left",
+      gap: 4,
+    });
   }
 
   // The positioned ancestor for the popover: the inner .board-dialog

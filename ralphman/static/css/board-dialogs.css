@@ -80,11 +80,12 @@
    flex below. */
 .board-edit-form {
   position: absolute;
-  /* Fallback anchor: clears the header row (the trigger button's
-     location when no layout engine is available). The measured inline
-     `top` overrides it in environments with a layout engine. */
-  top: 3.5rem;
-  left: 0.75rem;
+  /* Fallback anchor: top: 0 is exactly where the shared positioning
+     helper's flip-above seat lands (the form's top edge at the host's
+     top edge), so the no-layout fallback matches the flipped seat;
+     the measured inline offsets override it otherwise. */
+  top: 0;
+  left: 0;
   z-index: 10;
   width: 360px;
   max-width: calc(100% - 1.5rem);
@@ -114,13 +115,16 @@
 /* The ask-agent action menu: a compact popover anchored below the
    "Ask agent…" trigger button in the dialog's header cluster. The
    panel is appended to the dialog (.board-dialog, position: relative)
-   and floats over the dialog content: the module sets the offsets
-   from the trigger button's measured rect (its top edge lands 4px
-   below the button's bottom edge), with a CSS fallback just below
-   the header row for environments without geometry (the test shim). */
+   and floats over the dialog content: the shared positioning helper
+   (popover-position.js) sets the offsets from the trigger button's
+   measured rect, with a CSS fallback for environments without
+   geometry (the test shim). */
 .board-action-menu {
   position: absolute;
-  top: 3.5rem;
+  /* Fallback anchor: top: 0 matches the shared helper's flip-above
+     seat (the panel's top edge at the host's top edge); the measured
+     inline offsets override it when a layout engine measures. */
+  top: 0;
   left: 0;
   z-index: 10;
   width: 300px;

@@ -224,95 +224,31 @@ function createChatStatusModule(deps) {
     return menu;
   }
 
-  // Open the row's flyout. Two anchor sources: a NODE (the three-dots
-  // button click, or a right-click whose event carried no cursor
-  // coordinates) seats the menu 4px under the anchor, flipping above
-  // when that placement passes the viewport bottom; a POINT (the
-  // right-click's cursor position, {x, y} in viewport coordinates)
-  // puts one CORNER of the menu at the point — top-left by default,
-  // the bottom edge at the point near the viewport bottom, the right
-  // edge at the point near the right edge. The panel is appended to
-  // the sidebar panel (position: relative) and the measured rects set
-  // the offsets, with the CSS fallback seating it under the header
-  // row in environments without layout (the test shim — same
-  // discipline as board-action-menu.js).
+  // Open the row's flyout. The positioning discipline lives in the
+  // shared popover-position.js helper: the caller appends the menu to
+  // the panel (position: relative) and then hands the helper the host,
+  // the anchor (a NODE — the three-dots button, or a right-click whose
+  // event carried no cursor coordinates — or a POINT {x, y} in viewport
+  // coordinates), and the preferred side ("below" for the node anchor,
+  // "bottom-right" for the point anchor: the menu's top-left corner at
+  // the point by default). The helper measures AFTER the append (the
+  // shim-guard discipline) and flips/clamps so the menu stays fully
+  // inside the viewport; environments without a layout engine report
+  // zero rects and the CSS fallback seating stands (same discipline as
+  // board-action-menu.js).
   function openRowMenu(chatId, button, point) {
     const already = menuPanel && menuPanel.parentNode === button.parentNode;
     closeRowMenu();
     if (already) return;
     const menu = buildRowMenu(chatId);
     menuPanel = menu;
-    let anchorRect = null;
-    let panelRect = null;
-    if (button && button.getBoundingClientRect
-        && panel && panel.getBoundingClientRect) {
-      anchorRect = button.getBoundingClientRect();
-      panelRect = panel.getBoundingClientRect();
-      if (anchorRect && panelRect) {
-        if (point) {
-          menu.style.left = (point.x - panelRect.left) + "px";
-          menu.style.top = (point.y - panelRect.top) + "px";
-        } else {
-          menu.style.left = (anchorRect.left - panelRect.left) + "px";
-          menu.style.top = (anchorRect.bottom - panelRect.top + 4) + "px";
-        }
-      }
-    }
     panel.appendChild(menu);
-    if (anchorRect && panelRect) {
-      if (point) seatMenuAtPoint(menu, point, panelRect);
-      else flipAboveRowMenu(menu, anchorRect, panelRect);
-    }
-  }
-
-  // Viewport-bottom guard: the below placement hangs the menu's top
-  // edge 4px under the anchor, so an anchor near the viewport bottom
-  // would render the menu off-screen. When the menu's bottom edge
-  // would pass window.innerHeight, flip it ABOVE the anchor: its
-  // bottom sits 4px above the anchor's top edge. Measured after
-  // append (chat-message-menu.js clampToViewport's discipline);
-  // environments without a layout engine report zero rects and skip
-  // the flip. The flyout lives in the sidebar (left edge), so
-  // horizontal clamping is deliberately not done here.
-  function flipAboveRowMenu(menu, anchorRect, panelRect) {
-    if (typeof window === "undefined") return;
-    if (!menu.getBoundingClientRect || !window.innerHeight) return;
-    const rect = menu.getBoundingClientRect();
-    if (!rect || !rect.width) return;
-    if (rect.bottom <= window.innerHeight) return;
-    if (!menu.style) return;
-    const menuHeight = rect.height || (rect.bottom - (rect.top || 0));
-    menu.style.top = (anchorRect.top - panelRect.top - menuHeight - 4) + "px";
-  }
-
-  // The point-anchored seat, right-click only. Default: the menu's
-  // TOP-LEFT corner at the point. Two viewport-edge flips, each
-  // seating the opposite corner at the point so the menu stays fully
-  // visible: near the viewport bottom (point.y + menu height past
-  // window.innerHeight) the BOTTOM edge goes at the point (opens
-  // upward); near the right edge (point.x + menu width past
-  // window.innerWidth) the RIGHT edge goes at the point (opens
-  // leftward), clamped so the left edge never goes negative. Same
-  // measure-after-append + shim-guard discipline as
-  // flipAboveRowMenu: environments without a layout engine report
-  // zero rects and keep the plain top-left seat.
-  function seatMenuAtPoint(menu, point, panelRect) {
-    if (typeof window === "undefined") return;
-    if (!menu.getBoundingClientRect) return;
-    if (!window.innerWidth || !window.innerHeight) return;
-    const rect = menu.getBoundingClientRect();
-    if (!rect || !rect.width || !menu.style) return;
-    const menuHeight = rect.height || (rect.bottom - (rect.top || 0));
-    const menuWidth = rect.width || (rect.right - (rect.left || 0));
-    if (point.y + menuHeight > window.innerHeight) {
-      menu.style.top = (point.y - menuHeight - panelRect.top) + "px";
-    }
-    if (point.x + menuWidth > window.innerWidth) {
-      // Clamp the menu's LEFT edge at the viewport's left edge, then
-      // convert back to a panel-relative offset.
-      const viewportLeft = Math.max(0, point.x - menuWidth);
-      menu.style.left = (viewportLeft - panelRect.left) + "px";
-    }
+    positionAnchoredPopover(menu, {
+      host: panel,
+      anchor: point ? { x: point.x, y: point.y } : button,
+      side: point ? "bottom-right" : "below",
+      gap: 4,
+    });
   }
 
   // -- status transitions (flyout actions) ------------------------------------

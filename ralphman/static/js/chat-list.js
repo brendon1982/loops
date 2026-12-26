@@ -237,8 +237,9 @@ function createChatListModule(deps) {
         // three-dots button opens (the native context menu is
         // suppressed), anchored AT THE CURSOR: the point argument
         // seats the menu's corner at the cursor with viewport-edge
-        // flips (chat-status.js seatMenuAtPoint). The DnD-style shim
-        // events carry plain properties, so clientX/clientY are read
+        // flips (popover-position.js positionAnchoredPopover). The
+        // DnD-style shim events carry plain properties, so
+        // clientX/clientY are read
         // with a presence guard — without them the menu falls back to
         // the row anchor. Like the other handlers, the id is read
         // from the node's dataset at event time so a reused item
