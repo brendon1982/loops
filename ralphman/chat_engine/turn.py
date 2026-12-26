@@ -45,6 +45,7 @@ from .overflow_guard import (
     ContextOverflow,
     TurnOverflowGuard,
 )
+from .context_stats_fn import context_stats_result
 from .park import dangling_parkable_calls
 from .repair import repair_orphan_tool_calls
 from .turn_wiring import make_turn_wiring
@@ -57,14 +58,13 @@ from .tools_fn import (  # noqa: F401 - re-exported via this module
     _load_compactions,
     _make_tool_kwargs,
     _maybe_nudge_compact,
-    _resolve_compact_summary_cap,
+    build_turn_tool_specs,
     make_nudge_rearm_cell,
 )
 
 from shared.context_pressure import NudgeDecision
 
 from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
-from tools.compact import compact_spec_for as _compact_spec_for
 
 # _resolve_turn_workspace (the per-turn scope resolution) lives in
 # :mod:`ralphman.chat_engine.scope`; re-exported here so the existing
@@ -162,8 +162,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # (below) and the per-call tool kwargs' compact payload all describe
     # this same mode.
     compact_mode = resolve_compact_mode(settings)
-    from tools.chat_registry import tools_for
-    from tools.shell_aware_tools import shell_aware_specs
     from shared.provider_capabilities import capabilities_for
     from shared.prompts import chat_reflection_message
 
@@ -215,26 +213,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # persisted message (debug-logged). Duplicate state: per-turn only.
     provider_caps = capabilities_for(settings.get("provider"))
     tool_result_images = provider_caps.tool_result_images
-    # The chat tool list is provider-gated: ``read_image`` is offered
-    # only when the provider accepts images in tool results. The
-    # ``run_command`` description names the shell this turn actually
-    # executes with (the resolved triple from ``chat_api``'s detection);
-    # without a label the list stays static.
-    chat_tools = tools_for(provider_caps)
-    if shell_label:
-        chat_tools = shell_aware_specs(chat_tools, shell, shell_kind,
-                                       shell_label)
-    # The compact spec swap describes this turn's mode, and its
-    # summary parameter description carries the same cap the tool
-    # enforces (explicit kwarg wins; else the settings value,
-    # falling back to the module default).
-    cap = (compact_summary_max_chars
-           if compact_summary_max_chars is not None
-           else _resolve_compact_summary_cap(settings))
-    chat_tools = [_compact_spec_for(compact_mode, cap)
-                  if spec.get("function", {}).get("name") == "compact"
-                  else spec
-                  for spec in chat_tools]
+    # The offered tool list (provider-gated, shell/compact-spec swaps,
+    # stats spec appended): see :func:`tools_fn.build_turn_tool_specs`.
+    chat_tools = build_turn_tool_specs(
+        provider_caps, shell_label=shell_label, shell=shell,
+        shell_kind=shell_kind, compact_mode=compact_mode,
+        compact_summary_max_chars=compact_summary_max_chars,
+        settings=settings)
 
     duplicate_states: dict = {}
     if api_key is None:
@@ -321,6 +306,17 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # it — one dict, not two.
     state_box = {"compactions": compactions}
 
+    # The ``context_window_stats`` dispatch: built against the SAME
+    # guard instance (its estimate marker anchors the figure), so the
+    # tool's estimate can never disagree with the pre-flight check.
+    _stats_fn = partial(context_stats_result,
+                        nudge_decision=nudge_decision,
+                        settings=settings, max_tokens=max_tokens,
+                        messages=messages)
+
+    def _stats_result():
+        return _stats_fn(observed_len=overflow_guard.observed_len)
+
     def _rebuild_messages(history):
         """A fresh API view over ``history`` (the compaction list is
         whatever the batch executor last recorded)."""
@@ -351,6 +347,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         tool_kwargs_fn=_tool_kwargs, thresholds=thresholds,
         duplicate_states=duplicate_states,
         tool_result_images=tool_result_images,
+        context_stats_fn=_stats_result,
         should_cancel=should_cancel,
         refresh_history=_refresh_history,
         rebuild_messages=_rebuild_messages, state_box=state_box)

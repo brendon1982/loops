@@ -13,6 +13,10 @@ import json
 import logging
 
 from shared.context_pressure import NudgeDecision
+from shared.context_stats import (
+    CONTEXT_WINDOW_STATS_TOOL_NAME,
+    build_context_stats,
+)
 from shared.duplicates import (
     ACTION_BLOCK,
     ACTION_STOP,
@@ -29,24 +33,72 @@ from tools.loop_registry_v2 import execute_tool, tool_metadata
 from tools.compact import LOOP_TOOL_NAME
 from tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME
 
+from .context_recovery import ContextRecovery
 from .state import _RunState
 from .tool_seams import make_loop_compact_fn, make_read_skill_fn
 
 logger = logging.getLogger("ralphman.loop.tool_calls")
 
 
+def _context_stats_result(state: _RunState, iteration: int, step: int,
+                          nudge: NudgeDecision | None,
+                          recovery: ContextRecovery | None) -> str:
+    """The ``context_window_stats`` tool result, JSON-serialized.
+
+    Built from the engine's live state: the settings trio, the run's
+    :class:`NudgeDecision` (last report, observed growth, nudged flag),
+    and — when the iteration's :class:`ContextRecovery` is available —
+    the SAME pre-flight estimate the guard computes (one estimate, not
+    two: the builder receives the engine's estimate as its anchor and
+    reports no appended delta, because the engine's estimate already
+    carries the collapse accumulator the builder would not know about).
+    Without ``recovery`` the estimate is unavailable and the builder
+    leaves the estimate/room/percentage fields ``None`` — the result
+    says which figures are exact lines and which are estimates.
+    """
+    settings = state.settings
+    if recovery is not None and nudge is not None:
+        estimate = recovery.estimate()
+        stats = build_context_stats(
+            context_window=settings.context_window,
+            max_tokens=settings.max_tokens,
+            last_prompt_tokens=estimate,
+            observed_growth=nudge.observed_growth,
+            appended_delta_tokens=0,
+            reserve=recovery.reserve,
+            nudge_fired=nudge.nudged)
+        stats["estimate_basis"] = "engine_preflight_estimate"
+    else:
+        stats = build_context_stats(
+            context_window=settings.context_window,
+            max_tokens=settings.max_tokens,
+            last_prompt_tokens=(nudge.last_prompt_tokens
+                                if nudge is not None else None),
+            observed_growth=(nudge.observed_growth
+                             if nudge is not None else None),
+            appended_delta_tokens=0,
+            nudge_fired=(nudge.nudged if nudge is not None else False))
+        stats["estimate_basis"] = "engine_estimate_unavailable"
+    state.emit(iteration, "context_stats_requested", step, stats)
+    return json.dumps(stats)
+
+
 def execute_calls(state: _RunState, iteration: int, step: int,
                   messages: list[dict], calls: list[dict],
                   duplicate_states: dict[str, DuplicateState],
                   thresholds: DuplicateThresholds,
-                  nudge: NudgeDecision | None = None) -> dict | None:
+                  nudge: NudgeDecision | None = None,
+                  recovery: ContextRecovery | None = None) -> dict | None:
     """Execute one assistant turn's tool calls.
 
     Returns an iteration-ending result dict (stuck) or None to continue
     the step loop. ``nudge`` (optional) is the iteration's context-
     pressure nudge state machine: it is reset when the ``compact`` tool
     runs (the compaction relieves the pressure), so a later threshold
-    crossing may nudge again.
+    crossing may nudge again. ``recovery`` (optional) is the iteration's
+    :class:`ContextRecovery`: it feeds the ``context_window_stats``
+    branch the engine's own pre-flight estimate — one estimate, never a
+    second derivation.
     """
     blocked_commands: list[str] = []
     stuck: dict | None = None
@@ -70,7 +122,7 @@ def execute_calls(state: _RunState, iteration: int, step: int,
         name = call["function"]["name"]
         raw_arguments = call["function"]["arguments"]
 
-        if stuck is not None:
+        if stuck is not None and name != CONTEXT_WINDOW_STATS_TOOL_NAME:
             result = ("error: iteration stopped after a duplicate loop; "
                       "this command was not run")
             exit_code = None
@@ -78,6 +130,39 @@ def execute_calls(state: _RunState, iteration: int, step: int,
             timed_out = False
             command = ""
             images = None
+        elif stuck is None and name == CONTEXT_WINDOW_STATS_TOOL_NAME:
+            # Read-only stats: no workspace scope, no side effects, and
+            # the duplicate ladder never fires on the tool (a repeated
+            # identical stats call is legitimate — a model inspecting
+            # its own budget twice in one turn must not be blocked).
+            # The estimate comes
+            # from the iteration's ContextRecovery — the SAME
+            # anchor/estimate the pre-flight guard uses, so the
+            # reported figure can never disagree with a refusal
+            # decision (without ``recovery`` the engine-anchored
+            # figures are unavailable and the tool says so).
+            result = _context_stats_result(state, iteration, step, nudge,
+                                           recovery)
+            exit_code = None
+            elapsed = 0.0
+            timed_out = False
+            command = name
+            images = None
+            state.emit(iteration, "tool_call", step, {
+                "call_id": call_id,
+                "name": name,
+                "command": command,
+                "arguments": {},
+            })
+            state.emit(iteration, "tool_result", step, {
+                "call_id": call_id,
+                "name": name,
+                "command": command,
+                "exit_code": exit_code,
+                "duration_s": 0.0,
+                "timed_out": False,
+                "result": result,
+            })
         else:
             try:
                 arguments = json.loads(raw_arguments or "{}")

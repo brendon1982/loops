@@ -30,6 +30,9 @@ _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
+from shared.context_stats import (
+    CONTEXT_WINDOW_STATS_TOOL_NAME as _CONTEXT_WINDOW_STATS_TOOL_NAME,
+)
 from shared.duplicates import (
     ACTION_BLOCK,
     ACTION_STOP,
@@ -66,7 +69,8 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         add_message, emit, tool_kwargs_fn, thresholds,
                         duplicate_states, tool_result_images,
                         should_cancel, refresh_history,
-                        rebuild_messages, state_box):
+                        rebuild_messages, state_box,
+                        context_stats_fn=None):
     """Build ``run_batch`` for one chat turn.
 
     ``run_batch`` executes one assistant message's complete tool-call
@@ -96,6 +100,10 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
     between-calls cancel check, ``refresh_history()`` re-reads the
     turn's history after each persisted result, and ``rebuild_messages(
     history)`` returns a fresh API view over the given history.
+    ``context_stats_fn`` (optional) is the turn's bound
+    ``context_window_stats`` result builder (see
+    :mod:`chat_engine.context_stats_fn`); without one a stats call
+    reports ``error:`` — the turn never reaches dispatch that way.
     """
     def run_batch(tool_calls):
         """Execute one tool-call batch, mutating ``messages`` in place.
@@ -158,6 +166,27 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                 _cancel()
             call_id = call.get("id")
             name = call.get("function", {}).get("name", "")
+            if name == _CONTEXT_WINDOW_STATS_TOOL_NAME:
+                # Read-only stats: no workspace scope, no side
+                # effects, and the duplicate ladder never fires on
+                # the tool (an identical repeated stats call is
+                # legitimate — a model inspecting its own budget
+                # twice in one turn must not be blocked).
+                if context_stats_fn is None:
+                    result = ("error: context stats are unavailable "
+                              "for this turn")
+                else:
+                    result = context_stats_fn()
+                tool_message = {
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": result,
+                }
+                messages.append(tool_message)
+                executed_ids.add(call_id)
+                add_message("tool", result, tool_call_id=call_id)
+                refresh_history()
+                continue
             # The image payloads for this call's outcome (reset per
             # call: the append/persist below consumes them).
             images = None

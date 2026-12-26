@@ -36,7 +36,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.subagent.runner as subagent_runner  # noqa: E402
+import ralphman.subagent.tool_dispatch as subagent_tool_dispatch  # noqa: E402
 from ralphman.subagent.tools_exec import session_identity  # noqa: E402
 
 _LOOP_TESTS = os.path.join(_HERE, "..", "loop", "tests")
@@ -76,11 +76,11 @@ class TestSubagentRunForwardsSessionIdentity(SubagentRunnerTemplateMixin,
     def setUp(self):
         super().setUp()
         self.registry = FakeToolRegistry()
-        self._orig_execute = subagent_runner.execute_tool
-        subagent_runner.execute_tool = self.registry.execute_tool
+        self._orig_execute = subagent_tool_dispatch.execute_tool
+        subagent_tool_dispatch.execute_tool = self.registry.execute_tool
 
     def tearDown(self):
-        subagent_runner.execute_tool = self._orig_execute
+        subagent_tool_dispatch.execute_tool = self._orig_execute
         super().tearDown()
 
     def _run(self, run_id):

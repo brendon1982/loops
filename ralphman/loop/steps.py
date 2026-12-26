@@ -263,7 +263,8 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                 "tool_calls": calls,
             })
             outcome = execute_calls(state, iteration, step, messages, calls,
-                                    duplicate_states, thresholds, nudge)
+                                    duplicate_states, thresholds, nudge,
+                                    recovery=recovery)
             if outcome is not None:
                 return outcome
             continue
@@ -296,12 +297,14 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                   messages: list[dict], calls: list[dict],
                   duplicate_states: dict[str, DuplicateState],
                   thresholds: DuplicateThresholds,
-                  nudge: NudgeDecision | None = None) -> dict | None:
+                  nudge: NudgeDecision | None = None,
+                  recovery=None) -> dict | None:
     """Re-export of :func:`ralphman.loop.tool_calls.execute_calls`.
 
     The implementation moved to :mod:`ralphman.loop.tool_calls`; the
     name stays importable from here so existing call sites keep working.
     """
     return _execute_calls(state, iteration, step, messages, calls,
-                          duplicate_states, thresholds, nudge)
+                          duplicate_states, thresholds, nudge,
+                          recovery=recovery)
 

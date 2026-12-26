@@ -60,6 +60,7 @@ from .tools_fn import (
     _maybe_nudge_compact,
     _make_compact_fn,
     _make_workspace_scope_fn,
+    build_turn_tool_specs,
     make_nudge_rearm_cell,
 )
 from .length_retry import (
@@ -94,6 +95,7 @@ __all__ = [
     "_make_chat_rename_fn",
     "_make_compact_fn",
     "_make_workspace_scope_fn",
+    "build_turn_tool_specs",
     "length_retry_text",
     "make_nudge_rearm_cell",
     "api_key_from_env",

@@ -16,6 +16,7 @@ here mechanically) and is re-exported below so existing
 from __future__ import annotations
 
 from shared.token_usage import call_usage
+from tools.compact import compact_spec_for as _compact_spec_for
 
 # Re-exported so ``from ralphman.chat_engine.tools_fn import X`` keeps
 # working for the compact group extracted into .compact_fn.
@@ -204,6 +205,44 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
         if value is not None:
             kwargs[key] = value
     return kwargs
+
+
+def build_turn_tool_specs(provider_caps, *, shell_label=None,
+                          shell=None, shell_kind=None, compact_mode=None,
+                          compact_summary_max_chars=None, settings=None):
+    """The per-turn offered tool list (provider-gated, mode-swapped).
+
+    Assembles the list the turn loop sends on every model call: the
+    registry's provider-gated specs; the ``run_command`` description
+    swapped to name the shell this turn actually executes with (only
+    when a label is known); the compact spec swapped to describe
+    this turn's resolved mode with its effective summary cap in the
+    description; and the parameterless ``context_window_stats`` spec
+    appended (no interpolation; dispatched read-only by the batch
+    executor). Extracted from the turn module to keep it under the
+    file-size guardrail.
+    """
+    from tools.chat_registry import tools_for
+    from tools.shell_aware_tools import shell_aware_specs
+
+    chat_tools = tools_for(provider_caps)
+    if shell_label:
+        chat_tools = shell_aware_specs(chat_tools, shell, shell_kind,
+                                       shell_label)
+    # The compact spec swap describes this turn's mode, and its
+    # summary parameter description carries the same cap the tool
+    # enforces (explicit kwarg wins; else the settings value,
+    # falling back to the module default).
+    cap = (compact_summary_max_chars
+           if compact_summary_max_chars is not None
+           else _resolve_compact_summary_cap(settings or {}))
+    chat_tools = [_compact_spec_for(compact_mode, cap)
+                  if spec.get("function", {}).get("name") == "compact"
+                  else spec
+                  for spec in chat_tools]
+    from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
+    chat_tools = chat_tools + [CONTEXT_WINDOW_STATS_TOOL_SPEC]
+    return chat_tools
 
 
 def make_nudge_rearm_cell() -> dict:
