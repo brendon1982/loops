@@ -79,6 +79,13 @@ from .features import (  # noqa: F401  (re-exported public names)
     stop_feature,
     update_feature,
 )
+from .features_archive import (  # noqa: F401  (re-exported public names)
+    ARCHIVED_PAGE_DEFAULT,
+    ARCHIVED_PAGE_MAX,
+    archive_feature,
+    list_archived_features,
+    unarchive_feature,
+)
 from .goal_db import (  # noqa: F401  (re-exported helpers)
     _connect_goal_db,
     _read_goal_events,
@@ -96,6 +103,10 @@ from .routes import (  # noqa: F401  (re-exported public names)
     handle_feature_get,
     handle_feature_put,
 )
+from .routes_archive import (  # noqa: F401  (re-exported public names)
+    handle_archived_get,
+    handle_feature_archive_post,
+)
 from .tags import (  # noqa: F401  (re-exported public names)
     add_card_comment,
     card_comments,
@@ -105,11 +116,14 @@ from .tags import (  # noqa: F401  (re-exported public names)
 )
 
 __all__ = [
+    "ARCHIVED_PAGE_DEFAULT",
+    "ARCHIVED_PAGE_MAX",
     "BOARD_CHANNEL",
     "CARD_CHANNEL_PREFIX",
     "CARD_POLL_INTERVAL",
     "FEATURE_CHANNEL_PREFIX",
     "add_card_comment",
+    "archive_feature",
     "board_history",
     "board_module",
     "board_snapshot",
@@ -126,18 +140,22 @@ __all__ = [
     "feature_history",
     "get_board_card",
     "get_feature",
+    "handle_archived_get",
     "handle_board_delete",
     "handle_board_get",
     "handle_board_post",
     "handle_board_put",
+    "handle_feature_archive_post",
     "handle_feature_delete",
     "handle_feature_get",
     "handle_feature_put",
+    "list_archived_features",
     "list_features",
     "move_board_card",
     "move_feature",
     "stop_board_card",
     "stop_feature",
+    "unarchive_feature",
     "update_board_card",
     "update_card_tags",
     "update_feature",

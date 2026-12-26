@@ -87,10 +87,12 @@ class EvaluationMixin:
             return status == "complete"
         if condition == "attention":
             return status == "attention" or flagged
-        # 'left_running': any terminal-ish move out of 'running',
-        # or the attention flag set (a failed goal under a running
-        # feature).
-        return (status in ("complete", "attention", "draft")
+        # 'left_running': any terminal-ish move out of 'running'
+        # (complete, attention, draft, or archived — archiving is a
+        # move out of 'running' like any other), or the attention
+        # flag set (a failed goal under a running feature). Mirrors
+        # ``message_text.TERMINALISH_STATUSES``.
+        return (status in ("complete", "attention", "draft", "archived")
                 or flagged)
 
     # -- the fire (idempotent) ------------------------------------------------

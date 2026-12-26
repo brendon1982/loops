@@ -161,7 +161,11 @@ class FeatureLinksMixin:
         when the predecessor feature no longer exists), ordered by the
         predecessor's link id. Features with no dependencies, or whose
         predecessors are all complete, are excluded. The result is
-        ordered by feature position.
+        ordered by feature position. Archived features are excluded
+        like the rest of the roster's inertness (nothing runs on them,
+        so their blocked state is moot); an archived PREDECESSOR keeps
+        gating its dependents (``archived`` is not ``complete`` — the
+        link rows are history and survive archiving).
         """
         with self._board() as conn:
             rows = conn.execute(
@@ -177,6 +181,8 @@ class FeatureLinksMixin:
             return []
         blocked = []
         for feature in self.list_features():
+            if feature["status"] == "archived":
+                continue
             deps = unmet.get(feature["id"])
             if not deps:
                 continue

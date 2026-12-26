@@ -32,10 +32,21 @@ def _feature_cards_payload(store, feature_id: str) -> list[dict]:
 
 
 def list_features() -> list[dict]:
-    """All features with status, position, needs_attention, and their cards."""
+    """The live features (non-archived) with their status and cards.
+
+    Archived features are filtered out: the live-columns endpoint is
+    the board view's column source, and an archived feature lives only
+    in the paged archived listing
+    (``GET /api/board/features/archived``) — it must never land in a
+    board column. The store's ``list_features`` stays unfiltered (the
+    scheduler, the coordinator, and the search index need the full
+    roster); this is the view-layer exclusion.
+    """
     store = paths.get_board_store()
     features = []
     for feature in store.list_features():
+        if feature["status"] == "archived":
+            continue
         entry = dict(feature)
         entry["cards"] = _feature_cards_payload(store, feature["id"])
         features.append(entry)

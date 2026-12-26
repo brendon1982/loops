@@ -162,6 +162,25 @@ const api = {
   featureHistory(id) {
     return api.request("GET", "/api/board/features/" + encodeURIComponent(id) + "/history");
   },
+  // Feature archive: archive/unarchive move a feature between the
+  // board columns and the archived listing; the listing pages
+  // {features, limit, offset} (lean rows, no goal payload; the title
+  // filter runs through the server's FTS index). Chat-archive precedent.
+  archiveFeature(id) {
+    return api.request("POST",
+      "/api/board/features/" + encodeURIComponent(id) + "/archive", {});
+  },
+  unarchiveFeature(id) {
+    return api.request("POST",
+      "/api/board/features/" + encodeURIComponent(id) + "/unarchive", {});
+  },
+  listArchivedFeatures(params) {
+    const p = params || {};
+    const query = "?limit=" + (p.limit || 50) + "&offset=" + (p.offset || 0);
+    const title = p.title ? "&title=" + encodeURIComponent(p.title) : "";
+    return api.request("GET",
+      "/api/board/features/archived" + query + title);
+  },
   // Page through a paged event endpoint (the goal events) until the
   // server returns an empty page or stops advancing lastSeq. The
   // server caps each page (default 200); a single fetch would

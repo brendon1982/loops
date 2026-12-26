@@ -36,6 +36,16 @@ Design notes
   join a namespace guess. Migration 26 (this module) retires the
   ``blocks`` link kind from ``feature_links``: the link kinds
   collapsed to ``depends_on`` / ``related_to``.
+* Migration 27 (this module) extends the ``features.status`` CHECK
+  with ``archived``: an archived feature disappears from the board
+  columns and is reachable only through the paged archived listing.
+  The CHECK cannot be altered in place, so the table is rebuilt (the
+  same rebuild pattern as the link-kind retirements). The rebuilt
+  vocabulary stays deliberately loose — ``reviewing`` remains in the
+  CHECK (a retired status the store no longer writes, but pre-remap
+  databases may still hold stranded rows until the coordinator's
+  startup remap rewrites them, and those rows must survive the
+  rebuild without a CHECK violation).
 """
 
 from __future__ import annotations
@@ -140,3 +150,48 @@ def _retire_blocks_feature_links(conn):
         "CREATE INDEX idx_feature_links_to_id "
         "ON feature_links (to_id)"
     )
+
+
+@migrations.migration(27, "extend features.status with archived")
+def _add_archived_feature_status(conn):
+    # Extend the ``features.status`` CHECK with ``archived``: an
+    # archived feature disappears from the board columns and is
+    # reachable only through the paged archived listing. The CHECK
+    # cannot be altered in place, so the table is rebuilt with the
+    # extended vocabulary (the same rebuild pattern as the
+    # link-kind retirements). ``reviewing`` stays in the CHECK
+    # deliberately: it is a retired status the store no longer
+    # writes, but pre-remap databases may hold stranded rows until
+    # the coordinator's startup remap rewrites them — those rows
+    # must survive the rebuild without a CHECK violation. Every
+    # other column keeps its migration-9/21 definition.
+    try:
+        from . import helpers as _helpers
+    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+        import helpers as _helpers
+    _helpers.rebuild_table(
+        conn,
+        "features",
+        """CREATE TABLE _rebuild_features (
+               id TEXT PRIMARY KEY,
+               title TEXT NOT NULL,
+               description TEXT NOT NULL DEFAULT '',
+               status TEXT NOT NULL DEFAULT 'draft'
+                   CHECK (status IN ('draft', 'running', 'reviewing',
+                                     'complete', 'attention', 'archived')),
+               position REAL NOT NULL,
+               needs_attention INTEGER NOT NULL DEFAULT 0,
+               worktree_path TEXT,
+               created REAL NOT NULL,
+               updated REAL NOT NULL,
+               branch TEXT,
+               base_sha TEXT
+           )""",
+        """INSERT INTO _rebuild_features
+               (id, title, description, status, position,
+                needs_attention, worktree_path, created, updated,
+                branch, base_sha)
+           SELECT id, title, description, status, position,
+                  needs_attention, worktree_path, created, updated,
+                  branch, base_sha
+           FROM features""")

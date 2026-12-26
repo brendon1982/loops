@@ -11,6 +11,15 @@ for a full rebuild, and the per-card / per-feature hooks
 :meth:`_index_feature`, :meth:`_unindex_feature`) invoked from
 create/update/delete and goal-text writes. A one-time bootstrap rebuilds
 the index on first store construction when it is empty but cards exist.
+
+Archived features stay indexed (settled decision): archiving is a status
+move, not a deletion — the feature's text is history, like its
+``card_history`` rows. Every consumer of the index decides for itself
+whether archived rows should surface: the archived listing's title filter
+filters by ``status = 'archived'`` anyway, and the ``board_search`` chat
+tool returns archived feature rows on purpose (the tool is how a chat
+researches the whole board, archived work included; an archived feature
+carries no live card rows of its own to pollute result columns).
 """
 
 from __future__ import annotations

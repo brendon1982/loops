@@ -20,7 +20,9 @@
 //   state  — board.js's board state object (selectedFeature,
 //            selectedGoal, system, overlayChannel), read by reference.
 //   shared — accessors shared with the rest of the board module:
-//            renderSystem(), refresh().
+//            renderSystem(), refresh(), archiveList() (the archive
+//            listing module, or null: the feature_unarchived local
+//            drop goes through it).
 //   dialogs — the open dialog facades: closeFeature(), closeGoal(),
 //             appendEvent(event), loadGoalIterations(cardId).
 //
@@ -29,7 +31,7 @@
 function createBoardStreamModule(deps) {
   const { stream, el, state, shared, dialogs } = deps;
   // Local aliases for the shared accessors board.js hands in.
-  const { renderSystem, refresh } = shared;
+  const { renderSystem, refresh, archiveList } = shared;
   const { closeFeature, closeGoal, appendEvent, loadGoalIterations } = dialogs;
 
 
@@ -56,20 +58,27 @@ function createBoardStreamModule(deps) {
           && data.featureId === state.selectedFeature) {
         closeFeature();
       }
+      // An archived feature leaves the live columns (the refresh
+      // below refetches them); if its dialog is open, close it — the
+      // archived record is no longer a board card. An unarchived one
+      // drops from the loaded archive listing (the local half of the
+      // same server apply; the refresh refetches the live columns).
+      if (data && data.featureId) {
+        if (type === "feature_archived"
+            && data.featureId === state.selectedFeature) {
+          closeFeature();
+        }
+        if (type === "feature_unarchived" && archiveList) {
+          archiveList().removeFeature(data.featureId);
+        }
+      }
       if (type === "card_deleted" && data && data.cardId === state.selectedGoal) {
         closeGoal();
       }
       if (type === "scheduler_status" && data) {
-        state.system = {
-          running: Boolean(data.running),
-          currentCardId: data.currentCardId || null,
-          currentFeatureId: (data.coordinator && data.coordinator.currentFeatureId) || null,
-          coordinatorRunning: Boolean(data.coordinator && data.coordinator.running),
-          // Keep the last known halt when the event omits the field
-          // (the minimal start/stop publishes do not report it).
-          halted: "halted" in data ? (data.halted || null)
-                                   : state.system.halted,
-        };
+        // Same payload normalization the fetch path uses (shared
+        // top-level helper in board-system.js, loaded before this file).
+        applySystemStatus(state, data);
         renderSystem();
       }
       refresh();

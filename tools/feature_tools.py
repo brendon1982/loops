@@ -2,9 +2,10 @@
 
 Features are the feature-level work entities: each feature
 groups goals (``cards.feature_id``) and moves through the feature
-statuses ``draft`` / ``running`` / ``complete`` / ``attention``. The
-chat bot is the only creator of features and goals (manual UI
-creation is removed).
+statuses ``draft`` / ``running`` / ``complete`` / ``attention`` /
+``archived`` (archiving is board-API/user-driven; the chat tools
+never set it themselves). The chat bot is the only creator of
+features and goals (manual UI creation is removed).
 
 Each tool is a pure function taking a ``BoardStore`` (obtained via
 :func:`tools.board_support.get_board_store`) plus its arguments, and
@@ -26,8 +27,10 @@ import time
 
 from tools.feature_stop_support import stop_feature_loop
 
-#: The allowed feature statuses (mirrors ralphman.board.FEATURE_STATUSES).
-FEATURE_STATUSES = ("draft", "running", "complete", "attention")
+#: The allowed feature statuses (mirrors ralphman.board.FEATURE_STATUSES,
+#: including the user-driven ``archived`` archive state).
+FEATURE_STATUSES = ("draft", "running", "complete", "attention",
+                    "archived")
 
 #: Default and maximum number of features feature_list returns.
 DEFAULT_LIST_LIMIT = 50

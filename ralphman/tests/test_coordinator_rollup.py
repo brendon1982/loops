@@ -71,6 +71,27 @@ class RollupTest(CoordinatorTestBase):
         self.assertEqual(self.store.get_feature(feature["id"])["status"],
                          "attention")
 
+    def test_rollup_inert_for_archived_feature(self):
+        # An archived feature never rolls up: archiving is terminal
+        # for the pipeline, so every card done under it leaves the
+        # status 'archived' (not 'complete').
+        # Archive while the card sits in todo (the in-flight refusal
+        # only guards ``wip``), then complete the card underneath the
+        # archived feature and fire the rollup hook.
+        feature = self.make_feature()
+        card = self.make_card(feature["id"], column="todo")
+        self.store.archive_feature(feature["id"])
+        self.start_coordinator()
+        self.coordinator.on_card_done(
+            self.store.move_card(card["id"], "done", reason="scheduler"))
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "archived")
+        # No status transition row was appended by the hook.
+        statuses = [row["to_column"]
+                    for row in self.store.feature_history(feature["id"])
+                    if row["reason"] == "status"]
+        self.assertEqual(statuses, ["archived"])
+
 
 class HookLoggingTest(CoordinatorTestBase):
     """Scheduler-hook store failures are logged, not swallowed."""

@@ -11,6 +11,7 @@ and `ralphman/coordinator/`.
                         │                        └───► failed                │
                         │   Features: draft → running → complete              │
                         │                              └──► attention         │
+                        │              any status ──► archived ──► draft      │
                         └─────────────────────────────────────────────────────┘
                             ▲ read/write            ▲ read/write
         ┌───────────────────┴───────────┐   ┌───────┴──────────────────────┐
@@ -39,6 +40,7 @@ and `ralphman/coordinator/`.
    on_card_done:
      • all of the feature's cards done?
          yes ──► feature running ──► complete
+         (an archived feature never rolls up — it stays archived)
    on_card_failed:
      • set feature `needs_attention` flag (feature stays running)
        flag auto-clears when no `failed` cards remain
@@ -66,6 +68,17 @@ and `ralphman/coordinator/`.
    requires `running`, so a goal added under a `complete` feature
    stays stranded in todo. The rollup then flips the feature back to
    `complete` when the new goal is done.
+
+   Archiving (`POST /api/board/features/<id>/archive`): an archived
+   feature is inert everywhere — its todo cards are never picked,
+   the rollup never fires, a stale attention flag never halts the
+   queue. It leaves the live columns and shows in the board view's
+   Archive mode (a wrapping column fed by the paged
+   `GET /api/board/features/archived` listing); unarchiving restores
+   it as `draft`, and the feature resumes normal scheduler
+   eligibility once started. Removal of the feature's git worktree
+   stays an explicit action (`.../worktree/remove`) — archiving never
+   touches it.
 ```
 
 ## Key design points

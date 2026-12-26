@@ -74,6 +74,30 @@
   flex: 0 0 auto;
 }
 
+/* The Archive action on a live feature card: the shared icon-only
+   square (forms.css), quiet until the card or the button is hovered
+   so the header stays title-first. */
+.board-card-archive {
+  color: var(--muted);
+}
+
+.board-card:hover .board-card-archive,
+.board-card-archive:hover { color: var(--text); }
+
+/* The Unarchive action on an archive-view card: a small quiet text
+   button (the .board-goal-open sizing idiom), bottom-right of the
+   card body. */
+.board-card-unarchive {
+  align-self: flex-end;
+  margin-top: 2px;
+  font-size: 0.68rem;
+  padding: 1px 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.board-card-unarchive:hover { color: var(--text); }
+
 .board-card[draggable="true"] { cursor: grab; }
 
 .board-card-title {
