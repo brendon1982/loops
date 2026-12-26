@@ -224,11 +224,12 @@ function createChatStatusModule(deps) {
     return menu;
   }
 
-  // Open the row's flyout, anchored to its three-dots button: the panel
-  // is appended to the sidebar panel (position: relative) and the
-  // button's measured rect sets the offsets, with the CSS fallback
-  // seating it under the header row in environments without layout
-  // (the test shim — same discipline as board-action-menu.js).
+  // Open the row's flyout, anchored to the given node: the three-dots
+  // button (a click) or the row <li> (a right-click — chat-list.js).
+  // The panel is appended to the sidebar panel (position: relative)
+  // and the anchor's measured rect sets the offsets, with the CSS
+  // fallback seating it under the header row in environments without
+  // layout (the test shim — same discipline as board-action-menu.js).
   function openRowMenu(chatId, button) {
     const already = menuPanel && menuPanel.parentNode === button.parentNode;
     closeRowMenu();
