@@ -159,9 +159,10 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
 
         # The model call with its reactive backstop: when the estimate
         # was wrong and the provider still rejects the request as
-        # context-exceeded, run the same recovery ladder once and
-        # retry. A second failure — or any non-context error —
-        # propagates untouched.
+        # context-exceeded, run the FORCED recovery path once (collapse
+        # unconditionally — the rejection disproves the estimate — then
+        # the usual rewind loop) and retry. A second failure — or any
+        # non-context error — propagates untouched.
         try:
             message = chat(messages)
         except Exception as exc:
@@ -169,9 +170,9 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                 raise
             logger.warning(
                 "model call rejected as context-exceeded; running the "
-                "recovery ladder once (iteration=%d step=%d)",
+                "forced recovery path once (iteration=%d step=%d)",
                 iteration, step, exc_info=True)
-            recovery.recover(
+            recovery.recover_after_rejection(
                 lambda kind, payload, step=step: _emit_recovery_event(
                     state, iteration, step, kind, payload))
             message = chat(messages)

@@ -24,7 +24,6 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 # shared.context_pressure (the parent re-exports the nudge module).
 from shared.context_pressure import NudgeDecision
 from shared.context_pressure import (
-    NUDGE_RESERVE_TOKENS,
     budget_limit,
     trigger_line,
 )
@@ -45,8 +44,7 @@ class BuilderMathTests(unittest.TestCase):
             context_window=WINDOW, max_tokens=CAP,
             last_prompt_tokens=100000, observed_growth=2000,
             appended_delta_tokens=500)
-        expected_line = trigger_line(WINDOW, CAP, NUDGE_RESERVE_TOKENS,
-                                     growth=2000)
+        expected_line = trigger_line(WINDOW, CAP, growth=2000)
         expected_cliff = WINDOW - CAP
         self.assertEqual(stats["window"], WINDOW)
         self.assertEqual(stats["max_tokens"], CAP)
@@ -72,7 +70,8 @@ class BuilderMathTests(unittest.TestCase):
             last_prompt_tokens=500, observed_growth=0,
             appended_delta_tokens=0)
         self.assertEqual(stats["usage_percent"], 50.0)
-        # Line = 1000 - 0 - 512 = 488 -> 48.8% of the window.
+        # Tiny band (1000) -> the 512 floor: line = 1000 - 0 - 512 =
+        # 488 -> 48.8% of the window.
         self.assertEqual(stats["trigger_percent"], 48.8)
 
     def test_nudge_fired_flag_passes_through(self):
@@ -95,8 +94,7 @@ class NudgeAgreementTests(unittest.TestCase):
                     last_prompt_tokens=90000, observed_growth=growth)
                 self.assertEqual(
                     stats["trigger_line"],
-                    trigger_line(WINDOW, CAP, NUDGE_RESERVE_TOKENS,
-                                 growth=growth))
+                    trigger_line(WINDOW, CAP, growth=growth))
 
     def test_room_to_trigger_matches_room_left(self):
         decision = NudgeDecision()
@@ -109,7 +107,7 @@ class NudgeAgreementTests(unittest.TestCase):
             appended_delta_tokens=0)
         self.assertEqual(
             stats["room_to_trigger"],
-            decision.room_left(WINDOW, CAP, NUDGE_RESERVE_TOKENS))
+            decision.room_left(WINDOW, CAP))
 
     def test_cliff_matches_budget_limit(self):
         stats = build_context_stats(
@@ -131,14 +129,13 @@ class EstimatedUsageTests(unittest.TestCase):
         self.assertIsNone(stats["usage_percent"])
         # The window-side lines still compute (not malformed).
         self.assertEqual(stats["trigger_line"],
-                         trigger_line(WINDOW, CAP, NUDGE_RESERVE_TOKENS))
+                         trigger_line(WINDOW, CAP))
         self.assertEqual(stats["cliff_line"], WINDOW - CAP)
         # The trigger line is a window-side figure, so its percentage
         # of the window is computable even without a report.
         self.assertEqual(
             stats["trigger_percent"],
-            round(trigger_line(WINDOW, CAP, NUDGE_RESERVE_TOKENS)
-                  / WINDOW * 100, 1))
+            round(trigger_line(WINDOW, CAP) / WINDOW * 100, 1))
 
     def test_known_report_plus_delta_composes(self):
         stats = build_context_stats(

@@ -49,6 +49,17 @@ COOL_USAGE = {"prompt_tokens": 300, "completion_tokens": 10}
 HOT_USAGE = {"prompt_tokens": 900, "completion_tokens": 10}
 HOTTER_USAGE = {"prompt_tokens": 960, "completion_tokens": 10}
 
+#: High usage that keeps the step-4 pre-flight estimate under the
+#: cliff WITHOUT any collapse — the anchor the incident-replay
+#: scenario in ``ReactiveBackstopTests`` needs. The anchor is
+#: observed after call 3's own turn was appended, so step 4 adds one
+#: turn (~124 tokens) on top: 800 + 124 = ~924 < the 980 cliff. (The
+#: advisory nudge does fire at step 4 — 800 is over even the
+#: growth-widened trigger line — but the nudge message is tiny and
+#: does not change the outcome; the scenario asserts the collapse,
+#: not the absence of the nudge.)
+NEAR_CLIFF_USAGE = {"prompt_tokens": 800, "completion_tokens": 10}
+
 #: One big tool result: the read_file wrapper plus a 400-char content
 #: line, ~405 tokens by the estimator. Written into GOAL.md so
 #: ``read_file`` returns it verbatim.
@@ -351,6 +362,68 @@ class ReactiveBackstopTests(EngineTestBase):
         # 400), and nothing else — the second failure escapes without
         # another attempt.
         self.assertEqual(len(chat.calls), 3)
+
+    def test_under_estimate_400_forces_collapse_and_retries_smaller_list(self):
+        # The incident replay: the estimate sits just UNDER the cliff
+        # at the step-4 call (anchor 800 from call 3's observation +
+        # ~124 tokens of appended content = ~924 < the 980 cliff), so
+        # the predictive check passes and the request is sent — and
+        # the provider rejects it anyway (call 4 raises the context
+        # 400: the true prompt crossed the line the estimate missed).
+        #
+        # The old backstop re-consulted the SAME estimate on the
+        # reactive path, saw "fits", and did nothing — the retry
+        # re-sent the byte-identical list and drew the identical 400.
+        # The forced path must collapse unconditionally: the retry
+        # carries the collapsed list with the oldest tool result
+        # replaced by the placeholder, and the run completes.
+        _write_big_goal(self)
+        sink = MemorySink()
+        # Script shape: three read turns (the third anchored under
+        # the nudge line but near the cliff), the 400 at step 4, then
+        # a read turn for the retry and the completion. The cool 300s
+        # keep the estimate low at steps 1-3; NEAR_CLIFF_USAGE pins
+        # the step-4 estimate under the cliff without any pre-flight
+        # collapse and without the advisory nudge firing (see its
+        # constant's note).
+        chat = RaisingChat([
+            _read_turn("c1", 1, usage=COOL_USAGE),
+            _read_turn("c2", 2, usage=COOL_USAGE),
+            _read_turn("c3", 3, usage=NEAR_CLIFF_USAGE),
+            _context_400(),
+            _read_turn("c5", 5, usage=COOL_USAGE),
+            dict(DONE),
+        ])
+        result = run_loop(GOAL, self.workspace, sink,
+                          self.settings(context_window=WINDOW, max_tokens=CAP,
+                                        max_steps=6, progress_steps=1),
+                          chat=chat)
+        # (c) the run does not propagate the 400.
+        self.assertEqual(result.status, "complete")
+        # (a) the collapse happened on the reactive path.
+        collapses = _events_of(sink, "context_collapse_forced")
+        # Exactly one forced collapse: the reactive one at step 4.
+        # (A predictive collapse means the post-collapse estimate
+        # drifted back over the cliff — the script is wrong, not the
+        # fix.)
+        self.assertEqual(len(collapses), 1)
+        self.assertGreater(collapses[0]["payload"]["collapsed"], 0)
+        # (b) the retried request is smaller than the failed one:
+        # every tool result's content shrank (oldest replaced by the
+        # placeholder), with no turn dropped (no rewind was needed).
+        failed = chat.conversation_snapshots[3]
+        retried = chat.conversation_snapshots[4]
+        self.assertEqual(len(failed), len(retried))
+        failed_chars = sum(len(m.get("content") or "") for m in failed)
+        retried_chars = sum(len(m.get("content") or "") for m in retried)
+        self.assertLess(retried_chars, failed_chars)
+        tool_contents = [m["content"] for m in retried
+                         if m.get("role") == "tool"]
+        self.assertIn("Earlier tool result dropped", tool_contents[0])
+        for recent in tool_contents[1:]:
+            self.assertNotIn("Earlier tool result dropped", recent)
+        # And the retry stayed turn-aligned.
+        self.assertTrue(_no_orphaned_tool_calls(retried))
 
     def test_non_context_error_propagates_untouched(self):
         # A non-context 400 (bad auth) is not relabelled: it escapes
