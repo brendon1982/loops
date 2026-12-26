@@ -52,11 +52,15 @@ class _RunState:
     #: fold in the peak prompt size even though only the completion
     #: sum is reported. ``None`` until the first usable call.
     _token_total: dict | None = None
-    #: Per-run signal asking the loop to end the current work phase at
-    #: the next step boundary and run the dedicated end-of-iteration
-    #: progress report (set by the scheduler's ``force_progress_current``).
-    #: Observed at step boundaries only; in-flight tool subprocesses are
-    #: never killed by it.
+    #: Per-run one-shot signal asking the loop to end the current work
+    #: phase at the next step boundary and run the dedicated
+    #: end-of-iteration progress report (set by the scheduler's
+    #: ``force_progress_current``). Observed at step boundaries only;
+    #: in-flight tool subprocesses are never killed by it. The engine
+    #: clears it at the observation points (consumed when a work phase
+    #: ends early, discarded when the phase was step-count-triggered or
+    #: when the iteration ends), so a request never leaks into a later
+    #: iteration.
     force_progress_event: threading.Event = field(
         default_factory=threading.Event)
     started: float = field(default_factory=time.time)
@@ -113,6 +117,18 @@ class _RunState:
     def force_progressed(self) -> bool:
         """True when the end-of-iteration progress signal has been set."""
         return self.force_progress_event.is_set()
+
+    def clear_force_progress(self) -> None:
+        """Clear the forced-progress latch.
+
+        The engine calls this at every observation point (see
+        :func:`ralphman.loop.steps.run_iteration`): a request valid
+        only for its iteration is consumed when the work phase ends
+        early, and discarded when it arrives mistimed (during a
+        progress phase, between iterations, or after the phase already
+        started) instead of inheriting into the next iteration.
+        """
+        self.force_progress_event.clear()
 
     def emit(self, iteration: int, kind: str, step: int | None,
              payload: dict) -> None:
