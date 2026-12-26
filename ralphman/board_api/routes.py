@@ -120,8 +120,8 @@ def handle_feature_get(handler, path: str, parsed) -> None:
 
 
 def handle_board_post(handler, path: str, parsed) -> None:
-    """Serve POST /api/board/cards, .../move, .../stop, .../tags,
-    .../comments."""
+    """Serve POST /api/board/cards, .../move, .../stop,
+    .../force-progress, .../tags, .../comments."""
     if path == "/api/board/features":
         try:
             body = json.loads(handler._read_body() or b"{}")
@@ -255,35 +255,23 @@ def handle_board_post(handler, path: str, parsed) -> None:
             if message.startswith("A wip card"):
                 return handler._send_error_json(message, 409)
             return handler._send_error_json(message, 400)
-    if path.startswith("/api/board/cards/") \
-            and path.endswith("/stop"):
-        card_id = unquote(path[len("/api/board/cards/"):-len("/stop")])
-        try:
-            ok, message = stop_board_card(card_id)
-        except board_module.CardNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            message = str(exc)
-            if message.startswith("Card not found"):
-                return handler._send_error_json(message, 404)
-            return handler._send_error_json(message, 409)
-        return handler._send_json({"ok": ok, "message": message},
-                                  200 if ok else 409)
-    if path.startswith("/api/board/cards/") \
-            and path.endswith("/force-progress"):
-        card_id = unquote(
-            path[len("/api/board/cards/"):-len("/force-progress")])
-        try:
-            ok, message = force_progress_board_card(card_id)
-        except board_module.CardNotFoundError as exc:
-            return handler._send_error_json(str(exc), 404)
-        except ValueError as exc:
-            message = str(exc)
-            if message.startswith("Card not found"):
-                return handler._send_error_json(message, 404)
-            return handler._send_error_json(message, 409)
-        return handler._send_json({"ok": ok, "message": message},
-                                  200 if ok else 409)
+    for suffix, serve in (("/stop", stop_board_card),
+                          ("/force-progress", force_progress_board_card)):
+        if path.startswith("/api/board/cards/") \
+                and path.endswith(suffix):
+            card_id = unquote(
+                path[len("/api/board/cards/"):-len(suffix)])
+            try:
+                ok, message = serve(card_id)
+            except board_module.CardNotFoundError as exc:
+                return handler._send_error_json(str(exc), 404)
+            except ValueError as exc:
+                message = str(exc)
+                if message.startswith("Card not found"):
+                    return handler._send_error_json(message, 404)
+                return handler._send_error_json(message, 409)
+            return handler._send_json({"ok": ok, "message": message},
+                                      200 if ok else 409)
     if path.startswith("/api/board/cards/") \
             and path.endswith("/tags"):
         card_id = unquote(path[len("/api/board/cards/"):-len("/tags")])
