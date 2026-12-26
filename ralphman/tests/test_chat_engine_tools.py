@@ -314,13 +314,17 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # API-bound schema happens inside shared.api_client.chat. The
         # only spec that differs from the registry is compact: the
         # turn swaps in the mode-selected copy whose summary
-        # parameter carries the resolved cap (default here).
+        # parameter carries the resolved cap (default here). On top
+        # of the registry list the turn appends the parameterless
+        # ``context_window_stats`` spec (shared.context_stats).
+        from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
         expected = []
         for spec in TOOLS:
             if spec.get("function", {}).get("name") == "compact":
                 from tools.compact import compact_spec_for
                 spec = compact_spec_for("strip")
             expected.append(spec)
+        expected.append(CONTEXT_WINDOW_STATS_TOOL_SPEC)
         self.assertEqual(seen[0], expected)
         self.assertEqual(len(TOOLS), 53)
         names = [tool["function"]["name"] for tool in TOOLS]
