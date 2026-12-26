@@ -16,8 +16,9 @@
 //   stream     — the event-stream client; attach/close calls for the
 //                selected chat's channel.
 //   callbacks  — the shell functions the commands drive:
-//                showThinking / hideThinking (the thinking-placeholder
-//                API, chat-thinking.js), renderMessages, setTurnRunning,
+//                showThinking / hideThinking / setTurnThinkingMode
+//                (the thinking-placeholder API, chat-thinking.js),
+//                renderMessages, setTurnRunning,
 //                setWatchPending, setStopFlagged, syncPanels,
 //                showThread (show the thread panel before the open
 //                path pins the transcript — a bottom-pin on a hidden
@@ -53,6 +54,15 @@ function createChatActionsModule(deps) {
     await loadGuarded(
       () => api.getChat(id),
       (chat) => {
+        // Selection change resets the placeholder's mode: the
+        // thinking module is per-view but the selection changes under
+        // it, so the new chat's turn must never flash the previous
+        // chat's mode. The reset does NOT show the placeholder — if a
+        // turn runs on this chat, its own turn_started / turn_status
+        // events (or the fetched record's turnRunning restore below)
+        // drive visibility. A same-chat re-show (no hide in between)
+        // still preserves the mode; hide never resets it.
+        callbacks.setTurnThinkingMode(STATUS_MODE_DEFAULT);
         // Opening a chat (even the same one again) starts with all tool
         // bubbles collapsed: expansion state never leaks across opens.
         state.expandedSeqs.clear();

@@ -211,6 +211,46 @@ it("an unknown mode falls back to the thinking default", async () => {
   expect(thinkingText()).toContain("Thinking...");
 });
 
+it("switching chats resets the placeholder mode to the default", async () => {
+  // Selection change resets the mode (chat-actions.js open calls
+  // setTurnThinkingMode with the default): chat A's last mode must
+  // never flash on chat B's turn. A hide (A's turn completing) does
+  // NOT reset — the reset happens on the SELECTION change only.
+  await setup([
+    { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
+    { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
+    { method: "GET", url: "/api/chats/c2", body: {
+        id: "c2", title: "Second", created: 300, updated: 400,
+        messages: [],
+      } },
+  ]);
+  await chat.refresh();
+  dom.getElementById("chat-list").children[0].children[0].click();
+  await flush();
+  // Chat A's turn ends mid-"executing" (A's mode retained while
+  // hidden, per the preservation invariant below).
+  streamStub.emit("turn_started", { chatId: "c1" });
+  streamStub.emit("turn_status", { chatId: "c1", mode: "executing" });
+  await flush();
+  expect(thinkingText()).toContain("Executing tool...");
+  streamStub.emit("turn_completed", { chatId: "c1" });
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(0);
+  // Switch to chat B and start a turn there: the placeholder shows
+  // "Thinking..." — never A's "Executing tool..." — until a
+  // turn_status event of B's own lands.
+  dom.getElementById("chat-list").children[1].children[0].click();
+  await flush();
+  streamStub.emit("turn_started", { chatId: "c2" });
+  await flush();
+  expect(acc.thinkingNodes).toHaveLength(1);
+  expect(thinkingText()).toContain("Thinking...");
+  // B's own phase event relabels in place.
+  streamStub.emit("turn_status", { chatId: "c2", mode: "executing" });
+  await flush();
+  expect(thinkingText()).toContain("Executing tool...");
+});
+
 it("a re-show after a mode change preserves the last mode", async () => {
   // The placeholder's node is retained across hide/show, so the mode
   // is too: a turn that hid while executing (say, a terminal event
