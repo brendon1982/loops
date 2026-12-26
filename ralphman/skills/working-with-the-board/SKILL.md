@@ -109,7 +109,8 @@ just because it is familiar; check for links first.
 
 Use `goal_comment` to steer the loop: comments you add are sent to the
 loop by default and reach the goal's next iteration, never the
-running one.
+running one. The canonical rework cycle built on this channel is the
+review-and-rework loop below.
 
 `board_search` is the FTS entry point for finding goals,
 `board_query` for SQL-level inspection, `board_stats` for aggregates.
@@ -128,6 +129,52 @@ done (the coordinator's rollup auto-completes the feature). A feature
 with goals still in backlog can never complete — the scheduler only
 runs todo goals — so a 'complete' watch against it is a watch that
 can never fire. Promote the goals first.
+
+## Review and rework: the comment-and-send-back loop
+
+A goal reaching done is a claim, not a verdict. This micro workflow
+lets the orchestrator (or a reviewer it delegates to) review finished
+work and send the goal back for the findings to be addressed — the
+same primitives, composed:
+
+1. **Watch for completion.** Register a `goal_watch` (or a
+   `feature_watch` when reviewing at feature level) on the goal and
+   park the turn. The watch firing is the review trigger — never poll.
+2. **Review.** Either review the diff yourself (`run_command` git log /
+   diff against the feature branch, read the code, run the tests) or
+   spawn a sub-agent whose brief is the review assignment — the goal
+   body plus what to check. The sub-agent's digest lands against its
+   call and resumes the turn; that digest is your review verdict.
+3. **Action the verdict.**
+   - Work is acceptable: leave it done and move on.
+   - Findings remain: `goal_comment` the goal with the feedback, then
+     `goal_move` it back to **todo** so the scheduler re-runs it.
+     The comment reaches the loop on the next iteration, so the loop
+     sees the original goal body plus the comment telling it what to
+     fix. When the rework goal reaches done, review again — the cycle
+     repeats until the verdict is accept or you escalate.
+
+Choreography details that bite:
+
+- **The feature must be running for the goal to be picked up again.**
+  If the feature auto-completed (all goals done), flip it back to
+  **running** before or right after moving the goal to todo — the same
+  recipe as adding a goal to a complete feature.
+- **Comments are the only steering channel once a goal leaves
+  backlog.** `goal_update` works on backlog goals only; the goal body
+  is frozen at that point. So the comment must be a complete,
+  actionable brief of the findings: the specific issues, the files or
+  behaviors involved, and how each is resolved. "Address the review
+  comments" is not enough — write the findings in.
+- **Bound the cycle.** A review loop that ping-pongs is a signal the
+  goal is mis-scoped, not that the loop is slow. Cap review rounds;
+  when the cap is hit, move the goal to **failed** (or comment what
+  is blocking and escalate) instead of starting another round.
+
+This workflow is deliberately orchestrator-driven: the scheduler never
+reviews anything. It plugs into other playbooks wherever a finished
+result should be verified before it counts — including reviewing work
+a sub-agent reported back.
 
 ## Goal-brief quality
 
