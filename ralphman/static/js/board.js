@@ -136,6 +136,11 @@ function createBoardModule(deps) {
     expandedSeqs: new Set(),
   };
 
+  // Tracks the last refresh-failure toast message; suppresses re-toasting
+  // the identical error until a refresh succeeds (avoids toast storms on
+  // persistent board-API failures where SSE fires refresh repeatedly).
+  let lastRefreshError = null;
+
   // The ask-agent menus + popover registry live in
   // board-action-wiring.js; the shell supplies the selection accessors
   // and the navigation callback. The wiring module runs at this point
@@ -358,9 +363,13 @@ function createBoardModule(deps) {
         grouped[column].push(feature);
       }
       state.columns = grouped;
+      lastRefreshError = null;
     } catch (err) {
       logClientError("board refresh", err);
-      toast(err.message, "error");
+      if (err.message !== lastRefreshError) {
+        lastRefreshError = err.message;
+        toast(err.message, "error");
+      }
       return;
     }
     // The selected feature may have been deleted elsewhere; drop it.
