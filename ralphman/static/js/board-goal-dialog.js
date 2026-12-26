@@ -24,7 +24,8 @@
 //   el      — the goal-dialog entries from board.js's element map.
 //   shared  — accessors for the state this module shares with board.js:
 //             getSelectedGoal() / setSelectedGoal(id), getSystem(),
-//             attachStreams(), refresh(), setRunning(running). The edit
+//             attachStreams(), refresh(), setRunning(running),
+//             resetGoalPhase(). The edit
 //             form renders from the full card open() cached in
 //             state.goalDetailCard, never from the board list card.
 //             Everything else (the event thread,
@@ -181,6 +182,9 @@ function createGoalDialogModule(deps) {
       clear(el.goalHistory);
       dialogMessage("");
       shared.setRunning(false);
+      // The status indicator's two-mode label resets to its default
+      // with the dialog (setRunning(false) hides it).
+      shared.resetGoalPhase();
     }
   }
 

@@ -219,6 +219,8 @@ function createBoardModule(deps) {
       attachStreams: (...args) => streamModule.attachStreams(...args),
       refresh,
       setRunning: (...args) => streamModule.setRunning(...args),
+      setGoalPhase: (...args) => streamModule.setGoalPhase(...args),
+      resetGoalPhase: (...args) => streamModule.resetGoalPhase(...args),
     },
   });
 
@@ -382,7 +384,9 @@ function createBoardModule(deps) {
     if (state.viewMode === "archive") archiveListModule.loadPage(0, true);
     // Keep the running feature's thinking indicator in sync with the
     // server: a wip goal with a running scheduler is running; anything
-    // else is not.
+    // else is not. The two-mode label is deliberately untouched here:
+    // the mode lives on the goal_phase events, and a re-show keeps the
+    // last known mode ("thinking" is the default until one arrives).
     if (state.selectedGoal) {
       const card = findGoalCard(state.selectedGoal);
       setRunning(Boolean(card && card.column === "wip"
@@ -436,7 +440,7 @@ function createBoardModule(deps) {
     stopSystem, stopFeature, stopGoal,
   } = systemModule;
   const {
-    wireStream, attachStreams, isRunningKind, setRunning,
+    wireStream, attachStreams, isRunningKind, setRunning, setGoalPhase,
   } = streamModule;
   const { toggle: toggleArchive } = archiveModule;
 
@@ -449,7 +453,7 @@ function createBoardModule(deps) {
     startSystem, stopSystem, stopFeature, stopGoal,
     setFeatureTab: featureDialog.setFeatureTab,
     setGoalTab: goalDialog.setGoalTab,
-    state, wire, refreshSystem,
+    state, wire, refreshSystem, setGoalPhase,
     // Exposed for tests: the attention resolve action lives in the
     // feature dialog module (board-feature-dialog.js).
     resolveAttention: featureDialog.resolveAttention,

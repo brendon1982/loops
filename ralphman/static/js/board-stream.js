@@ -3,8 +3,10 @@
 // The board's SSE wiring: the board-channel and card-event
 // subscriptions (wireStream), the permanent channel + per-dialog
 // overlay stream management (attachStreams), the event-kind sets
-// (RUNNING_KINDS, TERMINAL_KINDS, isRunningKind) and the thinking
-// indicator (setRunning). Extracted from board.js so the board shell
+// (RUNNING_KINDS, TERMINAL_KINDS, isRunningKind) and the status
+// indicator (setRunning / setGoalPhase / resetGoalPhase: two modes,
+// "Thinking..." and "Executing tool...", driven by goal_phase
+// events). Extracted from board.js so the board shell
 // keeps the module state, the card rendering, the dialogs and the
 // system controls.
 //
@@ -91,6 +93,10 @@ function createBoardStreamModule(deps) {
     stream.subscribe("card_event", (event) => {
       if (!state.selectedGoal || !event) return;
       appendEvent(event);
+      if (event.kind === "goal_phase") {
+        const payload = event.payload || {};
+        setGoalPhase(payload.phase);
+      }
       if (isRunningKind(event.kind)) setRunning(true);
       if (TERMINAL_KINDS.has(event.kind)) setRunning(false);
       // Keep the iteration rail current while the loop runs:
@@ -133,8 +139,16 @@ function createBoardStreamModule(deps) {
 
   const RUNNING_KINDS = new Set([
     "iteration_start", "model_message", "tool_call", "tool_result",
-    "duplicate_warning", "progress_phase", "reflection",
+    "duplicate_warning", "progress_phase", "reflection", "goal_phase",
   ]);
+
+  // The indicator's two modes and their labels, keyed by the payload
+  // ``phase`` of a ``goal_phase`` event.
+  const GOAL_PHASE_MODES = new Set(["thinking", "executing"]);
+  const GOAL_PHASE_TEXT = {
+    thinking: "Thinking...",
+    executing: "Executing tool...",
+  };
 
   const TERMINAL_KINDS = new Set([
     "complete", "blocked", "error", "stopped", "max_iterations",
@@ -145,11 +159,37 @@ function createBoardStreamModule(deps) {
   }
 
   // The thinking indicator: shown while the selected goal's loop is
-  // running (wip column with a live scheduler), cleared on terminal kinds.
+  // running (wip column with a live scheduler), cleared on terminal
+  // kinds. Two modes, driven by the loop's ``goal_phase`` events:
+  // "thinking" while the model call for a step is in flight (the
+  // default — the indicator is also shown by board.js's refresh
+  // heuristic before any phase event arrives, and a refresh never
+  // clobbers the mode), "executing" while a tool is running. The mode
+  // is per-dialog state: reset to the default when the goal dialog
+  // closes so the next open starts clean (see resetGoalPhase).
   function setRunning(running) {
     setHidden(el.goalThinking, !running);
   }
 
+  function setGoalPhase(mode) {
+    if (!GOAL_PHASE_MODES.has(mode)) mode = "thinking";
+    state.goalPhase = mode;
+    // This module owns the node's text: written through textContent,
+    // never hand-built markup.
+    el.goalThinking.textContent = GOAL_PHASE_TEXT[mode];
+  }
 
-  return { wireStream, attachStreams, isRunningKind, setRunning };
+  // Reset the mode to the default ("thinking") without touching the
+  // indicator's visibility — board.js calls this when the goal dialog
+  // closes, mirroring its ``setRunning(false)`` reset.
+  function resetGoalPhase() {
+    state.goalPhase = "thinking";
+    el.goalThinking.textContent = GOAL_PHASE_TEXT.thinking;
+  }
+
+
+  return {
+    wireStream, attachStreams, isRunningKind, setRunning, setGoalPhase,
+    resetGoalPhase,
+  };
 }
