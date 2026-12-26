@@ -27,9 +27,14 @@
 //   onArchive — (featureId) => void: the "Archive" option's action,
 //           wired by board.js to the archive listing module's
 //           archive() (the same POST the direct button used).
+//   onStop  — (featureId) => void: the "Stop" option's action, wired
+//           by board.js to the shared stopFeature seam. The option
+//           shows only while the flyout is opened for a RUNNING
+//           feature (openFor takes the running flag; the card's
+//           header carries title + trigger only).
 
 function createBoardCardFlyoutModule(deps) {
-  const { host, panel, onBeforeOpen, onAfterClose, onArchive } = deps;
+  const { host, panel, onBeforeOpen, onAfterClose, onArchive, onStop } = deps;
 
   // The flyout's icon markup: a VERTICAL three-dots glyph (the chat
   // row's trigger idiom), built once as a trusted constant string and
@@ -67,11 +72,13 @@ function createBoardCardFlyoutModule(deps) {
     });
   }
 
-  function buildMenu(featureId) {
+  function buildMenu(featureId, running) {
     const menu = h("div", { class: "board-card-flyout popover" });
-    // A live card carries exactly one option today: Archive. The
-    // dialog and archive-view surfaces have their own actions.
+    // The live card's options: Archive always; Stop only while the
+    // feature's loop runs (the caller passes the running flag — the
+    // card knows its column, the module does not).
     menu.appendChild(menuOption("Archive", () => onArchive(featureId)));
+    if (running) menu.appendChild(menuOption("Stop", () => onStop(featureId)));
     return menu;
   }
 
@@ -82,7 +89,7 @@ function createBoardCardFlyoutModule(deps) {
   // Environments without a layout engine (the test shim) report zero
   // rects and the CSS fallback seating stands — same discipline as
   // board-action-menu.js.
-  function openFor(featureId, trigger) {
+  function openFor(featureId, trigger, running) {
     // Toggle: clicking the OPEN flyout's own trigger closes it; any
     // other trigger (including the same trigger while a DIFFERENT
     // panel is open) opens this card's flyout anchored to it.
@@ -93,7 +100,7 @@ function createBoardCardFlyoutModule(deps) {
     // (in any dialog) closes before this flyout opens. Without the
     // seam the flyout just opens.
     if (onBeforeOpen) onBeforeOpen();
-    const menu = buildMenu(featureId);
+    const menu = buildMenu(featureId, running);
     menu.anchor = trigger;
     menuPanel = menu;
     host.appendChild(menu);
@@ -111,7 +118,10 @@ function createBoardCardFlyoutModule(deps) {
   // The card header's three-dots trigger: a plain vertical-ellipsis
   // icon with no button chrome (board-cards.css), built per card. Its
   // click stops propagation so the card's open-dialog click never
-  // fires, then opens this card's flyout anchored to the trigger.
+  // fires, then opens this card's flyout anchored to the trigger. The
+  // trigger reads the card node's column from its dataset at click
+  // time (board-cards.js updates the column in place on every render,
+  // so a card that moved to running offers Stop without a rebuild).
   // h()'s plain-property path cannot set aria-label (the hyphenated
   // key would land as an own property, not an attribute); it is set
   // the way the partial does (the chat-list.js precedent).
@@ -123,7 +133,7 @@ function createBoardCardFlyoutModule(deps) {
       html: triggerIcon,
       on: { click: (event) => {
         if (event.stopPropagation) event.stopPropagation();
-        openFor(featureId, trigger);
+        openFor(featureId, trigger, isRunning(trigger));
       } },
     });
     trigger.setAttribute("aria-label", "Feature actions");
@@ -134,6 +144,21 @@ function createBoardCardFlyoutModule(deps) {
   // (anything outside the open menu — the option clicks stop
   // propagation, and a card trigger click stops before the document
   // sees it) and Escape close the flyout.
+  // Whether the card holding `trigger` is in the running column: the
+  // column lives on the card node's dataset (board-cards.js sets it on
+  // build AND in place on update), so a trigger click reads the
+  // current state even on a card that moved columns since the build.
+  function isRunning(trigger) {
+    let node = trigger;
+    while (node) {
+      if (node.hasClass && node.hasClass("board-card")) {
+        return !!(node.dataset && node.dataset.column === "running");
+      }
+      node = node.parentNode;
+    }
+    return false;
+  }
+
   function wireOutside() {
     document.addEventListener("click", (event) => {
       if (!menuPanel) return;

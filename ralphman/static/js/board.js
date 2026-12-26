@@ -244,7 +244,9 @@ function createBoardModule(deps) {
   // The feature-card three-dots flyout (board-card-flyout.js): one
   // instance per board, appended to the board panel (position:
   // relative) and anchored to the trigger that opened it. Its Archive
-  // option runs the same archive path the direct button used.
+  // option runs the same archive path the direct button used; the
+  // Stop option (running features only) runs the same feature-stop
+  // path the former header Stop button used.
   const cardFlyout = createBoardCardFlyoutModule({
     host: el.boardPanel,
     panel: el.boardPanel,
@@ -258,6 +260,7 @@ function createBoardModule(deps) {
       cardFlyoutClose = null;
     },
     onArchive: (featureId) => archiveListModule.archive(featureId),
+    onStop: (featureId) => systemModule.stopFeature(featureId),
   });
 
   const cardsModule = createBoardCardsModule({

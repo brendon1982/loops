@@ -23,8 +23,9 @@
 //                findFeature(id), renderSystem(), refresh(),
 //                openFeature(id), openGoal(id), and cardFlyout — the
 //                card three-dots flyout instance (board-card-flyout.js)
-//                whose header trigger opens the Archive option,
-//                routed to the shell's archive seam.
+//                whose header trigger opens the card's actions
+//                (Archive; Stop while running), routed to the shell's
+//                seams.
 //
 // The shared builders it reads as globals live in board-helpers.js
 // (buildGoalRow, GOAL_COLUMN_LABELS), dom.js (renderList, renderListInto,
@@ -69,10 +70,12 @@ function createBoardCardsModule(deps) {
   }
 
   // One feature card: title, description snippet, needs-attention
-  // indicator, goal count + per-column summary, the nested goal list,
-  // and the Stop button while a loop is in flight.
-  // Built once per feature id; later renders call `update` to mutate
-  // the node in place (the dragstart handler reads the current feature
+  // indicator, goal count + per-column summary, the nested goal list.
+  // The header carries only the title and the flyout trigger; the
+  // card's actions (Archive; Stop while a loop is in flight) live in
+  // the flyout's menu. Built once per feature id; later renders call
+  // `update` to mutate the node in place (the dragstart handler reads
+  // the current feature
   // and column from the node's dataset, so a moved card keeps working).
   function buildFeatureCard(feature, column) {
     const title = h("div", { class: "board-card-title" });
@@ -94,26 +97,13 @@ function createBoardCardsModule(deps) {
     const goals = h("div", { class: "board-feature-goals" });
     // The card's header row: the title left, the actions right.
     const header = h("div", { class: "board-card-header" });
-    // The Stop button appears only while this feature's loop runs.
-    // Icon-only: the title/aria-label carry the action description
-    // (the svg is aria-hidden, per the trusted-markup rule in icons.js).
-    const stop = h("button", {
-      type: "button",
-      class: "danger board-card-stop icon-only",
-      title: "Stop this feature's running loop",
-      "aria-label": "Stop this feature's running loop",
-      on: { click: (event) => {
-        event.stopPropagation();
-        shared.stopFeature(div.dataset.featureId);
-      } },
-    }, h("span", { html: icon("stop", { size: "sm" }) }));
     // The three-dots actions trigger (the chat row's affordance, on
-    // the board): the flyout carries the card's actions (Archive
-    // today); the flyout instance (board-card-flyout.js) owns the
-    // trigger's markup and the anchored panel.
+    // the board): the flyout carries the card's actions (Archive;
+    // Stop while the feature's loop runs); the flyout instance
+    // (board-card-flyout.js) owns the trigger's markup and the
+    // anchored panel.
     header.appendChild(title);
     header.appendChild(cardFlyout.buildTrigger(feature.id));
-    header.appendChild(stop);
     const div = h("div", {
       class: "board-card board-feature board-feature-" + column,
       dataset: { featureId: feature.id, column: column },
@@ -144,7 +134,6 @@ function createBoardCardsModule(deps) {
         (goal) => buildGoalRow(goal, {
           onRowClick: (goalId) => openGoal(goalId),
         }));
-      setHidden(stop, nextColumn !== "running");
     }
 
     update(feature, column);
