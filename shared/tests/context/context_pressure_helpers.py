@@ -13,9 +13,9 @@ import unittest
 from pathlib import Path
 
 # Allow running the test modules directly
-# (`python shared/tests/test_context_pressure_band.py`) as well as via
+# (`python shared/tests/context/test_context_pressure_band.py`) as well as via
 # discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 from shared.context_pressure import (

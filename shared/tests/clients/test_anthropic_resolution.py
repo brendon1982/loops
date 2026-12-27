@@ -17,9 +17,9 @@ from pathlib import Path
 from unittest import mock
 
 # Allow running this module directly
-# (`python shared/tests/test_anthropic_resolution.py`) as well as via
+# (`python shared/tests/clients/test_anthropic_resolution.py`) as well as via
 # discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 

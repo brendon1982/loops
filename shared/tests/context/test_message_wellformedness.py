@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 # Allow running this module directly
-# (`python shared/tests/test_message_wellformedness.py`) as well as
+# (`python shared/tests/context/test_message_wellformedness.py`) as well as
 # via discovery from the repository root.
 sys.path.insert(0,
                 os.path.join(os.path.dirname(os.path.abspath(__file__)),

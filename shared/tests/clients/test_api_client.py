@@ -17,9 +17,9 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly (`python shared/tests/test_api_client.py`)
+# Allow running this module directly (`python shared/tests/clients/test_api_client.py`)
 # as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
@@ -460,7 +460,7 @@ class RegistryNeutralityTests(unittest.TestCase):
         I/O); any other ``tools`` import fails."""
         import ast
 
-        path = Path(__file__).resolve().parent.parent / "api_client.py"
+        path = Path(__file__).resolve().parent.parent.parent / "api_client.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))
         imported = []
         for node in ast.walk(tree):

@@ -14,12 +14,12 @@ import sys
 import unittest
 from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/test_context_pressure_band.py`)
+# Allow running this module directly (`python shared/tests/context/test_context_pressure_band.py`)
 # as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from context_pressure_helpers import (
+from shared.tests.context.context_pressure_helpers import (
     CAP,
     INCIDENT_ANCHOR,
     INCIDENT_CAP,

@@ -18,15 +18,15 @@ from pathlib import Path
 from unittest import mock
 
 # Allow running this module directly
-# (`python shared/tests/test_anthropic_client.py`) as well as via
+# (`python shared/tests/clients/test_anthropic_client.py`) as well as via
 # discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from shared import anthropic_client
 from shared.testing import FakeClock
-from shared.tests.anthropic_tool_result_image_helpers import (
+from shared.tests.clients.anthropic_tool_result_image_helpers import (
     ToolResultImageTests,  # noqa: F401 - re-exported for discovery
 )
 

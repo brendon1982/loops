@@ -14,12 +14,12 @@ from pathlib import Path
 # Allow running this module directly
 # (`python shared/tests/responses_client_normalization.py`) as well as
 # via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from shared import responses_client
-from shared.tests.responses_client_helpers import (  # noqa: F401
+from shared.tests.clients.responses_client_helpers import (  # noqa: F401
     _CapturingChatMixin,
     _completed,
     _ok_response,
