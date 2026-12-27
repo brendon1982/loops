@@ -5,7 +5,8 @@
 // hints), form population from GET /api/settings, save-payload
 // assembly, the skills section, and the save button / reset flow.
 // Load errors, refresh behavior, and modified markers live in
-// settings-markers.test.js.
+// settings-markers.test.js; the live config apply on save lives in
+// settings-live-apply.test.js.
 //
 // Split from the former monolithic settings.test.js by surface area;
 // shared boot/fixtures live in settings-test-helpers.js.

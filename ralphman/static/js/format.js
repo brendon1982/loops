@@ -33,20 +33,13 @@ function formatDurationSeconds(seconds) {
   return hours + "h " + (minutes % 60) + "m";
 }
 
-// The date/time display format the server injected at page assembly
-// (``window.__dateFormat``; see index_render._render_index and the
-// ``dateFormat`` setting). Unset/empty/unrecognized falls back to the
-// browser-locale rendering. Read at call time so the format is live;
-// the functions below stay pure w.r.t. their arguments.
-function dateFormatSetting() {
-  const value = typeof window !== "undefined" ? window.__dateFormat : "";
-  return typeof value === "string" ? value : "";
-}
-
 function formatDate(epochSeconds) {
   if (!epochSeconds) return "";
   const date = new Date(epochSeconds * 1000);
-  if (dateFormatSetting() === "iso") {
+  // The configured format comes from the config seam (config.js),
+  // read at call time so the format is live; unset/empty/unrecognized
+  // falls back to the browser-locale rendering below.
+  if (getDateFormat() === "iso") {
     // Fixed UTC "YYYY-MM-DD HH:MM:SS" (ISO-style, space-separated).
     const pad = (n) => String(n).padStart(2, "0");
     return date.getUTCFullYear() + "-" + pad(date.getUTCMonth() + 1)

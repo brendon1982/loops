@@ -71,13 +71,15 @@ class IndexRenderTest(unittest.TestCase):
                 fh.write(template)
 
 
-class DateFormatInjectionTest(PathsSnapshotMixin, unittest.TestCase):
-    """The assembled workspace page carries the injected dateFormat.
+class AppConfigInjectionTest(PathsSnapshotMixin, unittest.TestCase):
+    """The assembled workspace page carries the injected app config.
 
-    The setting is injected at page assembly (index_render), NOT
-    fetched at boot: the first paint must render dates in the
-    configured format. Each test sandboxes the settings store over a
-    temp dir so the real ``ralphman/data/`` is never read or written.
+    The client-facing config is injected at page assembly (index_render),
+    NOT fetched at boot: the first paint must render with the
+    configured settings. The injected script calls the named setter
+    seam (``setAppConfig`` in static/js/config.js) with the config
+    dict. Each test sandboxes the settings store over a temp dir so the
+    real ``ralphman/data/`` is never read or written.
     """
 
     def setUp(self):
@@ -100,27 +102,34 @@ class DateFormatInjectionTest(PathsSnapshotMixin, unittest.TestCase):
         with open(paths.settings_store.path, "w", encoding="utf-8") as fh:
             json.dump(data, fh)
 
-    def test_page_injects_the_default_empty_format(self):
+    def test_page_injects_the_default_config_via_the_setter(self):
         html = index_render._render_index().decode("utf-8")
-        self.assertIn('<script>window.__dateFormat = "";</script>', html)
-        self.assertNotIn(index_render.DATE_FORMAT_MARKER, html)
+        self.assertIn('<script>setAppConfig({"dateFormat": ""});</script>', html)
+        self.assertNotIn(index_render.APP_CONFIG_MARKER, html)
 
     def test_page_injects_a_configured_format(self):
         self._write_settings({"dateFormat": "iso"})
         html = index_render._render_index().decode("utf-8")
-        self.assertIn('<script>window.__dateFormat = "iso";</script>', html)
+        self.assertIn('<script>setAppConfig({"dateFormat": "iso"});</script>', html)
+
+    def test_injected_config_is_a_json_dict_of_client_keys(self):
+        self._write_settings({"dateFormat": "iso"})
+        html = index_render._render_index().decode("utf-8")
+        marker = '<script>setAppConfig('
+        payload = html.split(marker, 1)[1].split(");</script>", 1)[0]
+        self.assertEqual(json.loads(payload), {"dateFormat": "iso"})
 
     def test_corrupt_settings_file_falls_back_to_the_default(self):
         with open(paths.settings_store.path, "w", encoding="utf-8") as fh:
             fh.write("{ broken json")
         html = index_render._render_index().decode("utf-8")
-        self.assertIn('<script>window.__dateFormat = "";</script>', html)
+        self.assertIn('<script>setAppConfig({"dateFormat": ""});</script>', html)
 
     def test_control_plane_skeleton_carries_no_injection(self):
         html = index_render._render_index(
             "control_plane.html").decode("utf-8")
-        self.assertNotIn("__dateFormat", html)
-        self.assertNotIn(index_render.DATE_FORMAT_MARKER, html)
+        self.assertNotIn("setAppConfig", html)
+        self.assertNotIn(index_render.APP_CONFIG_MARKER, html)
 
 
 class StaticCacheControlTest(unittest.TestCase):

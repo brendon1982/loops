@@ -74,6 +74,7 @@ describe("format.js", () => {
 
     it("formats an epoch in seconds as date + time", () => {
       setup();
+      // No config injected: the accessors fall back to the default.
       const epoch = 1700000000;
       const date = new Date(epoch * 1000);
       expect(ctx.formatDate(epoch))
@@ -82,7 +83,7 @@ describe("format.js", () => {
 
     it("falls back to the browser locale for an unknown setting", () => {
       setup();
-      ctx.window.__dateFormat = "nonsense";
+      ctx.setAppConfig(ctx.appConfigFromSettings({ dateFormat: "nonsense" }));
       const epoch = 1700000000;
       const date = new Date(epoch * 1000);
       expect(ctx.formatDate(epoch))
@@ -91,14 +92,14 @@ describe("format.js", () => {
 
     it("renders a fixed UTC string with the iso setting", () => {
       setup();
-      ctx.window.__dateFormat = "iso";
+      ctx.setAppConfig({ dateFormat: "iso" });
       // 2023-11-14T22:13:20Z in epoch seconds.
       expect(ctx.formatDate(1700000000)).toBe("2023-11-14 22:13:20");
     });
 
     it("renders seconds precision under the iso setting", () => {
       setup();
-      ctx.window.__dateFormat = "iso";
+      ctx.setAppConfig({ dateFormat: "iso" });
       expect(ctx.formatDate(1)).toBe("1970-01-01 00:00:01");
     });
   });

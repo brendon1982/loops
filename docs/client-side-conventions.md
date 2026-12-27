@@ -25,7 +25,7 @@ Two script orders exist, in the foot partials:
 
 - **Workspace server** — `static/partials/foot.html`: vendor libraries
   first (`js/vendor/marked.umd.js`, `purify.min.js`), then the shared
-  helpers (`markdown, api, dom, icons, format, registry, window-list,
+  helpers (`markdown, api, dom, icons, config, format, registry, window-list,
   events, confirm, tool-bubble, log-renderer, nav`, `stylized-field`
   before its consumers), then the chat group
   (`chat-helpers` … `chat-actions`, `chat-subagents` + its split
