@@ -36,9 +36,9 @@ so a loop would edit the throwaway build copy. Requirements:
   interim stopgap was that the bridge launcher passed
   `--root <source checkout>` (commit 992f554); Phase 5 supersedes it
   by making the base explicit in the worktree/feature model. The live
-  data dir has since been relocated outside the source tree entirely
-  (`06-data-relocation.md`), so the dist/source seam no longer applies
-to the current setup — the invariant (worktree base = source
+  data dir has since been relocated outside the source tree entirely,
+  so the dist/source seam no longer applies
+  to the current setup — the invariant (worktree base = source
   checkout) is what survives.
 
 Phase 5 did not strictly depend on the data-hierarchy work — the
@@ -390,12 +390,10 @@ keep it true; the pinned tests are cited per point.
 The distribution model absorbed both: `dist/` carries its own data via
 manual copy, and the shared source data folder means there is no
 physical relocation of a live checkout's data to script. **Update
-(2026-12-19): the move mechanics have since been delivered as
-tooling** — `tools/relocate_data.py` with the documented procedure in
-`06-data-relocation.md` (validated on copies; the live move is a
-manual user step). The supersession below stands for the original
-phases' design goals, but the "no script needed" rationale no longer
-holds. Retained concepts for a later "full distribution" phase:
+(2026-12-19): the live data dir has since been relocated** as a manual
+user step. The supersession below stands for the original phases'
+design goals, but the "no script needed" rationale no longer holds.
+Retained concepts for a later "full distribution" phase:
 
 - Persisted paths become workspace-relative. `cards.goal_db` is
   already relocation-resilient via resolve-at-read: the stored column
@@ -451,7 +449,7 @@ action, not after.
   disaster-recovery fallback. Source is never blocked by a broken dist
   or control plane. An off-machine backup of the data folder exists for
   data disaster recovery.
-- **After relocating the live data dir** (manual step, `06-data-relocation.md`
+- **After relocating the live data dir** (manual step
   — completed 2026-12-19): update the registry entry's data location
   in the switcher, then run `python tools/check_registry_drift.py` —
   exit 0 confirms the entry's declared layout (workspace directory,
