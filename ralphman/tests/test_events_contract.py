@@ -3,7 +3,7 @@
 
 For every event kind that crosses the durable queue, this test
 publishes a representative event through the *real producer path*
-(:mod:`board_api._common`, :mod:`scheduler_publish`,
+(:mod:`board_api._common`, :mod:`scheduler.publish`,
 :mod:`chat_classifier`) and asserts the
 consumer-side decoder (:mod:`events_log.contract`) accepts it and reads
 the expected fields. This is the enforcement layer that would have
@@ -73,7 +73,7 @@ from ralphman.consumer_loop import (  # noqa: E402
     MAX_FAILURES,
 )
 import board_api._common as board_common  # noqa: E402
-import scheduler_publish  # noqa: E402
+from scheduler import publish as scheduler_publish  # noqa: E402
 from coordinator import publish as coordinator_publish  # noqa: E402
 import chat_classifier  # noqa: E402
 import chat_consumer  # noqa: E402

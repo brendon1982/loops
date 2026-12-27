@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Liveness-aware crash recovery for the scheduler thread.
 
-Extracted from :mod:`scheduler` so the module stays under the 500-line
+Extracted from the package facade to keep the file under the 500-line
 limit (AGENTS.md). ``Scheduler.recover`` and the deferred re-check
-sweep live here; the scheduler delegates to them and re-exports the
+sweep live here; the facade delegates to them and re-exports the
 public names.
 
 The problem with blanket failure
@@ -17,7 +17,7 @@ all of them.
 Two independent liveness signals
 --------------------------------
 1. **Scheduler heartbeat freshness** — the scheduler publishes a
-   heartbeat every loop pass (see :mod:`scheduler_health`); the
+   heartbeat every loop pass (see :mod:`scheduler.health`); the
    payload carries ``current_card_id``, so a heartbeat naming the card
    within the staleness window proves the card's loop is live.
 2. **Goal event-stream freshness** — the per-goal database's
@@ -77,7 +77,7 @@ except ImportError:  # server layout: add the repo root so ``tools`` resolves
         sys.path.insert(0, _repo_root)
     from tools import sqlite_conn
 
-from scheduler_health import SCHEDULER_SUBSYSTEM  # noqa: E402
+from .health import SCHEDULER_SUBSYSTEM  # noqa: E402
 
 logger = logging.getLogger("ralphman.scheduler")
 
@@ -87,7 +87,7 @@ logger = logging.getLogger("ralphman.scheduler")
 LIVENESS_STALENESS_WINDOW = 300.0
 
 #: Error text used by :meth:`Scheduler.recover` for stale wip cards.
-#: Defined here (re-exported by :mod:`scheduler`) so the startup pass
+#: Defined here (re-exported by the package facade) so the startup pass
 #: and the deferred sweep share one canned string.
 RECOVERY_ERROR = "loop died with server shutdown"
 
@@ -143,7 +143,7 @@ class LivenessChecker:
 
         Reads the latest scheduler report from the scheduler's health
         bus (the payload carries ``current_card_id`` — see
-        :mod:`scheduler_health`). A missing bus contributes no
+        :mod:`scheduler.health`). A missing bus contributes no
         evidence; a broken read is best-effort and logs at debug.
         """
         if self._heartbeat_evidence is not None:
@@ -325,13 +325,13 @@ def _fail_dead_card(store, card_id: str, error: str) -> None:
     store.move_card(card_id, "failed", reason="recovery",
                     exit_status="failed", error=error)
     from types import SimpleNamespace
-    from scheduler_lifecycle import set_card_fields
+    from .lifecycle import set_card_fields
     # ``set_card_fields`` takes the scheduler object (it reaches the
     # store through ``scheduler.store``); adapt the bare store.
     set_card_fields(SimpleNamespace(store=store), card_id,
                     finished_at=get_clock().now(),
                     exit_status="failed", error=error)
-    from scheduler_publish import publish_card_moved
+    from .publish import publish_card_moved
     publish_card_moved(store, card_id)
 
 

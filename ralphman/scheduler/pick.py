@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Todo-pick helpers for the scheduler: which card runs next.
 
-Extracted from :mod:`scheduler` so the module stays under the 500-line
+Extracted from the package facade to keep the file under the 500-line
 limit (AGENTS.md). The helpers are plain functions taking the
 scheduler instance as their first argument (same convention as
-:mod:`scheduler_lifecycle`).
+:mod:`scheduler.lifecycle`).
 
 The cohesive area moved here:
 

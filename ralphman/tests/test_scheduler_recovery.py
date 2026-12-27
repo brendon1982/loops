@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for liveness-aware wip recovery (ralphman/scheduler_recovery.py).
+"""Unit tests for liveness-aware wip recovery (ralphman/scheduler/recovery.py).
 
 Covers the verification matrix from the goal:
 
@@ -31,7 +31,7 @@ from shared.testing import FakeClock  # noqa: E402
 from health.bus import HealthBus  # noqa: E402
 from health.report import HealthReport  # noqa: E402
 from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
-from scheduler_recovery import (  # noqa: E402
+from scheduler.recovery import (  # noqa: E402
     LivenessChecker,
     RecoverySweep,
     sweep_deferred,
@@ -74,7 +74,7 @@ class RecoveryTestBase(SchedulerTestBase):
         self.store.move_card(card["id"], "wip", reason="scheduler")
         if started_at is not None:
             from types import SimpleNamespace
-            from scheduler_lifecycle import set_card_fields
+            from scheduler.lifecycle import set_card_fields
             set_card_fields(SimpleNamespace(store=self.store), card["id"],
                             started_at=started_at)
         return self.store.get_card(card["id"])

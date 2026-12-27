@@ -21,10 +21,10 @@ must be driven by someone else), the payload must carry fields that
 make silence interpretable — and must keep publishing even while the
 working thread is blocked. Worked example: the scheduler publishes
 from its own loop thread, but the actual card work runs on a
-short-lived worker (`scheduler_lifecycle.run_in_worker`) that the
+short-lived worker (`scheduler.lifecycle.run_in_worker`) that the
 scheduler thread blocks on via `worker.join()`. A wedged worker means
 a *quiet heartbeat* carrying `loop_worker_alive: true`
-(`scheduler_health.py`) — which reads as "the loop worker is wedged",
+(`scheduler/health.py`) — which reads as "the loop worker is wedged",
 not "the scheduler thread is wedged". The payload turns ambiguous
 silence into a diagnosis.
 
@@ -42,7 +42,7 @@ monitored thread for every consumer.
 | `watch-dispatcher` | own loop (`ThreadedService._run`) | same | yes | dispatcher thread wedged or dead |
 | `log-exporter` | own loop (`ThreadedService._run`) | same | yes | exporter thread wedged or dead |
 | `consumer-watchdog` | own loop (`ThreadedService._run`) | same | yes | watchdog pass wedged (note: a wedged watchdog does **not** wedge the consumers — the watchdog revives dead consumer threads via the registry, independent of its own publishing) |
-| `scheduler` | loop thread (`ralphman-scheduler`, via `scheduler_health.py`) | card work runs on the `ralphman-loop` worker | coupled by design | quiet heartbeat + `loop_worker_alive: true` ⇒ the loop worker is wedged (scheduler thread blocked in `worker.join()`); quiet heartbeat with no worker ⇒ the scheduler thread itself is wedged |
+| `scheduler` | loop thread (`ralphman-scheduler`, via `scheduler/health.py`) | card work runs on the `ralphman-loop` worker | coupled by design | quiet heartbeat + `loop_worker_alive: true` ⇒ the loop worker is wedged (scheduler thread blocked in `worker.join()`); quiet heartbeat with no worker ⇒ the scheduler thread itself is wedged |
 | `coordinator` | housekeeping thread (`ralphman-coordinator`, via `coordinator/health.py`) | same | yes | housekeeping loop wedged |
 | `browser` | dedicated ticker thread (`browser-heartbeat`, `browser/heartbeat.py`) | pool/session maintenance ticks | decoupled by design | browser subsystem unhealthy; check `scheduler_busy` / `current_card_id` in the payload to rule out an operator-driven interpretation — see the worked examples below |
 

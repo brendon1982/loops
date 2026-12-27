@@ -60,7 +60,7 @@ EXPECTED_COUPLED_MODULES = {
     "chat_classifier.py",
     "chat_consumer.py",
     "coordinator/publish.py",
-    "scheduler_publish.py",
+    "scheduler/publish.py",
     "subagent/queue.py",
     "subagent/worker.py",
     "watch_dispatcher/_common.py",

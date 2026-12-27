@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Board-channel publish helper for the scheduler.
 
-Extracted from :mod:`scheduler` so the module stays under the 500-line
-limit (AGENTS.md). ``scheduler`` re-exports :func:`publish_card_moved`,
+Extracted from the package facade to keep the file under the 500-line
+limit (AGENTS.md). The facade re-exports :func:`publish_card_moved`,
 so ``from scheduler import publish_card_moved`` keeps working.
 """
 
@@ -49,8 +49,10 @@ def publish_card_moved(store, card_id: str) -> None:
                            contract.make_card_moved(card))
     except Exception:  # noqa: BLE001 - publishing is best-effort
         # Best-effort stays, but log so a failed publish is
-        # findable. The logger lives in ``scheduler`` (same subsystem).
-        from scheduler import logger
+        # findable. The logger lives in the package facade (same
+        # subsystem).
+        import scheduler
+        logger = scheduler.logger
         logger.warning("card_moved publish failed for card %s",
                        card_id, exc_info=True)
     _publish_goal_transition(card_id)
@@ -71,6 +73,7 @@ def _publish_goal_transition(card_id: str) -> None:
             events_log.GOAL_TRANSITION_TOPIC,
             contract.make_goal_transition(card_id))
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        from scheduler import logger
+        import scheduler
+        logger = scheduler.logger
         logger.debug("goal transition publish failed for card %s",
                      card_id, exc_info=True)

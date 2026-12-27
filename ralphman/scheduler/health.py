@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Health publishing for the scheduler thread.
 
-Extracted from :mod:`scheduler` so the module stays under the 500-line
+Extracted from the package facade to keep the file under the 500-line
 limit (AGENTS.md). The scheduler is a raw ``threading.Thread`` service
 (not a :class:`~ralphman.threaded_service.ThreadedService`), so it does
 not share the consumers' heartbeat loop — the publish helpers below are

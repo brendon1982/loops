@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Card-lifecycle helpers for the scheduler.
 
-Extracted from :mod:`scheduler` so the module stays under the 500-line
+Extracted from the package facade to keep the file under the 500-line
 limit (AGENTS.md). The helpers are plain functions taking the
-scheduler instance as their first argument; ``scheduler`` re-exports
+scheduler instance as their first argument; the facade re-exports
 :func:`set_card_fields` and :class:`FailedResult`, so
 ``from scheduler import FailedResult`` keeps working.
 
@@ -35,7 +35,7 @@ import logging
 import threading
 import time
 
-from scheduler_publish import publish_card_moved
+from .publish import publish_card_moved
 
 logger = logging.getLogger("ralphman.scheduler")
 

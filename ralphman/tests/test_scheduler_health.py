@@ -36,7 +36,7 @@ from scheduler_helpers import FakeResult, SchedulerTestBase  # noqa: E402
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 from scheduler import Scheduler  # noqa: E402
-from scheduler_health import (  # noqa: E402
+from scheduler.health import (  # noqa: E402
     SCHEDULER_SUBSYSTEM,
     publish_scheduler_heartbeat,
     scheduler_health_data,

@@ -30,7 +30,7 @@ classifies each card left in ``wip`` against liveness evidence (a
 fresh scheduler heartbeat naming the card, or fresh goal events) —
 cards with no evidence beyond the staleness window are moved to
 ``failed``, cards with evidence are left in wip and re-checked by a
-deferral sweep on the poll loop. See :mod:`scheduler_recovery`.
+deferral sweep on the poll loop. See :mod:`scheduler.recovery`.
 
 Feature-coordinator hooks (all optional; the scheduler stays
 feature-agnostic): ``eligibility(card) -> bool`` gates each todo card
@@ -52,7 +52,7 @@ concurrent write can never make the pick observe mixed instants.
 
 Health publishing: with a ``health_bus``, every loop pass publishes a
 heartbeat (``healthy``, or ``degraded`` when the pass raised) — see
-:mod:`scheduler_health` for the payload and design decisions.
+:mod:`scheduler.health` for the payload and design decisions.
 """
 
 from __future__ import annotations
@@ -72,18 +72,18 @@ POLL_INTERVAL = 1.0
 logger = logging.getLogger("ralphman.scheduler")
 
 
-# Helpers split out for the file-size limit; re-exported.
-from scheduler_pick import (  # noqa: F401
+# Helpers split into sibling modules for the file-size limit; re-exported.
+from .pick import (  # noqa: F401
     eligible as _eligible_fn,
     next_todo_card as _next_todo_card_fn,
     order_key as _order_key_fn,
 )
-from scheduler_publish import publish_card_moved  # noqa: F401
-from scheduler_health import (  # noqa: F401
+from .publish import publish_card_moved  # noqa: F401
+from .health import (  # noqa: F401
     publish_scheduler_heartbeat,
     scheduler_health_data,
 )
-from scheduler_lifecycle import (  # noqa: F401
+from .lifecycle import (  # noqa: F401
     FailedResult,
     apply_result,
     notify_done,
@@ -93,7 +93,7 @@ from scheduler_lifecycle import (  # noqa: F401
     set_card_fields,
     stamp_inflight_card,
 )
-from scheduler_recovery import (  # noqa: F401
+from .recovery import (  # noqa: F401
     LIVENESS_STALENESS_WINDOW,
     RECOVERY_ERROR,
     LivenessChecker,
@@ -124,7 +124,7 @@ class Scheduler:
         self.loop_runner = loop_runner
         self.poll_interval = poll_interval
         # The health bus for the per-pass heartbeat (``None`` disables
-        # publishing); helpers live in :mod:`scheduler_health`.
+        # publishing); helpers live in :mod:`scheduler.health`.
         self.health_bus = health_bus
         # Lifecycle counters surfaced on the heartbeat payload.
         self._cards_completed = 0
@@ -153,7 +153,7 @@ class Scheduler:
         self._force_progress_event: threading.Event | None = None
         self._current_card_id: str | None = None
         self._lock = threading.Lock()
-        # Liveness-aware crash recovery (see :mod:`scheduler_recovery`):
+        # Liveness-aware crash recovery (see :mod:`scheduler.recovery`):
         # the checker reads heartbeat + goal-event evidence; the sweep
         # holds the cards recover() deferred for re-check on the loop.
         self._recovery_checker = LivenessChecker(store, health_bus=health_bus)
@@ -247,7 +247,7 @@ class Scheduler:
         """Liveness-aware crash recovery (server startup).
 
         Each card left in ``wip`` is classified against liveness
-        evidence (see :mod:`scheduler_recovery`): a card with no
+        evidence (see :mod:`scheduler.recovery`): a card with no
         evidence beyond the staleness window is moved to ``failed``
         with the canned ``RECOVERY_ERROR``; a card with evidence (or
         an undecidable absence) stays in wip and is registered for the
@@ -265,7 +265,7 @@ class Scheduler:
         visible instead of the scheduler silently limping on. Startup
         recovery (:meth:`recover`) handles the stranded wip card, so
         a restart is clean. Auto-restart is deliberately NOT done
-        here (see :mod:`scheduler_health`).
+        here (see :mod:`scheduler.health`).
         """
         try:
             while not self._stop_event.is_set():
@@ -306,29 +306,29 @@ class Scheduler:
             raise
 
     def _stamp_inflight_card(self, exc: BaseException) -> None:
-        """Move the in-flight card to ``failed`` (see :mod:`scheduler_lifecycle`)."""
+        """Move the in-flight card to ``failed`` (see :mod:`scheduler.lifecycle`)."""
         stamp_inflight_card(self, exc)
 
 
     def _next_todo_card(self) -> dict | None:
         """Return the lowest-position *eligible* to-do card, or None.
 
-        The pick logic lives in :mod:`scheduler_pick` (file-size
+        The pick logic lives in :mod:`scheduler.pick` (file-size
         split); the method keeps the name tests and the run loop use.
         """
         return _next_todo_card_fn(self)
 
     def _queue_blocked(self, snapshot: dict) -> bool:
-        """Consult the global-halt hook (see :mod:`scheduler_pick`)."""
-        from scheduler_pick import queue_blocked
+        """Consult the global-halt hook (see :mod:`scheduler.pick`)."""
+        from .pick import queue_blocked
         return queue_blocked(self, snapshot)
 
     def _order_key(self, card: dict):
-        """Consult the ordering hook (see :mod:`scheduler_pick`)."""
+        """Consult the ordering hook (see :mod:`scheduler.pick`)."""
         return _order_key_fn(self, card)
 
     def _eligible(self, card: dict) -> bool:
-        """Consult the eligibility hook (see :mod:`scheduler_pick`)."""
+        """Consult the eligibility hook (see :mod:`scheduler.pick`)."""
         return _eligible_fn(self, card)
 
     def _run_card(self, card: dict) -> None:
@@ -381,36 +381,36 @@ class Scheduler:
             raise
 
     def _apply_result(self, card_id: str, result) -> None:
-        """Move the card per the engine's exit status (see :mod:`scheduler_lifecycle`)."""
+        """Move the card per the engine's exit status (see :mod:`scheduler.lifecycle`)."""
         apply_result(self, card_id, result)
 
     def _run_in_worker(self, card: dict, cancel_event: threading.Event,
                        force_progress_event: threading.Event | None = None):
-        """Run the loop runner on a worker thread (see :mod:`scheduler_lifecycle`)."""
+        """Run the loop runner on a worker thread (see :mod:`scheduler.lifecycle`)."""
         return run_in_worker(self, card, cancel_event,
                              force_progress_event=force_progress_event)
 
     def _notify_started(self, card: dict) -> None:
-        """Call the ``on_card_started`` hook (see :mod:`scheduler_lifecycle`)."""
+        """Call the ``on_card_started`` hook (see :mod:`scheduler.lifecycle`)."""
         notify_started(self, card)
 
     def _notify_done(self, card_id: str) -> None:
-        """Call the ``on_card_done`` hook (see :mod:`scheduler_lifecycle`)."""
+        """Call the ``on_card_done`` hook (see :mod:`scheduler.lifecycle`)."""
         notify_done(self, card_id)
 
     def _notify_failed(self, card_id: str) -> None:
-        """Call the ``on_card_failed`` hook (see :mod:`scheduler_lifecycle`)."""
+        """Call the ``on_card_failed`` hook (see :mod:`scheduler.lifecycle`)."""
         notify_failed(self, card_id)
 
 
     # -- internals -------------------------------------------------------------
 
     def _health_data(self) -> dict:
-        """The heartbeat payload (see :mod:`scheduler_health`)."""
+        """The heartbeat payload (see :mod:`scheduler.health`)."""
         return scheduler_health_data(self)
 
     def _set_card_fields(self, card_id: str, **fields) -> None:
-        """Update lifecycle fields on a card row (see :mod:`scheduler_lifecycle`)."""
+        """Update lifecycle fields on a card row (see :mod:`scheduler.lifecycle`)."""
         set_card_fields(self, card_id, **fields)
 
 
@@ -418,6 +418,6 @@ class Scheduler:
 class _FailedResult(FailedResult):
     """Fallback result when the loop runner raised an exception.
 
-    Re-exported from :mod:`scheduler_lifecycle`; the alias keeps the
+    Re-exported from :mod:`scheduler.lifecycle`; the alias keeps the
     private name importable from this module.
     """
