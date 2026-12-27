@@ -196,6 +196,98 @@ class WorktreeHelperTests(unittest.TestCase):
         self.assertFalse(status["present"])
         self.assertFalse(status["registered"])
 
+    # -- branch state helpers -------------------------------------------------
+
+    def test_branch_exists(self):
+        self.assertFalse(wt.branch_exists(self.base_repo, "feature/demo"))
+        self._create()
+        self.assertTrue(wt.branch_exists(self.base_repo, "feature/demo"))
+
+    def test_branch_is_ancestor(self):
+        # A branch at the base commit is an ancestor of it.
+        worktree = self._create()
+        self.assertTrue(
+            wt.branch_is_ancestor(self.base_repo, "feature/demo",
+                                  self.base_sha))
+        # A branch carrying a new commit is not: commit inside its
+        # worktree (the base repo is a plain checkout, and a file
+        # there would land on the wrong branch).
+        with open(os.path.join(os.path.normpath(worktree), "feature.txt"),
+                  mode="w", encoding="utf-8") as fh:
+            fh.write("work\n")
+        _git(["add", "."], cwd=worktree)
+        _git(["commit", "-qm", "unmerged work"], cwd=worktree)
+        self.assertFalse(
+            wt.branch_is_ancestor(self.base_repo, "feature/demo",
+                                  self.base_sha))
+
+    def test_delete_branch_removes_a_merged_ref(self):
+        # Delete the ref of a branch whose worktree is gone: a ref
+        # checked out in a LIVE worktree is refused by git (correctly),
+        # so the scenario removes the worktree first (git unregisters
+        # it even with the directory gone) — the stale-registration
+        # shape the creation policy re-creates from.
+        path = self._create()
+        wt.remove_worktree(path, base_repo=self.base_repo)
+        wt.delete_branch(self.base_repo, "feature/demo")
+        self.assertFalse(wt.branch_exists(self.base_repo, "feature/demo"))
+
+    def test_delete_branch_refuses_an_unmerged_tip(self):
+        # ``git branch -d`` refuses an unmerged tip: the error carries
+        # git's stderr and the ref survives — unmerged commits are
+        # never destroyed through this helper.
+        worktree = self._create()  # creates the branch AT the base commit
+        with open(os.path.join(os.path.normpath(worktree), "work.txt"),
+                  mode="w", encoding="utf-8") as fh:
+            fh.write("work\n")
+        _git(["add", "."], cwd=worktree)
+        _git(["commit", "-qm", "unmerged work"], cwd=worktree)
+        self.assertFalse(
+            wt.branch_is_ancestor(self.base_repo, "feature/demo",
+                                  self.base_sha))
+        with self.assertRaises(wt.WorktreeError):
+            wt.delete_branch(self.base_repo, "feature/demo")
+        self.assertTrue(wt.branch_exists(self.base_repo, "feature/demo"))
+
+    def test_create_for_branch_reuses_an_existing_branch(self):
+        worktree = self._create()  # the branch exists (with its own worktree)
+        # Give the branch a commit so "attached, not recreated" is
+        # observable: the re-attached worktree must hold that tip.
+        with open(os.path.join(os.path.normpath(worktree), "work.txt"),
+                  mode="w", encoding="utf-8") as fh:
+            fh.write("work\n")
+        _git(["add", "."], cwd=worktree)
+        _git(["commit", "-qm", "branch work"], cwd=worktree)
+        branch_tip = _git(["rev-parse", "HEAD"], cwd=worktree)
+        wt.remove_worktree(worktree, base_repo=self.base_repo)
+        other_root = os.path.join(self._tmp, "other-roots")
+        path = wt.create_worktree_for_branch(
+            self.base_repo, other_root, "feature/demo")
+        self.assertTrue(os.path.isdir(path))
+        # The branch (and its commit) is attached, not recreated.
+        head = _git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=path)
+        self.assertEqual(head, "feature/demo")
+        sha = _git(["rev-parse", "HEAD"], cwd=path)
+        self.assertEqual(sha, branch_tip)
+        with open(os.path.join(os.path.normpath(path), "work.txt"),
+                  encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "work\n")
+
+    def test_create_for_branch_refuses_a_missing_branch(self):
+        with self.assertRaises(wt.WorktreeError):
+            wt.create_worktree_for_branch(
+                self.base_repo, self.worktree_root, "feature/nope")
+
+    def test_create_for_branch_refuses_an_occupied_target(self):
+        # A stale registration holding the target is surfaced, never
+        # force-removed: git itself refuses the duplicate checkout.
+        first = self._create()
+        self.assertTrue(os.path.isdir(first))
+        with self.assertRaises(wt.WorktreeError) as ctx:
+            wt.create_worktree_for_branch(
+                self.base_repo, self.worktree_root, "feature/demo")
+        self.assertIn(first, str(ctx.exception))
+
     # -- removal --------------------------------------------------------------
 
     def test_remove_present_worktree(self):

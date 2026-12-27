@@ -45,14 +45,25 @@ class SharedWorktreeTest(CoordinatorTestBase):
         self.base = base
         self.root = root
 
+        self.dir_exists = {}  # fake presence registry: path -> bool
+
         def fake_create(*, base_repo, worktree_root, branch, base_ref):
             self.create_calls.append(
                 {"base_repo": base_repo, "worktree_root": worktree_root,
                  "branch": branch, "base_ref": base_ref})
-            return os.path.join(worktree_root, branch)
+            # No directory is materialized: the ``worktree_dir_exists``
+            # seam answers presence from this registry, so the fake's
+            # bookkeeping is the record of creation.
+            target = os.path.join(worktree_root, branch)
+            self.dir_exists[target] = True
+            return target
 
         def fake_remove(path, base_repo):
             self.remove_calls.append((path, base_repo))
+            self.dir_exists[path] = False
+
+        def fake_dir_exists(path):
+            return bool(self.dir_exists.get(path, False))
 
         self.coordinator = type(self.coordinator)(
             self.store,
@@ -63,6 +74,8 @@ class SharedWorktreeTest(CoordinatorTestBase):
             worktree_root=root,
             worktree_create=fake_create,
             worktree_remove=fake_remove,
+            worktree_branch_exists=lambda repo, branch: False,
+            worktree_dir_exists=fake_dir_exists,
             head_sha=lambda repo: FAKE_BASE_SHA)
         self.coordinator.stop()
 
