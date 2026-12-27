@@ -58,12 +58,12 @@ the argument is not a path; **deliberate** = no guard, by design.
 | `write_file` | `path` | WS | — | workspace-only | `tools/file_tools/test_tools_write_file.py::test_path_escape_rejected` |
 | `edit_file` | `path` | WS | — | workspace-only | `tools/file_tools/test_tools_edit_file.py::test_path_escape_rejected` |
 | `search_file` | `path` | WS | — | workspace-only | `tools/file_tools/test_search_file.py::test_path_escaping_workspace_is_rejected` |
-| `code_outline` | `path` | WS | — | workspace-only | `tests/test_code_tools_outline.py::test_path_escape_rejected` |
-| `code_symbol_at` | `path` | WS | — | workspace-only | `tests/test_code_tools_symbol_at.py::test_path_escape_rejected` |
-| `code_search_def` | optional `path` | WS | — | workspace-only | `tests/test_code_tools_search_def.py::test_path_escaping_workspace_rejected` |
-| `code_search_node` | optional `path` | WS | — | workspace-only | `tests/test_code_tools_search_node.py::test_path_escapes_workspace` |
-| `code_edit_node` | `path` | WS | — | workspace-only | `tests/test_code_tools_edit_node.py::PathErrorTests::test_path_escaping_workspace_rejected` |
-| `code_wrap_node` | `path` | WS | — | workspace-only | `tests/test_code_tools_wrap_node.py::test_path_escape_rejected` |
+| `code_outline` | `path` | WS | — | workspace-only | `tests/code_tools/test_code_tools_outline.py::test_path_escape_rejected` |
+| `code_symbol_at` | `path` | WS | — | workspace-only | `tests/code_tools/test_code_tools_symbol_at.py::test_path_escape_rejected` |
+| `code_search_def` | optional `path` | WS | — | workspace-only | `tests/code_tools/test_code_tools_search_def.py::test_path_escaping_workspace_rejected` |
+| `code_search_node` | optional `path` | WS | — | workspace-only | `tests/code_tools/test_code_tools_search_node.py::test_path_escapes_workspace` |
+| `code_edit_node` | `path` | WS | — | workspace-only | `tests/code_tools/test_code_tools_edit_node.py::PathErrorTests::test_path_escaping_workspace_rejected` |
+| `code_wrap_node` | `path` | WS | — | workspace-only | `tests/code_tools/test_code_tools_wrap_node.py::test_path_escape_rejected` |
 | `read_image` | `path` | WS+exempt | browser artifact dir | workspace + `browser_artifact_base()` | `tools/file_tools/test_tools_read_image.py::test_path_escape_rejected` (+ `BrowserArtifactExemptionTests` for both sides of the exemption) |
 | `read_skill` | `name` (skill folder name) | name-only | — | a skill name is a single folder name, never a path; `shared.skills.is_safe_skill_name` rejects separators, `..`, absolute forms, drive letters before resolution | `tools/file_tools/test_read_skill.py::test_traversal_name_returns_error_string` |
 | `set_workspace_scope` | absolute directory `path` | none (intended) | — | **deliberate**: this tool *changes* the chat's scope root; constraining the new root to the old one would make the tool useless. Validation is existence/directory-ness only. See "Deliberate non-changes" below. | `tools/chat_support/test_chat_scope.py` (`test_relative_path_rejected`, `test_nonexistent_path_rejected`, `test_file_not_directory_rejected`) |
@@ -77,9 +77,9 @@ the argument is not a path; **deliberate** = no guard, by design.
 
 Not audited as tools — no registry offers a spec — but noted so the
 audit is complete: `tools/semgrep_run.py` and `tools/support/verify_log_exporter.py` (gate
-wrappers anchored to the checkout root), `tools/support/sqlite_conn.py` and
+wrappers anchored to the checkout root), `tools/sqlite_conn.py` and
 `tools/support/db_template.py` (connection/test plumbing), and
-`tools/check_registry_drift.py` (CLI). These never appear in a tool
+`tools/support/check_registry_drift.py` (CLI). These never appear in a tool
 spec; the model cannot pass them paths.
 
 ## Deliberate non-changes (audit findings recorded, not fixed)
@@ -119,7 +119,7 @@ spec; the model cannot pass them paths.
   guard but no negative test pinning it (every sibling had one). The
   guard code was already correct; `test_path_escape_rejected` tests
   were added to `tools/file_tools/test_tools_edit_file.py` and
-  `tests/test_code_tools_wrap_node.py`. No behaviour change.
+  `tests/code_tools/test_code_tools_wrap_node.py`. No behaviour change.
 
 ## Recommendations
 

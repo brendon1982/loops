@@ -58,7 +58,7 @@ launcher exit-log line on graceful stop — see Deviations).
    no exit record. `stop()` now writes the exit line on the graceful
    path as well (comment and docstring updated in the same change).
    This is a product fix, covered by unit tests in
-   `ralphman/tests/test_launch_manager.py`, separate from this record.
+   `ralphman/tests/server/test_launch_manager.py`, separate from this record.
 2. **Windows exit code after a graceful stop.** On Windows the
    graceful stop path escalates to `TerminateProcess`, so the launcher's
    recorded exit code is 1 even though the shutdown was clean. The

@@ -85,7 +85,7 @@ established patterns solve this:
    ```
 
    Used in `ralphman/tests/test_sse.py` and
-   `test_watch_dispatcher_clock.py`.
+   `ralphman/tests/watch/test_watch_dispatcher_clock.py`.
 
 2. **Cooperative fake** — `ralphman/tests/read_image_helpers.py`'s
    `CooperativeFakeClock` sleeps a tiny real slice per virtual step, so

@@ -3,7 +3,7 @@
 Validation of the skills mechanism (built-in + workspace skill
 resolution, the `read_skill` tool, and the presence-gated level-1
 listing), run as a **deterministic direct-call suite** —
-`tests/test_skills_e2e_validation.py` — against scratch workspaces.
+`tests/guardrails/test_skills_e2e_validation.py` — against scratch workspaces.
 Every check passes. No server was booted and the live data dir was
 not touched: the goal's guidance prefers direct `build_chat_messages`
 / resolver calls over an HTTP check for determinism, and no
@@ -22,7 +22,7 @@ by the validation (the new test module + docs only).
   nothing) — created and torn down per test.
 - Interpreter: system Python 3.15 (the bare `python` on PATH
   resolves to `dist/.venv` on this machine — known gotcha).
-- Validation module: `tests/test_skills_e2e_validation.py`, run
+- Validation module: `tests/guardrails/test_skills_e2e_validation.py`, run
   through the parallel test runner as part of the full suite.
 
 ## Checks and results

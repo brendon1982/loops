@@ -269,7 +269,7 @@ refetches.
 - **Client:** `health-view.js` subscribes `health_updated` →
   `refresh()` (full `/api/health` refetch). The server is the
   authority; the payload is a trigger only.
-- **Tested:** `ralphman/tests/test_health_sse_bridge.py` (server-side:
+- **Tested:** `ralphman/tests/health/test_health_sse_bridge.py` (server-side:
   report → bus publish, observer ordering, failure isolation) and
   `ralphman/tests/health-view-live.test.js` (client-side: attach on
   show, refetch on event, per-key close on leave).
@@ -293,7 +293,7 @@ refetches.
   exactly the list it names (`refreshList("queue")` /
   `refreshList("deadLetter")`) — not both, so a queue write never
   refetches the dead-letter panel.
-- **Tested:** `ralphman/tests/test_events_sse_notify.py` (notify shape,
+- **Tested:** `ralphman/tests/events/test_events_sse_notify.py` (notify shape,
   board-channel skip, best-effort failure) and
   `ralphman/tests/events-view-live.test.js` (per-list refetch, attach
   on show, per-key close).
@@ -315,7 +315,7 @@ refetches.
   a flush can land while the user is reading a run. The subscription
   is attached/detached per view-show like the other two; the old 10s
   poll was replaced, not kept.
-- **Tested:** `ralphman/tests/test_log_exporter_publish.py` (one publish per
+- **Tested:** `ralphman/tests/logging/test_log_exporter_publish.py` (one publish per
   non-empty pass, none on empty passes, failure isolation) and
   `ralphman/tests/runs.test.js` (attach on show, scroll-preserving
   refetch, per-key close).

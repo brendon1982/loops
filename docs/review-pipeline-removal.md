@@ -228,7 +228,7 @@ Tests (deleted/trimmed): pipeline-source cases in `test_board_search.py`.
   `validate_settings` ignores unknown keys and add the leftover-keys
   tests.
 - `ralphman/loop/settings.py` — pipeline key pass-through, if any.
-- `ralphman/tests/test_settings_parity.py` — `ChannelParityTest`
+- `ralphman/tests/settings/test_settings_parity.py` — `ChannelParityTest`
   comments reference the pipeline keys; update.
 
 Tests (deleted/trimmed): pipeline validation cases in

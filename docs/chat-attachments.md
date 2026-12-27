@@ -1,8 +1,8 @@
 # Chat Image Attachments
 
 How image attachments flow from the chat composer to the model, based on
-`ralphman/static/js/chat.js`, `ralphman/chat_api_routes.py`,
-`ralphman/chat_api_turns.py`, `ralphman/chats/messages.py`, and
+`ralphman/static/js/chat.js`, `ralphman/chat_api/routes.py`,
+`ralphman/chat_api/turns.py`, `ralphman/chats/messages.py`, and
 `ralphman/chat_engine/context.py`.
 
 ```
@@ -18,12 +18,12 @@ How image attachments flow from the chat composer to the model, based on
    { "text": "...", "attachments": [ {name, mime, data}, ... ] }
         │            data = base64, no data: prefix; omitted when empty
         ▼
- ROUTE (chat_api_routes.py)
+ ROUTE (chat_api/routes.py)
    • body-size cap derived from chatImageMaxSizeMB (see below)
    • _validate_attachments: shape + per-image size limit
         │  oversized image ──► 400 naming the image
         ▼
- TURN (chat_api_turns.py send_chat_message)
+ TURN (chat_api/turns.py send_chat_message)
    • empty text is allowed when attachments are present
    • stores the user message via chats/messages.py add_message(
          content=text, attachments=[...])  ── JSON column in chats.db

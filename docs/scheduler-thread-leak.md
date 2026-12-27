@@ -3,7 +3,7 @@
 Investigation of the post-summary `sqlite3.OperationalError: unable to open
 database file` tracebacks seen on full-suite runs, and of the
 `PytestUnhandledThreadExceptionWarning` warnings attributed to
-`ralphman/tests/test_scheduler_crash_stamp.py`. These are two separate
+`ralphman/tests/scheduler/test_scheduler_crash_stamp.py`. These are two separate
 phenomena with two separate causes; only the first is a real leak.
 
 ## Symptom 1: post-summary dispatcher tracebacks (the real leak)
@@ -31,7 +31,7 @@ Reproduced with a module-scoped probe (run `test_coordinator_api` alone
 with an `atexit` thread dump): **4 tests, 3 leaked
 `ralphman-watch-dispatcher` daemon threads**, each followed within
 ~0.3 s of process exit by the exact traceback above. The leaking tests
-are all in `ralphman/tests/test_coordinator_api.py`:
+are all in `ralphman/tests/coordinator/test_coordinator_api.py`:
 
 - `test_system_start_stop_starts_both_components`
 - `test_system_start_stop_is_idempotent`
