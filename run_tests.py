@@ -19,7 +19,7 @@ Suites
 ------
 ``tests``        Loop-program tests (progress, main, normalize,
                  network guard). Discovered from the repository root.
-``tools``        ``tools/test_tools.py`` and ``tools/test_intent.py``.
+``tools``        ``tools/test_*.py`` (discovered from the repository root).
 ``ralphman``     Web UI server tests. Discovered from inside
                  ``ralphman/`` because that directory is not an
                  importable package.

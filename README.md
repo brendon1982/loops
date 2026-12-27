@@ -95,44 +95,26 @@ Per-iteration transcripts and the exact system prompt are written to
 
 ## Loop breaking
 
-The engine fingerprints each tool call by its **operation key** (see
-`tools/intent/`) and normalized result (`shared/duplicates.py`). The key
-depends on the tool type:
+There is no duplicate-detection ladder: the engine never fingerprints
+tool calls or blocks repeated commands. A run ends on one of these
+signals (see `ralphman/loop/engine.py` and `ralphman/loop/steps.py`):
 
-- `run_command` uses the **intent signature**: a parsed `<kind>:<target>`
-  (kind is read/write/append/test/commit/other). Semantically identical
-  commands with different text - e.g. repeated "append one CSS rule" commands
-  touching the same file - collapse to one intent, so the ladder fires early.
-- `read_file`, `write_file`, and `edit_file` use an exact key:
-  `<tool>:<sha256 of the canonical JSON arguments>` (sorted keys, compact
-  separators). Distinct operations - different line ranges, different content
-  (even of equal length), or different edit hunks - get distinct keys, so
-  legitimate work is never mistaken for a duplicate.
-- `search_file` uses the intent signature `search:<path>:<pattern>`: the
-  same pattern on the same path is the duplicate the ladder should catch;
-  different patterns are genuinely different searches and never collapse.
+- **Complete promise** - the model emits `<promise>COMPLETE</promise>`
+  in a normal or forced progress phase; the run ends `complete` and the
+  card moves to done.
+- **Blocked promise** - the model emits `<promise>BLOCKED</promise>`;
+  the run ends failed with the reason in the progress record.
+- **Step limit** - an iteration that exhausts `maxSteps` without a
+  promise marker emits `step_limit` and the next iteration starts fresh.
+- **Max iterations** - `maxIterations` fresh-context iterations without
+  a completion ends the run failed.
+- **Cancel** - a stop request ends the run `stopped` mid-iteration or
+  during the inter-iteration interval.
 
-The volatile `duration:` line is removed before comparison, so timing alone
-cannot hide a duplicate. A changed result resets the count for that key.
-
-Every tool call also carries a human-readable **label** naming the actual
-target - the command for `run_command`, `read_file <path>` (with the line
-range when supplied), `write_file <path> (mode=<mode>)`,
-`edit_file <path> (<n> hunk(s))`, or `search_file <pattern>`. The label is
-what appears in the JSONL `command` field and the reflection message, so the
-feedback always names the real target. The JSONL events also record the
-operation key as `intent` for diagnostics.
-
-- 2nd identical result: the tool result gets a warning.
-- 3rd: the command is blocked before execution; one reflection message is
-  appended after all tool results.
-- 4th: the iteration ends as `stuck`, and a stuck note is appended to the
-  goal's progress record.
-- If the same command is `stuck` in consecutive iterations, the run exits
-  as blocked with a repeated-stuck-pattern note.
-
-The thresholds are `DUPLICATE_WARN_AT`, `DUPLICATE_BLOCK_AT`, and
-`DUPLICATE_STOP_AT` in `shared/constants.py`.
+Context exhaustion is handled separately: a context-recovery ladder
+(`ralphman/loop/context_recovery.py`) tries to shrink the conversation;
+when no request can be sent without crossing the window, the run ends
+failed with `context_exhausted`.
 
 ## Configuration
 
@@ -399,7 +381,7 @@ Cross-cutting design documents live in `docs/`:
 | --- | --- |
 | `ralphman/` | The web UI server: board + scheduler + coordinator, loop engine, chat, settings, events, health, logs |
 | `ralphman/loop/` | The loop engine: prompt builder, iteration steps, progress store/notes, event sinks, per-card settings |
-| `shared/` | Cross-consumer shared layer: API clients and routing, prompt text, constants, duplicate detection, normalization, token usage |
+| `shared/` | Cross-consumer shared layer: API clients and routing, prompt text, constants, normalization, token usage |
 | `tools/` | Tool implementations (shell, file tools, Tree-sitter code tools, board/goal helpers) and the tool registries (`loop_registry_v2.py`, `chat_registry.py`) |
 | `tests/` | Repository-root test modules (code tools, guardrails, dup-lint), plus the network guard |
 | `shared/tests/` | Tests for the shared layer |

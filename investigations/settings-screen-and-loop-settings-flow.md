@@ -26,8 +26,7 @@ CLI flag and, for most, an environment-variable default:
 | Verbose            | `--verbose`         | -                        | off     | Print full output |
 
 `ralph.py` also has hard-coded constants that are *not* settings today but
-could be promoted later: `DUPLICATE_WARN_AT/BLOCK_AT/STOP_AT` (duplicate
-detection thresholds) and `max_tokens: 4096` / `temperature: 0` in `chat()`.
+could be promoted later: `max_tokens: 4096` / `temperature: 0` in `chat()`.
 
 Validation already exists in `parse_args()` (min values for iterations,
 steps, timeout, output), so a settings screen can reuse the same rules.

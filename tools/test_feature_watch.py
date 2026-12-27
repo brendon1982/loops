@@ -433,31 +433,6 @@ class FeatureWatchDispatchTests(FeatureWatchTestCase):
         self.assertNotIn("feature_watch", loop_names)
 
 
-class FeatureWatchIntentTests(unittest.TestCase):
-    """The intent signature is per-feature, like the other feature tools."""
-
-    def test_intent_signature_is_per_feature(self):
-        from tools.intent import intent_signature
-        self.assertEqual(
-            intent_signature("feature_watch", {"feature_id": "feat1"}),
-            "feature:feat1",
-        )
-
-    def test_intent_signature_ignores_until(self):
-        from tools.intent import intent_signature
-        first = intent_signature("feature_watch",
-                                 {"feature_id": "feat1", "until": "any"})
-        second = intent_signature("feature_watch", {"feature_id": "feat1"})
-        self.assertEqual(first, second)
-        self.assertEqual(first, "feature:feat1")
-
-    def test_operation_key_uses_the_feature_signature(self):
-        from tools.intent import operation_key
-        self.assertEqual(
-            operation_key("feature_watch", {"feature_id": "feat1"}),
-            "feature:feat1",
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

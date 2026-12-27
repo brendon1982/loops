@@ -31,7 +31,7 @@ Every tool — including the board tools (`goal_list`, `goal_read`,
    below).
 3. **``make_tool_metadata()`` labelling** — add an ``elif`` branch
    producing a human-readable ``label`` naming the actual target of the
-   call, so console output, logs, and stuck notes name what really ran.
+   call, so console output and logs name what really ran.
 
 Board path plumbing
 -------------------

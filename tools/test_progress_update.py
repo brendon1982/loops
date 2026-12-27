@@ -297,12 +297,5 @@ class RegistryIsolationTests(unittest.TestCase):
                          {"mode", "content", "edits", "offset"})
 
 
-class IntentExemptionTests(unittest.TestCase):
-    def test_operation_key_is_none_for_progress_update(self):
-        from tools.intent import operation_key
-        self.assertIsNone(
-            operation_key(TOOL_NAME, {"content": "same", "mode": "append"}))
-
-
 if __name__ == "__main__":
     unittest.main()

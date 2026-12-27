@@ -27,7 +27,8 @@ Canonical event
   ``tool_result``, ``iteration_start``, ``iteration_end``,
   ``progress_phase``, ``complete``,
   ``blocked``, ``error``, ``stopped``, ``step_limit``,
-  ``max_iterations``, the note kinds, ...
+  ``max_iterations``, the note kinds, ... Older exports may carry
+  historical kinds the engine no longer emits; readers tolerate them.
 * ``payload`` is a flat dict: ``content``, ``tool_calls`` (flat call
   dicts ``{"name", "arguments"}`` — ``arguments`` is a JSON string,
   ``command`` when the kind carries one), ``usage``, ``name``,

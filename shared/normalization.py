@@ -4,10 +4,8 @@ This is the shared canonical copy (seeded from the v2 loop's former
 vendored ``normalization.py``);
 every consumer except the frozen v1 loop uses this version.
 
-Tool results are normalised before duplicate detection so that cosmetic
-differences (line endings, timing lines) do not hide a repeated result.
 Tool calls coming from the API are normalised into a canonical shape with
-stable ids.
+stable ids, so every consumer sees one dialect regardless of provider.
 """
 
 from __future__ import annotations

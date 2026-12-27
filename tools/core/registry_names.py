@@ -3,8 +3,9 @@
 The registries (``tools/chat_registry.py``, ``tools/loop_registry_v2.py``)
 build their ``TOOLS`` lists from the spec aliases here; ``tools/core/dispatch.py`` and
 ``tools/core/metadata.py`` route the board/feature tool names through the
-frozensets here. The names are listed so the intent signatures in
-``tools/intent.py`` stay in sync.
+frozensets here. One source per tool vocabulary: registries, dispatch, and
+metadata routing all read the same sets, so a new tool lands everywhere it
+belongs the moment it is added here.
 """
 
 from __future__ import annotations
@@ -43,8 +44,7 @@ CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
 READONLY_CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
                             CODE_SEARCH_DEF_SPEC, CODE_SEARCH_NODE_SPEC]
 
-#: The code tool names, for dispatch/metadata routing and so the intent
-#: signatures in ``tools/intent.py`` stay in sync.
+#: The code tool names, for dispatch and metadata routing.
 CODE_TOOLS = frozenset(spec["function"]["name"] for spec in CODE_TOOL_SPECS)
 
 #: The ``read_image`` slot: offered to the chat and v2-loop registries
@@ -68,8 +68,7 @@ CHAT_RENAME_TOOL_SPEC = CHAT_RENAME_SPEC
 #: card-scoped goal tools (`goal_*`) plus the board-wide tools
 #: (`board_history`, `board_stats`, `board_query`, `board_search`).
 #: The names are listed here so `execute_tool()` and `tool_metadata()`
-#: can route them (and so the intent signatures in `tools/intent.py`
-#: stay in sync). Board tools are registered in the chat registry only.
+#: can route them. Board tools are registered in the chat registry only.
 BOARD_TOOLS = frozenset({
     "goal_list",
     "goal_read",

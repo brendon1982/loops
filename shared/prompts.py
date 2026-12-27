@@ -1,5 +1,5 @@
 """Prompt text used by the Ralph loops: the default system prompt and the
-in-iteration instruction messages (progress phase, stuck reflection).
+in-iteration instruction messages (progress phase, worktree note).
 
 This is the shared canonical copy (seeded from the v2 loop's former
 vendored ``prompts.py``);
