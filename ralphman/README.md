@@ -76,6 +76,9 @@ The automated test suite already redirects everything into temp dirs via
 
 * `server.py` - HTTP server + JSON router; delegates to the focused
   modules below.
+* `server_support/` - the HTTP handler (`server_handler`), static-file
+  helpers and index rendering; `server.py` re-exports the handler and
+  server classes.
 * `static/index.html` - single page application markup (assembled from
   the partials in `static/partials/`).
 * `static/js/` - front-end modules: `api.js` (API client), `nav.js`
@@ -96,6 +99,8 @@ The automated test suite already redirects everything into temp dirs via
   dispatcher and the chat turn, plus their liveness watchdog.
 * `chat_api/` / `chat_engine/` - the chat view's HTTP surface and
   engine; the turn consumer lives in `consumers/chat.py`.
+* `chat_support/` - the turn manager (`turns`) and the chat
+  auto-classifier (`chat_classifier`).
 * `events/` / `events_log/` - the in-memory SSE bus (with its read
   API and the canonical log-event wire model) and the durable event
   queue.
