@@ -7,9 +7,9 @@ from ``ralphman.loop.api``, so ``ralphman/loop/engine.py`` call sites
 stay unchanged.
 
 The tool list is no longer pre-bound at import: the engine computes the
-provider-gated list per turn (see :func:`tools.loop_registry_v2.
+provider-gated list per turn (see :func:`tools.feature_board.loop_registry_v2.
 tools_for`) and passes it as ``tools=``; :func:`chat` defaults to the
-conservative :data:`tools.loop_registry_v2.TOOLS` when the caller
+conservative :data:`tools.feature_board.loop_registry_v2.TOOLS` when the caller
 omits it.
 """
 
@@ -24,7 +24,7 @@ from shared.api_client import (
     clear_model_cache,
     resolve_model,
 )
-from tools.loop_registry_v2 import TOOLS, tools_for
+from tools.feature_board.loop_registry_v2 import TOOLS, tools_for
 
 
 def chat(base_url: str, api_key: str, model: str, messages: list[dict],

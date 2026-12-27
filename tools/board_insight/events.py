@@ -12,7 +12,7 @@ from tools.board_insight.support import _bounded_int
 from tools.board_insight.support import _connect_readonly
 from tools.board_insight.support import _non_negative_int
 from ralphman.board import resolve_goal_db
-from tools.goal_tools import _fmt_time
+from tools.feature_board.goal_tools import _fmt_time
 
 
 def _fmt_payload(payload) -> str:

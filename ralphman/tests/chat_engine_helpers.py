@@ -3,7 +3,7 @@
 
 Split out of the former ``test_chat_engine.py`` (goal: split by area).
 The model is faked via the ``chat_fn`` injection point; tool execution
-uses the real chat tool registry (``tools.chat_registry``) against a
+uses the real chat tool registry (``tools.chat_support.chat_registry``) against a
 temporary workspace.
 """
 

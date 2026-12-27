@@ -191,7 +191,7 @@ TOOL_SPEC_SUBAGENT_TRANSCRIPT = {
 
 #: The subagent registry's own tool specs (everything else it offers is
 #: composed from the shared groups). The ``subagent`` spawn tool is NOT
-#: here — it is chat-only (appended by ``tools/chat_registry.py``), as
+#: here — it is chat-only (appended by ``tools/chat_support/chat_registry.py``), as
 #: is ``subagent_transcript``: the coherent reader of a run's transcript
 #: is the parent that spawned the run (it knows the run id) or a human;
 #: sibling runs are ignorant of each other and must not cross-talk.

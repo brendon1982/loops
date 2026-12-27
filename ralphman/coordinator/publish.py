@@ -14,7 +14,7 @@ their own, and a store-level publish would double-publish every
 API-driven change. Instead the coordinator centralizes the publish
 here and calls it from its transition methods.
 
-Mirrors ``scheduler_publish`` for the scheduler side: every
+Mirrors ``scheduler.publish`` for the scheduler side: every
 coordinator transition goes through one helper so no call site can
 forget the publish.
 """

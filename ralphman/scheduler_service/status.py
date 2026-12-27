@@ -10,7 +10,7 @@ from __future__ import annotations
 import paths
 
 try:
-    from ralphman import consumer_watchdog
+    from ralphman.consumers import watchdog as consumer_watchdog
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     # Import through the package name so the diagnostics surface reads
     # the SAME registry the watchdog writes (a bare import would fork
@@ -21,7 +21,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
         _os.path.abspath(__file__)))
     if _pkg_root not in _sys.path:
         _sys.path.insert(0, _pkg_root)
-    from ralphman import consumer_watchdog
+    from ralphman.consumers import watchdog as consumer_watchdog
 
 from .services import get_scheduler
 

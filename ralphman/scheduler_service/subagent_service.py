@@ -75,7 +75,7 @@ def _subagent_delivery_hook(run_id: str) -> None:
             exc_info=True)
         return
     try:
-        import chat_api_turns
+        from chat_api import turns as chat_api_turns
         resume_fn = chat_api_turns.resume_chat_turn
     except ImportError:  # pragma: no cover - engine import fallback
         resume_fn = None

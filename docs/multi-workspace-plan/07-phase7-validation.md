@@ -46,7 +46,7 @@ launcher exit-log line on graceful stop — see Deviations).
 | 3 | Launch: sibling process serving its UI | `POST /api/workspaces/<id>/start` → 200 with `status=running`, `managed=true`, a `pid` distinct from the control plane's, and the declared port. The instance serves its UI on 8972 (HTTP 200, `<!DOCTYPE html`); the served `/js/workspaces.js` is byte-identical (line-endings normalized) to this checkout's copy — the instance runs this source tree, not a stale shadow. Aggregated `GET /api/workspaces-status` reports the entry running with the same pid. |
 | 4 | Switcher navigation | The switcher's navigation seam (`window.location.assign`) fired with `http://127.0.0.1:8972` when the entry was selected — the real `workspaces.js` module, exercised via a Node VM probe with a navigation-seam stub (see Deviations). |
 | 5 | Supervision: stop is clean and reported | `POST /api/workspaces/<id>/stop` → stopped; the instance process is gone and port 8972 released; the launcher log carries the launch line (with argv), the stop-requested line, and the exit line (see Deviations for the exit code caveat); the control plane keeps reporting the entry stopped afterwards. |
-| 6 | Drift check, both directions | With the declaration matching reality: `tools/check_registry_drift.py` exit 0, per-entry drift API verdict `ok`, registry-wide drift verdict `ok`. With a deliberately wrong `workspace_directory` declaration: the update is accepted (200), the drift tool exits 1 and names the finding, and the drift API reports `drift`. After restoring the correct declaration the tool exits 0 again. |
+| 6 | Drift check, both directions | With the declaration matching reality: `tools/support/check_registry_drift.py` exit 0, per-entry drift API verdict `ok`, registry-wide drift verdict `ok`. With a deliberately wrong `workspace_directory` declaration: the update is accepted (200), the drift tool exits 1 and names the finding, and the drift API reports `drift`. After restoring the correct declaration the tool exits 0 again. |
 | 7 | Route split | Against the **workspace server**: `GET /api/workspaces` and `/api/workspaces-status` both 404. Against the **control plane**: both serve 200. The registry routes live only in the control plane. |
 | teardown | No strays | Instance stopped for teardown; every spawned PID killed; `netstat` shows no listener on 8971/8972. |
 
@@ -58,7 +58,7 @@ launcher exit-log line on graceful stop — see Deviations).
    no exit record. `stop()` now writes the exit line on the graceful
    path as well (comment and docstring updated in the same change).
    This is a product fix, covered by unit tests in
-   `ralphman/tests/test_launch_manager.py`, separate from this record.
+   `ralphman/tests/server/test_launch_manager.py`, separate from this record.
 2. **Windows exit code after a graceful stop.** On Windows the
    graceful stop path escalates to `TerminateProcess`, so the launcher's
    recorded exit code is 1 even though the shutdown was clean. The

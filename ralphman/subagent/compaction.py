@@ -1,7 +1,7 @@
 """Run-scoped compaction for the subagent runner.
 
 Decision (documented per the goal): the runner offers the CHAT-style
-compact tool — :data:`tools.compact.TOOL_SPEC` (the store-backed
+compact tool — :data:`tools.chat_support.compact.TOOL_SPEC` (the store-backed
 variant, not the loop's in-memory ``LOOP_COMPACT_TOOL_SPEC``) — on top
 of the registry list. The loop's collapse mechanism does not fit a
 subagent: the run's state IS its persisted transcript, so a compaction
@@ -44,7 +44,7 @@ from ralphman.chat_engine.context import (
     truncate_cutoff_seq,
 )
 from ralphman.chat_engine.tools_fn import _compactable_tool_call_ids
-from tools.compact import _validate_summary
+from tools.chat_support.compact import _validate_summary
 
 logger = logging.getLogger("ralphman.subagent.compaction")
 

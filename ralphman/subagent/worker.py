@@ -34,7 +34,7 @@ Design (settled per the goal)
   transcript (:mod:`ralphman.subagent.recovery` — resume, not fail:
   the transcript is the state). A vanished run/chat never wedges the
   pass.
-* **Ack contract** — :mod:`ralphman.consumer_loop`: ``handled`` /
+* **Ack contract** — :mod:`ralphman.consumers`: ``handled`` /
   ``ignored`` advance the cursor; ``failed`` does not — a row that
   raises repeatedly is dead-lettered past the bound, so a failed job
   never wedges the worker. The runner itself does not raise for run
@@ -49,7 +49,7 @@ import threading
 
 from ralphman import events_log
 from ralphman.chats import ChatNotFoundError
-from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
+from ralphman.consumers import FAILED, HANDLED, IGNORED, consume_rows
 from ralphman.threaded_service import ThreadedService
 
 from .cancellation import SubagentCancellation

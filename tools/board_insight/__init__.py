@@ -1,7 +1,7 @@
 """The read-only insight board tools: history, events, stats.
 
 Each tool is a pure function taking a ``BoardStore`` (obtained via
-:func:`tools.board_support.get_board_store`) plus its arguments, and
+:func:`tools.feature_board.board_support.get_board_store`) plus its arguments, and
 returning a model-visible result string. Errors are always ``error: ...``
 strings; no exception escapes a tool.
 
@@ -29,7 +29,7 @@ Registration
 ------------
 
 The ``TOOL_SPEC``s are appended to the chat registry's ``TOOLS`` list
-(``tools/chat_registry.py``); dispatch and labelling live in
+(``tools/chat_support/chat_registry.py``); dispatch and labelling live in
 ``tools/core.py``. Board tools are chat-only and never registered for
 the loops.
 

@@ -1,6 +1,6 @@
 # Board Flow: Scheduler & Coordinator
 
-How work moves through the board, based on `ralphman/scheduler.py`
+How work moves through the board, based on the `ralphman/scheduler` package
 and `ralphman/coordinator/`.
 
 ```

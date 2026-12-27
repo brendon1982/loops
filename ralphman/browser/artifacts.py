@@ -18,7 +18,7 @@ every teardown path, so no lease's files outlive its lease.
 
 The default base lives under the OS temp directory (``tempfile.
 gettempdir()``, resolved by :func:`shared.browser_paths.
-browser_artifact_base` -- the same resolver ``tools/read_image.py``
+browser_artifact_base` -- the same resolver ``tools/file_tools/read_image.py``
 exempts from its workspace-escape guard, so the two sides always
 agree), not the data dir.
 """

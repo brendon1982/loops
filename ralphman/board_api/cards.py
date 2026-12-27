@@ -220,13 +220,13 @@ def delete_board_card(card_id: str) -> None:
     Deleting a card whose loop is running is refused (409): the goal
     DB must not vanish under the running loop. The guard message is
     shared with the ``goal_delete`` chat tool through
-    ``tools/goal_stop_support.py``; the scheduler boundary is
+    ``tools/feature_board/goal_stop_support.py``; the scheduler boundary is
     ``paths.scheduler`` (the same slot the stop endpoint reads).
     """
     validate_card_id(card_id)
     store = paths.get_board_store()
     card = store.get_card(card_id)
-    from tools.goal_stop_support import check_delete_guards
+    from tools.feature_board.goal_stop_support import check_delete_guards
     error = check_delete_guards(card, paths.scheduler)
     if error:
         raise ValueError(error)
@@ -283,13 +283,13 @@ def stop_board_card(card_id: str) -> tuple[bool, str]:
     """Stop the running loop for a wip card (the scheduler keeps running).
 
     The guard sequence and messages are shared with the ``goal_stop``
-    chat tool through ``tools/goal_stop_support.py`` so both surfaces
+    chat tool through ``tools/feature_board/goal_stop_support.py`` so both surfaces
     stay in sync; this endpoint adds the HTTP concerns (id validation,
     the board-bus publish).
     """
     validate_card_id(card_id)
     store = paths.get_board_store()
-    from tools.goal_stop_support import stop_goal_loop
+    from tools.feature_board.goal_stop_support import stop_goal_loop
     ok, message = stop_goal_loop(store, card_id, paths.scheduler)
     if not ok:
         return False, message
@@ -302,7 +302,7 @@ def force_progress_board_card(card_id: str) -> tuple[bool, str]:
     """Ask the running loop to produce its progress report early.
 
     The guard wording is shared with the stop endpoint through
-    ``tools/goal_stop_support.py`` (same refusals, same phrasing); only
+    ``tools/feature_board/goal_stop_support.py`` (same refusals, same phrasing); only
     the effect differs: the loop is *not* cancelled. It observes the
     signal at its next step boundary, runs the dedicated end-of-
     iteration progress phase, and finishes that iteration. In-flight
@@ -315,7 +315,7 @@ def force_progress_board_card(card_id: str) -> tuple[bool, str]:
     validate_card_id(card_id)
     store = paths.get_board_store()
     card = store.get_card(card_id)  # raises CardNotFoundError -> 404
-    from tools.goal_stop_support import (MSG_NO_LOOP_FOR_CARD,
+    from tools.feature_board.goal_stop_support import (MSG_NO_LOOP_FOR_CARD,
                                          MSG_NO_LOOP_RUNNING,
                                          MSG_SCHEDULER_NOT_RUNNING)
     scheduler = paths.scheduler

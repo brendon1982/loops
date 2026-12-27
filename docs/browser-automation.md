@@ -9,7 +9,7 @@ in every agent
 registry — chat and loop — so any running agent can drive a headless
 Chromium page. This document describes how the
 system works and why; the code is the source of truth
-(`ralphman/browser/`, `tools/browser_tools.py`, `tools/core/host_dispatch.py`).
+(`ralphman/browser/`, `tools/support/browser_tools.py`, `tools/core/host_dispatch.py`).
 
 ## The unit of browser ownership: the session
 
@@ -79,12 +79,12 @@ same for every host: a chat agent's "turn" and a loop agent's
 - **`ralphman/browser/artifacts.py`.** Screenshot files are written
   under `<OS temp dir>/browser-artifacts/<lease_id>/...` (the root
   comes from the shared `shared/browser_paths.py` resolver, which
-  `tools/read_image.py` exempts from its workspace-escape guard).
+  `tools/file_tools/read_image.py` exempts from its workspace-escape guard).
   A lease's directory is deleted when the lease ends (release or
   reaping) via a best-effort hook in the session teardown path;
   sweeping the temp root for dirs left by crashed processes is a
   deliberate follow-up decision.
-- **`tools/browser_tools.py` + `tools/core/host_dispatch.py`.** The
+- **`tools/support/browser_tools.py` + `tools/core/host_dispatch.py`.** The
   dispatch boundary: registry specs (JSON schemas), the
   session-id/chat-id argument plumbing, and the translation of the
   tool-layer envelope into the normal tool-result channel.
@@ -195,9 +195,9 @@ A session's lease persists across the host's work units:
 
 ## Dispatch plumbing (host side)
 
-The registries (`tools/chat_registry.py`, `tools/loop_registry_v2.py`,
-`tools/subagent_registry.py`) append the twelve browser specs from
-`tools/browser_tools.py`. The dispatcher branch in
+The registries (`tools/chat_support/chat_registry.py`, `tools/feature_board/loop_registry_v2.py`,
+`tools/chat_support/subagent_registry.py`) append the twelve browser specs from
+`tools/support/browser_tools.py`. The dispatcher branch in
 `tools/core/host_dispatch.py` accepts a `session_id` keyword (falling
 back to `chat_id` for the chat engine's historic argument name) and
 routes to `_browser_outcome`, which calls the lazily-imported tool

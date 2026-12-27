@@ -25,7 +25,7 @@ def _watch_parked_payload(chat_id: str, history: list[dict]) -> dict:
     """The ``watch_parked`` payload: what the parked turn is waiting for.
 
     Reads the dangling watch call from the persisted history (the same
-    shape :mod:`chat_api_watch`'s pending guard uses) and parses its
+    shape :mod:`chat_api.watch`'s pending guard uses) and parses its
     arguments into structured fields the client can render. Degrades
     gracefully: an unreadable history or unparseable arguments yield
     placeholder values — the park itself already happened, and the

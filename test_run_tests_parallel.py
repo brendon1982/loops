@@ -31,15 +31,23 @@ class DiscoverTasksTest(unittest.TestCase):
         self.assertEqual(len(labels), len(set(labels)),
                          "duplicate module labels: %s" % labels)
 
-        # Cross-check against a raw walk of the known test directories.
+        # Cross-check against a raw walk of the known test directories
+        # (recursive: every tree is subfolderized).
         expected = set()
         for rel_dir in ("tests", "tools", os.path.join("shared", "tests"),
                         os.path.join("ralphman", "tests"),
                         os.path.join("ralphman", "loop", "tests")):
             d = os.path.join(ROOT, rel_dir)
-            for f in os.listdir(d):
-                if f.startswith("test_") and f.endswith(".py"):
-                    expected.add(rel_dir.replace(os.sep, "/") + "/" + f[:-3])
+            for dirpath, _dirnames, filenames in os.walk(d):
+                if "__pycache__" in dirpath.split(os.sep):
+                    continue
+                for f in filenames:
+                    if f.startswith("test_") and f.endswith(".py"):
+                        rel = os.path.relpath(
+                            os.path.join(dirpath, f[:-3]),
+                            os.path.join(ROOT, rel_dir))
+                        expected.add(rel_dir.replace(os.sep, "/") + "/" +
+                                     rel.replace(os.sep, "/"))
         self.assertEqual(set(labels), expected)
 
     def test_discovery_is_sorted_and_deterministic(self):
@@ -55,8 +63,8 @@ class DiscoverTasksTest(unittest.TestCase):
         # test_board_migrations modules were split into per-area modules;
         # one from each family stands in for the pair.)
         tasks = dict((t[0], t) for t in rtp.discover_tasks())
-        for label in ("ralphman/tests/test_migrations_registry",
-                      "ralphman/tests/test_board_migrations_backfill"):
+        for label in ("ralphman/tests/migrations/test_migrations_registry",
+                      "ralphman/tests/board/test_board_migrations_backfill"):
             self.assertIn(label, tasks)
             self.assertEqual(tasks[label][1], ROOT)
 
@@ -132,9 +140,9 @@ class RunOneTest(unittest.TestCase):
     def test_passing_module(self):
         # Pick a fast, dependency-free module.
         tasks = dict((t[0], t) for t in rtp.discover_tasks())
-        task = tasks["tests/test_nudge"]
+        task = tasks["tests/guardrails/test_nudge"]
         got_label, ok, elapsed, output, count = rtp._run_one(task)
-        self.assertEqual(got_label, "tests/test_nudge")
+        self.assertEqual(got_label, "tests/guardrails/test_nudge")
         self.assertTrue(ok, output)
         self.assertGreaterEqual(elapsed, 0.0)
         self.assertIsNotNone(count)

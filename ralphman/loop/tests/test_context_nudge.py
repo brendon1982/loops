@@ -21,8 +21,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 from ralphman.loop.context import build_system_prompt  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
-from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS  # noqa: E402
-from tools.nudge import tool_precedence_nudge  # noqa: E402
+from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS  # noqa: E402
+from tools.chat_support.nudge import tool_precedence_nudge  # noqa: E402
 
 GOAL = "Goal: do the thing."
 

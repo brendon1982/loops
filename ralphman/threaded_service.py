@@ -4,7 +4,7 @@
 Three services run as dedicated daemon threads inside the server process
 and share one lifecycle shape:
 
-* :class:`~ralphman.chat_consumer.ChatConsumer`;
+* :class:`~ralphman.consumers.chat.ChatConsumer`;
 * :class:`~ralphman.log_exporter.LogExporter`;
 * :class:`~ralphman.watch_dispatcher.WatchDispatcher`.
 
@@ -25,7 +25,7 @@ This module captures only what is truly shared:
   passes. Publishing is best-effort and never changes the loop's
   control flow.
 * the liveness registry — ``start()`` registers the service with
-  :mod:`~ralphman.consumer_watchdog` and ``stop()`` deregisters it, so
+  :mod:`~ralphman.consumers.watchdog` and ``stop()`` deregisters it, so
   a thread that dies for any reason is revived by the watchdog.
 
 The legitimate per-service differences are hooks, not copies:
@@ -40,7 +40,7 @@ The legitimate per-service differences are hooks, not copies:
   message; ``None`` disables the abandonment log entirely
   (the log exporter never logged it).
 
-The scheduler (``ralphman/scheduler.py``) deliberately does NOT use
+The scheduler (the ``ralphman/scheduler`` package) deliberately does NOT use
 this base: its ``_run`` is a card-pick/run/apply lifecycle rather than
 the poll-and-work loop, its ``stop()`` cancels an in-flight loop worker
 before joining, and it never logs abandonment — forcing it in would
@@ -54,12 +54,12 @@ import sys
 import threading
 
 # The watchdog module is imported lazily (inside ``start()``/``stop()``)
-# rather than at module load: ``consumer_watchdog`` imports this module
-# for its base class, so a top-level import here would be circular.
-# The lazy import always goes through the SAME package name the
-# consumers use, so the registry is one module object even when both
-# import styles meet in one process (a bare ``import consumer_watchdog``
-# would create a second, separate registry).
+# rather than at module load: ``ralphman.consumers.watchdog`` imports
+# this module for its base class, so a top-level import here would be
+# circular. The lazy import always goes through the SAME package name
+# the consumers use, so the registry is one module object even when
+# both import styles meet in one process (a bare import would create a
+# second, separate registry).
 
 
 def _watchdog_module():
@@ -67,7 +67,7 @@ def _watchdog_module():
     import os as _os
     import sys as _sys
     try:
-        from ralphman import consumer_watchdog as _cw
+        from ralphman.consumers import watchdog as _cw
         return _cw
     except ImportError:
         # Running with ralphman/ itself on sys.path (server): add the
@@ -77,7 +77,7 @@ def _watchdog_module():
             _os.path.abspath(__file__)))
         if _pkg_root not in _sys.path:
             _sys.path.insert(0, _pkg_root)
-        from ralphman import consumer_watchdog as _cw
+        from ralphman.consumers import watchdog as _cw
         return _cw
 
 

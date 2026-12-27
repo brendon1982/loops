@@ -13,9 +13,9 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
-import chat_api_routes  # noqa: E402,F401
+from chat_api import routes as chat_api_routes  # noqa: E402,F401
 import goals_api  # noqa: E402,F401
-import index_render  # noqa: E402,F401
+from server_support import index_render  # noqa: E402,F401
 import logging_setup  # noqa: E402,F401
 import paths  # noqa: E402,F401
 import processes  # noqa: E402,F401
@@ -23,7 +23,7 @@ import server  # noqa: E402,F401
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
-from tools.test_db import journal_mode_of  # noqa: E402,F401
+from tools.support.test_db import journal_mode_of  # noqa: E402,F401
 
 #: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.

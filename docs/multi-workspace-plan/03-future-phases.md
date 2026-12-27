@@ -55,7 +55,7 @@ manager runs the declared command verbatim when set, else derives the
 `--root`/`--data-dir` form (the derived command is what keeps the
 override switches meaningful — see the standing rules below). After
 the manual relocation move, the entry's declaration is verified
-against the filesystem with `tools/check_registry_drift.py` (CLI) or
+against the filesystem with `tools/support/check_registry_drift.py` (CLI) or
 the `/api/workspaces/<id>/drift` endpoints; drift means the declared
 paths no longer match reality. Entries predating the new fields keep
 working — the fields are optional with derived defaults, so old rows
@@ -451,7 +451,7 @@ action, not after.
   data disaster recovery.
 - **After relocating the live data dir** (manual step
   — completed 2026-12-19): update the registry entry's data location
-  in the switcher, then run `python tools/check_registry_drift.py` —
+  in the switcher, then run `python tools/support/check_registry_drift.py` —
   exit 0 confirms the entry's declared layout (workspace directory,
   data location, dist location) matches the filesystem. A non-zero exit
   lists exactly which declared path drifted.

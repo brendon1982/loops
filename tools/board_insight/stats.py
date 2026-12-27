@@ -8,7 +8,7 @@ import time
 from ralphman.board import resolve_goal_db
 from tools.board_insight.support import DAY_SECONDS
 from tools.board_insight.support import _connect_readonly
-from tools.goal_tools import COLUMNS
+from tools.feature_board.goal_tools import COLUMNS
 
 
 def _median(values: list) -> float:

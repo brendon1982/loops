@@ -3,7 +3,7 @@
 // Tests for the shared canonical log-event renderer
 // (static/js/log-renderer.js): one implementation behind both log
 // surfaces. These tests pin the wire-model contract the Python
-// adapters (ralphman/log_events.py) produce: DB-sourced and
+// adapters (ralphman/events/log_events.py) produce: DB-sourced and
 // runs-sourced events describing the same loop must render to the
 // identical node structure — the consumer cannot tell (or care) which
 // storage an event came from.

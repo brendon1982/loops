@@ -141,7 +141,7 @@ class RegistryStore:
     ``path`` is the registry database file; the parent directory is
     created on first write. ``journal_mode`` is the test-only seam
     every other store in this codebase carries (see
-    ``tools/sqlite_conn.py``); production never passes it. ``clock``
+    ``tools/support/sqlite_conn.py``); production never passes it. ``clock``
     is the injectable timestamp source (the clock seam).
     """
 

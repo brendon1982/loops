@@ -34,7 +34,7 @@ from tools.core.registry_names import (  # noqa: E402
     has_board_tool,
     has_subagent_tool,
 )
-from tools.nudge import tool_precedence_nudge  # noqa: E402
+from tools.chat_support.nudge import tool_precedence_nudge  # noqa: E402
 
 from ralphman.chat_engine.compact_view import (  # noqa: E402
     COMPACT_MODE_PLACEHOLDER,
@@ -191,7 +191,7 @@ def compose_system_prompt(settings: dict = None, workspace=None,
             list(tool_specs), supported_languages_text())
         composer.append(
             "tool_precedence_nudge", nudge,
-            provenance="tools.nudge.tool_precedence_nudge",
+            provenance="tools.chat_support.nudge.tool_precedence_nudge",
             condition="only when tool specs are offered")
         # The board-usage guidance rides along only when the offered
         # tool set actually includes a board tool (same append

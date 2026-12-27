@@ -165,7 +165,7 @@ def newest_attachment_seq(history: list[dict]):
     Returns ``None`` when no user message in *history* carries a
     non-empty ``attachments`` list. Shared by the API-view strip rule
     (:func:`build_chat_messages`), the chat record's ``compacted``
-    flagging (``ralphman/chat_api.py``) and the compact tool's summary
+    flagging (``ralphman/chat_api/``) and the compact tool's summary
     note (``ralphman/chat_engine/tools_fn.py``) so all three agree on
     which message keeps its images.
     """

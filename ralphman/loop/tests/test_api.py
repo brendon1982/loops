@@ -1,7 +1,7 @@
 """Tests for the ``ralphman.loop.api`` thin binding onto ``shared.api_client``.
 
 The binding must (a) contain no HTTP/retry logic of its own, (b) send
-the v2 loop's tool registry (``tools.loop_registry_v2.TOOLS``: the four
+the v2 loop's tool registry (``tools.feature_board.loop_registry_v2.TOOLS``: the four
 core tools plus ``progress_update``, no board tools) on every chat
 call when the caller does not pass its own list, and (c) forward an
 explicit ``tools=`` list unchanged (the engine passes the
@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 import ralphman.loop.api as loop_api
 import shared.api_client
 from tools.core.api_spec import api_spec
-from tools.loop_registry_v2 import TOOLS
+from tools.feature_board.loop_registry_v2 import TOOLS
 
 
 class _FakeResponse:

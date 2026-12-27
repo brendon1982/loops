@@ -301,5 +301,5 @@ def _make_comments_provider(card: dict):
 
 def _detect_chat_shell():
     """Detect the shell the same way the Ralph loop does."""
-    from tools.run_command import detect_shell
+    from tools.file_tools.run_command import detect_shell
     return detect_shell()

@@ -75,8 +75,8 @@ Installed in the 56 store-constructing modules/helpers under
 queue-dispatch, watchdog, consumer-shutdown, server configure/shutdown,
 watch-dispatcher modules and the shared test helpers — modules sharing
 a helper base inherit its installation) and the two `tools/` scripts
-that construct stores (`tools/test_chat_rename.py`,
-`tools/test_compact.py`). Modules that do not construct stores do not
+that construct stores (`tools/chat_support/test_chat_rename.py`,
+`tools/chat_support/test_compact.py`). Modules that do not construct stores do not
 install the guard; any new module that starts constructing a `ChatStore`
 (or calls `paths.configure()` with a sandboxed data dir) should install
 it the same way.

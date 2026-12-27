@@ -16,21 +16,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from shared.constants import DEFAULT_BASE_URL, DEFAULT_PROGRESS_STEPS
-from tools.compact import MAX_SUMMARY_CHARS
-from tools.edit_file import DEFAULT_MAX_HUNKS
-from tools.search_file import (
+from tools.chat_support.compact import MAX_SUMMARY_CHARS
+from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.file_tools.search_file import (
     DEFAULT_CONTEXT_LINES,
     DEFAULT_MAX_MATCHES,
     MAX_LINE_CHARS,
     SKIP_DIRS,
 )
-from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
-from tools.run_command import (
+from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE
+from tools.file_tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_TASKKILL_TIMEOUT,
 )
-from tools.write_file import DEFAULT_MAX_WRITE_SIZE
+from tools.file_tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 
 @dataclass

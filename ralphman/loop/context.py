@@ -29,8 +29,8 @@ from shared.prompt_composer import PromptComposer  # noqa: E402
 from shared.prompt_files import guidance_sections
 from shared.skills import build_skill_listing
 from tools.code.descriptions import supported_languages_text
-from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
-from tools.nudge import tool_precedence_nudge
+from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
+from tools.chat_support.nudge import tool_precedence_nudge
 
 
 def read_text(path: Path, limit: int = 20000) -> str | None:
@@ -188,7 +188,7 @@ def build_system_prompt(
             condition="only when the loop runs in a feature worktree")
     composer.append(
         "tool_precedence_nudge", nudge,
-        provenance="tools.nudge.tool_precedence_nudge",
+        provenance="tools.chat_support.nudge.tool_precedence_nudge",
         condition="when the nudge is non-empty")
     # The compact-tool note rides on every system prompt too (same
     # append pattern as the chat engine's note), so the model always
@@ -216,7 +216,7 @@ def build_system_prompt(
         condition="when the configured prompt files resolve")
     # The shell the commands actually run in is described in the
     # ``run_command`` tool description (see
-    # ``tools.shell_aware_tools``), not as a run-context line.
+    # ``tools.file_tools.shell_aware_tools``), not as a run-context line.
     run_context = [
         "# Run context",
         f"Workspace: {workspace}",

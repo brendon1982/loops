@@ -42,7 +42,7 @@ from .context import (
 from .park import is_parkable_tool
 from .tools_fn import _load_compactions
 
-from tools.chat_registry import (
+from tools.chat_support.chat_registry import (
     execute_tool as _execute_tool,
     tool_metadata as _tool_metadata,
 )

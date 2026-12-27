@@ -105,9 +105,9 @@ from .iteration_eval import IterationEvaluationMixin
 from .replay import ReplayMixin
 
 try:
-    from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
+    from ralphman.consumers import FAILED, HANDLED, IGNORED, consume_rows
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
+    from consumers import FAILED, HANDLED, IGNORED, consume_rows
 
 try:
     from ralphman.threaded_service import ThreadedService
@@ -178,9 +178,9 @@ class WatchDispatcher(ThreadedService, EvaluationMixin,
         self.event_log = event_log
         # Resolved lazily (property): ``turns.manager`` is a module-level
         # singleton that tests may replace, and the module may be
-        # imported twice under different names (``turns`` vs
-        # ``ralphman.turns``) — binding the object at construction time
-        # would pin the wrong manager.
+        # imported twice under different names (``chat_support.turns``
+        # vs ``ralphman.chat_support.turns``) — binding the object at
+        # construction time would pin the wrong manager.
         self._turn_manager = turn_manager
         self._resume_fn = resume_fn
         # The chat-channel publish seam (see ``_emit_resumed`` in

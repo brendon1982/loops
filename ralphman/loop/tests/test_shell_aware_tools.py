@@ -1,7 +1,7 @@
 """The loop offers a shell-aware ``run_command`` description to the model.
 
 The default chat path builds the per-model-call tool list from the run's
-resolved shell triple (``ralphman.loop.engine`` + ``tools.shell_aware_tools``):
+resolved shell triple (``ralphman.loop.engine`` + ``tools.file_tools.shell_aware_tools``):
 the ``run_command`` description names the shell the run actually executes
 with. The shared module-level spec dicts are never mutated, and a
 description-build failure degrades to the static description.
@@ -30,9 +30,9 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
-from tools import loop_registry_v2  # noqa: E402
-from tools import shell_aware_tools  # noqa: E402
-from tools.run_command import BASE_DESCRIPTION, TOOL_SPEC  # noqa: E402
+from tools.feature_board import loop_registry_v2  # noqa: E402
+from tools.file_tools import shell_aware_tools  # noqa: E402
+from tools.file_tools.run_command import BASE_DESCRIPTION, TOOL_SPEC  # noqa: E402
 
 GOAL = "Goal: do the thing."
 
@@ -165,7 +165,7 @@ class DescriptionFallbackTests(unittest.TestCase):
         with mock.patch.object(shell_aware_tools,
                                "build_shell_aware_description",
                                side_effect=SystemExit("RALPH_SHELL not found")):
-            with self.assertLogs("tools.shell_aware_tools", level="DEBUG") as logs:
+            with self.assertLogs("tools.file_tools.shell_aware_tools", level="DEBUG") as logs:
                 built = shell_aware_tools.shell_aware_specs(
                     specs, SHELL, SHELL_KIND, SHELL_LABEL)
         self.assertEqual(built[0]["function"]["description"], BASE_DESCRIPTION)

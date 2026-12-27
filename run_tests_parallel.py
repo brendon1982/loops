@@ -8,16 +8,15 @@ Usage:
     python run_tests_parallel.py -k board   # only modules matching a filter
     python run_tests_parallel.py --js       # also run the JS suite (node)
 
-Every Python test module in the repository is discovered, sorted, and
-sharded across worker processes. Each module runs in its own fresh
-subprocess (``multiprocessing`` with the ``spawn`` start method) with the
-same ``cwd``/``sys.path`` conventions the sequential ``run_tests.py``
-suites use, so imports behave identically. Per-module pass/fail and
-timing are collected and printed as a summary table; the script exits
-non-zero if any module fails.
-
-The sequential ``run_tests.py`` path is untouched; this runner is purely
-additive.
+Every Python test module in the repository is discovered (recursing
+into subfolders of each test tree; see ``run_tests_discovery`` for the
+subfolder convention), sorted, and sharded across worker processes.
+Each module runs in its own fresh subprocess (``multiprocessing`` with
+the ``spawn`` start method) with the same ``cwd``/``sys.path``
+conventions the sequential ``run_tests.py`` suites use, so imports
+behave identically. Per-module pass/fail and timing are collected and
+printed as a summary table; the script exits non-zero if any module
+fails.
 """
 
 import argparse
@@ -31,6 +30,9 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+
+sys.path.insert(0, ROOT)
+import run_tests_discovery  # noqa: E402
 
 #: Failed runs are persisted here so an agent can read the actual
 #: failure output instead of re-running the suite to see it again.
@@ -53,65 +55,13 @@ Task = tuple  # (label, cwd, argv)
 def discover_tasks():
     """Return the sorted list of (label, cwd, argv) tasks.
 
-    Mirrors the per-suite cwd conventions of ``run_tests.py``:
-
-    * ``tests/`` and ``tools/`` are discovered from the repository root
-      with ``-t .``.
-    * ``ralphman/tests/`` is discovered with ``-s ralphman/tests
-      -t ralphman/tests`` from the repository root. (``run_tests.py``
-      uses ``-s tests -t tests`` from inside ``ralphman/``, but that
-      breaks ``test_migrations``/``test_board_migrations``, which import
-      via ``from ralphman import ...`` and need the repo root on the
-      path; the top-level-directory form works for every module.)
-    * ``ralphman/loop/tests/`` is discovered from the repository root.
-    * ``shared/tests/`` is discovered from the repository root.
+    Discovery recurses into subfolders of every test tree; the
+    convention and per-tree cwd rules live in ``run_tests_discovery``
+    (module docstring).
     """
-    tasks = []
+    return run_tests_discovery.discover_tasks(ROOT)
 
-    def add(label, cwd, argv):
-        tasks.append((label, cwd, argv))
 
-    py = sys.executable
-
-    # tests/ (from repo root)
-    for f in sorted(os.listdir(os.path.join(ROOT, "tests"))):
-        if f.startswith("test_") and f.endswith(".py"):
-            add("tests/" + f[:-3], ROOT,
-                [py, "-m", "unittest", "tests." + f[:-3]])
-
-    # tools/ (from repo root)
-    for f in sorted(os.listdir(os.path.join(ROOT, "tools"))):
-        if f.startswith("test_") and f.endswith(".py"):
-            add("tools/" + f[:-3], ROOT,
-                [py, "-m", "unittest", "tools." + f[:-3]])
-
-    # shared/tests/ (from repo root)
-    for f in sorted(os.listdir(os.path.join(ROOT, "shared", "tests"))):
-        if f.startswith("test_") and f.endswith(".py"):
-            add("shared/tests/" + f[:-3], ROOT,
-                [py, "-m", "unittest", "shared.tests." + f[:-3]])
-
-    # ralphman/tests/ (discovered from the repo root; see discover_tasks
-    # docstring for why the cwd differs from run_tests.py's ralphman suite)
-    rm_tests = os.path.join(ROOT, "ralphman", "tests")
-    for f in sorted(os.listdir(rm_tests)):
-        if f.startswith("test_") and f.endswith(".py"):
-            add("ralphman/tests/" + f[:-3], ROOT,
-                [py, "-m", "unittest", "discover",
-                 "-s", os.path.join("ralphman", "tests"),
-                 "-t", os.path.join("ralphman", "tests"), "-p", f])
-
-    # ralphman/loop/tests/ (from repo root)
-    for f in sorted(os.listdir(os.path.join(ROOT, "ralphman", "loop",
-                                            "tests"))):
-        if f.startswith("test_") and f.endswith(".py"):
-            add("ralphman/loop/tests/" + f[:-3], ROOT,
-                [py, "-m", "unittest",
-                 "ralphman.loop.tests." + f[:-3]])
-
-    # Deterministic order: sort by label so sharding is reproducible.
-    tasks.sort(key=lambda t: t[0])
-    return tasks
 
 
 def shard(tasks, n):
@@ -303,6 +253,138 @@ def format_summary(results):
     return lines, failed
 
 
+def _apply_filter(tasks, args):
+    """Apply ``--list`` vs ``-k`` filter semantics; return (tasks, listing).
+
+    ``--list`` is not a filter: it shows every discovered module (the
+    ``listing`` flag tells ``main`` to print and exit).
+    """
+    if args.list:
+        return tasks, True
+    if args.filter:
+        needles = [f.lower() for f in args.filter]
+        tasks = [t for t in tasks
+                 if any(n in t[0].lower() for n in needles)]
+    return tasks, False
+
+
+def _run_static_gates(args):
+    """Run the ruff and semgrep gates; return their ok/summary flags.
+
+    The gates check the whole repo before any test module runs.
+    Findings are real failures of the same contract the tests enforce
+    (the codebase's conventions are mechanically enforced, not just
+    documented), so they fail the verdict. Each gate resolves the scan
+    root independently (semgrep via its wrapper, ruff here) -- see
+    :func:`resolve_scan_root`. A missing tool is a setup problem, not a
+    code problem: report it and fail loudly rather than silently
+    skipping the gate (a silently-skipped gate rots).
+    """
+    if args.no_ruff:
+        return True, "skipped (--no-ruff)", True, "skipped (--no-ruff)"
+    results = []
+    for name, argv, cwd in (
+            ("ruff", [sys.executable, "-m", "ruff", "check", "."],
+             resolve_scan_root()),
+            # Semgrep: the repo's convention rules (.semgrep/rules) plus
+            # the rule-fixture tests (.semgrep/tests), so a broken rule
+            # cannot pass silently. The wrapper calls semgrep's CLI
+            # in-process because the package removed its
+            # `python -m semgrep` entry point in 1.38.0 and the console
+            # script is not on PATH.
+            ("semgrep", [sys.executable,
+                         os.path.join("tools", "semgrep_run.py")], ROOT)):
+        try:
+            proc = subprocess.run(argv, cwd=cwd, capture_output=True,
+                                  text=True)
+        except OSError as exc:
+            print("[%s] could not run: %s" % (name, exc), flush=True)
+            results.append((False, "FAIL (%s not runnable)" % name))
+            continue
+        out = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode != 0:
+            print("\n=== FAIL: %s ===" % name, flush=True)
+            print(out, flush=True)
+            results.append((False, "FAIL"))
+        else:
+            print("[%s] clean" % name, flush=True)
+            results.append((True, "PASS"))
+    (ruff_ok, ruff_summary), (semgrep_ok, semgrep_summary) = results
+    return ruff_ok, ruff_summary, semgrep_ok, semgrep_summary
+
+
+class _JsResult:
+    """Outcome of the JS suite (defaults: skipped, not failed)."""
+
+    ok = True
+    summary = "skipped"
+    output = None
+    files = 0
+    failed = 0
+
+
+def _run_js_suite():
+    """Run the JS client suite via node; return a :class:`_JsResult`.
+
+    Runs before the verdict block so the block is the last thing
+    printed: one tail window captures the whole verdict.
+    """
+    js = _JsResult()
+    if shutil.which("node") is None:
+        print("[js] skipped: node is not on PATH")
+        js.summary = "skipped"
+        return js
+    print("\n=== js ===", flush=True)
+    proc = subprocess.run(
+        ["node", os.path.join("ralphman", "tests", "run-all.js")],
+        cwd=ROOT, capture_output=True, text=True)
+    print(proc.stdout, end="", flush=True)
+    if proc.stderr:
+        print(proc.stderr, end="", flush=True)
+    js.output = (proc.stdout or "") + (proc.stderr or "")
+    js.ok = proc.returncode == 0
+    js.summary = "PASS" if js.ok else "FAIL"
+    # Parse the machine-readable totals line run-all.js prints.
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("JS_TOTALS"):
+            for part in line.split()[1:]:
+                key, _, value = part.partition("=")
+                if key == "files":
+                    js.files = int(value)
+                elif key == "failed":
+                    js.failed = int(value)
+    return js
+
+
+def _print_verdict(results, failed, js, wall, ruff_ok, ruff_summary,
+                   semgrep_ok, semgrep_summary, log_dir):
+    """Print the final verdict block (the last thing the run prints)."""
+    py_total = sum(r[4] for r in results if r[4])
+    ok = not failed and js.ok and ruff_ok and semgrep_ok
+    print("\n" + "=" * 60)
+    print("VERDICT: %s" % ("PASS" if ok else "FAIL"))
+    print("python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
+          % (len(results), py_total, len(failed), wall))
+    if js.summary == "skipped":
+        print("js:     skipped (node not on PATH)")
+    else:
+        print("js:     %d files, %d failed" % (js.files, js.failed))
+    print("ruff:    %s" % ruff_summary)
+    print("semgrep: %s" % semgrep_summary)
+    if failed:
+        print("failed: %s" % ", ".join(failed))
+        print("        (per-module output above, under '=== FAIL: ...')")
+    else:
+        print("failed: none")
+    if log_dir:
+        rel = os.path.relpath(log_dir, ROOT)
+        print("logs:   %s/" % rel.replace(os.sep, "/"))
+        if failed:
+            print("        re-run just the failed module(s) with:")
+            print("          python run_tests_parallel.py -k %s" % failed[0])
+    print("=" * 60)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Run the repository's Python test suites in parallel.")
@@ -322,12 +404,9 @@ def main():
     args = parser.parse_args()
 
     tasks = discover_tasks()
-    if args.filter:
-        needles = [f.lower() for f in args.filter]
-        tasks = [t for t in tasks
-                 if any(n in t[0].lower() for n in needles)]
+    tasks, tasks_listing = _apply_filter(tasks, args)
 
-    if args.list:
+    if tasks_listing:
         for label, _cwd, _argv in tasks:
             print(label)
         return 0
@@ -340,63 +419,8 @@ def main():
     # they cannot pile up. Best-effort; never blocks the run.
     prune_old_failure_logs()
 
-    # Static-analysis gates: ruff and semgrep check the whole repo before
-    # any test module runs. Findings are real failures of the same
-    # contract the tests enforce (the codebase's conventions are
-    # mechanically enforced, not just documented), so they fail the
-    # verdict.
-    ruff_ok = True
-    ruff_summary = "skipped (--no-ruff)" if args.no_ruff else "PASS"
-    semgrep_ok = True
-    semgrep_summary = "skipped (--no-ruff)" if args.no_ruff else "PASS"
-    if not args.no_ruff:
-        # Each gate resolves the scan root independently (semgrep via
-        # its wrapper, ruff here) — see :func:`resolve_scan_root`.
-        ruff_argv = [sys.executable, "-m", "ruff", "check", "."]
-        try:
-            ruff_proc = subprocess.run(ruff_argv, cwd=resolve_scan_root(),
-                                       capture_output=True, text=True)
-        except OSError as exc:
-            # A missing tool is a setup problem, not a code problem:
-            # report it and fail loudly rather than silently skipping
-            # the gate (a silently-skipped gate rots).
-            print("[ruff] could not run: %s" % exc, flush=True)
-            ruff_ok = False
-            ruff_summary = "FAIL (ruff not runnable)"
-        else:
-            ruff_out = (ruff_proc.stdout or "") + (ruff_proc.stderr or "")
-            if ruff_proc.returncode != 0:
-                ruff_ok = False
-                ruff_summary = "FAIL"
-                print("\n=== FAIL: ruff ===", flush=True)
-                print(ruff_out, flush=True)
-            else:
-                print("[ruff] clean", flush=True)
-
-        # Semgrep: the repo's convention rules (.semgrep/rules) plus the
-        # rule-fixture tests (.semgrep/tests), so a broken rule cannot
-        # pass silently. The wrapper calls semgrep's CLI in-process
-        # because the package removed its `python -m semgrep` entry
-        # point in 1.38.0 and the console script is not on PATH.
-        semgrep_argv = [sys.executable,
-                        os.path.join("tools", "semgrep_run.py")]
-        try:
-            semgrep_proc = subprocess.run(semgrep_argv, cwd=ROOT,
-                                          capture_output=True, text=True)
-        except OSError as exc:
-            print("[semgrep] could not run: %s" % exc, flush=True)
-            semgrep_ok = False
-            semgrep_summary = "FAIL (semgrep not runnable)"
-        else:
-            semgrep_out = ((semgrep_proc.stdout or "")
-                           + (semgrep_proc.stderr or ""))
-            if semgrep_proc.returncode != 0:
-                semgrep_ok = False
-                semgrep_summary = "FAIL"
-                print("\n=== FAIL: semgrep ===", flush=True)
-                print(semgrep_out, flush=True)
-            else:
-                print("[semgrep] clean", flush=True)
+    ruff_ok, ruff_summary, semgrep_ok, semgrep_summary = (
+        _run_static_gates(args))
 
     n = args.jobs if args.jobs else (os.cpu_count() or 1)
     print("running %d modules on %d workers" % (len(tasks), n), flush=True)
@@ -418,49 +442,18 @@ def main():
     print("wall time: %.2fs (sequential sum: %.2fs)"
           % (wall, sum(r[2] for r in results)))
 
-    # The JS suite runs before the verdict block so the block is the
-    # last thing printed: one tail window captures the whole verdict.
-    py_total = sum(r[4] for r in results if r[4])
-    js_ok = True
-    js_summary = "skipped"
-    js_files = 0
-    js_failed = 0
-    js_output = None
-    if args.js:
-        if shutil.which("node") is None:
-            print("[js] skipped: node is not on PATH")
-            js_summary = "skipped"
-        else:
-            print("\n=== js ===", flush=True)
-            proc = subprocess.run(
-                ["node", os.path.join("ralphman", "tests", "run-all.js")],
-                cwd=ROOT, capture_output=True, text=True)
-            print(proc.stdout, end="", flush=True)
-            if proc.stderr:
-                print(proc.stderr, end="", flush=True)
-            js_output = (proc.stdout or "") + (proc.stderr or "")
-            js_ok = proc.returncode == 0
-            js_summary = "PASS" if js_ok else "FAIL"
-            # Parse the machine-readable totals line run-all.js prints.
-            for line in (proc.stdout or "").splitlines():
-                if line.startswith("JS_TOTALS"):
-                    for part in line.split()[1:]:
-                        key, _, value = part.partition("=")
-                        if key == "files":
-                            js_files = int(value)
-                        elif key == "failed":
-                            js_failed = int(value)
+    js = _run_js_suite() if args.js else _JsResult()
 
     # Persist the failure output so the next run does not have to
     # re-run the suite to see what failed. Best-effort: a failure to
     # write logs must never change the verdict or exit code.
     log_dir = None
     try:
-        log_dir = write_failure_logs(results, failed, js_output, js_ok,
-                                     js_summary, wall, py_total,
-                                     ruff_ok=ruff_ok, ruff_summary=ruff_summary,
-                                     semgrep_ok=semgrep_ok,
-                                     semgrep_summary=semgrep_summary)
+        log_dir = write_failure_logs(
+            results, failed, js.output, js.ok, js.summary, wall,
+            sum(r[4] for r in results if r[4]),
+            ruff_ok=ruff_ok, ruff_summary=ruff_summary,
+            semgrep_ok=semgrep_ok, semgrep_summary=semgrep_summary)
     except OSError as exc:
         print("could not write failure logs: %s" % exc, flush=True)
 
@@ -468,30 +461,12 @@ def main():
     # per-module output is captured (not echoed on success), so this is
     # the only place the Python test totals appear. It is the last thing
     # printed, so a single tail window captures the whole verdict.
-    print("\n" + "=" * 60)
-    print("VERDICT: %s" % ("PASS" if not failed and js_ok and ruff_ok
-                           and semgrep_ok else "FAIL"))
-    print("python: %d modules, %d tests, %d failure(s) (wall %.2fs)"
-          % (len(results), py_total, len(failed), wall))
-    if js_summary == "skipped":
-        print("js:     skipped (node not on PATH)")
-    else:
-        print("js:     %d files, %d failed" % (js_files, js_failed))
-    print("ruff:    %s" % ruff_summary)
-    print("semgrep: %s" % semgrep_summary)
-    if failed:
-        print("failed: %s" % ", ".join(failed))
-        print("        (per-module output above, under '=== FAIL: ...')")
-    else:
-        print("failed: none")
-    if log_dir:
-        rel = os.path.relpath(log_dir, ROOT)
-        print("logs:   %s/" % rel.replace(os.sep, "/"))
-        if failed:
-            print("        re-run just the failed module(s) with:")
-            print("          python run_tests_parallel.py -k %s" % failed[0])
-    print("=" * 60)
-    return 0 if not failed and js_ok and ruff_ok and semgrep_ok else 1
+    _print_verdict(results, failed, js, wall, ruff_ok, ruff_summary,
+                   semgrep_ok, semgrep_summary, log_dir)
+    return 0 if (not failed and js.ok and ruff_ok and semgrep_ok) else 1
+
+
+
 
 
 if __name__ == "__main__":

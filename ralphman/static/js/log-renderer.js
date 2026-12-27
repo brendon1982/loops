@@ -4,7 +4,7 @@
 // both log surfaces (the Logs view's runs.js and the board's goal
 // dialog).
 //
-// Wire model (owned by ralphman/log_events.py on the server):
+// Wire model (owned by ralphman/events/log_events.py on the server):
 //
 //   { seq: int|null, iteration: int, kind: "model_message",
 //     step: int|null, payload: {...}, created: float|null }

@@ -78,7 +78,7 @@ class EventLog:
                  retention_days: float = RETENTION_DAYS,
                  max_rows: int = MAX_ROWS):
         self.db_path = db_path or _default_db_path()
-        # Test-only seam (see tools/sqlite_conn.py): None keeps WAL.
+        # Test-only seam (see tools/support/sqlite_conn.py): None keeps WAL.
         self.journal_mode = journal_mode
         self.retention_days = retention_days
         self.max_rows = max_rows

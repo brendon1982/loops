@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Chat engine: runs a chat turn against the OpenAI-compatible API.
 
-The chat uses the chat tool registry (``tools.chat_registry``) and the
+The chat uses the chat tool registry (``tools.chat_support.chat_registry``) and the
 same API settings (base URL, model) as the loop, read from the loop
 settings file. The API key comes from the environment, exactly like the
 loop (``RALPH_API_KEY`` / ``OPENAI_API_KEY``).
@@ -64,7 +64,7 @@ from .turn_loop import run_turn_model_loop
 
 from shared.context_pressure import NudgeDecision
 
-from tools.chat_registry import TOOLS as _CHAT_TOOL_SPECS
+from tools.chat_support.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 
 # _resolve_turn_workspace (the per-turn scope resolution) lives in
 # :mod:`ralphman.chat_engine.scope`; re-exported here so the existing
@@ -102,7 +102,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     """Run one chat turn: user message, model turns, tool execution.
 
     ``chat_fn`` defaults to ``shared.api_router.chat`` with the
-    provider-gated tool list (``tools.chat_registry.tools_for``) and can
+    provider-gated tool list (``tools.chat_support.chat_registry.tools_for``) and can
     be replaced in tests. Every lifecycle event (``turn_started``,
     ``message``, ``turn_completed``, ``turn_cancelled``, ``turn_error``)
     goes out through ``emit``. So do

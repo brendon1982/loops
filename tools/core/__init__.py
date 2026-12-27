@@ -2,7 +2,7 @@
 
 This module is the shared core behind the two registries:
 
-- ``tools/chat_registry.py`` — the tool set offered to the chat engine
+- ``tools/chat_support/chat_registry.py`` — the tool set offered to the chat engine
   (``ralphman/chat_engine.py``).
 - ``tools/loop_registry.py`` — the tool set offered to the Ralph loops
   (``ralph/`` and ``ralphman/loop/engine.py``).
@@ -41,7 +41,7 @@ the board database the board tools operate on. Callers (the v2 loop
 engine, ``ralph/iteration.py``) pass the configured value from
 ``ralphman/loop/settings.py``; when it is ``None`` the board tools resolve
 their own default (``<workspace>/ralphman/data/board.db``, see
-``tools/board_support.py``). Tool functions must never hard-code a data
+``tools/feature_board/board_support.py``). Tool functions must never hard-code a data
 directory.
 
 The implementation lives in focused sibling modules:

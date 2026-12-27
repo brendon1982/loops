@@ -5,7 +5,8 @@ Serves a single page application (static/index.html) and a small JSON API
 built on Python's built-in http.server.
 
 The HTTP handler, the server class and the loop-settings helpers live
-in ``server_handler.py`` (moved out so this module stays small); this
+in ``server_support/server_handler.py`` (moved out so this module
+stays small); this
 module keeps the entry point (``main()`` and the shutdown backstops)
 and re-exports the names the tests and other modules rely on.
 
@@ -38,11 +39,12 @@ import scheduler_service
 import status_api
 
 # The handler, the server class and the settings helpers live in
-# server_handler.py; they are re-exported here so existing
+# server_support/server_handler.py; they are re-exported here so
+# existing
 # ``server.RalphManHandler`` / ``server.RalphManServer`` /
 # ``server.get_settings`` / ``server.save_settings`` references (tests,
-# ``main()``, log_exporter_config) keep resolving through this module.
-from server_handler import (  # noqa: F401
+# ``main()``, log_exporter.config) keep resolving through this module.
+from server_support.server_handler import (  # noqa: F401
     RalphManHandler,
     RalphManServer,
     get_settings,

@@ -25,7 +25,7 @@ exactly the corruption the system is built to prevent:
   booting, so the second server simply fails to start. (A contended
   start against a *verifiably dead* holder takes over — the lock dies
   with its process, so a crash never wedges the directory.)
-- The scheduler **recovery sweep** (`ralphman/scheduler_recovery.py`)
+- The scheduler **recovery sweep** (`ralphman/scheduler/recovery.py`)
   runs on every server startup: it consults liveness evidence to fail
   stranded wip cards from a previous run. A second server booting
   against the live board can therefore mutate the first instance's

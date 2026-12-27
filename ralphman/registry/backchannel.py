@@ -39,13 +39,13 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 logger = logging.getLogger(__name__)
 
 try:
-    from .. import events
+    from ralphman.events import EventBus
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import events
+    from events import EventBus
 
 #: The process-wide peers bus: one channel per workspace id, subscriber
 #: queues per SSE connection. In-memory only — never durable rows.
-bus = events.EventBus()
+bus = EventBus()
 
 #: Set by the control plane's shutdown path so held-open stream
 #: handlers exit promptly instead of waiting out the heartbeat.

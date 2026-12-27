@@ -5,7 +5,7 @@ ONE home for the location ``browser_screenshot`` writes PNGs to and
 directory (``tempfile.gettempdir()``), never the data dir. Two sides
 must agree exactly or the guard rejects a legitimate screenshot path
 (a real production failure): ``ralphman/browser/artifacts.py`` builds
-its default base here, and ``tools/read_image.py`` builds its exempt
+its default base here, and ``tools/file_tools/read_image.py`` builds its exempt
 root here.
 
 Location rationale: both consumers import ``shared`` freely and

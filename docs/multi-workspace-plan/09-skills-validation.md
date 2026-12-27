@@ -3,7 +3,7 @@
 Validation of the skills mechanism (built-in + workspace skill
 resolution, the `read_skill` tool, and the presence-gated level-1
 listing), run as a **deterministic direct-call suite** —
-`tests/test_skills_e2e_validation.py` — against scratch workspaces.
+`tests/guardrails/test_skills_e2e_validation.py` — against scratch workspaces.
 Every check passes. No server was booted and the live data dir was
 not touched: the goal's guidance prefers direct `build_chat_messages`
 / resolver calls over an HTTP check for determinism, and no
@@ -22,7 +22,7 @@ by the validation (the new test module + docs only).
   nothing) — created and torn down per test.
 - Interpreter: system Python 3.15 (the bare `python` on PATH
   resolves to `dist/.venv` on this machine — known gotcha).
-- Validation module: `tests/test_skills_e2e_validation.py`, run
+- Validation module: `tests/guardrails/test_skills_e2e_validation.py`, run
   through the parallel test runner as part of the full suite.
 
 ## Checks and results
@@ -44,8 +44,8 @@ by the validation (the new test module + docs only).
    genuinely needed. It is not: the listing injection and the tool
    dispatch are exercised end to end through their real production
    entry points (`chat_engine.build_chat_messages`,
-   `tools.chat_registry.execute_tool`), and the scope swap is
-   exercised through its real tool function (`tools.chat_scope.
+   `tools.chat_support.chat_registry.execute_tool`), and the scope swap is
+   exercised through its real tool function (`tools.chat_support.chat_scope.
    set_workspace_scope`) — the engine re-reads the chat's scoped root
    as the turn's workspace each turn, so resolving against the scoped
    root is exactly what a scoped turn sees.
