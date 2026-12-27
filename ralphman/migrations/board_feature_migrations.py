@@ -46,6 +46,11 @@ Design notes
   databases may still hold stranded rows until the coordinator's
   startup remap rewrites them, and those rows must survive the
   rebuild without a CHECK violation).
+* Migration 28 (this module) adds the nullable ``detail`` column to
+  ``card_history``: a per-row JSON object for extras the fixed columns
+  cannot express. The ``worktree_created`` feature-history rows carry
+  ``{"branch": ..., "worktree_path": ...}``; every other row kind keeps
+  ``NULL``.
 """
 
 from __future__ import annotations
@@ -195,3 +200,20 @@ def _add_archived_feature_status(conn):
                   needs_attention, worktree_path, created, updated,
                   branch, base_sha
            FROM features""")
+
+
+@migrations.migration(28, "add card_history.detail")
+
+def _add_history_detail_column(conn):
+    # ``card_history.detail`` (catalogue database): a nullable JSON
+    # object carrying per-row extras the fixed columns cannot express.
+    # The first consumer is the feature ``worktree_created`` history
+    # row, whose detail holds ``{"branch": ..., "worktree_path": ...}``
+    # (one row per successful worktree-creation episode). Existing
+    # rows keep ``NULL``.
+    # Idempotent on purpose (the same rewind-and-remigrate tolerance as
+    # migration 21): a plain ADD COLUMN would fail on a second pass.
+    existing = {r[1] for r in conn.execute(
+        "PRAGMA table_info(card_history)").fetchall()}
+    if "detail" not in existing:
+        migrations.add_column(conn, "card_history", "detail", "TEXT")

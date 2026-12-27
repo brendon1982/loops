@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 
@@ -393,6 +394,25 @@ class FeaturesMixin:
                 (feature_id,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def record_feature_worktree_history(self, feature_id: str,
+                                        detail: dict, when: float = None) -> None:
+        """Append one ``worktree_created`` feature history row.
+
+        One row per successful worktree-creation episode (fresh
+        creation or linked-shared adoption); the table is append-only,
+        so N episodes accumulate as N rows. ``detail`` is stored as a
+        JSON object carrying the episode's ``branch`` and
+        ``worktree_path``. The feature's current status fills the row's
+        ``from_column``/``to_column`` (a creation episode is not a
+        status move).
+        """
+        feature = self.get_feature(feature_id)  # existence check
+        status = feature["status"]
+        with self._board() as conn:
+            self._record_feature_history(
+                conn, feature_id, status, status, "worktree_created",
+                when=when, detail=json.dumps(detail))
 
     def set_feature_attention(self, feature_id: str, needs_attention: bool) -> dict:
         """Set or clear a feature's ``needs_attention`` flag atomically.

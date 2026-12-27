@@ -102,6 +102,16 @@ class Coordinator(FeatureStateMixin, WorktreeMixin):
     * ``worktree_create`` / ``worktree_remove`` — callables replacing
       :func:`ralphman.worktree.create_worktree` /
       :func:`ralphman.worktree.remove_worktree`;
+    * ``worktree_create_reuse`` — callable replacing
+      :func:`ralphman.worktree.create_worktree_for_branch` (re-attach
+      an existing branch without ``-b``);
+    * ``worktree_branch_exists`` / ``worktree_branch_is_ancestor`` /
+      ``worktree_branch_delete`` — callables replacing
+      :func:`ralphman.worktree.branch_exists` /
+      :func:`ralphman.worktree.branch_is_ancestor` /
+      :func:`ralphman.worktree.delete_branch`;
+    * ``worktree_dir_exists`` — callable replacing the ``os.path.isdir``
+      presence test for a worktree directory;
     * ``head_sha`` — callable returning the base checkout's HEAD sha.
     """
 
@@ -112,7 +122,11 @@ class Coordinator(FeatureStateMixin, WorktreeMixin):
                  watch_sweep=None, health_bus=None,
                  source_base=None, worktree_root=None,
                  worktree_create=None, worktree_remove=None,
-                 head_sha=None):
+                 head_sha=None, worktree_create_reuse=None,
+                 worktree_branch_exists=None,
+                 worktree_branch_is_ancestor=None,
+                 worktree_branch_delete=None,
+                 worktree_dir_exists=None):
         self.store = store
         # The health bus for the per-pass heartbeat (``None``
         # disables publishing); helpers live in :mod:`.health`.
@@ -134,6 +148,14 @@ class Coordinator(FeatureStateMixin, WorktreeMixin):
         self._worktree_create_fn = worktree_create
         self._worktree_remove_fn = worktree_remove
         self._head_sha_fn = head_sha
+        # Re-creation seams: the creation policy verifies the branch
+        # state behind a deleted worktree directory (see
+        # :mod:`.worktree_hooks`); None keeps the production defaults.
+        self._worktree_create_reuse_fn = worktree_create_reuse
+        self._worktree_branch_exists_fn = worktree_branch_exists
+        self._worktree_branch_is_ancestor_fn = worktree_branch_is_ancestor
+        self._worktree_branch_delete_fn = worktree_branch_delete
+        self._worktree_dir_exists_fn = worktree_dir_exists
         self._refresh_interval = refresh_interval or REFRESH_INTERVAL
         self._cancel_event = cancel_event or threading.Event()
         self._thread: threading.Thread | None = None

@@ -61,8 +61,11 @@ FEATURE_STATUSES = ("draft", "running", "complete", "attention",
 LEGACY_FEATURE_STATUSES = ("reviewing",)
 
 #: The allowed feature history reasons recorded in card_history for
-#: feature rows (the feature id in ``card_id``).
-FEATURE_REASONS = ("create", "status", "attention_set", "attention_cleared")
+#: feature rows (the feature id in ``card_id``). ``worktree_created``
+#: rows carry the creation detail (branch + worktree path) as JSON in
+#: ``detail`` — one row per successful creation episode.
+FEATURE_REASONS = ("create", "status", "attention_set",
+                   "attention_cleared", "worktree_created")
 
 _CARD_FIELDS = (
     "id", "title", "description", "column", "position",
@@ -73,7 +76,7 @@ _CARD_FIELDS = (
 
 _HISTORY_FIELDS = (
     "id", "card_id", "from_column", "to_column",
-    "reason", "exit_status", "error", "created",
+    "reason", "exit_status", "error", "created", "detail",
 )
 
 _FEATURE_FIELDS = (

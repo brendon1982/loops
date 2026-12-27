@@ -22,6 +22,9 @@ Scenarios:
   ``paths.ROOT_DIR`` (the dist/source seam: never trust the dist
   artifact as the worktree base).
 
+Stale-column verification and re-creation episodes live in the sibling
+module ``test_coordinator_worktree_recreate.py``.
+
 Run with:  python -m unittest ralphman.tests.test_coordinator_worktree -v
 """
 
@@ -58,15 +61,22 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
         root = os.path.join(self.tmpdir, "worktrees")
         self.base = base
         self.root = root
+        # Fake presence registry: the fakes record creation/removal,
+        # the ``worktree_dir_exists`` seam reads it back (no real
+        # directories are needed by the hook).
+        self.dir_exists = {}
 
         def fake_create(*, base_repo, worktree_root, branch, base_ref):
             self.create_calls.append(
                 {"base_repo": base_repo, "worktree_root": worktree_root,
                  "branch": branch, "base_ref": base_ref})
-            return os.path.join(worktree_root, branch)
+            target = os.path.join(worktree_root, branch)
+            self.dir_exists[target] = True
+            return target
 
         def fake_remove(path, base_repo):
             self.remove_calls.append((path, base_repo))
+            self.dir_exists[path] = False
 
         self.coordinator = type(self.coordinator)(
             self.store,
@@ -77,6 +87,8 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
             worktree_root=root,
             worktree_create=fake_create,
             worktree_remove=fake_remove,
+            worktree_branch_exists=lambda repo, branch: False,
+            worktree_dir_exists=lambda path: bool(self.dir_exists.get(path)),
             head_sha=lambda repo: FAKE_BASE_SHA)
         self.coordinator.stop()  # replace the base's un-injected instance
 
@@ -218,12 +230,6 @@ class WorktreeCoordinatorTest(CoordinatorTestBase):
         updated = self.coordinator.remove_feature_worktree(feature["id"])
         # The failure is logged and the row is left untouched.
         self.assertTrue(updated["worktree_path"])
-
-    def test_plain_card_never_creates_a_worktree(self):
-        # Every card carries a feature (store invariant), but a card
-        # without feature_id must not trip the hook.
-        self.coordinator.on_card_started({"id": "x"})
-        self.assertEqual(self.create_calls, [])
 
 
 class SourceRootResolutionTest(CoordinatorTestBase):

@@ -25,6 +25,17 @@ worktree directory was already deleted by hand (prune-by-explicit-path
 via ``git worktree remove --force``, which succeeds and unregisters
 the metadata when the directory is gone).
 
+Re-creation after deletion
+--------------------------
+A deleted worktree directory leaves its branch behind (nothing in the
+system deletes branches), so re-creation must handle the surviving
+ref: :func:`branch_exists` and :func:`branch_is_ancestor` answer the
+branch state (a missing ref / a non-ancestor answer is ``False``, not
+an error), :func:`delete_branch` removes a fully-merged ref (git's
+``-d`` refuses an unmerged tip — the commits are never destroyed
+here), and :func:`create_worktree_for_branch` attaches the existing
+branch (no ``-b``) so its commits are preserved.
+
 All git invocations run through :func:`_run_git` with explicit paths
 and captured output; a non-zero exit raises :class:`WorktreeError`
 carrying the git stderr. Nothing in this module swallows an
@@ -144,6 +155,109 @@ def create_worktree(base_repo: str, worktree_root: str, branch: str, base_ref: s
 
     _run_git(["worktree", "add", "-b", branch, target, base_ref], cwd=base_repo)
     logger.info("created worktree at %s for branch %s", target, branch)
+    return target
+
+
+def branch_exists(base_repo: str, branch: str) -> bool:
+    """True when *branch* exists in *base_repo*.
+
+    Uses ``git show-ref --verify``; exit 1 (the ref is missing) is the
+    answer ``False``, not an error — a missing branch is a fact the
+    creation policy must be able to ask about. Any other git failure
+    raises :class:`WorktreeError`.
+    """
+    _validate_branch(branch)
+    argv = ["git", "show-ref", "--verify", "--quiet", "refs/heads/" + branch]
+    try:
+        proc = subprocess.run(argv, cwd=base_repo, capture_output=True)
+    except FileNotFoundError as exc:
+        raise WorktreeError("git binary not found: %s" % exc) from exc
+    except OSError as exc:
+        logger.error("failed to spawn git for %s: %s", argv, exc, exc_info=True)
+        raise WorktreeError("failed to run git %s: %s" % (argv, exc)) from exc
+    if proc.returncode == 1:
+        return False
+    if proc.returncode != 0:
+        stderr = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        raise WorktreeError(
+            "git %s failed (exit %d) in %s: %s" % (argv, proc.returncode,
+                                                   base_repo, stderr)
+        )
+    return True
+
+
+def branch_is_ancestor(base_repo: str, branch: str, other_ref: str) -> bool:
+    """True when *branch*'s tip is an ancestor of *other_ref*.
+
+    The merge test of the creation policy (``git merge-base
+    --is-ancestor <branch> <other_ref>``): True means the branch is
+    fully contained in *other_ref* (merged — deleting the branch
+    destroys nothing); False means it carries commits *other_ref* does
+    not have. Exit 1 of ``--is-ancestor`` is the honest ``False``;
+    any other git failure raises :class:`WorktreeError`.
+    """
+    if not other_ref:
+        raise WorktreeError("other_ref must be a non-empty rev")
+    argv = ["git", "merge-base", "--is-ancestor", branch, other_ref]
+    try:
+        proc = subprocess.run(argv, cwd=base_repo, capture_output=True)
+    except FileNotFoundError as exc:
+        raise WorktreeError("git binary not found: %s" % exc) from exc
+    except OSError as exc:
+        logger.error("failed to spawn git for %s: %s", argv, exc, exc_info=True)
+        raise WorktreeError("failed to run git %s: %s" % (argv, exc)) from exc
+    if proc.returncode == 1:
+        return False
+    if proc.returncode != 0:
+        stderr = (proc.stderr or b"").decode("utf-8", "replace").strip()
+        raise WorktreeError(
+            "git %s failed (exit %d) in %s: %s" % (argv, proc.returncode,
+                                                   base_repo, stderr)
+        )
+    return True
+
+
+def delete_branch(base_repo: str, branch: str) -> None:
+    """Delete the local branch ref *branch* in *base_repo*.
+
+    Callers must only invoke this for a fully-merged branch (see
+    :func:`branch_is_ancestor`): git's ``-d`` deletes only merged
+    branches, so an unmerged tip fails loudly with git's stderr in the
+    :class:`WorktreeError` — the unmerged commits are never destroyed
+    through this helper.
+    """
+    _validate_branch(branch)
+    _run_git(["branch", "-d", branch], cwd=base_repo)
+    logger.info("deleted branch %s in %s", branch, base_repo)
+
+
+def create_worktree_for_branch(base_repo: str, worktree_root: str,
+                               branch: str) -> str:
+    """Create a worktree for the EXISTING branch *branch* (no ``-b``).
+
+    Same target-directory convention as :func:`create_worktree`
+    (``<worktree_root>/<branch>``), but the branch is attached, not
+    created: the caller reuses a branch that survived its worktree's
+    deletion, preserving the branch's commits. Raises
+    :class:`WorktreeError` when the branch does not exist, the target
+    directory is occupied (including a stale registration holding it —
+    ``git worktree remove --force`` on someone else's registration is
+    never done here), or git fails for any other reason.
+    """
+    _validate_branch(branch)
+    base_repo = os.path.abspath(base_repo)
+    if not os.path.isdir(base_repo):
+        raise WorktreeError("base repo is not a directory: %s" % base_repo)
+    if not branch_exists(base_repo, branch):
+        raise WorktreeError("branch %r does not exist in %s" % (branch, base_repo))
+    target = os.path.join(os.path.realpath(worktree_root), *branch.split("/"))
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    if os.path.exists(target):
+        raise WorktreeError(
+            "worktree target already exists: %s (a stale worktree "
+            "registration may hold it; resolve it explicitly)" % target)
+    _run_git(["worktree", "add", target, branch], cwd=base_repo)
+    logger.info("created worktree at %s reusing branch %s", target, branch)
     return target
 
 
@@ -290,8 +404,12 @@ def worktree_status(
 __all__ = [
     "BRANCH_PREFIX",
     "WorktreeError",
+    "branch_exists",
+    "branch_is_ancestor",
     "branch_name_for",
     "create_worktree",
+    "create_worktree_for_branch",
+    "delete_branch",
     "remove_worktree",
     "worktree_status",
 ]

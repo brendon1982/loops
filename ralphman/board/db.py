@@ -148,19 +148,24 @@ class DbMixin:
 
     def _record_feature_history(self, conn: sqlite3.Connection,
                                 feature_id: str, from_status, to_status: str,
-                                reason: str, when: float = None):
-        """Append one feature status row to card_history.
+                                reason: str, when: float = None,
+                                detail: str = None):
+        """Append one feature history row to card_history.
 
         Feature rows reuse the card-keyed ``card_history`` table with
         the feature id as ``card_id``: ``from_column``/``to_column``
-        hold the feature status, ``reason`` is ``create`` or ``status``.
+        hold the feature status, ``reason`` names the event (see
+        ``FEATURE_REASONS``). ``detail`` is an optional JSON object for
+        per-row extras (the ``worktree_created`` rows carry the branch
+        and worktree path); other row kinds pass nothing (NULL).
         The table is append-only and survives deletion by design.
         """
         conn.execute(
             "INSERT INTO card_history (card_id, from_column, to_column, "
-            "reason, exit_status, error, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "reason, exit_status, error, created, detail) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (feature_id, from_status, to_status, reason, None, None,
-             when if when is not None else time.time()),
+             when if when is not None else time.time(), detail),
         )
 
     def cancel_pending_for_chat(self, chat_id: str) -> int:
