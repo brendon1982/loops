@@ -183,7 +183,7 @@ test) still applies.
 
 ## 4. Enforcement
 
-The rule is enforced by `tests/test_file_size_guardrail.py`, run as a
+The rule is enforced by `tests/guardrails/test_file_size_guardrail.py`, run as a
 gate inside the test runner before any test module.
 
 - **Scope**: every Python file repo-wide, plus every `*.js` and `*.css`
