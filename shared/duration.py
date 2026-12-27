@@ -33,6 +33,8 @@ from __future__ import annotations
 
 import time
 
+from shared.timefmt import TIMESTAMP_PATTERN, parse_utc
+
 
 def format_duration(seconds: float) -> str:
     """Render an elapsed span in compact human form (pure, never raises).
@@ -76,13 +78,21 @@ def _utc_day(value) -> tuple:
 def _stamp(value, full: bool) -> str:
     """One anchor timestamp as UTC text ("" when unparseable).
 
-    ``full`` selects the ``YYYY-MM-DD HH:MM:SS`` form; the short form
-    is ``HH:MM:SS``.
+    ``full`` selects the ``YYYY-MM-DD HH:MM:SS`` form -- the same
+    pattern :mod:`shared.timefmt` renders -- rendered from the
+    struct_time that :func:`shared.timefmt.parse_utc` produced, so
+    both modules agree on the pattern and on what parses; the
+    short form is ``HH:MM:SS``. Unparseable input yields ``""``
+    here rather than :func:`shared.timefmt.format_utc`'s
+    ``str(value)`` fallback (an omitted stamp beats a raw value).
     """
-    pattern = "%Y-%m-%d %H:%M:%S" if full else "%H:%M:%S"
+    gt = parse_utc(value)
+    if gt is None:
+        return ""
+    pattern = TIMESTAMP_PATTERN if full else "%H:%M:%S"
     try:
-        return time.strftime(pattern, time.gmtime(float(value)))
-    except (TypeError, ValueError, OSError, OverflowError):
+        return time.strftime(pattern, gt)
+    except (ValueError, OSError):
         return ""
 
 

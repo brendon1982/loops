@@ -10,7 +10,10 @@ Split out of the former ``test_server.py``. The shared harness lives in
 Run with:  python -m unittest ralphman.tests.test_server_static -v
 """
 
+import json
 import os
+import shutil
+import tempfile
 import threading
 import unittest
 import urllib.request
@@ -23,6 +26,10 @@ from server_helpers import (  # noqa: F401
     paths,
     server,
 )
+from paths_snapshot import (  # noqa: F401
+    PathsSnapshotMixin,
+)
+from settings.store import SettingsStore  # noqa: E402
 
 
 class IndexRenderTest(unittest.TestCase):
@@ -62,6 +69,58 @@ class IndexRenderTest(unittest.TestCase):
         finally:
             with open(template_path, "w", encoding="utf-8") as fh:
                 fh.write(template)
+
+
+class DateFormatInjectionTest(PathsSnapshotMixin, unittest.TestCase):
+    """The assembled workspace page carries the injected dateFormat.
+
+    The setting is injected at page assembly (index_render), NOT
+    fetched at boot: the first paint must render dates in the
+    configured format. Each test sandboxes the settings store over a
+    temp dir so the real ``ralphman/data/`` is never read or written.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.tmpdir = tempfile.mkdtemp()
+        # Repoint ONLY the settings store at a temp-dir file. No
+        # paths.configure() here: it would migrate a throwaway chat
+        # catalogue per test (the db-template guardrail's subject),
+        # and this suite exercises no database — only the settings
+        # file read by index_render. PathsSnapshotMixin restores the
+        # slot in tearDown.
+        paths.settings_store = SettingsStore(
+            path=os.path.join(self.tmpdir, "settings.json"))
+
+    def tearDown(self):
+        super().tearDown()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _write_settings(self, data):
+        with open(paths.settings_store.path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    def test_page_injects_the_default_empty_format(self):
+        html = index_render._render_index().decode("utf-8")
+        self.assertIn('<script>window.__dateFormat = "";</script>', html)
+        self.assertNotIn(index_render.DATE_FORMAT_MARKER, html)
+
+    def test_page_injects_a_configured_format(self):
+        self._write_settings({"dateFormat": "iso"})
+        html = index_render._render_index().decode("utf-8")
+        self.assertIn('<script>window.__dateFormat = "iso";</script>', html)
+
+    def test_corrupt_settings_file_falls_back_to_the_default(self):
+        with open(paths.settings_store.path, "w", encoding="utf-8") as fh:
+            fh.write("{ broken json")
+        html = index_render._render_index().decode("utf-8")
+        self.assertIn('<script>window.__dateFormat = "";</script>', html)
+
+    def test_control_plane_skeleton_carries_no_injection(self):
+        html = index_render._render_index(
+            "control_plane.html").decode("utf-8")
+        self.assertNotIn("__dateFormat", html)
+        self.assertNotIn(index_render.DATE_FORMAT_MARKER, html)
 
 
 class StaticCacheControlTest(unittest.TestCase):

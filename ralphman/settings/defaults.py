@@ -97,6 +97,14 @@ DEFAULTS = {
     "commandTimeout": 120,
     "maxOutput": 102400,
     "maxTokens": 16384,
+    # How the UI renders dates/times. "" (default) keeps the browser's
+    # locale via Date.toLocaleDateString()/toLocaleTimeString();
+    # "iso" renders a fixed UTC ``YYYY-MM-DD HH:MM:SS``. The value is
+    # validated server-side here, mirrored client-side in
+    # ``static/js/settings-validation.js``, and injected into the
+    # assembled page by ``index_render`` (so the first paint is
+    # correct); ``formatDate`` in ``static/js/format.js`` consumes it.
+    "dateFormat": "",
     # Size of the model's context window in tokens. There is no standard
     # API field for it (/models returns ids, not context lengths), so it
     # is a user setting; the chat uses it to compute context pressure

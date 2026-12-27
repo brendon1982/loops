@@ -28,6 +28,7 @@ function createSettingsModule(deps) {
     settingContextWindow: byId("setting-context-window"),
     settingCompactSummaryMaxChars: byId("setting-compact-summary-max-chars"),
     settingCompactMode: byId("setting-compact-mode"),
+    settingDateFormat: byId("setting-date-format"),
     settingPollInterval: byId("setting-poll-interval"),
     settingKillGraceTimeout: byId("setting-kill-grace-timeout"),
     settingTaskkillTimeout: byId("setting-taskkill-timeout"),
@@ -116,6 +117,7 @@ function createSettingsModule(deps) {
     el.settingContextWindow.value = String(settings.contextWindow);
     el.settingCompactSummaryMaxChars.value = String(settings.compactSummaryMaxChars);
     el.settingCompactMode.value = settings.compactMode || "strip";
+    el.settingDateFormat.value = settings.dateFormat || "";
     el.settingPollInterval.value = String(settings.pollInterval);
     el.settingKillGraceTimeout.value = String(settings.killGraceTimeout);
     el.settingTaskkillTimeout.value = String(settings.taskkillTimeout);
@@ -208,6 +210,7 @@ function createSettingsModule(deps) {
       contextWindow: Number(el.settingContextWindow.value),
       compactSummaryMaxChars: Number(el.settingCompactSummaryMaxChars.value),
       compactMode: el.settingCompactMode.value,
+      dateFormat: el.settingDateFormat.value,
       pollInterval: Number(el.settingPollInterval.value),
       killGraceTimeout: Number(el.settingKillGraceTimeout.value),
       taskkillTimeout: Number(el.settingTaskkillTimeout.value),

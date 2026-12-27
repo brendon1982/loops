@@ -108,6 +108,11 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["provider"], "openai-compatible")
 
+    def test_date_format_default_is_empty(self):
+        """The date format defaults to the browser-locale rendering."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["dateFormat"], "")
+
     def test_board_limit_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["boardQueryLimit"], 100)

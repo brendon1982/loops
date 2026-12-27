@@ -18,9 +18,8 @@ best-effort fetches (history, goal-iteration count, feature cards).
 
 from __future__ import annotations
 
-import time
-
 from shared.duration import format_waited_line
+from shared.timefmt import format_utc
 
 from ._common import HISTORY_ROWS
 from .evaluation import ITERATION_COMPLETED
@@ -44,16 +43,11 @@ DONE_COLUMN = "done"
 def fmt_ts(value) -> str:
     """Format a stored unix timestamp as UTC text ("" when absent).
 
-    Mirrors ``tools/feature_tools._fmt_time``: the dependency
-    direction forbids ``ralphman`` importing the chat-tools tree,
-    so the formatter is duplicated here rather than shared.
+    Thin alias over the shared formatter (:mod:`shared.timefmt`):
+    the ralphman and tools trees both reach it through ``shared/``,
+    so no cross-tree import and no duplication is needed.
     """
-    if value is None:
-        return ""
-    try:
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(value)))
-    except (ValueError, OSError):
-        return str(value)
+    return format_utc(value)
 
 
 def append_time_line(lines: list, label: str, value) -> None:

@@ -52,6 +52,16 @@ PROVIDER_CHOICES = ("openai-compatible", "anthropic", "openai-responses")
 #:      fixture/el entries in ``ralphman/tests/settings-test-helpers.js``.
 COMPACT_MODE_CHOICES = ("strip", "placeholder", "truncate")
 
+#: Allowed values for the ``dateFormat`` setting (how the UI renders
+#: dates/times). ``""`` stays first: it is the default and keeps the
+#: browser-locale rendering (``Date.toLocaleDateString()`` +
+#: ``toLocaleTimeString()``). ``"iso"`` renders a fixed UTC
+#: ``YYYY-MM-DD HH:MM:SS``. Mirrored client-side in
+#: ``static/js/settings-validation.js``; consumed by ``formatDate`` in
+#: ``static/js/format.js`` (the value reaches it via the page render,
+#: see ``index_render._render_index``).
+DATE_FORMAT_CHOICES = ("", "iso")
+
 # Validation rules mirror ralph.py's parse_args().
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
@@ -258,6 +268,14 @@ def validate_settings(data) -> dict:
         raise ValueError("Compact mode must be one of: %s."
                          % ", ".join(COMPACT_MODE_CHOICES))
     result["compactMode"] = compact_mode.strip()
+
+    date_format = data.get("dateFormat", result["dateFormat"])
+    if (not isinstance(date_format, str)
+            or date_format.strip() not in DATE_FORMAT_CHOICES):
+        raise ValueError("Date format must be one of: %s."
+                         % ", ".join(repr(choice)
+                                     for choice in DATE_FORMAT_CHOICES))
+    result["dateFormat"] = date_format.strip()
 
     for field in _INT_FIELDS:
         value = data.get(field, result[field])
