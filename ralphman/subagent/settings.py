@@ -78,7 +78,6 @@ class SubagentSettings:
     code_search_def_max_bytes: int = 102_400
     code_search_node_max_results: int = 20
     code_edit_node_max_replacements: int = 50
-    code_tools_dry_run_default: bool = False
     code_workspace_languages: list | None = None
     #: Workspace-relative prompt files injected into the system prompt
     #: as guidance sections (the loop's ``promptFiles`` pattern).
@@ -183,8 +182,6 @@ class SubagentSettings:
                 "codeSearchDefMaxBytes", 102_400)),
             code_search_node_max_results=int(settings.get(
                 "codeSearchNodeMaxResults", 20)),
-            code_tools_dry_run_default=bool(settings.get(
-                "codeToolsDryRunDefault", False)),
             code_workspace_languages=settings.get(
                 "codeToolsWorkspaceLanguages"),
             prompt_files=list(settings.get("promptFiles") or ["AGENTS.md"]),

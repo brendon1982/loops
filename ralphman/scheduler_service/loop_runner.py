@@ -106,7 +106,6 @@ def _build_loop_settings() -> _loop_settings.Settings:
         code_search_def_max_results=int(data["codeSearchDefMaxResults"]),
         code_search_def_max_bytes=int(data["codeSearchDefMaxBytes"]),
         code_search_node_max_results=int(data["codeSearchNodeMaxResults"]),
-        code_tools_dry_run_default=bool(data["codeToolsDryRunDefault"]),
         code_edit_node_max_replacements=int(
             data["codeEditNodeMaxReplacements"]),
         code_workspace_languages=data.get("codeToolsWorkspaceLanguages"),

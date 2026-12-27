@@ -125,10 +125,6 @@ class Settings:
     #: Cap on matches returned by ``code_search_node``
     #: (``codeSearchNodeMaxResults``).
     code_search_node_max_results: int = 20
-    #: When true, ``code_edit_node``/``code_wrap_node`` default to
-    #: dry-run mode (``codeToolsDryRunDefault``); the model can override
-    #: per call.
-    code_tools_dry_run_default: bool = False
     #: Cap on lines in ``new_text`` for ``code_edit_node``
     #: (``codeEditNodeMaxReplacements``).
     code_edit_node_max_replacements: int = 50

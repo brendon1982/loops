@@ -22,9 +22,6 @@ Design notes:
 * Indentation: the wrapped body is re-indented by exactly the node's
   own body indentation (the column of the first body statement), so
   nesting at any depth is preserved.
-* Dry-run mode (``dry_run=True``, or the default when the
-  ``codeToolsDryRunDefault`` setting is on) reports what would change
-  without writing.
 * Every error message includes an actionable next step.
 
 This tool is NOT registered in any registry yet; registration is a
@@ -78,8 +75,7 @@ TOOL_SPEC = {
             f"'@staticmethod'). The 'except_clause' parameter: "
             f"{except_clause_text().lower()} The handler body is the "
             f"language's re-raise idiom. The result is validated by "
-            f"parsing; a broken file is never written. Set 'dry_run' "
-            f"to preview without writing."
+            f"parsing; a broken file is never written."
         ),
         "parameters": {
             "type": "object",
@@ -123,14 +119,6 @@ TOOL_SPEC = {
                         "'@staticmethod' or '@cache'."
                     ),
                 },
-                "dry_run": {
-                    "type": "boolean",
-                    "description": (
-                        "Report what would change without writing. "
-                        "Defaults to the codeToolsDryRunDefault "
-                        "setting (false)."
-                    ),
-                },
             },
             "required": ["path", "node_type", "qualified_name",
                          "transform"],
@@ -150,16 +138,11 @@ def code_wrap_node(
     workspace: Path,
     except_clause: str | None = None,
     decorator: str | None = None,
-    dry_run: bool | None = None,
-    default_dry_run: bool = False,
     registry=None,
 ) -> str:
     """Apply ``transform`` to the node ``qualified_name`` in ``path``.
 
-    ``path`` is relative to ``workspace``. ``dry_run`` reports what
-    would change without writing; when the caller does not supply one,
-    ``default_dry_run`` (flowed through from the
-    ``codeToolsDryRunDefault`` setting) is used.
+    ``path`` is relative to ``workspace``.
     """
     if not path or not path.strip():
         return "error: path must not be empty"
@@ -180,8 +163,6 @@ def code_wrap_node(
             f"{', '.join(repr(t) for t in _TRANSFORMS)}, got "
             f"{transform!r}."
         )
-    if dry_run is None:
-        dry_run = default_dry_run
 
     target = (workspace / path.strip()).resolve()
     try:
@@ -286,9 +267,6 @@ def code_wrap_node(
             f"Added decorator {decorator.strip()!r} to '{qualified_name}' "
             f"(was lines {start}-{end}, now {new_start}-{new_end})."
         )
-    if dry_run:
-        return f"[dry-run] {summary} The file was NOT modified."
-
     target.write_bytes(new_source)
     invalidate(target)
     return summary

@@ -42,8 +42,8 @@ Registry invariants are covered by:
 dispatch.py under the 500-line guardrail). Each settings kwarg
 (`code_outline_max_entries`, `code_outline_max_file_size`,
 `code_search_def_max_results`, `code_search_def_max_bytes`,
-`code_search_node_max_results`, `code_edit_node_max_replacement_lines`,
-`code_dry_run_default`) defaults to `None`; when `None`, the tool
+`code_search_node_max_results`, `code_edit_node_max_replacement_lines`)
+defaults to `None`; when `None`, the tool
 module's own default constant is substituted so module defaults apply
 unchanged.
 

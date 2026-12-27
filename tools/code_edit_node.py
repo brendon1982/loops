@@ -12,9 +12,6 @@ Design notes:
   (the friendly labels used by ``code_outline``); ``method`` means a
   ``function_definition`` whose qualified name contains ``::``.
 * ``new_text`` replaces the ENTIRE node, not just its body.
-* Dry-run mode (``dry_run=True``, or the default when the
-  ``codeToolsDryRunDefault`` setting is on) reports what would change
-  without writing.
 * ``new_text`` is capped at ``codeEditNodeMaxReplacements`` lines
   (default 50) to prevent accidental massive pastes.
 * Validation before writing (all must pass or nothing is written):
@@ -62,7 +59,7 @@ TOOL_SPEC = {
             "the replacement source for the ENTIRE node (including "
             "its def/class line). The replacement is validated by "
             "parsing the resulting file; a broken file is never "
-            "written. Set 'dry_run' to preview without writing."
+            "written."
         ),
         "parameters": {
             "type": "object",
@@ -90,14 +87,6 @@ TOOL_SPEC = {
                     "description": (
                         "Replacement source for the whole node, "
                         "including its def/class line."
-                    ),
-                },
-                "dry_run": {
-                    "type": "boolean",
-                    "description": (
-                        "Report what would change without writing. "
-                        "Defaults to the codeToolsDryRunDefault "
-                        "setting (false)."
                     ),
                 },
             },
@@ -285,19 +274,14 @@ def code_edit_node(
     qualified_name: str,
     new_text: str,
     workspace: Path,
-    dry_run: bool | None = None,
-    default_dry_run: bool = False,
     max_replacement_lines: int | None = None,
     default_max_replacement_lines: int = DEFAULT_MAX_REPLACEMENT_LINES,
     registry=None,
 ) -> str:
     """Replace the node ``qualified_name`` in ``path`` with ``new_text``.
 
-    ``path`` is relative to ``workspace``. ``dry_run`` reports what
-    would change without writing; when the caller does not supply one,
-    ``default_dry_run`` (flowed through from the
-    ``codeToolsDryRunDefault`` setting) is used. ``new_text`` is capped
-    at ``max_replacement_lines`` lines (``codeEditNodeMaxReplacements``).
+    ``path`` is relative to ``workspace``. ``new_text`` is capped at
+    ``max_replacement_lines`` lines (``codeEditNodeMaxReplacements``).
     """
     if not path or not path.strip():
         return "error: path must not be empty"
@@ -318,8 +302,6 @@ def code_edit_node(
         max_replacement_lines = default_max_replacement_lines
     if max_replacement_lines < 1:
         return "error: max_replacement_lines must be at least 1"
-    if dry_run is None:
-        dry_run = default_dry_run
 
     new_lines = new_text.splitlines()
     if len(new_lines) > max_replacement_lines:
@@ -413,9 +395,6 @@ def code_edit_node(
         f"{old_line_count} lines) with {len(new_lines)} lines. "
         f"File now has {new_total_lines} lines."
     )
-    if dry_run:
-        return f"[dry-run] {summary} The file was NOT modified."
-
     target.write_bytes(new_source)
     invalidate(target)
     return summary

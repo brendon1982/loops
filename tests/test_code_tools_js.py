@@ -242,20 +242,10 @@ class WrapNodeJsGateTests(unittest.TestCase):
         # transform is validated by Tree-sitter alone.
         result = code_wrap_node(
             "sample.js", "function", "helper", "try_except",
-            self.root, dry_run=True,
+            self.root,
         )
-        self.assertIn("[dry-run]", result)
         self.assertIn("Wrapped 'helper'", result)
         self.assertIn("try/catch(e)", result)
-
-    def test_try_except_dry_run_does_not_write(self):
-        before = self.target.read_bytes()
-        result = code_wrap_node(
-            "sample.js", "function", "helper", "try_except",
-            self.root, dry_run=True,
-        )
-        self.assertIn("[dry-run]", result)
-        self.assertEqual(self.target.read_bytes(), before)
 
 
 class WrapNodeJsTransformTests(unittest.TestCase):

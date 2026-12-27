@@ -4,8 +4,8 @@ Covers: try_except wrapping (default and custom except clauses),
 decorator insertion on methods and standalone functions, nested
 indentation preservation, rejection of invalid targets (classes,
 already-decorated nodes, one-line defs), unresolved/ambiguous handle
-errors matching the established patterns, dry-run mode, and the guarantee
-that the resulting file parses cleanly in every success case.
+errors matching the established patterns, and the guarantee that the
+resulting file parses cleanly in every success case.
 """
 
 import ast
@@ -201,32 +201,6 @@ class ValidationTestCase(WrapNodeTestCase):
         )
         self.assertTrue(result.startswith("error:"))
         self.assertIn("escapes the workspace", result)
-
-
-class DryRunTestCase(WrapNodeTestCase):
-    """Dry-run mode reports without writing."""
-
-    def test_dry_run_does_not_write(self):
-        before = self.source()
-        result = self.wrap("function", "standalone", "try_except",
-                           dry_run=True)
-        self.assertTrue(result.startswith("[dry-run]"))
-        self.assertIn("Wrapped 'standalone'", result)
-        self.assertIn("NOT modified", result)
-        self.assertEqual(self.source(), before)
-
-    def test_default_dry_run_setting(self):
-        before = self.source()
-        result = self.wrap("function", "standalone", "try_except",
-                           default_dry_run=True)
-        self.assertTrue(result.startswith("[dry-run]"))
-        self.assertEqual(self.source(), before)
-
-    def test_dry_run_false_overrides_setting(self):
-        result = self.wrap("function", "standalone", "try_except",
-                           dry_run=False, default_dry_run=True)
-        self.assertFalse(result.startswith("[dry-run]"))
-        self.assertParses()
 
 
 class OutputFormatTestCase(WrapNodeTestCase):

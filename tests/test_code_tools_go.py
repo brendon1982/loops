@@ -249,20 +249,10 @@ class WrapNodeGoTests(unittest.TestCase):
     def test_try_except_transform_works_on_function(self):
         result = code_wrap_node(
             "go_sample.go", "function", "doWork", "try_except",
-            self.root, dry_run=True,
+            self.root,
         )
-        self.assertIn("[dry-run]", result)
         self.assertIn("Wrapped 'doWork'", result)
         self.assertIn("defer/recover(r)", result)
-
-    def test_try_except_dry_run_does_not_write(self):
-        before = self.target.read_bytes()
-        result = code_wrap_node(
-            "go_sample.go", "function", "doWork", "try_except",
-            self.root, dry_run=True,
-        )
-        self.assertIn("[dry-run]", result)
-        self.assertEqual(self.target.read_bytes(), before)
 
     def test_try_except_transform_produces_valid_go(self):
         result = code_wrap_node(

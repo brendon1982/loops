@@ -44,9 +44,6 @@ CODE_SETTINGS = {
     "codeSearchNodeMaxResults": ("code_search_node_max_results",
                                "--code-search-node-max-results",
                                "RALPH_CODE_SEARCH_NODE_MAX_RESULTS", 20),
-    "codeToolsDryRunDefault": ("code_tools_dry_run_default",
-                               "--code-tools-dry-run-default",
-                               "RALPH_CODE_TOOLS_DRY_RUN_DEFAULT", False),
     "codeEditNodeMaxReplacements": ("code_edit_node_max_replacements",
                                     "--code-edit-node-max-replacements",
                                     "RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS",
@@ -95,7 +92,7 @@ class CodeToolsValidationTest(unittest.TestCase):
                     loop_settings.validate_settings({key: True})
 
     def test_bool_fields_must_be_bools(self):
-        for key in ("codeToolsEnabled", "codeToolsDryRunDefault"):
+        for key in ("codeToolsEnabled",):
             with self.subTest(key=key):
                 with self.assertRaises(ValueError):
                     loop_settings.validate_settings({key: "yes"})
@@ -109,12 +106,10 @@ class CodeToolsValidationTest(unittest.TestCase):
     def test_valid_values_pass_through(self):
         data = {key: minimum for key, minimum in _INT_RULES.items()}
         data["codeToolsEnabled"] = False
-        data["codeToolsDryRunDefault"] = True
         result = loop_settings.validate_settings(data)
         for key in _INT_RULES:
             self.assertEqual(result[key], _INT_RULES[key])
         self.assertFalse(result["codeToolsEnabled"])
-        self.assertTrue(result["codeToolsDryRunDefault"])
 
 
 

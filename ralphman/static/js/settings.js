@@ -46,7 +46,6 @@ function createSettingsModule(deps) {
     settingCodeSearchDefMaxResults: byId("setting-code-search-def-max-results"),
     settingCodeSearchDefMaxBytes: byId("setting-code-search-def-max-bytes"),
     settingCodeSearchNodeMaxResults: byId("setting-code-search-node-max-results"),
-    settingCodeToolsDryRunDefault: byId("setting-code-tools-dry-run-default"),
     settingCodeEditNodeMaxReplacements: byId(
       "setting-code-edit-node-max-replacements"),
     settingInterval: byId("setting-interval"),
@@ -147,8 +146,6 @@ function createSettingsModule(deps) {
       String(settings.codeSearchDefMaxBytes);
     el.settingCodeSearchNodeMaxResults.value =
       String(settings.codeSearchNodeMaxResults);
-    el.settingCodeToolsDryRunDefault.value =
-      Boolean(settings.codeToolsDryRunDefault);
     el.settingCodeEditNodeMaxReplacements.value =
       String(settings.codeEditNodeMaxReplacements);
     el.settingInterval.value = String(settings.interval);
@@ -242,7 +239,6 @@ function createSettingsModule(deps) {
       codeSearchDefMaxResults: Number(el.settingCodeSearchDefMaxResults.value),
       codeSearchDefMaxBytes: Number(el.settingCodeSearchDefMaxBytes.value),
       codeSearchNodeMaxResults: Number(el.settingCodeSearchNodeMaxResults.value),
-      codeToolsDryRunDefault: el.settingCodeToolsDryRunDefault.value,
       codeEditNodeMaxReplacements: Number(
         el.settingCodeEditNodeMaxReplacements.value),
       interval: Number(el.settingInterval.value),

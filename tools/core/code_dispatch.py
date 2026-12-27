@@ -38,7 +38,6 @@ def _code_dispatch(
     code_search_def_max_bytes: int | None = None,
     code_search_node_max_results: int | None = None,
     code_edit_node_max_replacement_lines: int | None = None,
-    code_dry_run_default: bool | None = None,
     code_tools_enabled: bool = True,
     code_workspace_languages: list | None = None,
 ) -> ToolOutcome | None:
@@ -46,7 +45,7 @@ def _code_dispatch(
 
     The ``code_*`` keyword arguments carry the code-tool settings
     (``codeOutlineMaxEntries``, ``codeSearchDefMaxResults``,
-    ``codeEditNodeMaxReplacements``, ``codeToolsDryRunDefault``, ...)
+    ``codeEditNodeMaxReplacements``, ...)
     into the branches; each defaults to ``None``, which keeps the tool
     module's hard-coded default, so direct callers and tests are
     unaffected.
@@ -169,11 +168,6 @@ def _code_dispatch(
             qualified_name,
             str(arguments.get("new_text", "")),
             workspace,
-            dry_run=arguments.get("dry_run"),
-            default_dry_run=(
-                code_dry_run_default
-                if code_dry_run_default is not None
-                else False),
             max_replacement_lines=arguments.get("max_replacement_lines"),
             default_max_replacement_lines=(
                 code_edit_node_max_replacement_lines
@@ -204,11 +198,6 @@ def _code_dispatch(
             workspace,
             except_clause=arguments.get("except_clause"),
             decorator=arguments.get("decorator"),
-            dry_run=arguments.get("dry_run"),
-            default_dry_run=(
-                code_dry_run_default
-                if code_dry_run_default is not None
-                else False),
             registry=registry,
         )
         return ToolOutcome(

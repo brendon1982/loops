@@ -129,7 +129,7 @@ class DispatchSmokeTests(unittest.TestCase):
         result = self.call("code_search_node", {"kind": "long_function"})
         self.assertIn("queries_sample.py:10-70", result)
 
-    def test_code_edit_node_dry_run(self):
+    def test_code_edit_node_writes(self):
         result = self.call(
             "code_edit_node",
             {
@@ -137,16 +137,14 @@ class DispatchSmokeTests(unittest.TestCase):
                 "node_type": "function",
                 "qualified_name": "standalone",
                 "new_text": "def standalone(x):\n    return x + 2\n",
-                "dry_run": True,
             },
         )
-        self.assertIn("[dry-run]", result)
-        self.assertIn("standalone", result)
-        # The file was not modified.
-        self.assertIn("return x + 1", (self.workspace / "edit_sample.py")
+        self.assertIn("Replaced 'standalone'", result)
+        # The edit was written.
+        self.assertIn("return x + 2", (self.workspace / "edit_sample.py")
                       .read_text(encoding="utf-8"))
 
-    def test_code_wrap_node_dry_run(self):
+    def test_code_wrap_node_writes(self):
         result = self.call(
             "code_wrap_node",
             {
@@ -154,12 +152,11 @@ class DispatchSmokeTests(unittest.TestCase):
                 "node_type": "function",
                 "qualified_name": "standalone",
                 "transform": "try_except",
-                "dry_run": True,
             },
         )
-        self.assertIn("[dry-run]", result)
-        self.assertIn("standalone", result)
-        self.assertIn("return x + 1", (self.workspace / "wrap_sample.py")
+        self.assertIn("Wrapped 'standalone'", result)
+        # The transform was written.
+        self.assertIn("try:", (self.workspace / "wrap_sample.py")
                       .read_text(encoding="utf-8"))
 
     def test_unknown_code_tool_not_routable_without_registration(self):
@@ -243,12 +240,10 @@ class DispatchDefaultsTests(unittest.TestCase):
                 "node_type": "function",
                 "qualified_name": "standalone",
                 "new_text": "def standalone(x):\n    return x + 2\n",
-                "dry_run": True,
             },
-            code_dry_run_default=None,
             code_edit_node_max_replacement_lines=None,
         )
-        self.assertIn("[dry-run]", result)
+        self.assertIn("Replaced 'standalone'", result)
 
     def test_wrap_node_defaults_are_module_constants(self):
         result = self.call(
@@ -258,11 +253,9 @@ class DispatchDefaultsTests(unittest.TestCase):
                 "node_type": "function",
                 "qualified_name": "standalone",
                 "transform": "try_except",
-                "dry_run": True,
             },
-            code_dry_run_default=None,
         )
-        self.assertIn("[dry-run]", result)
+        self.assertIn("Wrapped 'standalone'", result)
 
     def test_settings_overrides_flow_through(self):
         # A settings override must reach the tool: a tiny cap truncates

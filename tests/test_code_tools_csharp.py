@@ -330,15 +330,6 @@ class WrapNodeCsharpTests(unittest.TestCase):
         self.assertIn("catch (e)", text)
         self._assert_parses_cleanly()
 
-    def test_try_except_dry_run_does_not_write(self):
-        before = self.target.read_bytes()
-        result = code_wrap_node(
-            "csharp_sample.cs", "method", "Greeter::Greet", "try_except",
-            self.root, dry_run=True,
-        )
-        self.assertIn("[dry-run]", result)
-        self.assertEqual(self.target.read_bytes(), before)
-
     def test_try_except_custom_catch_param(self):
         # For C#, except_clause maps to the catch parameter name.
         result = code_wrap_node(

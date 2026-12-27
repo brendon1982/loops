@@ -93,9 +93,6 @@ class ChannelParityTest(unittest.TestCase):
         "code_search_node_max_results": ("codeSearchNodeMaxResults",
                                        "--code-search-node-max-results",
                                        "RALPH_CODE_SEARCH_NODE_MAX_RESULTS"),
-        "code_tools_dry_run_default": ("codeToolsDryRunDefault",
-                                       "--code-tools-dry-run-default",
-                                       "RALPH_CODE_TOOLS_DRY_RUN_DEFAULT"),
         "code_edit_node_max_replacements": (
             "codeEditNodeMaxReplacements",
             "--code-edit-node-max-replacements",

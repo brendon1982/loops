@@ -82,13 +82,12 @@ describe("Settings view: rendering", () => {
       "setting-code-tools-enabled", "setting-code-tools-max-file-size",
       "setting-code-outline-max-entries", "setting-code-search-def-max-results",
       "setting-code-search-def-max-bytes", "setting-code-search-node-max-results",
-      "setting-code-tools-dry-run-default",
       "setting-code-edit-node-max-replacements",
       "setting-loop-prompt",
       "setting-skills-dir",
       "setting-compact-mode",
     ];
-    expect(fieldIds).toHaveLength(39);
+    expect(fieldIds).toHaveLength(38);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();

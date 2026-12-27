@@ -134,15 +134,13 @@ DEFAULTS = {
     # numeric caps mirror the tool modules' hard-coded defaults
     # (DEFAULT_MAX_ENTRIES / DEFAULT_MAX_RESULTS / DEFAULT_MAX_BYTES /
     # DEFAULT_MAX_REPLACEMENT_LINES); the model's per-call arguments still
-    # win. ``codeToolsDryRunDefault`` makes the mutating tools default to
-    # dry-run mode.
+    # win.
     "codeToolsEnabled": True,
     "codeToolsMaxFileSize": 1_000_000,
     "codeOutlineMaxEntries": 50,
     "codeSearchDefMaxResults": 20,
     "codeSearchDefMaxBytes": 102_400,
     "codeSearchNodeMaxResults": 20,
-    "codeToolsDryRunDefault": False,
     "codeEditNodeMaxReplacements": 50,
     # Duplicate ladder: master on/off for the loop's repeated-call
     # detection. When false a loop iteration emits no duplicate warning,

@@ -4,7 +4,7 @@ Covers: method replacement with cache invalidation, whole-class
 replacement, ambiguity rejection, unresolved-handle errors listing
 available handles, actionable type-mismatch errors, invalid
 replacement text leaving the file untouched, non-ASCII round-trips,
-sequential edits, dry-run mode, and the replacement line cap.
+sequential edits, and the replacement line cap.
 """
 
 import shutil
@@ -236,15 +236,6 @@ class ReplacementMustDefineTargetTests(EditNodeTestCase):
         self.assertIn("standalone", result)
         self.assertEqual(self.source(), before)
 
-    def test_dry_run_also_rejects_missing_def(self):
-        before = self.source()
-        result = self.edit(
-            "function", "standalone", "    return x * 2\n", dry_run=True
-        )
-        self.assertIn("error:", result)
-        self.assertIn("does not define", result)
-        self.assertEqual(self.source(), before)
-
     def test_valid_replacement_still_succeeds(self):
         # Guard against over-rejection: a proper replacement works.
         result = self.edit(
@@ -252,42 +243,6 @@ class ReplacementMustDefineTargetTests(EditNodeTestCase):
         )
         self.assertIn("Replaced 'standalone'", result)
         self.assertIn("return 0", self.source())
-
-
-class DryRunTests(EditNodeTestCase):
-    def test_dry_run_does_not_write(self):
-        before = self.source()
-        result = self.edit(
-            "method",
-            "Widget::spin",
-            "    def spin(self):\n        return 7\n",
-            dry_run=True,
-        )
-        self.assertIn("[dry-run]", result)
-        self.assertIn("The file was NOT modified.", result)
-        self.assertEqual(self.source(), before)
-
-    def test_default_dry_run_setting(self):
-        before = self.source()
-        result = self.edit(
-            "method",
-            "Widget::spin",
-            "    def spin(self):\n        return 7\n",
-            default_dry_run=True,
-        )
-        self.assertIn("[dry-run]", result)
-        self.assertEqual(self.source(), before)
-
-    def test_dry_run_false_overrides_setting(self):
-        result = self.edit(
-            "method",
-            "Widget::spin",
-            "    def spin(self):\n        return 7\n",
-            default_dry_run=True,
-            dry_run=False,
-        )
-        self.assertNotIn("[dry-run]", result)
-        self.assertIn("return 7", self.source())
 
 
 class NonAsciiTests(EditNodeTestCase):

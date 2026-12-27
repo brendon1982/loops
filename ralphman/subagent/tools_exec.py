@@ -105,7 +105,6 @@ def registry_kwargs(context) -> dict:
         code_search_node_max_results=settings.code_search_node_max_results,
         code_edit_node_max_replacement_lines=(
             settings.code_edit_node_max_replacements),
-        code_dry_run_default=settings.code_tools_dry_run_default,
         code_workspace_languages=settings.code_workspace_languages,
         compact_fn=context.compact_fn,
         compact_summary_max_chars=settings.compact_summary_max_chars,

@@ -276,7 +276,7 @@ def validate_settings(data) -> dict:
         raise ValueError("Verbose must be true or false.")
     result["verbose"] = verbose
 
-    for field in ("codeToolsEnabled", "codeToolsDryRunDefault",
+    for field in ("codeToolsEnabled",
                   "duplicateDetectionEnabled",
                   "chatDuplicateDetectionEnabled"):
         value = data.get(field, result[field])
