@@ -22,14 +22,14 @@ provider should call ``tools_for``.
 from __future__ import annotations
 
 from tools.browser_tools import BROWSER_TOOL_SPECS
-from tools.goal_comment import GOAL_COMMENT_TOOL_SPECS
+from tools.feature_board.goal_comment import GOAL_COMMENT_TOOL_SPECS
 from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
-from tools.goal_link import GOAL_LINK_TOOL_SPECS
-from tools.board_query import BOARD_QUERY_TOOL_SPECS
-from tools.board_search import BOARD_SEARCH_TOOL_SPECS
-from tools.goal_tag import GOAL_TAG_TOOL_SPECS
-from tools.goal_tools import GOAL_CORE_TOOL_SPECS
-from tools.goal_watch import GOAL_WATCH_TOOL_SPECS
+from tools.feature_board.goal_link import GOAL_LINK_TOOL_SPECS
+from tools.feature_board.board_query import BOARD_QUERY_TOOL_SPECS
+from tools.feature_board.board_search import BOARD_SEARCH_TOOL_SPECS
+from tools.feature_board.goal_tag import GOAL_TAG_TOOL_SPECS
+from tools.feature_board.goal_tools import GOAL_CORE_TOOL_SPECS
+from tools.feature_board.goal_watch import GOAL_WATCH_TOOL_SPECS
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.chat_scope import TOOL_SPEC as CHAT_SCOPE_SPEC
 from tools.compact import TOOL_SPEC as COMPACT_SPEC
@@ -41,9 +41,9 @@ from shared.provider_capabilities import (
     ProviderCapabilities,
 )
 from tools.core import READ_IMAGE_TOOL_SPEC
-from tools.feature_link import FEATURE_LINK_TOOL_SPECS
-from tools.feature_tools import FEATURE_TOOL_SPECS
-from tools.feature_watch import FEATURE_WATCH_TOOL_SPECS
+from tools.feature_board.feature_link import FEATURE_LINK_TOOL_SPECS
+from tools.feature_board.feature_tools import FEATURE_TOOL_SPECS
+from tools.feature_board.feature_watch import FEATURE_WATCH_TOOL_SPECS
 from tools.subagent.specs import (TOOL_SPEC_SUBAGENT,
                                    TOOL_SPEC_SUBAGENT_TRANSCRIPT)
 

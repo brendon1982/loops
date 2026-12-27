@@ -33,7 +33,7 @@ from .context import build_system_prompt
 from .progress_store import ProgressStore
 from .settings import Settings
 from .sinks import EventSink
-from tools.loop_registry_v2 import execute_tool
+from tools.feature_board.loop_registry_v2 import execute_tool
 
 from .state import _RunState, resolve_shell
 from .steps import run_iteration
@@ -90,7 +90,7 @@ def _make_default_chat(settings: Settings):
     from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
     from shared.provider_capabilities import capabilities_for
     from tools.compact import LOOP_TOOL_NAME, loop_compact_spec_for
-    from tools.loop_registry_v2 import tools_for
+    from tools.feature_board.loop_registry_v2 import tools_for
     from tools.shell_aware_tools import shell_aware_specs
 
     provider_caps = capabilities_for(settings.provider)

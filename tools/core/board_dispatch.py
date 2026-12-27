@@ -12,25 +12,25 @@ from __future__ import annotations
 from tools.board_insight import board_history
 from tools.board_insight import board_stats
 from tools.board_insight import goal_events
-from tools.board_query import MAX_QUERY_LIMIT, board_query
-from tools.board_search import MAX_SEARCH_LIMIT, board_search
-from tools.feature_link import feature_link
-from tools.feature_tools import feature_create
-from tools.feature_tools import feature_delete
-from tools.feature_tools import feature_list
-from tools.feature_tools import feature_read
-from tools.feature_tools import feature_stop
-from tools.feature_tools import feature_update
-from tools.goal_comment import goal_comment
-from tools.goal_link import goal_link
-from tools.goal_tag import goal_tag
-from tools.goal_tools import goal_create
-from tools.goal_tools import goal_delete
-from tools.goal_tools import goal_list
-from tools.goal_tools import goal_move
-from tools.goal_tools import goal_read
-from tools.goal_tools import goal_stop
-from tools.goal_tools import goal_update
+from tools.feature_board.board_query import MAX_QUERY_LIMIT, board_query
+from tools.feature_board.board_search import MAX_SEARCH_LIMIT, board_search
+from tools.feature_board.feature_link import feature_link
+from tools.feature_board.feature_tools import feature_create
+from tools.feature_board.feature_tools import feature_delete
+from tools.feature_board.feature_tools import feature_list
+from tools.feature_board.feature_tools import feature_read
+from tools.feature_board.feature_tools import feature_stop
+from tools.feature_board.feature_tools import feature_update
+from tools.feature_board.goal_comment import goal_comment
+from tools.feature_board.goal_link import goal_link
+from tools.feature_board.goal_tag import goal_tag
+from tools.feature_board.goal_tools import goal_create
+from tools.feature_board.goal_tools import goal_delete
+from tools.feature_board.goal_tools import goal_list
+from tools.feature_board.goal_tools import goal_move
+from tools.feature_board.goal_tools import goal_read
+from tools.feature_board.goal_tools import goal_stop
+from tools.feature_board.goal_tools import goal_update
 
 
 def _board_label(name: str, arguments: dict) -> str:

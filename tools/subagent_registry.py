@@ -39,8 +39,8 @@ from shared.provider_capabilities import (
     ProviderCapabilities,
 )
 from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
-from tools.board_query import BOARD_QUERY_TOOL_SPECS
-from tools.board_search import BOARD_SEARCH_TOOL_SPECS
+from tools.feature_board.board_query import BOARD_QUERY_TOOL_SPECS
+from tools.feature_board.board_search import BOARD_SEARCH_TOOL_SPECS
 from tools.browser_tools import BROWSER_TOOL_SPECS
 from tools.core import (
     CODE_TOOL_SPECS,
@@ -50,7 +50,7 @@ from tools.core import (
     make_execute_tool,
     make_tool_metadata,
 )
-from tools.goal_specs import GOAL_READ_ONLY_TOOL_SPECS
+from tools.feature_board.goal_specs import GOAL_READ_ONLY_TOOL_SPECS
 from tools.read_skill import TOOL_SPEC as READ_SKILL_TOOL_SPEC
 from tools.subagent import SUBAGENT_OWN_TOOL_SPECS
 

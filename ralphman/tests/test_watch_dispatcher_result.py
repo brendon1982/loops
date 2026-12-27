@@ -3,7 +3,7 @@
 
 The delivered path (``DeliveryMixin._format_result``) is the only
 formatter the agent ever sees for a feature watch — the parallel
-formatter that once lived in ``tools/feature_watch.py`` was retired
+formatter that once lived in ``tools/feature_board/feature_watch.py`` was retired
 and its coverage landed here. Shared fixture lifecycle via
 ``WatchDispatcherFixtureMixin``.
 

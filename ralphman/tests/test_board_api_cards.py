@@ -197,7 +197,7 @@ class BoardApiCardsTest(BoardApiTestCase):
     def test_delete_wip_card_without_running_loop_succeeds(self):
         # A wip card with no loop for it (no scheduler, or the scheduler
         # is not on this card) deletes normally.
-        from tools.goal_stop_support import MSG_DELETE_RUNNING_LOOP
+        from tools.feature_board.goal_stop_support import MSG_DELETE_RUNNING_LOOP
         card = self._create_card()
         self._move(card["id"], column="todo")
         self._move(card["id"], column="wip")

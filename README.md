@@ -13,7 +13,7 @@ command), `read_file`, `write_file`, `edit_file`, `search_file` (pattern
 search with context lines), Tree-sitter `code_*` tools, board/goal
 helpers, and `progress_update` (the durable progress record). Each tool
 is implemented under `tools/` and offered to the loop through
-`tools/loop_registry_v2.py`.
+`tools/feature_board/loop_registry_v2.py`.
 
 Python 3.10+ is enough for the core loop. The Tree-sitter code tools
 (`tools/code/`) require the dependencies declared in `pyproject.toml`;
@@ -83,7 +83,7 @@ When the scheduler picks up a card, each iteration:
    (e.g. `AGENTS.md`, via `shared/prompt_files.py`), and the card's
    goal text plus the progress record from the goal database.
 2. Starts a new conversation with the configured model endpoint.
-3. Gives the model the tools from `tools/loop_registry_v2.py`.
+3. Gives the model the tools from `tools/feature_board/loop_registry_v2.py`.
 4. Executes requested tool calls in the workspace and returns their
    results.
 5. Stops the iteration when the model stops calling tools.

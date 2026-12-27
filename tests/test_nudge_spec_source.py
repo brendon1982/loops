@@ -30,7 +30,7 @@ from tools.code.descriptions import supported_languages_text
 from tools.core import CORE_TOOL_SPECS, READONLY_CODE_TOOL_SPECS
 from tools.core.api_spec import INTERNAL_SPEC_KEYS
 from tools.chat_registry import TOOLS as CHAT_TOOLS
-from tools.loop_registry_v2 import TOOLS as V2_TOOLS
+from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.nudge import tool_precedence_nudge
 
 REGISTRIES = {

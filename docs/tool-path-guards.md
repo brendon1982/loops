@@ -2,7 +2,7 @@
 
 Every tool the model can call is dispatched through
 `tools/core/dispatch.py::make_execute_tool` (loop v2:
-`tools/loop_registry_v2.py`; chat engine:
+`tools/feature_board/loop_registry_v2.py`; chat engine:
 `ralphman/chat_engine/tools_fn.py`; subagent host:
 `tools/core/host_dispatch.py`). This doc is the audit record: one row
 per tool whose arguments can name a filesystem path, the exact guard
@@ -85,7 +85,7 @@ spec; the model cannot pass them paths.
 ## Deliberate non-changes (audit findings recorded, not fixed)
 
 1. **`board_path` dispatch kwarg is host-supplied, not model-supplied.**
-   `resolve_board_path` (`tools/board_support.py`) joins a relative
+   `resolve_board_path` (`tools/feature_board/board_support.py`) joins a relative
    `board_path` onto the workspace and accepts absolute paths as-is —
    but the kwarg is never taken from the model's arguments: the chat
    engine injects `paths.BOARD_DB_FILE`

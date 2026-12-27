@@ -158,7 +158,7 @@ class TestBrowserSpecsRegistered(unittest.TestCase):
         _assert_browser_specs(mod)
 
     def test_loop_registry_v2(self):
-        import tools.loop_registry_v2 as mod
+        import tools.feature_board.loop_registry_v2 as mod
         _assert_browser_specs(mod)
 
 
@@ -256,7 +256,7 @@ class TestChatSessionMapping(_BrowserDispatchTestBase):
 
 
 class TestLoopSessionMapping(_BrowserDispatchTestBase):
-    import tools.loop_registry_v2 as _mod
+    import tools.feature_board.loop_registry_v2 as _mod
     registry_module = _mod
     host_session = "host-42"
 

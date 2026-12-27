@@ -43,8 +43,8 @@ from tools.compact import (
     LOOP_COMPACT_TOOL_SPEC, MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC,
     compact, loop_compact, loop_compact_spec_for,
 )
-from tools.loop_registry_v2 import TOOLS as V2_TOOLS
-from tools.loop_registry_v2 import execute_tool as v2_execute_tool
+from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS
+from tools.feature_board.loop_registry_v2 import execute_tool as v2_execute_tool
 
 
 class ToolFunctionTests(unittest.TestCase):

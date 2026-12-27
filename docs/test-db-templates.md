@@ -44,7 +44,7 @@ The per-test migration run is genuinely skipped, not just moved.
 | `ChatTemplateMixin` | ralphman | Tests of a `ChatStore` catalogue (per-chat databases are created lazily inside the copy, so isolation is unchanged) | `self.tmpdir`, `self.catalogue`, `self.store` |
 | `GoalTemplateMixin` | ralphman | Tests of the loop's goal database (`ProgressStore`) | `self.tmpdir`, `self.db_path`; the test opens the store itself (`ProgressStore` connects per read/write — nothing long-lived to close) |
 | `PathsTemplateMixin` | ralphman **and** tools | `paths`-based API/tool modules that call `paths.configure()` per test (settings store, chat store, path constants all still built per test) | `configure_paths(paths_module, root, ...)` — runs `paths.configure()` (no board store built) and swaps in a template-backed board store |
-| `BoardToolTemplateMixin` | tools | Board-tool suites (`test_goal_*.py`, `test_board_*.py`, `test_feature_tools.py`) | `self.workspace`, `self.board_path` (`<workspace>/data/board.db`), `self.store`; opens via `tools.board_support.get_board_store` |
+| `BoardToolTemplateMixin` | tools | Board-tool suites (`test_goal_*.py`, `test_board_*.py`, `test_feature_tools.py`) | `self.workspace`, `self.board_path` (`<workspace>/data/board.db`), `self.store`; opens via `tools.feature_board.board_support.get_board_store` |
 
 Two details worth knowing about the `paths` mixins:
 

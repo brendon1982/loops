@@ -29,7 +29,7 @@ from shared.prompt_composer import PromptComposer  # noqa: E402
 from shared.prompt_files import guidance_sections
 from shared.skills import build_skill_listing
 from tools.code.descriptions import supported_languages_text
-from tools.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
+from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
 from tools.nudge import tool_precedence_nudge
 
 

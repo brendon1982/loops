@@ -147,7 +147,7 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
 
     def test_subagent_report_unknown_in_other_registries(self):
         from tools.chat_registry import execute_tool as chat_execute
-        from tools.loop_registry_v2 import (
+        from tools.feature_board.loop_registry_v2 import (
             execute_tool as loop_execute_tool)
 
         for execute in (chat_execute, loop_execute_tool):
@@ -160,7 +160,7 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
         parent that spawned a run — or a human — reads it); the loop
         registry must not offer it."""
         from tools.chat_registry import execute_tool as chat_execute
-        from tools.loop_registry_v2 import (
+        from tools.feature_board.loop_registry_v2 import (
             execute_tool as loop_execute_tool)
 
         for name in ("subagent", "subagent_transcript"):

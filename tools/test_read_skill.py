@@ -37,7 +37,7 @@ def tearDownModule():
 from tools.chat_registry import TOOLS as CHAT_TOOLS  # noqa: E402
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
-from tools.loop_registry_v2 import TOOLS as V2_TOOLS  # noqa: E402
+from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS  # noqa: E402
 from tools.read_skill import TOOL_NAME, TOOL_SPEC, read_skill_tool
 
 BUILT_IN = "goal-drafting"
@@ -153,7 +153,7 @@ class RegistryExecuteTests(unittest.TestCase):
         self.assertIn("loop body.", outcome.result)
 
     def _loop_execute(self, name, arguments, **kwargs):
-        from tools.loop_registry_v2 import execute_tool as loop_execute
+        from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute
         return loop_execute(
             name, arguments,
             workspace=Path(tempfile.mkdtemp()), shell=["/bin/sh"],

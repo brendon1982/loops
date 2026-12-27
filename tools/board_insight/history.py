@@ -7,7 +7,7 @@ from tools.board_insight.support import MAX_HISTORY_LIMIT
 from tools.board_insight.support import _board_connection
 from tools.board_insight.support import _bounded_int
 from tools.board_insight.support import _non_negative_int
-from tools.goal_tools import _fmt_time
+from tools.feature_board.goal_tools import _fmt_time
 
 
 def _card_titles(store) -> dict:

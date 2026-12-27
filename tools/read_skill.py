@@ -16,7 +16,7 @@ Registry isolation
 ------------------
 
 The spec is registered in the chat registry (:mod:`tools.chat_registry`)
-and the v2 loop registry (:mod:`tools.loop_registry_v2`). Each host
+and the v2 loop registry (:mod:`tools.feature_board.loop_registry_v2`). Each host
 wires the tool with its own consumer's enable map (``chat`` for chats,
 ``loop`` for loop iterations) and the run's workspace root.
 """

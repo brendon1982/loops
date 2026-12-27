@@ -205,7 +205,7 @@ class RegistryValidationTest(unittest.TestCase):
         # resolves skills against its workspace with the ``loop``
         # consumer's enable map — see ralphman/loop/tool_seams.py).
         from tools.chat_registry import TOOLS as CHAT_SPECS
-        from tools.loop_registry_v2 import TOOLS as V2_SPECS
+        from tools.feature_board.loop_registry_v2 import TOOLS as V2_SPECS
         self.assertIn("read_skill",
                       {s["function"]["name"] for s in CHAT_SPECS})
         self.assertIn("read_skill",

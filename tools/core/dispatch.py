@@ -27,7 +27,7 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     from events_log import get_default_log
 
-from tools.board_support import get_board_store, resolve_board_path
+from tools.feature_board.board_support import get_board_store, resolve_board_path
 from tools.core.host_dispatch import _host_dispatch
 from tools.core.board_dispatch import _BOARD_CORE_DISPATCH
 from tools.core.code_dispatch import _code_dispatch
@@ -39,8 +39,8 @@ from tools.core.registry_names import FEATURE_TOOLS
 from tools.core.registry_names import SUBAGENT_TOOLS
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.edit_file import edit_file
-from tools.feature_watch import feature_watch
-from tools.goal_watch import goal_watch
+from tools.feature_board.feature_watch import feature_watch
+from tools.feature_board.goal_watch import goal_watch
 from tools.read_file import read_file
 from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.read_image import read_image

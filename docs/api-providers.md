@@ -141,7 +141,7 @@ provider supports is preferred over offering one it would reject.
 
 ### How the registries gate tools
 
-`tools/chat_registry.py` and `tools/loop_registry_v2.py` each expose:
+`tools/chat_registry.py` and `tools/feature_board/loop_registry_v2.py` each expose:
 
 - ``tools_for(capabilities)`` — the tool list for a provider's
   capabilities. The ``read_image`` spec is appended only when

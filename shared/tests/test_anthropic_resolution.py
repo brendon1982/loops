@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from shared import anthropic_client
-from tools.board_search import TOOL_SPEC_SEARCH
+from tools.feature_board.board_search import TOOL_SPEC_SEARCH
 from tools.core.api_spec import api_spec
 from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
 

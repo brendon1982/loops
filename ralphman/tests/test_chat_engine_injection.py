@@ -56,7 +56,7 @@ def _feature_watch_call(testcase, call_id="watch_evt"):
     never in the live data dir.
     """
     import paths
-    from tools.board_support import get_board_store
+    from tools.feature_board.board_support import get_board_store
     board = get_board_store(paths.BOARD_DB_FILE, testcase.tmpdir)
     assert not (isinstance(board, str) and board.startswith("error:")), \
         "board store helper failed: %s" % (board,)
@@ -356,7 +356,7 @@ class InjectionBoundaryTest(ChatEngineTestCase):
         # dir. The store is built through the same helper the tools
         # use, so the seeding path matches production resolution.
         import paths
-        from tools.board_support import get_board_store
+        from tools.feature_board.board_support import get_board_store
         board = get_board_store(paths.BOARD_DB_FILE, self.tmpdir)
         self.assertFalse(
             isinstance(board, str) and board.startswith("error:"),

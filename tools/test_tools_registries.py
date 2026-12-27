@@ -8,8 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.chat_registry import TOOLS, execute_tool
-from tools.loop_registry_v2 import TOOLS as LOOP_TOOLS
-from tools.loop_registry_v2 import execute_tool as loop_execute_tool
+from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOLS
+from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool
 from tools.tools_helpers import detect_test_shell
 
 #: The twelve browser tools every host registry now exposes (chat,
@@ -127,7 +127,7 @@ class ToolGatingTests(unittest.TestCase):
         """The import-time ``TOOLS`` (both registries) never includes
         the capability-gated ``read_image`` spec."""
         from tools.chat_registry import TOOLS as CHAT_TOOLS
-        from tools.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
+        from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
 
         for tools in (CHAT_TOOLS, LOOP_V2_TOOLS, TOOLS, LOOP_TOOLS):
             names = {spec["function"]["name"] for spec in tools}
@@ -150,7 +150,7 @@ class ToolGatingTests(unittest.TestCase):
         slot for it."""
         from shared.provider_capabilities import capabilities_for
         from tools.chat_registry import tools_for as chat_tools_for
-        from tools.loop_registry_v2 import tools_for as loop_tools_for
+        from tools.feature_board.loop_registry_v2 import tools_for as loop_tools_for
 
         caps = capabilities_for("openai-responses")
         chat_names = {spec["function"]["name"] for spec in chat_tools_for(caps)}
@@ -172,7 +172,7 @@ class ToolGatingTests(unittest.TestCase):
             CONSERVATIVE_CAPABILITIES,
             ProviderCapabilities,
         )
-        from tools.loop_registry_v2 import tools_for
+        from tools.feature_board.loop_registry_v2 import tools_for
 
         capable = {spec["function"]["name"]
                    for spec in tools_for(
@@ -189,8 +189,8 @@ class ToolGatingTests(unittest.TestCase):
         from shared.provider_capabilities import capabilities_for
         from tools.chat_registry import TOOLS as CHAT_TOOLS
         from tools.chat_registry import tools_for
-        from tools.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
-        from tools.loop_registry_v2 import tools_for as v2_tools_for
+        from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
+        from tools.feature_board.loop_registry_v2 import tools_for as v2_tools_for
 
         gated_chat = tools_for(capabilities_for("anthropic"))
         gated_loop = v2_tools_for(capabilities_for("anthropic"))
@@ -203,7 +203,7 @@ class ToolGatingTests(unittest.TestCase):
 
     def test_v2_tools_for_returns_a_new_list_each_call(self):
         from shared.provider_capabilities import capabilities_for
-        from tools.loop_registry_v2 import tools_for
+        from tools.feature_board.loop_registry_v2 import tools_for
 
         first = tools_for(capabilities_for("anthropic"))
         second = tools_for(capabilities_for("anthropic"))

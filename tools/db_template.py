@@ -7,7 +7,7 @@ full ``BoardStore`` per
 test — migrations, FTS bootstrap, and seed — inside a fresh
 ``TemporaryDirectory``. This module extracts the pre-migrated-template
 pattern: one template database per test class, one copy per
-test, opened through ``tools.board_support.get_board_store``.
+test, opened through ``tools.feature_board.board_support.get_board_store``.
 
 Import discipline: this module must not hard-depend on ``ralphman`` at
 import time (the board tools import ``ralphman.board`` defensively).
@@ -38,7 +38,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.board_support import get_board_store  # noqa: E402
+from tools.feature_board.board_support import get_board_store  # noqa: E402
 
 
 class BoardToolTemplateMixin:
@@ -129,7 +129,7 @@ class PathsTemplateMixin:
 
     Import discipline: like :class:`BoardToolTemplateMixin`, no
     ``ralphman`` import happens at module load time. The board store
-    class is resolved lazily through ``tools.board_support.get_board_store``
+    class is resolved lazily through ``tools.feature_board.board_support.get_board_store``
     inside ``setUpClass``/``configure_paths`` only.
 
     Usage::

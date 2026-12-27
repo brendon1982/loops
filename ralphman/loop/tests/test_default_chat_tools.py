@@ -2,7 +2,7 @@
 
 ``ralphman.loop.engine._make_default_chat`` must compute the tool list
 from the configured provider's capabilities
-(``shared.provider_capabilities`` + ``tools.loop_registry_v2.tools_for``)
+(``shared.provider_capabilities`` + ``tools.feature_board.loop_registry_v2.tools_for``)
 and pass it per turn — the binding no longer pre-binds ``tools`` at
 import. The transport (``urlopen``) and the resolver's clients are
 faked; no network.
