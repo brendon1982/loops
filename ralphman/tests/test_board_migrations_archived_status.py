@@ -52,7 +52,7 @@ class ArchivedFeatureStatusTests(BoardMigrationsTestCase):
                                  "running", when=2.0)
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 27)
+            self.assertEqual(schema.current_version(conn), 28)
 
             # Existing rows survived the rebuild.
             rows = dict((r[0], (r[1], r[2])) for r in conn.execute(
@@ -81,7 +81,7 @@ class ArchivedFeatureStatusTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(_user_version(conn), 27)
+            self.assertEqual(_user_version(conn), 28)
             self._insert_feature(conn, "feat-arch", "Archived", "archived")
             with self.assertRaises(sqlite3.IntegrityError):
                 self._insert_feature(conn, "feat-bogus", "Bogus", "nope")

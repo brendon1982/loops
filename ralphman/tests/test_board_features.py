@@ -9,6 +9,7 @@ Run with:  python -m unittest ralphman.tests.test_board_features -v
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import unittest
@@ -288,6 +289,55 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
     def test_delete_unknown_feature_raises(self):
         with self.assertRaises(FeatureNotFoundError):
             self.store.delete_feature("nope")
+
+    # -- worktree-created history rows ---------------------------------------
+
+    def test_record_feature_worktree_history_appends_detail_row(self):
+        feature = self.store.create_feature("Flow")
+        self.store.record_feature_worktree_history(
+            feature["id"],
+            {"branch": "feature/flow", "worktree_path": "/wt/feature/flow"})
+        history = self.store.feature_history(feature["id"])
+        self.assertEqual(len(history), 2)  # the create row plus this one
+        row = history[-1]
+        self.assertEqual(row["reason"], "worktree_created")
+        # A creation episode is not a status move: the row's from/to
+        # columns hold the feature's current status.
+        self.assertEqual(row["from_column"], "draft")
+        self.assertEqual(row["to_column"], "draft")
+        self.assertEqual(json.loads(row["detail"]),
+                         {"branch": "feature/flow",
+                          "worktree_path": "/wt/feature/flow"})
+
+    def test_worktree_history_rows_accumulate_per_episode(self):
+        feature = self.store.create_feature("Flow")
+        self.store.record_feature_worktree_history(
+            feature["id"], {"branch": "feature/flow",
+                            "worktree_path": "/wt/one"}, when=100.0)
+        self.store.record_feature_worktree_history(
+            feature["id"], {"branch": "feature/flow",
+                            "worktree_path": "/wt/two"}, when=200.0)
+        rows = [h for h in self.store.feature_history(feature["id"])
+                if h["reason"] == "worktree_created"]
+        self.assertEqual([json.loads(h["detail"])["worktree_path"]
+                          for h in rows],
+                         ["/wt/one", "/wt/two"])
+        self.assertEqual([h["created"] for h in rows], [100.0, 200.0])
+
+    def test_worktree_history_of_unknown_feature_raises(self):
+        with self.assertRaises(FeatureNotFoundError):
+            self.store.record_feature_worktree_history(
+                "nope", {"branch": "b", "worktree_path": "/p"})
+
+    def test_status_history_rows_carry_null_detail(self):
+        feature = self.store.create_feature("Flow")
+        self.store.update_feature(feature["id"], status="running")
+        for row in self.store.feature_history(feature["id"]):
+            self.assertIsNone(row["detail"])
+
+    def test_history_fields_include_detail(self):
+        from board._common import _HISTORY_FIELDS
+        self.assertIn("detail", _HISTORY_FIELDS)
 
 
 if __name__ == "__main__":

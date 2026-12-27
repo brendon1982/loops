@@ -231,14 +231,17 @@ function createFeatureDialogModule(deps) {
   }
 
   // Keyed by history row id: rows survive re-renders like every other
-  // board list.
+  // board list. The row builder is the feature-local one
+  // (board-feature-history.js): the shared buildHistoryRow for the
+  // plain status rows plus the ``worktree_created`` rows with their
+  // branch/path detail.
   function renderFeatureHistory(rows) {
     if (!rows || rows.length === 0) {
       renderEmpty(el.featureHistory, "board-history-empty", "No history yet.");
       return;
     }
     renderList(el.featureHistory, rows, (row) => row.id,
-      (row) => buildHistoryRow(row, COLUMN_LABELS));
+      (row) => buildFeatureHistoryRow(row, COLUMN_LABELS));
   }
 
   // -- tab switcher ---------------------------------------------------------

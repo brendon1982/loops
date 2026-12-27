@@ -16,12 +16,16 @@
 // file).
 
 // History-row reason labels (card_history.reason), shared by both
-// dialogs' history tabs via buildHistoryRow.
+// dialogs' history tabs via buildHistoryRow. ``worktree_created`` is
+// feature-only (the goal dialog never renders it): the feature
+// dialog's local builder (board-feature-history.js) owns its line
+// shape — the shared builder's label is the fallback only.
 const REASON_LABELS = {
   create: "created", user: "moved by user", agent: "moved by agent",
   scheduler: "scheduler", recovery: "recovery", stop: "stopped",
   status: "status change", attention_set: "needs attention",
   attention_cleared: "attention cleared",
+  worktree_created: "worktree created",
 };
 
 // Goal columns, in board order (mirrors board.COLUMNS). Shared by

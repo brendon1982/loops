@@ -135,6 +135,7 @@ try:
     from .board_feature_migrations import (
         _add_archived_feature_status,
         _add_feature_worktree_columns,
+        _add_history_detail_column,
         _create_feature_links_table,
         _retire_blocks_feature_links,
     )
@@ -143,6 +144,7 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
     from board_feature_migrations import (  # noqa: F401  (re-export)
         _add_archived_feature_status,
         _add_feature_worktree_columns,
+        _add_history_detail_column,
         _create_feature_links_table,
         _retire_blocks_feature_links,
     )
@@ -219,6 +221,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _retire_blocks_card_links,
     _retire_blocks_feature_links,
     _add_archived_feature_status,
+    _add_history_detail_column,
 ])
 
 migrations.register(BOARD_SCHEMA)

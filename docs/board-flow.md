@@ -105,6 +105,22 @@ and `ralphman/coordinator/`.
   cards done) or `running` (work remains); the durable queue is
   at-least-once with per-consumer cursors.
 
+## Feature history
+
+A feature's history lives in the same append-only `card_history` table
+as card movement, with the feature id as `card_id`: status transitions
+(reason `create` / `status`), the attention-flag lifecycle
+(`attention_set` / `attention_cleared`), and one `worktree_created`
+row per successful worktree-creation episode (the hook's fresh create
+under any branch-state outcome, or the linked-shared adoption; the
+stale-path repair and failures append nothing). The `worktree_created`
+rows carry a JSON `detail` object (`branch` + `worktree_path`); every
+other row kind keeps `detail` NULL. The feature dialog's History tab
+renders each row as its own timestamped line —
+`date — worktree created (feature/<slug>) · <path>` for creation rows,
+`date — from → to (reason)` for the rest (`card_history` survives
+feature deletion by design, so the history outlives the row).
+
 ## Feature watches and the needs-attention flag
 
 A feature watch is register-and-return: the chat parks its turn on the

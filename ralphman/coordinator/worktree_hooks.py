@@ -33,6 +33,13 @@ Creation rule
   creation episode: the row's ``worktree_path`` is re-pointed at the
   canonical location (the checkout-moved case the loop runner also
   tolerates) and no git operation runs.
+* Every successful creation episode (fresh create under any of the
+  three branch-state outcomes, or the linked-shared adoption) appends
+  one ``worktree_created`` row to the feature's history
+  (``card_history``), carrying the branch and worktree path as a JSON
+  detail — N episodes accumulate as N rows. The repair path and
+  failures append nothing. The row append is best-effort (logged at
+  debug), never fatal to the hook.
 * The worktree BASE is always the real source checkout — never the
   dist artifact the server may run from (see
   :func:`ralphman.source_root.resolve_source_base`). ``base_sha`` is
@@ -174,10 +181,31 @@ class WorktreeMixin:
         updated = self.store.update_feature(
             feature_id, worktree_path=worktree_path, branch=branch,
             base_sha=base_sha)
+        self._record_worktree_history(feature_id, branch, worktree_path)
         logger.info("coordinator: feature %s worktree created at %s "
                     "(branch %s, base %s)", feature_id, worktree_path,
                     branch, base)
         return updated
+
+    def _record_worktree_history(self, feature_id: str, branch: str,
+                                 worktree_path: str) -> None:
+        """Append the feature's ``worktree_created`` history row.
+
+        One row per successful creation episode (the fresh-create and
+        linked-shared-adoption paths both call this). The row carries
+        the branch and worktree path as its JSON detail. The history
+        write is best-effort: the episode already succeeded, so a
+        failed row append is logged at debug, never raised into the
+        scheduler hook.
+        """
+        try:
+            self.store.record_feature_worktree_history(
+                feature_id,
+                {"branch": branch, "worktree_path": worktree_path})
+        except Exception:  # noqa: BLE001 - history rows are best-effort
+            logger.debug("coordinator: could not record worktree_created "
+                         "history for feature %s", feature_id,
+                         exc_info=True)
 
     def _create_or_reuse_worktree(self, feature_id: str, branch: str,
                                   base: str, root: str,
@@ -313,6 +341,9 @@ class WorktreeMixin:
                 feature["id"], worktree_path=predecessor["worktree_path"],
                 branch=predecessor.get("branch"),
                 base_sha=predecessor.get("base_sha"))
+            self._record_worktree_history(
+                feature["id"], updated.get("branch"),
+                updated["worktree_path"])
             logger.info("coordinator: feature %s shares feature %s's "
                         "worktree at %s (branch %s)", feature["id"],
                         predecessor_id, updated["worktree_path"],
