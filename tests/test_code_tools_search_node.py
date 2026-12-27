@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-from tools.code_search_node import (
+from tools.code_tools.code_search_node import (
     DEFAULT_MAX_RESULTS,
     DEFAULT_MIN_LINES,
     TOOL_NAME,

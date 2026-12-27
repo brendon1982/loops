@@ -1,4 +1,4 @@
-"""Tests for the `code_search_def` tool (tools/code_search_def.py).
+"""Tests for the `code_search_def` tool (tools/code_tools/code_search_def.py).
 
 Covers: exact matches with correct qualified names and ranges on the
 committed fixtures, decoy variables not matching, the ``path``
@@ -12,7 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tools.code_search_def import code_search_def
+from tools.code_tools.code_search_def import code_search_def
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 SAMPLE = FIXTURES / "sample.py"

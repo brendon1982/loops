@@ -16,12 +16,12 @@ from pathlib import Path
 
 from tools.code import get_tree, language_for_path
 from tools.code.languages import PLUGINS, RUST
-from tools.code_edit_node import code_edit_node
-from tools.code_search_def import code_search_def
-from tools.code_search_node import code_search_node
-from tools.code_outline import code_outline
-from tools.code_symbol_at import code_symbol_at
-from tools.code_wrap_node import code_wrap_node
+from tools.code_tools.code_edit_node import code_edit_node
+from tools.code_tools.code_search_def import code_search_def
+from tools.code_tools.code_search_node import code_search_node
+from tools.code_tools.code_outline import code_outline
+from tools.code_tools.code_symbol_at import code_symbol_at
+from tools.code_tools.code_wrap_node import code_wrap_node
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 SAMPLE_RS = FIXTURES / "rust_sample.rs"

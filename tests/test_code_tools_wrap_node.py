@@ -1,4 +1,4 @@
-"""Tests for the `code_wrap_node` tool (tools/code_wrap_node.py).
+"""Tests for the `code_wrap_node` tool (tools/code_tools/code_wrap_node.py).
 
 Covers: try_except wrapping (default and custom except clauses),
 decorator insertion on methods and standalone functions, nested
@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 from tools.code import get_tree
-from tools.code_wrap_node import code_wrap_node
+from tools.code_tools.code_wrap_node import code_wrap_node
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 WRAP_SAMPLE = FIXTURES / "wrap_sample.py"

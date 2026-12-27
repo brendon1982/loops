@@ -14,9 +14,9 @@ from pathlib import Path
 
 from tools.code import get_tree
 from tools.code.languages import JAVASCRIPT, PYTHON
-from tools.code_search_node import code_search_node
-from tools.code_outline import code_outline
-from tools.code_wrap_node import code_wrap_node
+from tools.code_tools.code_search_node import code_search_node
+from tools.code_tools.code_outline import code_outline
+from tools.code_tools.code_wrap_node import code_wrap_node
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 

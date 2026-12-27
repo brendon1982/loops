@@ -115,7 +115,7 @@ spec; the model cannot pass them paths.
 
 ## Fixed during the audit (small obvious gaps)
 
-- `tools/edit_file.py` and `tools/code_wrap_node.py` had the workspace
+- `tools/edit_file.py` and `tools/code_tools/code_wrap_node.py` had the workspace
   guard but no negative test pinning it (every sibling had one). The
   guard code was already correct; `test_path_escape_rejected` tests
   were added to `tools/test_tools_edit_file.py` and

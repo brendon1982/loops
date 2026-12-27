@@ -32,12 +32,12 @@ from tools.code.ts_languages import (
     unsupported_language_message,
     workspace_registry_for,
 )
-from tools.code_edit_node import code_edit_node
-from tools.code_search_def import code_search_def
-from tools.code_search_node import code_search_node
-from tools.code_outline import code_outline
-from tools.code_symbol_at import code_symbol_at
-from tools.code_wrap_node import code_wrap_node
+from tools.code_tools.code_edit_node import code_edit_node
+from tools.code_tools.code_search_def import code_search_def
+from tools.code_tools.code_search_node import code_search_node
+from tools.code_tools.code_outline import code_outline
+from tools.code_tools.code_symbol_at import code_symbol_at
+from tools.code_tools.code_wrap_node import code_wrap_node
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 

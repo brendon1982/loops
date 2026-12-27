@@ -11,12 +11,12 @@ belongs the moment it is added here.
 from __future__ import annotations
 
 from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
-from tools.code_edit_node import TOOL_SPEC as CODE_EDIT_NODE_SPEC
-from tools.code_search_def import TOOL_SPEC as CODE_SEARCH_DEF_SPEC
-from tools.code_search_node import TOOL_SPEC as CODE_SEARCH_NODE_SPEC
-from tools.code_outline import TOOL_SPEC as CODE_OUTLINE_SPEC
-from tools.code_symbol_at import TOOL_SPEC as CODE_SYMBOL_AT_SPEC
-from tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
+from tools.code_tools.code_edit_node import TOOL_SPEC as CODE_EDIT_NODE_SPEC
+from tools.code_tools.code_search_def import TOOL_SPEC as CODE_SEARCH_DEF_SPEC
+from tools.code_tools.code_search_node import TOOL_SPEC as CODE_SEARCH_NODE_SPEC
+from tools.code_tools.code_outline import TOOL_SPEC as CODE_OUTLINE_SPEC
+from tools.code_tools.code_symbol_at import TOOL_SPEC as CODE_SYMBOL_AT_SPEC
+from tools.code_tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
 from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.subagent.specs import TOOL_SPEC_SUBAGENT
 from tools.feature_board.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC

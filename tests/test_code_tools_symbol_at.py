@@ -1,4 +1,4 @@
-"""Tests for the `code_symbol_at` tool (tools/code_symbol_at.py).
+"""Tests for the `code_symbol_at` tool (tools/code_tools/code_symbol_at.py).
 
 Covers: the full class > method chain for a line inside a method, the
 standalone-function case, the module-level "not inside any definition"
@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.code_symbol_at import code_symbol_at
+from tools.code_tools.code_symbol_at import code_symbol_at
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 SAMPLE = FIXTURES / "sample.py"

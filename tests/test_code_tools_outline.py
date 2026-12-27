@@ -1,4 +1,4 @@
-"""Tests for the `code_outline` tool (tools/code_outline.py).
+"""Tests for the `code_outline` tool (tools/code_tools/code_outline.py).
 
 Covers: exact outline entries and line ranges for the committed
 ``sample.py`` fixture, partial outline plus syntax-error warning for
@@ -12,7 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tools.code_outline import code_outline
+from tools.code_tools.code_outline import code_outline
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 SAMPLE = FIXTURES / "sample.py"

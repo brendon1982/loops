@@ -51,7 +51,7 @@ from tools.code.ts_languages import (
     UnsupportedLanguageError,
     unsupported_language_message,
 )
-from tools.code_edit_node import _NODE_TYPES, _resolve, splice_range
+from tools.code_tools.code_edit_node import _NODE_TYPES, _resolve, splice_range
 
 TOOL_NAME = "code_wrap_node"
 

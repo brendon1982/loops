@@ -1,4 +1,4 @@
-"""Tests for the `code_edit_node` tool (tools/code_edit_node.py).
+"""Tests for the `code_edit_node` tool (tools/code_tools/code_edit_node.py).
 
 Covers: method replacement with cache invalidation, whole-class
 replacement, ambiguity rejection, unresolved-handle errors listing
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 from tools.code import get_tree
-from tools.code_edit_node import code_edit_node
+from tools.code_tools.code_edit_node import code_edit_node
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "code_tools"
 EDIT_SAMPLE = FIXTURES / "edit_sample.py"

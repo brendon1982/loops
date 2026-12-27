@@ -16,16 +16,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.code_edit_node import DEFAULT_MAX_REPLACEMENT_LINES
-from tools.code_search_def import (
+from tools.code_tools.code_edit_node import DEFAULT_MAX_REPLACEMENT_LINES
+from tools.code_tools.code_search_def import (
     DEFAULT_MAX_BYTES as SEARCH_DEF_DEFAULT_MAX_BYTES,
 )
-from tools.code_search_def import DEFAULT_MAX_RESULTS as SEARCH_DEF_DEFAULT_MAX_RESULTS
-from tools.code_search_node import DEFAULT_MAX_RESULTS as SEARCH_NODE_DEFAULT_MAX_RESULTS
-from tools.code_outline import (
+from tools.code_tools.code_search_def import DEFAULT_MAX_RESULTS as SEARCH_DEF_DEFAULT_MAX_RESULTS
+from tools.code_tools.code_search_node import DEFAULT_MAX_RESULTS as SEARCH_NODE_DEFAULT_MAX_RESULTS
+from tools.code_tools.code_outline import (
     DEFAULT_MAX_ENTRIES as OUTLINE_DEFAULT_MAX_ENTRIES,
 )
-from tools.code_outline import DEFAULT_MAX_FILE_SIZE as OUTLINE_DEFAULT_MAX_FILE_SIZE
+from tools.code_tools.code_outline import DEFAULT_MAX_FILE_SIZE as OUTLINE_DEFAULT_MAX_FILE_SIZE
 from tools.core.dispatch import make_execute_tool
 from tools.tools_helpers import detect_test_shell
 

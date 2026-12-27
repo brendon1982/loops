@@ -9,7 +9,7 @@ language-specific descriptions mention every registered language.
 
 import unittest
 
-from tools import (
+from tools.code_tools import (
     code_edit_node,
     code_search_def,
     code_search_node,
