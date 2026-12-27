@@ -75,7 +75,7 @@ from ralphman.consumers import (  # noqa: E402
 import board_api._common as board_common  # noqa: E402
 from scheduler import publish as scheduler_publish  # noqa: E402
 from coordinator import publish as coordinator_publish  # noqa: E402
-import chat_classifier  # noqa: E402
+from chat_support import chat_classifier  # noqa: E402
 from consumers import chat as chat_consumer  # noqa: E402
 from watch_dispatcher import core as watch_core  # noqa: E402
 

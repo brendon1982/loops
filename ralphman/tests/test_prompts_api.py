@@ -204,7 +204,7 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(roles[-1], "user")
         self.assertEqual(body["messages"][-1]["name"],
                          "classify_instruction")
-        from ralphman.chat_classifier import CLASSIFY_PROMPT
+        from ralphman.chat_support.chat_classifier import CLASSIFY_PROMPT
         self.assertEqual(body["messages"][-1]["text"], CLASSIFY_PROMPT)
 
     def test_sections_carry_the_included_flag(self):

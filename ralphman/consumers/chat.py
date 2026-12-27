@@ -2,7 +2,7 @@
 """The chat consumer: runs chat classification off the durable queue.
 
 The consumer side of the handoff. When a chat's first turn
-completes, the turn worker's ``chat_classifier.maybe_classify_chat``
+completes, the turn worker's ``chat_support.chat_classifier.maybe_classify_chat``
 publishes a ``chat.classify`` job on the durable queue — then
 returns. This module's dedicated daemon thread reads that topic, claims
 the chat (``claim_classification``) and runs the one-shot title call, so
@@ -24,13 +24,13 @@ Design (settled per the goal)
 * **Bounded retry** — a failed classification is retried up to
   :data:`MAX_ATTEMPTS` times within one job (the model may be briefly
   down). After the last failure the claim is released
-  (``chat_classifier.release_claim``) so a later turn's cheap guard
+  (``chat_support.chat_classifier.release_claim``) so a later turn's cheap guard
   passes and re-enqueues the job; the job is acked either way (a
   poisoned job must not wedge the consumer).
 * **Terminal outcome: the chat vanished** — a ``ChatNotFoundError``
   from the store (the chat was deleted before or during
   classification) is not retryable: there is nothing to rename. The
-  classifier raises :class:`chat_classifier.ChatClassificationGone`
+  classifier raises :class:`chat_support.chat_classifier.ChatClassificationGone`
   and the job is acked ``handled`` immediately (logged at debug),
   instead of burning the retry budget on an ERROR traceback.
 * **Failure isolation** — the turn already completed before the job was
@@ -56,7 +56,7 @@ import logging
 import os
 
 try:
-    from ralphman import chat_classifier
+    from ralphman.chat_support import chat_classifier
     from ralphman import events_log
     from ralphman.threaded_service import ThreadedService
     from events_log.contract import ContractError, decode_chat_classify
@@ -64,7 +64,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
     _sys.path.insert(0, os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))))
-    import chat_classifier
+    from chat_support import chat_classifier
     import events_log
     from ralphman.threaded_service import ThreadedService
     from events_log.contract import ContractError, decode_chat_classify

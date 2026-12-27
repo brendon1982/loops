@@ -46,7 +46,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_classifier  # noqa: E402
+from chat_support import chat_classifier  # noqa: E402
 
 
 class BuildClassifyMessagesTrimTest(unittest.TestCase):

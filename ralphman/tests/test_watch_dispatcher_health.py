@@ -42,7 +42,7 @@ def tearDownModule():
 
 
 import events_log  # noqa: E402
-import turns as turn_manager_module  # noqa: E402
+from chat_support import turns as turn_manager_module  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
 from chats import ChatStore  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402

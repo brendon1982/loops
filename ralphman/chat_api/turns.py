@@ -12,14 +12,14 @@ from __future__ import annotations
 import logging
 import sys
 
-import chat_classifier
+from chat_support import chat_classifier
 import chat_engine
 from chat_engine.park import dangling_parkable_calls
 import chats
 import events as event_bus_module
 import paths
 import queue_dispatch
-import turns as turn_manager_module
+from chat_support import turns as turn_manager_module
 
 from . import status as chat_api_status
 
@@ -221,7 +221,7 @@ def _spawn_turn(chat_id: str, store, text: str, settings: dict, shell,
     the caller's responsibility (the send path clears the flag before
     calling; the dispatch path guards on the watch before calling).
 
-    Raises :class:`turns.TurnBusyError` when a turn is somehow already
+    Raises :class:`chat_support.turns.TurnBusyError` when a turn is somehow already
     running for the chat (callers pre-check; the manager's own check
     is the race guard — nothing is lost because the queued row is
     removed from the queue only after this call returns).

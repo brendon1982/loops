@@ -37,7 +37,7 @@ Design (decided per the goal)
   during a previous shutdown race is revived immediately instead of
   after the first interval.
 * **Stuck-chat sweep on the timer** — the same pass also runs
-  ``chat_classifier.sweep_stuck_chats`` (the chat subsystem's stuck
+  ``chat_support.chat_classifier.sweep_stuck_chats`` (the chat subsystem's stuck
   state: a chat claimed by a dead thread is exactly that state).
   Decision (per the goal): the sweep runs on the watchdog's timer
   alongside the watchdog pass, NOT wired into the restart path — the
@@ -294,7 +294,7 @@ class ConsumerWatchdog(ThreadedService):
 def run_stuck_chat_sweep() -> list[str]:
     """One bounded stuck-chat sweep for the chat subsystem.
 
-    Delegates to :func:`chat_classifier.sweep_stuck_chats` against the
+    Delegates to :func:`chat_support.chat_classifier.sweep_stuck_chats` against the
     module-level chat store and the default durable log. Called from
     the watchdog's timer pass (and once at server start, right after
     the startup watchdog pass). A failure is logged and swallowed: the
@@ -302,7 +302,7 @@ def run_stuck_chat_sweep() -> list[str]:
     idempotent (the next pass retries).
     """
     try:
-        from ralphman import chat_classifier
+        from ralphman.chat_support import chat_classifier
         import paths
         return chat_classifier.sweep_stuck_chats(paths.get_chat_store())
     except Exception:  # noqa: BLE001 - the watchdog must survive

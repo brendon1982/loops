@@ -79,7 +79,7 @@ import logging
 import threading
 
 import paths
-import turns as turn_manager_module
+from chat_support import turns as turn_manager_module
 from shared.clock import get_clock
 
 logger = logging.getLogger("ralphman.queue-dispatch")

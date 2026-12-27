@@ -87,7 +87,7 @@ surface:
 - v2 loop (`ralphman/loop/api.py` + `loop/engine.py`) — the loop
   `Settings` dataclass carries `provider`, built by
   `coordinator/defaults.py` and `scheduler_service/loop_runner.py`;
-- chat classifier (`ralphman/chat_classifier.py`) binds
+- chat classifier (`ralphman/chat_support/chat_classifier.py`) binds
   `provider=settings.get("provider")` into its default `chat_fn`.
 
 Every surface keeps its injected-fake seam (`chat_fn=`, `chat=`,

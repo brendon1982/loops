@@ -39,9 +39,9 @@ def tearDownModule():
 
 
 import chat_api  # noqa: E402
-import chat_classifier  # noqa: E402
+from chat_support import chat_classifier  # noqa: E402
 import paths  # noqa: E402
-import turns as turn_manager_module  # noqa: E402
+from chat_support import turns as turn_manager_module  # noqa: E402
 from db_template import ChatTemplateMixin  # noqa: E402
 from queue_dispatch import arm_queue_dispatch  # noqa: E402
 

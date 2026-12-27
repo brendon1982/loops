@@ -60,7 +60,7 @@ import board_migrations  # noqa: E402,F401  (registers the schemas)
 from consumers import chat as chat_consumer  # noqa: E402
 import events_log  # noqa: E402
 import log_exporter  # noqa: E402
-import turns as turn_manager_module  # noqa: E402
+from chat_support import turns as turn_manager_module  # noqa: E402
 import watch_dispatcher  # noqa: E402
 from chats import ChatStore  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402

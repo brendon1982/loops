@@ -55,7 +55,7 @@ import chat_engine  # noqa: E402
 import events_log  # noqa: E402
 import paths  # noqa: E402
 import processes  # noqa: E402
-import turns  # noqa: E402
+from chat_support import turns  # noqa: E402
 from chats import (ChatNotFoundError, ChatStore,  # noqa: E402
                    ChatStoreClosedError, chat_db_path)
 from db_template import PathsTemplateMixin  # noqa: E402

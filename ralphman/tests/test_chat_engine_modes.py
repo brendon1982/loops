@@ -39,7 +39,7 @@ def tearDownModule():
 
 
 import chat_engine  # noqa: E402
-import turns  # noqa: E402
+from chat_support import turns  # noqa: E402
 from db_template import ChatTemplateMixin  # noqa: E402
 
 SETTINGS = {

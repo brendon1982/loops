@@ -73,7 +73,7 @@ CLASSIFY_PROMPT = (
 DEFAULT_TITLE_PATTERN = re.compile(r"^Chat \d+$")
 
 #: Test-only seam (mirrors ``chat_fn`` injection elsewhere): when set, a
-#: callable, :func:`chat_classifier.classify_chat` uses it instead of
+#: callable, :func:`chat_support.chat_classifier.classify_chat` uses it instead of
 #: ``shared.api_client.chat``. Production never sets it; tests use it to
 #: fake the model call without touching the network. The chat consumer
 #: resolves it per attempt, so tests can swap the fake between

@@ -86,7 +86,7 @@ class ChatAskAgentEndpointsTest(ChatEndpointsTest):
         # auto-classifier skips it: not a default title).
         chat = store.get_chat(chat_id)
         self.assertEqual(chat["title"], goal["title"])
-        import chat_classifier
+        from chat_support import chat_classifier
         self.assertFalse(
             chat_classifier.is_default_title(chat["title"]))
         # The card is linked to exactly this chat.

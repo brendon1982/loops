@@ -55,7 +55,7 @@ from ralphman.loop.sinks import MemorySink  # noqa: E402
 
 from chat_engine_helpers import SETTINGS, TEST_POLL_INTERVAL  # noqa: E402
 
-import chat_classifier  # noqa: E402
+from chat_support import chat_classifier  # noqa: E402
 from shared import anthropic_client, api_client, responses_client  # noqa: E402
 
 _REPLY = {"content": "ok", "tool_calls": []}
@@ -234,7 +234,7 @@ class LoopBindingProviderWiringTests(unittest.TestCase):
 
 
 class ChatClassifierProviderWiringTests(unittest.TestCase):
-    """``ralphman/chat_classifier.py`` default ``chat_fn``."""
+    """``ralphman/chat_support/chat_classifier.py`` default ``chat_fn``."""
 
     def setUp(self):
         self.tmpdir = None

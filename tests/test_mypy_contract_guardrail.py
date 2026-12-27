@@ -57,7 +57,7 @@ MYPY_INSTALL_HINT = (
 #: test fails; a genuinely new coupling only ever *adds* files.
 EXPECTED_COUPLED_MODULES = {
     "board_api/_common.py",
-    "chat_classifier.py",
+    "chat_support/chat_classifier.py",
     "consumers/chat.py",
     "coordinator/publish.py",
     "scheduler/publish.py",

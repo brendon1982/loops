@@ -91,7 +91,7 @@ class SpawnPathInjectionTest(ChatEngineTestCase):
         # first hits a partial-initialization cycle.
         import chat_api  # noqa: F401
         from chat_api import turns as chat_api_turns
-        import turns as turn_manager_module
+        from chat_support import turns as turn_manager_module
         self._turns_module = turn_manager_module
         # The wired ``clear_stop_flag`` looks ``turn_manager_module.manager``
         # up through the module attribute on every injection, so a fresh

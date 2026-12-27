@@ -11,7 +11,7 @@ import logging
 
 from chat_engine.park import SUBAGENT_TOOL_NAME, dangling_parkable_calls
 import paths
-import turns as turn_manager_module
+from chat_support import turns as turn_manager_module
 
 logger = logging.getLogger("ralphman.chat-api")
 

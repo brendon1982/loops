@@ -55,10 +55,10 @@ def tearDownModule():
 
 
 import chat_api  # noqa: E402
-import chat_classifier  # noqa: E402
+from chat_support import chat_classifier  # noqa: E402
 import chat_engine  # noqa: E402
 import paths  # noqa: E402
-import turns as turn_manager_module  # noqa: E402
+from chat_support import turns as turn_manager_module  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
 from paths_snapshot import (  # noqa: E402
     restore_paths,

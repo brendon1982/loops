@@ -12,7 +12,7 @@ import logging
 import sys
 from urllib.parse import unquote
 
-import chat_classifier
+from chat_support import chat_classifier
 import chat_engine
 from chat_engine.compaction_flags import compacted_dropped_view
 from chat_engine.context import resolve_compact_mode
@@ -23,7 +23,7 @@ from chats import ChatNotFoundError, QueueFullError
 import events as event_bus_module
 import paths
 from shared.token_usage import call_usage
-import turns as turn_manager_module
+from chat_support import turns as turn_manager_module
 
 # Re-exported so tests (and the handler) can catch a busy chat.
 TurnBusyError = turn_manager_module.TurnBusyError
@@ -429,7 +429,7 @@ def ask_agent_chat(card_id: str, card_kind: str, option_id: str,
        wins, but only if its chat still exists — deleting a chat
        removes its links, so a stale link means a fresh chat.
     3. No live link -> create a chat titled with the card's title
-       (the auto-classifier's :func:`~chat_classifier.is_default_title`
+       (the auto-classifier's :func:`~ralphman.chat_support.chat_classifier.is_default_title`
        never matches a real card title, so the seeded chat keeps it)
        and link it to the card.
     4. Fill the option's template with the card's title/id and
