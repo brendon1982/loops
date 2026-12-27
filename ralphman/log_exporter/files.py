@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """The log exporter's file-writing half: JSONL appends and side files.
 
-Extracted from :mod:`log_exporter` so the exporter module stays under
-the 500-line limit (AGENTS.md): the file-writing methods
-(``_write_side_files`` / ``_build_config`` / ``_append_events`` /
-``_write_line``) and the row-shaping helper :func:`_to_event` are one
-cohesive group with no dependency on the exporter's flush machinery.
-:class:`LogExporterFileWriter` is mixed into
-:class:`~ralphman.log_exporter.LogExporter`; the export format is
+Extracted from the exporter facade (:mod:`ralphman.log_exporter`) so
+the package's flush machinery stays small (AGENTS.md): the
+file-writing methods (``_write_side_files`` / ``_build_config`` /
+``_append_events`` / ``_write_line``) and the row-shaping helper
+:func:`_to_event` are one cohesive group with no dependency on the
+exporter's flush machinery. :class:`LogExporterFileWriter` is mixed
+into :class:`~ralphman.log_exporter.LogExporter`; the export format is
 unchanged.
 """
 
@@ -17,13 +17,7 @@ import json
 import logging
 import os
 
-try:
-    from ralphman.log_exporter_config import build_config
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import os as _os
-    import sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-    from log_exporter_config import build_config
+from ralphman.log_exporter.config import build_config
 
 logger = logging.getLogger("ralphman.log-exporter")
 
@@ -120,7 +114,7 @@ class LogExporterFileWriter:
     @staticmethod
     def _build_config(card: dict,
                       run_id: str | None = None) -> dict | None:
-        """The run's ``config.json`` content (see ``log_exporter_config``)."""
+        """The run's ``config.json`` content (see the config module)."""
         return build_config(card, run_id=run_id)
 
     def _append_events(self, run_dir: str, events: list[dict]) -> None:

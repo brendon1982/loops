@@ -32,12 +32,8 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import log_exporter as log_exporter_module  # noqa: E402
-from log_exporter import (  # noqa: E402
-    RUNS_CHANNEL,
-    RUNS_UPDATED_EVENT,
-    format_run_id,
-)
+from log_exporter import RUNS_CHANNEL, RUNS_UPDATED_EVENT, format_run_id  # noqa: E402
+from ralphman import log_exporter as log_exporter_module  # noqa: E402
 from test_log_exporter import (  # noqa: E402
     ExporterTestBase,
     read_jsonl,

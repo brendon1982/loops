@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from log_exporter import format_run_id  # noqa: E402
+from ralphman.log_exporter import format_run_id  # noqa: E402
 from test_log_exporter import ExporterTestBase, read_jsonl  # noqa: E402
 
 

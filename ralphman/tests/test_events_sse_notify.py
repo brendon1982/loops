@@ -198,10 +198,10 @@ class SseChannelValidationTests(unittest.TestCase):
                                                  events_log.EVENTS_CHANNEL))
 
     def test_runs_channel_is_valid(self):
-        import log_exporter
+        from ralphman.log_exporter import RUNS_CHANNEL
         handler = FakeHandler("/api/events?channel=runs")
         self.assertTrue(sse.validate_sse_channel(handler,
-                                                 log_exporter.RUNS_CHANNEL))
+                                                 RUNS_CHANNEL))
         self.assertIsNone(handler.error_status)
 
     def test_unknown_channel_is_still_invalid(self):

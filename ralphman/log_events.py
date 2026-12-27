@@ -4,7 +4,7 @@
 Two log surfaces read loop events from two storages that historically
 spoke different wire dialects: the goal-DB rows (engine naming, nested
 payload, OpenAI-shaped tool calls) and the ``.ralph`` JSONL projection
-written by :mod:`ralphman.log_exporter` (old-loop naming,
+written by the log-exporter package (old-loop naming,
 OpenAI-shaped calls). The goal DB is the source of truth; the JSONL is
 a generated projection of it.
 

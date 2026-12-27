@@ -38,7 +38,7 @@ import board_migrations  # noqa: E402,F401  (registers the schemas)
 import goals_api  # noqa: E402
 import paths  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
-from log_exporter import LogExporter  # noqa: E402
+from ralphman.log_exporter import LogExporter  # noqa: E402
 
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402

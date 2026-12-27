@@ -37,7 +37,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
-from log_exporter import LogExporter  # noqa: E402
+from ralphman.log_exporter import LogExporter  # noqa: E402
 from ralphman.health.report import (  # noqa: E402
     STATUS_DEGRADED,
     STATUS_HEALTHY,

@@ -41,7 +41,7 @@ import status_api
 # server_handler.py; they are re-exported here so existing
 # ``server.RalphManHandler`` / ``server.RalphManServer`` /
 # ``server.get_settings`` / ``server.save_settings`` references (tests,
-# ``main()``, log_exporter_config) keep resolving through this module.
+# ``main()``, log_exporter.config) keep resolving through this module.
 from server_handler import (  # noqa: F401
     RalphManHandler,
     RalphManServer,

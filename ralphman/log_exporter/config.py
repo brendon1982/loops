@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """The log exporter's ``config.json`` side-file builder.
 
-Extracted from :mod:`log_exporter` so the exporter module stays under
-the 500-line limit (AGENTS.md): the config builder is a cohesive group
-(it reads the workspace's loop settings and projects them onto the
-``ralph/main.py`` config key order) with no dependency on the
-exporter's flush machinery. ``log_exporter`` delegates to
-:func:`build_config`, so the export format is unchanged.
+Extracted from the exporter facade (:mod:`ralphman.log_exporter`) so
+the package's flush machinery stays small (AGENTS.md): the config
+builder is a cohesive group (it reads the workspace's loop settings and
+projects them onto the ``ralph/main.py`` config key order) with no
+dependency on the exporter's flush machinery. The package's
+file-writing module delegates to :func:`build_config`, so the export
+format is unchanged.
 """
 
 from __future__ import annotations

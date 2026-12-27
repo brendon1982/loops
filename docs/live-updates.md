@@ -171,7 +171,7 @@ event is self-sufficient AND a recovery refetch path still exists.
               per-key on view leave (onLeave) — same subscribe-when-
               screen-open model, and the view replaced its old 10s
               poll with this stream. Server side
-              ralphman/log_exporter.py publishes runs_updated once
+              ralphman/log_exporter/__init__.py publishes runs_updated once
               per flush that actually appended rows to the .ralph
               tree (the files this view reads); the client refetches
               /api/runs on receipt.
@@ -300,7 +300,7 @@ refetches.
 
 ### Logs/runs — publish on file-append in the exporter
 
-- **Publish point:** `ralphman/log_exporter.py`. The exporter is a
+- **Publish point:** `ralphman/log_exporter/__init__.py`. The exporter is a
   background daemon that appends goal-loop events into the `.ralph`
   run tree — files this view reads, with no mutation hook in a store
   to piggyback on. `flush_once()` publishes `runs_updated` **once per

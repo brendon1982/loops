@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the log exporter (ralphman/log_exporter.py).
+"""Unit tests for the log exporter (the ``ralphman.log_exporter`` package).
 
 The exporter mirrors goal-database events into the ``.ralph`` tree the
 Logs view reads. These tests use a real board store and goal databases

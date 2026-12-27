@@ -59,6 +59,7 @@ from datetime import datetime
 try:
     import events as event_bus_module
     from ralphman.board import resolve_goal_db
+    from ralphman.log_exporter.files import LogExporterFileWriter
     from ralphman.migrations import board_migrations
     from ralphman.migrations import registry as _migrations
     from ralphman.threaded_service import ThreadedService
@@ -76,11 +77,8 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
     # Import through the SAME package name the primary path uses, so
     # the base class (and the liveness registry it feeds) is one module
     # object even when both import styles meet in one process.
+    from ralphman.log_exporter.files import LogExporterFileWriter
     from ralphman.threaded_service import ThreadedService
-
-# The file-writing half lives in its own module (cohesive group, no
-# dependency on the flush machinery); the class mixes it in.
-from ralphman.log_exporter_files import LogExporterFileWriter
 
 logger = logging.getLogger("ralphman.log-exporter")
 
@@ -91,9 +89,13 @@ POLL_INTERVAL = 2.0
 #: not pass ``target_root``; production always passes
 #: ``paths.RUNS_DIR``, which lives under the data dir (decision 10).
 #: This fallback keeps the legacy source-root location for direct
-#: LogExporter constructions that skip the paths module.
+#: LogExporter constructions that skip the paths module. (This module
+#: lives one level deeper than the old flat file, so the ralphman
+#: directory is ``dirname(__file__)`` and the workspace root is one
+#: step above that.)
 DEFAULT_TARGET_ROOT = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".ralph")
+    os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))), ".ralph")
 
 #: The SSE channel name for logs-screen live updates. The logs screen
 #: attaches ``channel=runs`` while it is shown (see
