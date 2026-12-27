@@ -382,7 +382,7 @@ Cross-cutting design documents live in `docs/`:
 | `ralphman/` | The web UI server: board + scheduler + coordinator, loop engine, chat, settings, events, health, logs |
 | `ralphman/loop/` | The loop engine: prompt builder, iteration steps, progress store/notes, event sinks, per-card settings |
 | `shared/` | Cross-consumer shared layer: API clients and routing, prompt text, constants, normalization, token usage |
-| `tools/` | Tool implementations (shell, file tools, Tree-sitter code tools, board/goal helpers) and the tool registries (`loop_registry_v2.py`, `chat_registry.py`) |
+| `tools/` | Tool implementations organized into family packages — `file_tools/` (file/shell surface), `code_tools/` (Tree-sitter surface), `feature_board/` (board/goal/feature tools and `loop_registry_v2.py`), `chat_support/` (chat-scoped tools and `chat_registry.py`) — plus cross-cutting glue (`tools_helpers.py`, `db_template.py`, `sqlite_conn.py`) and repo tooling (`semgrep_run.py`) at the top level |
 | `tests/` | Repository-root test modules (code tools, guardrails, dup-lint), plus the network guard |
 | `shared/tests/` | Tests for the shared layer |
 | `docs/` | Cross-cutting design documentation |

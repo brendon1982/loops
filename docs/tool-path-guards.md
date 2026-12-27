@@ -54,19 +54,19 @@ the argument is not a path; **deliberate** = no guard, by design.
 
 | Tool | Path argument(s) | Guard | Exempt roots | Policy | Negative test |
 |---|---|---|---|---|---|
-| `read_file` | `path` | WS | — | workspace-only | `tools/test_tools_read_file.py::test_path_escape_rejected` |
-| `write_file` | `path` | WS | — | workspace-only | `tools/test_tools_write_file.py::test_path_escape_rejected` |
-| `edit_file` | `path` | WS | — | workspace-only | `tools/test_tools_edit_file.py::test_path_escape_rejected` |
-| `search_file` | `path` | WS | — | workspace-only | `tools/test_search_file.py::test_path_escaping_workspace_is_rejected` |
+| `read_file` | `path` | WS | — | workspace-only | `tools/file_tools/test_tools_read_file.py::test_path_escape_rejected` |
+| `write_file` | `path` | WS | — | workspace-only | `tools/file_tools/test_tools_write_file.py::test_path_escape_rejected` |
+| `edit_file` | `path` | WS | — | workspace-only | `tools/file_tools/test_tools_edit_file.py::test_path_escape_rejected` |
+| `search_file` | `path` | WS | — | workspace-only | `tools/file_tools/test_search_file.py::test_path_escaping_workspace_is_rejected` |
 | `code_outline` | `path` | WS | — | workspace-only | `tests/test_code_tools_outline.py::test_path_escape_rejected` |
 | `code_symbol_at` | `path` | WS | — | workspace-only | `tests/test_code_tools_symbol_at.py::test_path_escape_rejected` |
 | `code_search_def` | optional `path` | WS | — | workspace-only | `tests/test_code_tools_search_def.py::test_path_escaping_workspace_rejected` |
 | `code_search_node` | optional `path` | WS | — | workspace-only | `tests/test_code_tools_search_node.py::test_path_escapes_workspace` |
 | `code_edit_node` | `path` | WS | — | workspace-only | `tests/test_code_tools_edit_node.py::PathErrorTests::test_path_escaping_workspace_rejected` |
 | `code_wrap_node` | `path` | WS | — | workspace-only | `tests/test_code_tools_wrap_node.py::test_path_escape_rejected` |
-| `read_image` | `path` | WS+exempt | browser artifact dir | workspace + `browser_artifact_base()` | `tools/test_tools_read_image.py::test_path_escape_rejected` (+ `BrowserArtifactExemptionTests` for both sides of the exemption) |
-| `read_skill` | `name` (skill folder name) | name-only | — | a skill name is a single folder name, never a path; `shared.skills.is_safe_skill_name` rejects separators, `..`, absolute forms, drive letters before resolution | `tools/test_read_skill.py::test_traversal_name_returns_error_string` |
-| `set_workspace_scope` | absolute directory `path` | none (intended) | — | **deliberate**: this tool *changes* the chat's scope root; constraining the new root to the old one would make the tool useless. Validation is existence/directory-ness only. See "Deliberate non-changes" below. | `tools/test_chat_scope.py` (`test_relative_path_rejected`, `test_nonexistent_path_rejected`, `test_file_not_directory_rejected`) |
+| `read_image` | `path` | WS+exempt | browser artifact dir | workspace + `browser_artifact_base()` | `tools/file_tools/test_tools_read_image.py::test_path_escape_rejected` (+ `BrowserArtifactExemptionTests` for both sides of the exemption) |
+| `read_skill` | `name` (skill folder name) | name-only | — | a skill name is a single folder name, never a path; `shared.skills.is_safe_skill_name` rejects separators, `..`, absolute forms, drive letters before resolution | `tools/file_tools/test_read_skill.py::test_traversal_name_returns_error_string` |
+| `set_workspace_scope` | absolute directory `path` | none (intended) | — | **deliberate**: this tool *changes* the chat's scope root; constraining the new root to the old one would make the tool useless. Validation is existence/directory-ness only. See "Deliberate non-changes" below. | `tools/chat_support/test_chat_scope.py` (`test_relative_path_rejected`, `test_nonexistent_path_rejected`, `test_file_not_directory_rejected`) |
 | `run_command` | `command` (shell text) | none (intended) | — | **deliberate**: shell access is unconstrained by design; the workspace is used as `cwd`, not as a sandbox. The OS process model, not a path guard, is the boundary. | n/a — no path argument exists |
 | board tools (`goal_*`, `feature_*`, `board_query`, `board_search`, `board_insight`, `*_watch`) | ids (`goal_id`, `feature_id`, …) | n/a | — | ids, not paths. The board DB itself is resolved server-side (`resolve_board_path`); see "Deliberate non-changes". | n/a — no path argument exists |
 | `subagent_spawn` / `subagent_report` / `subagent_transcript` | `brief`, `label`, `run_id`, … | n/a | — | text and ids, not paths. The spawned run's file tools still get the workspace guard from dispatch. | n/a — no path argument exists |
@@ -118,7 +118,7 @@ spec; the model cannot pass them paths.
 - `tools/file_tools/edit_file.py` and `tools/code_tools/code_wrap_node.py` had the workspace
   guard but no negative test pinning it (every sibling had one). The
   guard code was already correct; `test_path_escape_rejected` tests
-  were added to `tools/test_tools_edit_file.py` and
+  were added to `tools/file_tools/test_tools_edit_file.py` and
   `tests/test_code_tools_wrap_node.py`. No behaviour change.
 
 ## Recommendations
