@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tools.browser_tools import BROWSER_TOOLS, _browser_outcome
+from tools.support.browser_tools import BROWSER_TOOLS, _browser_outcome
 from tools.chat_support.chat_rename import chat_rename
 from tools.chat_support.chat_scope import TOOL_NAME as SCOPE_TOOL_NAME, set_workspace_scope
 from tools.chat_support.compact import compact, loop_compact

@@ -25,11 +25,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.db_template import (  # noqa: E402
+from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
-from tools.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect  # noqa: E402
 from tools.feature_board.goal_watch import goal_watch  # noqa: E402
 from tools.feature_board.watch_support import (  # noqa: E402
     DUPLICATE,
@@ -50,7 +50,7 @@ class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
     """Base case: a real BoardStore in a temp workspace."""
 
     # setUp/tearDown come from the shared template harness
-    # (tools/db_template.py): one pre-migrated template per class, one
+    # (tools/support/db_template.py): one pre-migrated template per class, one
     # copy per test; shell/kind are detected once per class.
 
     def setUp(self):
@@ -58,7 +58,7 @@ class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
         # The template database is shared per class: start each test
         # with an empty watch_subscriptions table so row assertions
         # are not polluted by earlier tests in the same class.
-        from tools.test_db import connection
+        from tools.support.test_db import connection
         with connection(self.board_path) as conn:
             conn.execute("DELETE FROM watch_subscriptions")
 
@@ -415,7 +415,7 @@ class SharedContractTests(WatchToolTestCase):
     def test_only_pending_rows_absorb_duplicates(self):
         # A fired (or otherwise non-pending) subscription does not
         # absorb a re-registration: the chat may legitimately re-arm.
-        from tools.test_db import connection
+        from tools.support.test_db import connection
         feature = self.store.create_feature("Feature A")
         register_subscription(self.store, "chat-2", "feature",
                               feature["id"], "complete", call_id="call-1")

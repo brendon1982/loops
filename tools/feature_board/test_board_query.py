@@ -21,13 +21,13 @@ from tools.feature_board.board_query import (  # noqa: E402
     MAX_QUERY_LIMIT,
     board_query,
 )
-from tools.db_template import (  # noqa: E402
+from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
-from tools.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect  # noqa: E402
 
 
 def _fid(store):
@@ -40,7 +40,7 @@ class QueryToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
     """Base case: a real BoardStore in a temp workspace."""
 
     # setUp/tearDown come from the shared template harness
-    # (tools/db_template.py): one pre-migrated template per class, one
+    # (tools/support/db_template.py): one pre-migrated template per class, one
     # copy per test; shell/kind are detected once per class.
 
     def dispatch(self, name, arguments, execute=None):

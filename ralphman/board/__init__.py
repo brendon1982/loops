@@ -165,7 +165,7 @@ class BoardStore(CardsMixin, FeaturesMixin, FeatureLinksMixin, TagsMixin,
         self._clock = clock if clock is not None else RealClock()
         self.directory = directory or os.path.join(
             os.path.dirname(self.board_path), "goals")
-        # Test-only seam (see tools/sqlite_conn.py): ``None`` — the
+        # Test-only seam (see tools/support/sqlite_conn.py): ``None`` — the
         # production default — keeps WAL everywhere. Tests may pass an
         # explicit journal mode (e.g. "OFF") so throwaway databases skip
         # the WAL close-time checkpoint. Production never passes it.

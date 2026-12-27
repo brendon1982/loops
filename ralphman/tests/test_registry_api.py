@@ -100,7 +100,7 @@ class RegistryApiTest(PathsTemplateMixin, unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-registry-api-")
         # The template harness runs ``paths.configure()`` with the
         # ``journal_mode="OFF"`` test-only seam (see
-        # ``tools/sqlite_conn.py``); ``data_dir`` relocates every
+        # ``tools/support/sqlite_conn.py``); ``data_dir`` relocates every
         # runtime file — including the registry database — into the
         # temp dir, so the real data directory is never touched.
         self.configure_paths(paths, root=self.tmpdir,

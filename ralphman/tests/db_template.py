@@ -17,7 +17,7 @@ extracts the pre-migrated-template pattern that first appeared in
   ``tearDownClass`` removes the whole class temp dir.
 
 The template is built through the test-only ``journal_mode`` seam
-(``tools/sqlite_conn.py``): ``"OFF"`` skips the WAL close-time
+(``tools/support/sqlite_conn.py``): ``"OFF"`` skips the WAL close-time
 checkpoint for throwaway databases, ``None`` keeps the production
 default (WAL) — modules whose tests exercise concurrent access (e.g.
 ``test_coordinator.py``) must keep ``None``. The seam never reaches

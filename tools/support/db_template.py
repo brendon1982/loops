@@ -16,7 +16,7 @@ the same defensive ``get_board_store`` entry point the tests use.
 
 Usage::
 
-    from tools.db_template import BoardToolTemplateMixin
+    from tools.support.db_template import BoardToolTemplateMixin
 
     class MyToolTests(BoardToolTemplateMixin, unittest.TestCase):
         def setUp(self):
@@ -104,7 +104,7 @@ class ShellDetectionMixin:
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        from tools.tools_helpers import detect_test_shell
+        from tools.support.tools_helpers import detect_test_shell
         cls.shell, cls.kind = detect_test_shell()
 
 

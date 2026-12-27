@@ -3,7 +3,7 @@
 
 Rule: tests open throwaway databases only through this helper or the
 template harnesses (``ralphman/tests/db_template.py``,
-``tools/db_template.py``); raw ``sqlite3.connect`` in test files is not
+``tools/support/db_template.py``); raw ``sqlite3.connect`` in test files is not
 allowed (enforced by ``tools/test_no_raw_connect.py``). Production code
 never imports this module.
 
@@ -32,7 +32,7 @@ journal-mode assertions go through the factory's ``reader`` mode,
 which sets no journal-mode pragma at all.
 
 Import surface: stdlib only, importable with just the repo root on
-``sys.path`` — the same discipline as ``tools/db_template.py``.
+``sys.path`` — the same discipline as ``tools/support/db_template.py``.
 """
 
 from __future__ import annotations

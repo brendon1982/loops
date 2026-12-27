@@ -7,13 +7,13 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 from tools.chat_support.chat_registry import TOOLS, execute_tool, tool_metadata
-from tools.tools_helpers import detect_test_shell
-from tools.db_template import (
+from tools.support.tools_helpers import detect_test_shell
+from tools.support.db_template import (
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )

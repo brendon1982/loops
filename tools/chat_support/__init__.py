@@ -10,7 +10,7 @@ the registries that build their ``TOOLS`` lists:
 - ``subagent_registry.py`` — builds the subagent runner's registry.
 - ``nudge.py`` — the tool-precedence nudge text the prompts inject.
 
-``tools/browser_tools.py`` (browser tool specs) stays at the tools/
+``tools/support/browser_tools.py`` (browser tool specs) stays at the tools/
 top level: it is shared by the chat registry, the loop registries, and
 the subagent registry, so it belongs to no single family.
 """

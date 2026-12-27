@@ -115,7 +115,7 @@ nothing to thread through.
 
 ## The guardrail
 
-`tools/test_no_direct_time_calls.py` scans the production trees
+`tools/tests/test_no_direct_time_calls.py` scans the production trees
 (`ralphman`, `shared`, `tools`, `loop`) for direct `time.sleep(` and
 `time.monotonic(` calls and fails on any offender.
 

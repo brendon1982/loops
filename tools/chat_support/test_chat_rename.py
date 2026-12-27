@@ -36,7 +36,7 @@ def tearDownModule():
 
 from tools.chat_support.chat_rename import TOOL_NAME, TOOL_SPEC, chat_rename
 from tools.chat_support.chat_registry import TOOLS as CHAT_TOOLS
-from tools.db_template import PathsTemplateMixin
+from tools.support.db_template import PathsTemplateMixin
 from tools.chat_support.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_support.chat_registry import tool_metadata as chat_tool_metadata
 from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS
@@ -108,7 +108,7 @@ class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
         import paths
         for name in _PATH_ATTRS:
             self._orig[name] = getattr(paths, name)
-        # The DB-template harness (tools.db_template.PathsTemplateMixin)
+        # The DB-template harness (tools.support.db_template.PathsTemplateMixin)
         # builds one pre-migrated board template per class; this runs
         # paths.configure() as before and swaps in a board store opened
         # over a template copy (no per-test board migration).

@@ -21,7 +21,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 import tools.subagent.transcript as transcript_module
 from tools.chat_support.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_support.subagent_registry import TOOLS, execute_tool
-from tools.tools_helpers import detect_test_shell
+from tools.support.tools_helpers import detect_test_shell
 
 
 class FakeTranscriptStore:

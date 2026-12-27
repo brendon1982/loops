@@ -21,7 +21,7 @@ the resulting ``.ralph/<run-id>/`` tree:
 * a legacy bare-timestamp folder (no run_id suffix) is still listed
   by the run scanner — the Logs view renders it with an empty run id.
 
-Run with:  python tools/verify_log_exporter.py
+Run with:  python tools/support/verify_log_exporter.py
 """
 
 from __future__ import annotations

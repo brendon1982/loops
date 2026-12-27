@@ -41,7 +41,7 @@ from shared.provider_capabilities import (
 from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
 from tools.feature_board.board_query import BOARD_QUERY_TOOL_SPECS
 from tools.feature_board.board_search import BOARD_SEARCH_TOOL_SPECS
-from tools.browser_tools import BROWSER_TOOL_SPECS
+from tools.support.browser_tools import BROWSER_TOOL_SPECS
 from tools.core import (
     CODE_TOOL_SPECS,
     CORE_TOOL_SPECS,

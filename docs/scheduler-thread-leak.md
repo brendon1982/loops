@@ -19,7 +19,7 @@ Traceback (most recent call last):
   File ".../ralphman/watch_dispatcher/core.py", line 203, in _work_once
   File ".../ralphman/watch_dispatcher/core.py", line 242, in consume_once
   File ".../ralphman/events_log/store.py", line 151, in read_events
-  File ".../tools/sqlite_conn.py", line 121, in connect
+  File ".../tools/support/sqlite_conn.py", line 121, in connect
 sqlite3.OperationalError: unable to open database file
 ```
 

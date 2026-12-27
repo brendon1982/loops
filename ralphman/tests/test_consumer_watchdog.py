@@ -119,7 +119,7 @@ class WatchdogTestCase(PathsTemplateMixin, PathsSnapshotMixin,
         # The template copy (already migrated) lands at ``db_path``
         # directly, so the durable log and the ``paths`` board store
         # share one pre-migrated file; ``journal_mode`` comes from the
-        # module-level test-only seam (see ``tools/sqlite_conn.py``).
+        # module-level test-only seam (see ``tools/support/sqlite_conn.py``).
         self.db_path = os.path.join(self.tmpdir, "board.db")
         self.configure_paths(paths, root=self.tmpdir,
                              data_dir=os.path.join(self.tmpdir, "data"),

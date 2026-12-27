@@ -5,7 +5,7 @@ route the browser tools through the tool-layer seam
 (``ralphman.browser.tools.default_tools``) with the host's session
 identity: chat -> ``chat_id``, loop -> the explicit ``session_id``.
 The tool layer itself is faked (a fake module injected at the
-``tools.browser_tools._tools_module`` seam), so no
+``tools.support.browser_tools._tools_module`` seam), so no
 Playwright, no browser, and no real network. Lease failures surface as
 tool errors (``ok=False`` envelopes), never crashes.
 """
@@ -16,11 +16,11 @@ import types
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-import tools.browser_tools as bt  # noqa: E402
+import tools.support.browser_tools as bt  # noqa: E402
 from ralphman.browser.types import (  # noqa: E402
     ToolResult,
     pool_exhausted_error,

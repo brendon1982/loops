@@ -2,7 +2,7 @@
 """Guard: no per-test database re-migration in test files.
 
 Tests that touch a database must get it from the template harnesses
-(``ralphman/tests/db_template.py``, ``tools/db_template.py``), which
+(``ralphman/tests/db_template.py``, ``tools/support/db_template.py``), which
 build the schema once per test *class* and copy the finished database
 per test. A module that calls ``paths.configure(`` in test setup, or
 constructs a ``BoardStore``/``ChatStore``/``ProgressStore`` directly,
@@ -22,7 +22,7 @@ Entries exist only where ``paths.configure()`` / the store constructors
 are the *subject under test*, so reconfiguration itself — not database
 setup — is what the test exercises.
 
-Run with:  python -m unittest tools.test_db_template_guardrail -v
+Run with:  python -m unittest tools.tests.test_db_template_guardrail -v
 """
 
 from __future__ import annotations
@@ -33,15 +33,15 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 #: Test trees scanned for per-test database re-migration. Derived from
 #: the sibling raw-connect guard's constant so a tree added later is
 #: covered by both guards without duplication (the existing guard keeps
 #: defining the list; we only read it).
-from tools.test_no_raw_connect import TEST_TREES  # noqa: E402
+from tools.tests.test_no_raw_connect import TEST_TREES  # noqa: E402
 
 #: Needle patterns (compiled regexes) that indicate a module touches a
 #: database outside the template harnesses.
@@ -126,10 +126,10 @@ ALLOWLIST = {
     # Registry wiring tests: the chat and loop registries are exercised
     # against a temp workspace via the dispatch helpers (no real
     # stores; ``progress_update`` coverage is name-level).
-    "tools/test_tools_registries.py",
+    "tools/tests/test_tools_registries.py",
     # This guard itself: its docstring and needle patterns mention the
     # scanned calls.
-    "tools/test_db_template_guardrail.py",
+    "tools/tests/test_db_template_guardrail.py",
 }
 
 FAIL_MESSAGE = (
@@ -138,7 +138,7 @@ FAIL_MESSAGE = (
     "without a template harness, so the schema is re-created for every "
     "test. Use the template harnesses in ralphman/tests/db_template.py "
     "(BoardTemplateMixin/ChatTemplateMixin/GoalTemplateMixin/"
-    "PathsTemplateMixin) or tools/db_template.py "
+    "PathsTemplateMixin) or tools/support/db_template.py "
     "(BoardToolTemplateMixin/PathsTemplateMixin) instead:\n{detail}")
 
 
@@ -213,7 +213,7 @@ class ScannerSyntheticTest(unittest.TestCase):
     def test_template_using_module_is_accepted(self):
         hits = list(_scan_texts([
             ("tools/test_synthetic_ok.py",
-             "from tools.db_template import BoardToolTemplateMixin\n"
+             "from tools.support.db_template import BoardToolTemplateMixin\n"
              "class T(BoardToolTemplateMixin, unittest.TestCase): pass\n"),
         ]))
         self.assertEqual(hits, [])

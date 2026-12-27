@@ -40,10 +40,10 @@ from unittest import mock  # noqa: E402
 
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from chats_helpers import ChatTemplateMixin  # noqa: E402
-from tools.test_db import inspect_connect  # noqa: F401,E402
+from tools.support.test_db import inspect_connect  # noqa: F401,E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.subagent.spawn import spawn_subagent  # noqa: E402
-from tools.tools_helpers import detect_test_shell  # noqa: E402
+from tools.support.tools_helpers import detect_test_shell  # noqa: E402
 
 from ralphman import events_log, migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401

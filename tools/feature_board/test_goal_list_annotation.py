@@ -17,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ralphman.board import resolve_goal_db  # noqa: E402
-from tools.test_db import connection as test_connection  # noqa: E402
+from tools.support.test_db import connection as test_connection  # noqa: E402
 from tools.feature_board.goal_tools import goal_list  # noqa: E402
 from tools.feature_board.goal_tools_helpers import GoalToolTestCase  # noqa: E402
 

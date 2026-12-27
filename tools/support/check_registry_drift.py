@@ -22,7 +22,7 @@ Exit codes
 * 1 — at least one entry drifted, the registry file does not exist, or
   the registry cannot be opened (operational error).
 
-Run with:  python tools/check_registry_drift.py --help
+Run with:  python tools/support/check_registry_drift.py --help
 """
 
 from __future__ import annotations

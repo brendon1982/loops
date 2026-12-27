@@ -15,7 +15,7 @@ Design
   :class:`ralphman.loop.sinks.SqliteEventSink` — so a store can be pointed at a
   fresh path in tests as well as at a card's real goal DB.
 * Every write is a read-modify-write inside one ``BEGIN IMMEDIATE``
-  transaction via ``tools/sqlite_conn`` (per-write connect, WAL — the
+  transaction via ``tools/support/sqlite_conn`` (per-write connect, WAL — the
   same discipline as the event sink), so concurrent readers (the server,
   the log exporter) never see a half-written record and two writers
   serialise on the write lock.
@@ -146,7 +146,7 @@ class ProgressStore:
         # byte-identical.
         self.clock = clock if clock is not None else RealClock()
         # ``journal_mode`` is the test-only seam (see
-        # ``tools/sqlite_conn.py`` and ``ralphman/migrations/helpers.py``):
+        # ``tools/support/sqlite_conn.py`` and ``ralphman/migrations/helpers.py``):
         # ``None`` — the production default — keeps WAL; an explicit
         # value (e.g. ``"OFF"``) is for throwaway test databases only.
         # Production call sites never pass the keyword.
@@ -274,7 +274,7 @@ class ProgressStore:
         """Round-scoped read-modify-write in one ``BEGIN IMMEDIATE``.
 
         The connection is opened per write (WAL + synchronous=NORMAL,
-        set by the ``tools/sqlite_conn`` factory) and closed after the
+        set by the ``tools/support/sqlite_conn`` factory) and closed after the
         commit, matching the event sink's discipline. ``transform``
         receives the target round's current text and returns the new
         text; ``round`` (optional) selects the target row, ``None``

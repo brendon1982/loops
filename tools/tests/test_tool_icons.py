@@ -1,4 +1,4 @@
-"""Drift guard and unit tests for ``tools/tool_icons.py``.
+"""Drift guard and unit tests for ``tools/support/tool_icons.py``.
 
 The point of deriving the key set from the registries is that adding a
 tool without an icon fails here loudly: every name the registries
@@ -10,9 +10,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from tools.tool_icons import (
+from tools.support.tool_icons import (
     DEFAULT_ICON,
     DEFAULT_ICONS,
     TOOL_ICONS,

@@ -31,7 +31,7 @@ from db_template import (  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
-from tools.test_db import (  # noqa: E402
+from tools.support.test_db import (  # noqa: E402
     inspect_connect,
     journal_mode_of as _journal_mode,
 )

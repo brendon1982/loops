@@ -43,7 +43,7 @@ from db_template import PathsTemplateMixin  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
-from tools.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect  # noqa: E402
 
 # Every mutable ``paths`` attribute (see ``paths_snapshot.py``).
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402

@@ -19,8 +19,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ralphman.board import resolve_goal_db
-from tools.test_db import connection as test_connection
-from tools.db_template import BoardToolTemplateMixin  # noqa: E402
+from tools.support.test_db import connection as test_connection
+from tools.support.db_template import BoardToolTemplateMixin  # noqa: E402
 from tools.feature_board.goal_support import (  # noqa: E402
     PROGRESS_TEXT_MAX_LINES,
     read_iterations_summary,

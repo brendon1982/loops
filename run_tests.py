@@ -26,7 +26,7 @@ ralphman/tests``, because modules there import via ``from ralphman
 import ...`` and need the repo root on the path.
 ``tests``        Loop-program tests (progress, main, normalize,
                  network guard). Discovered from the repository root.
-``tools``        ``tools/test_*.py`` (discovered from the repository root).
+``tools``        ``tools/`` test modules (discovered from the repository root).
 ``ralphman``     Web UI server tests (``ralphman/tests/``).
 ``loop``        The v2 loop's tests (``ralphman/loop/tests/``),
                  discovered from the repository root.

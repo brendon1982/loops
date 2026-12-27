@@ -27,7 +27,7 @@ from tools.code_tools.code_outline import (
 )
 from tools.code_tools.code_outline import DEFAULT_MAX_FILE_SIZE as OUTLINE_DEFAULT_MAX_FILE_SIZE
 from tools.core.dispatch import make_execute_tool
-from tools.tools_helpers import detect_test_shell
+from tools.support.tools_helpers import detect_test_shell
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "code_tools"
 

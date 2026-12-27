@@ -5,7 +5,7 @@ The key set is derived programmatically from the registries (the union
 of ``tools/chat_support/chat_registry.py`` and ``tools/feature_board/loop_registry_v2.py``, each
 at the full capability superset so capability-gated slots like
 ``read_image`` are covered) — the same pattern
-``tools/browser_tools.py`` uses to derive its name frozenset — so the
+``tools/support/browser_tools.py`` uses to derive its name frozenset — so the
 map cannot drift from the tools that exist. ``tools/test_tool_icons.py``
 fails loudly when a registered tool is neither deliberately mapped here
 nor listed in :data:`DEFAULT_ICONS`.

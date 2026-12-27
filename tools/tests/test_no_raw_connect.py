@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Guard: no raw ``sqlite3.connect`` in test files.
 
-Tests open throwaway databases only through ``tools/test_db.py`` (the
+Tests open throwaway databases only through ``tools/support/test_db.py`` (the
 shared test helper) or the template harnesses
-(``ralphman/tests/db_template.py``, ``tools/db_template.py``). This
+(``ralphman/tests/db_template.py``, ``tools/support/db_template.py``). This
 guard text-scans the test trees for ``sqlite3.connect(`` and fails if
 any occurrence is found outside the allowlist below.
 
-Run with:  python -m unittest tools.test_no_raw_connect -v
+Run with:  python -m unittest tools.tests.test_no_raw_connect -v
 """
 
 from __future__ import annotations
@@ -17,9 +17,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 #: Test trees scanned for raw ``sqlite3.connect(`` occurrences.
 TEST_TREES = (
@@ -35,7 +35,7 @@ ALLOWLIST = {
     "tools/test_sqlite_conn.py",
     # The helper's implementation — the one place tests are allowed to
     # decide how a throwaway database is opened.
-    "tools/test_db.py",
+    "tools/support/test_db.py",
     # Read-only-URI tests in test_board_query.py: these deliberately
     # bypass the tool's connection layer to prove the ``mode=ro`` URI
     # itself refuses writes (and never creates a database). Routing
@@ -43,7 +43,7 @@ ALLOWLIST = {
     "tools/feature_board/test_board_query.py",
     # This guard itself: its docstring and NEEDLE constant mention the
     # scanned pattern.
-    "tools/test_no_raw_connect.py",
+    "tools/tests/test_no_raw_connect.py",
 }
 
 NEEDLE = "sqlite3.connect("
@@ -74,7 +74,7 @@ class NoRawConnectTest(unittest.TestCase):
             detail = "\n".join("%s:%d: %s" % hit for hit in hits)
             self.fail(
                 "raw sqlite3.connect() found in test files — open "
-                "throwaway databases through tools/test_db.py "
+                "throwaway databases through tools/support/test_db.py "
                 "(inspect_connect/connection) or the template "
                 "harnesses instead:\n" + detail)
 

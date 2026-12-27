@@ -39,7 +39,7 @@ from db_template import PathsTemplateMixin  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", ".."))
-from tools.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect  # noqa: E402
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
@@ -113,7 +113,7 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # ``tools/support/sqlite_conn.py``): throwaway databases skip the WAL
         # close-time checkpoint. Data isolation is unchanged - every
         # test still gets its own temp dir and store. The shared
         # harness (db_template.PathsTemplateMixin) builds one

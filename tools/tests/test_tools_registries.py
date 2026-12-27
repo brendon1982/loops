@@ -5,12 +5,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from tools.chat_support.chat_registry import TOOLS, execute_tool
 from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOLS
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool
-from tools.tools_helpers import detect_test_shell
+from tools.support.tools_helpers import detect_test_shell
 
 #: The twelve browser tools every host registry now exposes (chat,
 #: loop). ``session_id`` is the lease identity;

@@ -38,7 +38,7 @@ from tools.chat_support.chat_scope import TOOL_NAME, TOOL_SPEC, set_workspace_sc
 from tools.chat_support.chat_registry import TOOLS as CHAT_TOOLS
 from tools.chat_support.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_support.chat_registry import tool_metadata as chat_tool_metadata
-from tools.db_template import PathsTemplateMixin
+from tools.support.db_template import PathsTemplateMixin
 from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.feature_board.loop_registry_v2 import execute_tool as v2_execute_tool
 

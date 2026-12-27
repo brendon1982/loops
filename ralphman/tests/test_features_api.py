@@ -103,7 +103,7 @@ class FeaturesApiTest(PathsTemplateMixin, unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/sqlite_conn.py``); data isolation is unchanged. The
+        # ``tools/support/sqlite_conn.py``); data isolation is unchanged. The
         # shared harness (db_template.PathsTemplateMixin) builds one
         # pre-migrated board template per class; ``configure_paths()``
         # runs ``paths.configure()`` as before and swaps in a store

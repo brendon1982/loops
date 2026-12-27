@@ -1,4 +1,4 @@
-"""Unit tests for the registry drift-check CLI (tools/check_registry_drift).
+"""Unit tests for the registry drift-check CLI (tools/support/check_registry_drift).
 
 Covers the behaviours the tool exists to guarantee:
 
@@ -10,7 +10,7 @@ Covers the behaviours the tool exists to guarantee:
 The filesystem boundary is injected via ``main(..., exists=...)`` so the
 tests never depend on real directories beyond their temp dirs.
 
-Run with:  python -m unittest tools.test_check_registry_drift -v
+Run with:  python -m unittest tools.tests.test_check_registry_drift -v
 """
 
 from __future__ import annotations
@@ -24,12 +24,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ralphman"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "ralphman"))
 
 from shared import network_guard  # noqa: E402
 
-from tools import check_registry_drift  # noqa: E402
+from tools.support import check_registry_drift  # noqa: E402
 from ralphman.registry.store import RegistryStore  # noqa: E402
 
 

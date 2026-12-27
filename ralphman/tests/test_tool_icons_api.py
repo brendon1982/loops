@@ -41,7 +41,7 @@ from paths_snapshot import (  # noqa: E402
     snapshot_paths,
     restore_paths,
 )
-from tools.tool_icons import (  # noqa: E402
+from tools.support.tool_icons import (  # noqa: E402
     registered_tool_names,
     tool_icon_catalog,
 )

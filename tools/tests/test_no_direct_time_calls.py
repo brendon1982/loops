@@ -23,7 +23,7 @@ the clock module itself (``shared/clock.py`` -- the seam's own
 delegation to ``time`` is the whole point of the module); the allowlist
 exists for future, individually justified exceptions.
 
-Run with:  python -m unittest tools.test_no_direct_time_calls -v
+Run with:  python -m unittest tools.tests.test_no_direct_time_calls -v
 """
 
 from __future__ import annotations
@@ -34,9 +34,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 #: Production trees scanned for direct timing calls. The top-level
 #: ``loop/`` directory is absent by design (the v2 loop lives under

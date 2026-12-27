@@ -20,11 +20,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.db_template import (  # noqa: E402
+from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
-from tools.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect  # noqa: E402
 from tools.feature_board.feature_watch import feature_watch
 from tools.feature_board.watch_support import expire_pending_for  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
@@ -35,7 +35,7 @@ class FeatureWatchTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest
     """Base case: a real BoardStore in a temp workspace."""
 
     # setUp/tearDown come from the shared template harness
-    # (tools/db_template.py): one pre-migrated template per class, one
+    # (tools/support/db_template.py): one pre-migrated template per class, one
     # copy per test; shell/kind are detected once per class.
 
     def setUp(self):
@@ -43,7 +43,7 @@ class FeatureWatchTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest
         # The template database is shared per class: start each test
         # with an empty watch_subscriptions table so row assertions
         # are not polluted by earlier tests in the same class.
-        from tools.test_db import connection
+        from tools.support.test_db import connection
         with connection(self.board_path) as conn:
             conn.execute("DELETE FROM watch_subscriptions")
 

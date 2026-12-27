@@ -7,7 +7,7 @@ names the actual target of the call.
 
 from __future__ import annotations
 
-from tools.browser_tools import BROWSER_TOOLS, browser_label
+from tools.support.browser_tools import BROWSER_TOOLS, browser_label
 from tools.core.board_dispatch import _board_label
 from tools.core.board_dispatch import _feature_label
 from tools.core.dispatch import _is_chat_registry

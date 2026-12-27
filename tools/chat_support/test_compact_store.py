@@ -5,7 +5,7 @@ and spec tests stay there; this module holds the tests that drive the
 compact tool through a real chat store — the engine-built callable
 (``chat_engine._make_compact_fn``: eligible-id collection, recording,
 the mode-aware confirmation fields) and the chat-registry dispatch path.
-Both share the paths-template harness (``tools.db_template.
+Both share the paths-template harness (``tools.support.db_template.
 PathsTemplateMixin``), factored into the base class below.
 
 Run with:  python -m unittest tools.test_compact_store -v
@@ -40,7 +40,7 @@ def tearDownModule():
 from tools.chat_support.chat_registry import execute_tool as chat_execute_tool  # noqa: E402
 from tools.chat_support.chat_registry import tool_metadata as chat_tool_metadata  # noqa: E402
 from tools.chat_support.compact import TOOL_NAME  # noqa: E402
-from tools.db_template import PathsTemplateMixin  # noqa: E402
+from tools.support.db_template import PathsTemplateMixin  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "RUNS_DIR",
                "INSTANCE",
@@ -62,7 +62,7 @@ def _execute(name, arguments, **kwargs):
 class StoreWiredCompactTestCase(PathsTemplateMixin, unittest.TestCase):
     """Shared harness: template-copied paths, a fresh chat, the wired fn.
 
-    The DB-template harness (``tools.db_template.PathsTemplateMixin``)
+    The DB-template harness (``tools.support.db_template.PathsTemplateMixin``)
     builds one pre-migrated board template per class; setUp runs
     ``paths.configure()`` as before and swaps in a board store opened
     over a template copy (no per-test board migration), saves the

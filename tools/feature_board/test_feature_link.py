@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.feature_link import feature_link  # noqa: E402
-from tools.db_template import (  # noqa: E402
+from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
@@ -32,7 +32,7 @@ class FeatureLinkToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unitt
     """Base case: a real BoardStore in a temp workspace."""
 
     # setUp/tearDown come from the shared template harness
-    # (tools/db_template.py): one pre-migrated template per class, one
+    # (tools/support/db_template.py): one pre-migrated template per class, one
     # copy per test; shell/kind are detected once per class.
 
     def dispatch(self, name, arguments, execute=None):

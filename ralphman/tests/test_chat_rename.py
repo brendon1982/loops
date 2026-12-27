@@ -60,7 +60,7 @@ class ChatRenameTest(PathsTemplateMixin, unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # ``tools/support/sqlite_conn.py``): throwaway databases skip the WAL
         # close-time checkpoint. The shared harness
         # (db_template.PathsTemplateMixin) builds one pre-migrated board
         # template per class; ``configure_paths()`` runs

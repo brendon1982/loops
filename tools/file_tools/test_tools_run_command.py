@@ -24,7 +24,7 @@ SHELL_TRIPLES = {
     "powershell": (["C:/pwsh.exe"], "powershell", "PowerShell"),
     "cmd": (["C:/Windows/cmd.exe"], "cmd", "cmd.exe"),
 }
-from tools.tools_helpers import detect_test_shell
+from tools.support.tools_helpers import detect_test_shell
 
 
 class RunCommandTests(unittest.TestCase):

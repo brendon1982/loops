@@ -91,7 +91,7 @@ class ChatClassifierTest(PathsTemplateMixin, unittest.TestCase):
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_turn = chat_api.chat_engine.run_chat_turn
         # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # ``tools/support/sqlite_conn.py``): throwaway databases skip the WAL
         # close-time checkpoint. The shared harness
         # (db_template.PathsTemplateMixin) builds one pre-migrated
         # board template per class; ``configure_paths()`` runs

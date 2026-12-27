@@ -59,7 +59,7 @@ from chat_support import turns  # noqa: E402
 from chats import (ChatNotFoundError, ChatStore,  # noqa: E402
                    ChatStoreClosedError, chat_db_path)
 from db_template import PathsTemplateMixin  # noqa: E402
-from tools.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect  # noqa: E402
 
 SETTINGS = {
     "model": "test-model",

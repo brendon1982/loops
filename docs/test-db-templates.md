@@ -19,7 +19,7 @@ The fix is a **pre-migrated template pattern**, extracted into two
 shared harness modules:
 
 - `ralphman/tests/db_template.py` — the ralphman suite.
-- `tools/db_template.py` — the tools suites (board-tool tests).
+- `tools/support/db_template.py` — the tools suites (board-tool tests).
 
 The pattern is the same everywhere:
 
@@ -73,7 +73,7 @@ confusingly is worse.
 
 ## The `journal_mode` test seam
 
-`tools/sqlite_conn.py` `connect()`/`connection()` accept an optional
+`tools/support/sqlite_conn.py` `connect()`/`connection()` accept an optional
 `journal_mode` keyword. Production code never passes it; the default
 (`None`) keeps the production behaviour (`WAL` + `synchronous=NORMAL`).
 
@@ -113,7 +113,7 @@ enforces the mechanical part:
 
 ## Guardrail and allowlist policy
 
-`tools/test_db_template_guardrail.py` text-scans the test trees for
+`tools/tests/test_db_template_guardrail.py` text-scans the test trees for
 modules that call `paths.configure(` or construct a
 `BoardStore` / `ChatStore` / `ProgressStore` directly *without* a
 template harness marker. Such a module silently re-runs the migrations
@@ -130,14 +130,14 @@ exercises (e.g. `test_paths_snapshot.py`, `test_board_journal_mode.py`,
 qualifies: migrate it to a harness instead. New entries require removing
 an old one; never add an entry as part of an unrelated change.
 
-A sibling guard, `tools/test_no_raw_connect.py`, independently bans raw
+A sibling guard, `tools/tests/test_no_raw_connect.py`, independently bans raw
 `sqlite3.connect` calls in the test trees (both guards derive their
 scanned trees from one constant so a new tree is covered by both).
 
 ## Adding a new database-touching test
 
 1. Pick the mixin from the table above (tools modules use the
-   `tools/db_template.py` variants).
+   `tools/support/db_template.py` variants).
 2. Subclass it alongside `unittest.TestCase`; call `super().setUp()`
    first.
 3. If the module exercises concurrent access, set

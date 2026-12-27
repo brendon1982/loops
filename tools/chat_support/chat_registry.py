@@ -21,7 +21,7 @@ provider should call ``tools_for``.
 
 from __future__ import annotations
 
-from tools.browser_tools import BROWSER_TOOL_SPECS
+from tools.support.browser_tools import BROWSER_TOOL_SPECS
 from tools.feature_board.goal_comment import GOAL_COMMENT_TOOL_SPECS
 from tools.board_insight import BOARD_INSIGHT_TOOL_SPECS
 from tools.feature_board.goal_link import GOAL_LINK_TOOL_SPECS

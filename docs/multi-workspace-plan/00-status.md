@@ -115,7 +115,7 @@ The switcher shows each entry's declared directories (and the launch
 command when set), and the launch manager starts an instance with the
 declared command verbatim when one is declared. Verification after a
 relocation (sibling manual step): compare the entry's declaration
-against reality with `tools/check_registry_drift.py` (or the
+against reality with `tools/support/check_registry_drift.py` (or the
 `/api/workspaces/<id>/drift` and `/api/workspaces/drift` endpoints)
 — exit 0 means the declared layout matches the filesystem.
 
@@ -133,7 +133,7 @@ manual/experimental use.
 |---|---|
 | 0 — Dev worktree exercise | Done (findings in `02-history.md`) |
 | 1 — Terminology pass | Done |
-| 2 — Control plane + registry | Done (4 goals + follow-up: entries describe the final layout — data location, workspace dir, dist location, launch command; drift check `tools/check_registry_drift.py` + drift API endpoints) |
+| 2 — Control plane + registry | Done (4 goals + follow-up: entries describe the final layout — data location, workspace dir, dist location, launch command; drift check `tools/support/check_registry_drift.py` + drift API endpoints) |
 | 3-pre — Distribution seed | Done (4 goals); the bridge launcher (since removed) proved the dist/source seam live |
 | 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`) — **the live move is done** (data dir relocated out of the source tree) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
