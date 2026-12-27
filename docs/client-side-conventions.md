@@ -40,7 +40,7 @@ Two script orders exist, in the foot partials:
   workspaces, control_main`. Board/chat/health modules are never
   loaded here — the control plane does not serve their endpoints.
 
-Both pages are assembled by `ralphman/index_render.py` from `<!--
+Both pages are assembled by `ralphman/server_support/index_render.py` from `<!--
 partial: NAME -->` markers in the skeletons `static/index.html` /
 `static/control_plane.html`; the skeletons never mention scripts, so
 **adding or reordering a JS file means editing the relevant foot

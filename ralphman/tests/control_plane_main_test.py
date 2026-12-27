@@ -32,7 +32,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 import control_plane  # noqa: E402
 import logging_setup  # noqa: E402
 import paths  # noqa: E402
-import server_handler  # noqa: E402
+from server_support import server_handler  # noqa: E402
 from paths_snapshot import restore_paths, snapshot_paths  # noqa: E402
 
 

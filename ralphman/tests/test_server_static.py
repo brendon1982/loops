@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for the RalphMan server's static/index serving: the
-``index_render._render_index()`` partial assembly and the HTTP-level
+``server_support.index_render._render_index()`` partial assembly and the HTTP-level
 Cache-Control headers plus assembled-page responses served by
 ``RalphManHandler``.
 

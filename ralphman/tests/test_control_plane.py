@@ -56,7 +56,7 @@ import control_plane  # noqa: E402
 import paths  # noqa: E402
 import registry.backchannel as backchannel  # noqa: E402
 import registry.launch as launch  # noqa: E402
-import server_handler  # noqa: E402
+from server_support import server_handler  # noqa: E402
 from registry.launch import LaunchManager  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -423,7 +423,7 @@ class WorkspaceServerRetiresRegistryRoutesTest(PathsTemplateMixin,
     The registry and supervision routes belong to the control plane;
     the workspace server's handler routes no registry paths at all, so
     every method falls through to its generic 404. These tests boot a
-    plain ``server_handler.RalphManHandler`` (no store, no launch
+    plain ``server_support.server_handler.RalphManHandler`` (no store, no launch
     manager — the routes must 404 before any resolution could happen)
     and probe each registry verb.
     """

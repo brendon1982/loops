@@ -23,7 +23,7 @@ resolves through ``paths.DATA_DIR``).
 
 Deliberately thin: this module imports nothing from the board/chat/
 scheduler stack. The HTTP handler is a subclass of
-``server_handler.RalphManHandler`` (reusing its JSON/static helpers and
+``server_support.server_handler.RalphManHandler`` (reusing its JSON/static helpers and
 error logging) whose verb methods dispatch ONLY the registry routes,
 the aggregated status, the shell and static files — so board/chat
 paths are 404 by construction, and a stray call can never open a chat
@@ -66,11 +66,12 @@ import data_dir_lock
 import logging_setup
 import paths
 import registry.routes as registry_routes
-import server_handler
+from server_support import server_handler
 import status_api
 
 #: The control plane's UI shell (assembled from its partials by
-#: ``index_render._render_index``; see ``static/control_plane.html``).
+#: ``server_support.index_render._render_index``; see
+#: ``static/control_plane.html``).
 CONTROL_PLANE_SKELETON = "control_plane.html"
 
 #: URL path of the aggregated per-instance status the switcher fetches.
@@ -101,7 +102,7 @@ class ControlPlaneHandler(server_handler.RalphManHandler):
 
     def _serve_control_plane_index(self):
         """Serve the control plane's UI shell (skeleton + partials)."""
-        import index_render
+        from server_support import index_render
         try:
             data = index_render._render_index(CONTROL_PLANE_SKELETON,
                                               "partials")

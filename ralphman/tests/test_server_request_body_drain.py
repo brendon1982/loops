@@ -24,7 +24,7 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from server_handler import RalphManHandler  # noqa: E402
+from server_support.server_handler import RalphManHandler  # noqa: E402
 
 #: Logger channel the drain diagnostics are emitted on.
 DRAIN_LOGGER = "ralphman.server.request"

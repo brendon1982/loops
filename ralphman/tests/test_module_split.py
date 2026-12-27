@@ -27,7 +27,7 @@ import consumers as consumer_loop  # noqa: E402
 import coordinator  # noqa: E402
 import events_log  # noqa: E402
 import goals_api  # noqa: E402
-import index_render  # noqa: E402
+from server_support import index_render  # noqa: E402
 import paths  # noqa: E402
 import processes  # noqa: E402
 import scheduler_service  # noqa: E402

@@ -59,7 +59,7 @@ COMPACT_MODE_CHOICES = ("strip", "placeholder", "truncate")
 #: ``YYYY-MM-DD HH:MM:SS``. Mirrored client-side in
 #: ``static/js/settings-validation.js``; consumed by ``formatDate`` in
 #: ``static/js/format.js`` (the value reaches it via the page render,
-#: see ``index_render._render_index``).
+#: see ``server_support.index_render._render_index``).
 DATE_FORMAT_CHOICES = ("", "iso")
 
 # Validation rules mirror ralph.py's parse_args().

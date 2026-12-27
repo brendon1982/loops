@@ -26,12 +26,12 @@ from chat_api import routes as chat_api_routes
 import goals_api
 from events import api as events_api
 import health_api
-import index_render
+from . import index_render
 import paths
 import prompts_api
 import settings as settings_pkg
 import scheduler_service
-import static_files
+from . import static_files
 import status_api
 import sse
 

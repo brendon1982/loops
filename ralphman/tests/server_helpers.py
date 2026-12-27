@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from chat_api import routes as chat_api_routes  # noqa: E402,F401
 import goals_api  # noqa: E402,F401
-import index_render  # noqa: E402,F401
+from server_support import index_render  # noqa: E402,F401
 import logging_setup  # noqa: E402,F401
 import paths  # noqa: E402,F401
 import processes  # noqa: E402,F401
