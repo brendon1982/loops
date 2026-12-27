@@ -116,12 +116,25 @@ function createFeatureDialogModule(deps) {
       && system.running
       && system.currentFeatureId === feature.id;
     setHidden(el.btnFeatureStop, !inFlight);
-    // Archive hides on two conditions: the server 409s an archive
-    // while the feature's loop is in flight, and an already-archived
-    // feature has nothing left to archive (the archive view's card
-    // flyout owns Unarchive, never this dialog).
+    // An archived feature is out of the way: the archive view's card
+    // flyout owns its actions (Unarchive), so this dialog hides its
+    // mutating affordances for it. Archive additionally hides while
+    // the feature's loop is in flight (the server 409s an archive then).
+    const archived = feature.status === "archived";
+    setHidden(el.btnFeatureAskAgent, archived);
+    setHidden(el.btnFeatureEdit, archived);
     setHidden(el.btnFeatureArchive,
-      inFlight || feature.status === "archived");
+      inFlight || archived);
+    // An archived feature never shows the edit form: if this render
+    // lands while the form is open, close it (flag cleared before the
+    // form render, popover registry entry dropped through the existing
+    // close path).
+    if (archived && state.editingFeature) {
+      state.editingFeature = false;
+      if (deps.onEditClosed) {
+        deps.onEditClosed(EDIT_POPOVER_KEY, state.editCloseToken);
+      }
+    }
     renderEditButton();
     renderDescription(feature);
     renderEditForm(feature);

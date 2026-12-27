@@ -112,6 +112,107 @@ describe("feature dialog archive", () => {
     expect(dom.getElementById("feature-dialog-title").textContent)
       .toBe("Archived feature");
   });
+
+  it("the ask-agent and Edit buttons hide for an archived feature, show otherwise", async () => {
+    const archived = feature("f6", "archived", "Archived feature", 6);
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f6", body: archived },
+      { method: "GET", url: "/api/board/features/f6/history",
+        body: { history: [] } },
+      { method: "GET", url: "/api/board/features/f1", body: FEATURES.features[0] },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: FEATURE_HISTORY } },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_RUNNING },
+    ]);
+    await board.refresh();
+    // An archived feature is out of the way: the archive view's card
+    // flyout owns its actions, so the dialog's mutating affordances
+    // (ask-agent, Edit, Archive) are all hidden.
+    await board.openFeature("f6");
+    expect(dom.getElementById("btn-feature-ask-agent").hidden).toBe(true);
+    expect(dom.getElementById("btn-feature-edit").hidden).toBe(true);
+    expect(dom.getElementById("btn-feature-archive").hidden).toBe(true);
+    // Every non-archived status keeps both buttons exactly as before:
+    // a draft (not in flight) shows them.
+    await board.openFeature("f1");
+    expect(dom.getElementById("btn-feature-ask-agent").hidden).toBeFalsy();
+    expect(dom.getElementById("btn-feature-edit").hidden).toBeFalsy();
+    // The Stop button keeps its in-flight rule: a non-running feature
+    // does not show it, and archiving does not change that.
+    expect(dom.getElementById("btn-feature-stop").hidden).toBe(true);
+  });
+
+  it("an archived feature never shows the edit form", async () => {
+    // The archived-render guard (an edit form left open when the
+    // dialog re-renders onto an archived feature must close) is not
+    // reachable through the public surface — open() resets the editing
+    // flag — so the dialog module is driven directly with a live
+    // editing flag: the archived render must hide the form, hide the
+    // mutating affordances, and drop the popover registry entry
+    // through the existing close path.
+    const archived = feature("f6", "archived", "Archived feature", 6);
+    const draft = feature("f6", "draft", "Draft feature", 6);
+    let closedCalls = 0;
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/features/f6/history",
+        body: { history: [] } },
+    ]);
+    const dialog = ctx.createFeatureDialogModule({
+      api: ctx.api,
+      el: {
+        featureDialog: dom.getElementById("feature-dialog"),
+        featureDialogTitle: dom.getElementById("feature-dialog-title"),
+        featureEditForm: dom.getElementById("feature-edit-form"),
+        featureEditTitle: dom.getElementById("feature-edit-title"),
+        featureEditDescription:
+          dom.getElementById("feature-edit-description"),
+        featureDescription: dom.getElementById("feature-description"),
+        featureGoals: dom.getElementById("feature-goals"),
+        featureHistory: dom.getElementById("feature-history"),
+        featureTabGoals: dom.getElementById("feature-tab-goals"),
+        featureTabHistory: dom.getElementById("feature-tab-history"),
+        btnFeatureAskAgent: dom.getElementById("btn-feature-ask-agent"),
+        btnFeatureEdit: dom.getElementById("btn-feature-edit"),
+        btnFeatureStop: dom.getElementById("btn-feature-stop"),
+        btnFeatureArchive: dom.getElementById("btn-feature-archive"),
+        btnFeatureClose: dom.getElementById("btn-feature-close"),
+        btnSaveFeature: dom.getElementById("btn-feature-save"),
+      },
+      onEditClosed: () => { closedCalls++; },
+      shared: {
+        getSelectedFeature: () => "f6",
+        setSelectedFeature: () => {},
+        getSystem: () => ({ running: false }),
+        findFeature: () => draft,
+        attachStreams: () => {},
+        refresh: async () => {},
+      },
+    });
+    // Wire the instance's own buttons (the booted board's listeners
+    // are inert here: its selection is null), open the form on a
+    // draft render, then re-render onto the archived feature.
+    dialog.wire();
+    dialog.render(draft);
+    dom.getElementById("btn-feature-edit").click();
+    expect(dom.getElementById("feature-edit-form").hidden).toBeFalsy();
+    // The editing flag is alive: the Edit button flipped to Cancel.
+    expect(dom.getElementById("btn-feature-edit").title)
+      .toBe("Cancel editing this feature");
+    // The re-render onto the archived feature closes the form, hides
+    // the mutating affordances, and drops the registry entry exactly
+    // once through the dialog's close path.
+    dialog.render(archived);
+    expect(dom.getElementById("feature-edit-form").hidden).toBe(true);
+    expect(dom.getElementById("btn-feature-edit").hidden).toBe(true);
+    expect(dom.getElementById("btn-feature-ask-agent").hidden).toBe(true);
+    expect(closedCalls).toBe(1);
+    // The edit flag is reset: the Edit button's label is back to its
+    // non-editing state (no stale "Cancel").
+    expect(dom.getElementById("btn-feature-edit").title)
+      .toBe("Edit this feature");
+  });
 });
 
 run();
