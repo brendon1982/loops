@@ -2,7 +2,7 @@
 
 How the client stays current without refresh buttons, based on
 `ralphman/static/js/events.js`, `ralphman/static/js/board.js`,
-`ralphman/static/js/chat.js`, `ralphman/sse.py`, `ralphman/events.py`,
+`ralphman/static/js/chat.js`, `ralphman/sse.py`, `ralphman/events/`,
 and `ralphman/board_api/`.
 
 This doc is the pattern to follow when migrating a "refresh button"
@@ -119,7 +119,7 @@ Key semantics:
 - A 15s heartbeat (`: ping` comment) keeps intermediaries from
   reaping idle connections. Client disconnects (broken pipe/reset)
   unsubscribe cleanly in the `finally` block.
-- The bus itself (`events.py`) is in-process with a **256-event queue
+- The bus itself (`events/bus.py`) is in-process with a **256-event queue
   per subscriber**; on overflow the *subscriber is dropped* (a too
   slow or dead client never blocks publishers). The client's reconnect
   refetch heals the resulting gap.

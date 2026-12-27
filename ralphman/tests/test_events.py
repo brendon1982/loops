@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the pub/sub event bus (ralphman/events.py).
+"""Unit tests for the pub/sub event bus (ralphman/events/bus.py).
 
 Run with:  python -m unittest ralphman.tests.test_events -v
 """

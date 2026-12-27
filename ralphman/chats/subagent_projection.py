@@ -2,7 +2,7 @@
 
 The ``messages`` table is the single record of a run's transcript —
 there is no events mirror. Views that want the canonical event stream
-the shared JS renderer (:mod:`ralphman.log_events` wire model)
+the shared JS renderer (:mod:`ralphman.events.log_events` wire model)
 consumes project the rows at read time. This module owns that
 projection so every surface — the subagent-events HTTP endpoint and
 the live append publish on the chat's channel — speaks one dialect
@@ -51,7 +51,7 @@ _NOTE_KINDS = {"user": "user_message", "system": "system_prompt"}
 def _flat_tool_call(call: dict) -> dict:
     """Local normalization of one tool call to ``{name, arguments}``.
 
-    The canonical flattener lives in :mod:`ralphman.log_events`, which
+    The canonical flattener lives in :mod:`ralphman.events.log_events`, which
     is not importable from every layout that ships this package (the
     ``chats`` package must stay cold-importable on its own), so the
     projection carries its own copy: name from either dialect, and

@@ -23,8 +23,8 @@ from urllib.parse import urlparse
 import board_api
 import chat_api
 from chat_api import routes as chat_api_routes
-import events_api
 import goals_api
+from events import api as events_api
 import health_api
 import index_render
 import paths

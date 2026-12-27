@@ -24,9 +24,10 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 from server_helpers import goals_api, paths  # noqa: F401
 from board_api_helpers import BoardApiTestCase, _request  # noqa: F401
 
-# log_events resolves once the helper modules have put ralphman/ on
-# sys.path (they carry the test-suite path setup).
-import log_events  # noqa: E402
+# The events package resolves once the helper modules have put the
+# repo root and ralphman/ on sys.path (they carry the test-suite path
+# setup).
+from events import log_events  # noqa: E402,F401
 
 
 class FlatToolCallTest(unittest.TestCase):
