@@ -37,6 +37,9 @@ def do_later_chat(chat_id: str) -> dict:
     tells every tab to drop the row from its live catalogue.
     """
     chat = paths.get_chat_store().set_status(chat_id, "do_later")
+    # Lazy: the facade re-exports this module's public names at the
+    # bottom of ``chat_api/__init__``, so a module-level import of the
+    # package would be circular.
     import chat_api
     chat_api._publish_catalogue_event("chat_do_later", {
         "chatId": chat["id"],
@@ -54,6 +57,9 @@ def undo_later_chat(chat_id: str) -> dict:
     do-later listing to drop the row.
     """
     chat = paths.get_chat_store().set_status(chat_id, "live")
+    # Lazy: the facade re-exports this module's public names at the
+    # bottom of ``chat_api/__init__``, so a module-level import of the
+    # package would be circular.
     import chat_api
     chat_api._publish_catalogue_event("chat_undolater", {
         "chatId": chat["id"],

@@ -1,7 +1,7 @@
 """Feature archive endpoints: archive/unarchive and the archived listing.
 
 Sibling of :mod:`ralphman.board_api.features` (same layout as
-``chat_api_archive``): archiving moves a feature to the ``archived``
+``chat_api.archive``): archiving moves a feature to the ``archived``
 status — an archived feature disappears from the board columns and is
 reachable only through the paged archived listing. The route bodies
 for these endpoints live in :mod:`ralphman.board_api.routes_archive`;

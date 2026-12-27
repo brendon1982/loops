@@ -481,19 +481,19 @@ def get_settings() -> dict:
     return paths.get_settings_store().load()
 
 
-from chat_api_watch import (  # noqa: E402 - see the note above
+from .watch import (  # noqa: E402 - see the note above
     cancel_watch,
 )
-from chat_api_turns import (  # noqa: E402
+from .turns import (  # noqa: E402
     resume_chat_turn,
     send_chat_message,
     stop_chat_turn,
 )
-from chat_api_archive import (  # noqa: E402
+from .archive import (  # noqa: E402
     archive_chat,
     list_archived_chats,
     unarchive_chat,
 )
-from chat_api_branch import (  # noqa: E402
+from .branch import (  # noqa: E402
     branch_chat,
 )

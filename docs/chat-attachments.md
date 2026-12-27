@@ -59,7 +59,7 @@ used by all three places so they agree:
 1. `build_chat_messages` (engine) — strips image parts from the API
    content; a stripped message keeps its text, and is omitted entirely
    when its text is empty.
-2. `chat_api.py` — flags each stripped user message with
+2. `chat_api/` — flags each stripped user message with
    `"compacted": true` in the GET response; the UI shows a "compacted"
    marker on those messages.
 3. `chat_engine/tools_fn.py` — the compact tool appends a one-line note

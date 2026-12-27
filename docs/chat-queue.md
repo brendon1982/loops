@@ -135,7 +135,7 @@ on the chat row in the side list.
 - **`queuedCount` in the list payload** — each record in
   `GET /api/chats` carries `queuedCount` (the per-chat queue length),
   which the side list renders as a badge on the chat row.
-- **`queued` in the getChat payload** (`ralphman/chat_api.py`):
+- **`queued` in the getChat payload** (`ralphman/chat_api/`):
   `get_chat_full` attaches `chat["queued"] = store.list_queued(chat_id)`
   so the UI strip renders on chat open without a second fetch.
 

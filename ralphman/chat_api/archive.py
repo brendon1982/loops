@@ -35,6 +35,9 @@ def archive_chat(chat_id: str) -> dict:
     tells every tab to drop the row from its live catalogue.
     """
     chat = paths.get_chat_store().archive_chat(chat_id)
+    # Lazy: the facade re-exports this module's public names at the
+    # bottom of ``chat_api/__init__``, so a module-level import of the
+    # package would be circular.
     import chat_api
     chat_api._publish_catalogue_event("chat_archived", {
         "chatId": chat["id"],
@@ -52,6 +55,9 @@ def unarchive_chat(chat_id: str) -> dict:
     archived listing to drop the row.
     """
     chat = paths.get_chat_store().unarchive_chat(chat_id)
+    # Lazy: the facade re-exports this module's public names at the
+    # bottom of ``chat_api/__init__``, so a module-level import of the
+    # package would be circular.
     import chat_api
     chat_api._publish_catalogue_event("chat_unarchived", {
         "chatId": chat["id"],

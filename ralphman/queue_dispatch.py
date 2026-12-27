@@ -265,12 +265,12 @@ def _spawn_queued(chat_id: str, store, items: list) -> None:
     the batch runs through the identical engine plumbing. ``text`` is
     unused when ``queued_items`` carries the batch.
 
-    Imported lazily: ``chat_api_turns`` imports this module (the
+    Imported lazily: ``chat_api.turns`` imports this module (the
     enqueue path arms the dispatcher), so the reverse edge must not
     be a module-level cycle.
     """
     from chat_api import _detect_chat_shell, get_settings
-    from chat_api_turns import _spawn_turn
+    from chat_api.turns import _spawn_turn
     shell, shell_kind, shell_label = _detect_chat_shell()
     _spawn_turn(chat_id, store, "", get_settings(), shell, shell_kind,
                 shell_label, queued_items=items)

@@ -34,6 +34,9 @@ def branch_chat(chat_id: str, at_seq: int) -> dict:
     ``create_chat``: the branch is committed before the publish.
     """
     chat = paths.get_chat_store().branch_chat(chat_id, at_seq)
+    # Lazy: the facade re-exports this module's public names at the
+    # bottom of ``chat_api/__init__``, so a module-level import of the
+    # package would be circular.
     import chat_api
     chat_api._publish_catalogue_event("chat_created", {
         "chatId": chat["id"],

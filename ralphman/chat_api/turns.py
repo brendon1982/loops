@@ -1,6 +1,6 @@
 """Chat turn entry points: send, resume, stop.
 
-Extracted from ``chat_api.py`` to keep that module under the
+Extracted from the package facade (``chat_api/__init__``) to keep
 file-size guardrail. The turn worker plumbing (the shared
 ``run_chat_turn`` kwargs block and the terminal-state handling) lives
 here too; ``chat_api`` re-exports the public names so the route
@@ -21,13 +21,9 @@ import paths
 import queue_dispatch
 import turns as turn_manager_module
 
-logger = logging.getLogger("ralphman.chat-api")
+from . import status as chat_api_status
 
-from chat_api import (
-    _detect_chat_shell,
-    _publish_queue_event,
-    get_settings,
-)
+logger = logging.getLogger("ralphman.chat-api")
 
 
 def _run_engine_turn(store, chat_id: str, text, settings, shell,
@@ -137,6 +133,11 @@ def send_chat_message(chat_id: str, text: str,
     message is not a user action on the running turn, and the flag
     clear belongs to dispatch time.
     """
+    # Lazy: the facade (``chat_api/__init__``) re-exports this
+    # module's public names at the bottom of the file, so a
+    # module-level import of the package here would be circular.
+    import chat_api
+
     text = (text or "").strip()
     # Attachments are validated by the route handler; an empty list is
     # normalised to None so the stored message carries no attachments
@@ -155,11 +156,9 @@ def send_chat_message(chat_id: str, text: str,
     # ``chat_api_status.undo_later_chat``) so the event shape never
     # drifts with the status that was left behind.
     if record["status"] == "archived":
-        from chat_api import unarchive_chat
-        unarchive_chat(chat_id)
+        chat_api.unarchive_chat(chat_id)
     elif record["status"] == "do_later":
-        from chat_api_status import undo_later_chat
-        undo_later_chat(chat_id)
+        chat_api_status.undo_later_chat(chat_id)
     # A running turn means this message joins the chat's queue instead
     # of spawning a second turn. The attachments ride the queue row
     # (stored in the same JSON format as ``messages.attachments``) and
@@ -188,7 +187,7 @@ def send_chat_message(chat_id: str, text: str,
         # Push-driven strip: announce the enqueued row on the chat's
         # own channel so the open strip appends it in place instead of
         # refetching. Best-effort (the enqueue itself is committed).
-        _publish_queue_event("queued", {
+        chat_api._publish_queue_event("queued", {
             "chatId": chat_id,
             "id": record["id"],
             "text": record["text"],
@@ -200,8 +199,8 @@ def send_chat_message(chat_id: str, text: str,
     # the chat-level stop flag (the user has spoken; the loop is theirs
     # to restart). The message is accepted even while the flag is set.
     turn_manager_module.manager.clear_stop(chat_id)
-    settings = get_settings()
-    shell, shell_kind, shell_label = _detect_chat_shell()
+    settings = chat_api.get_settings()
+    shell, shell_kind, shell_label = chat_api._detect_chat_shell()
     _spawn_turn(chat_id, store, text, settings, shell, shell_kind,
                 shell_label, attachments=attachments)
     return store.get_chat(chat_id)
@@ -301,10 +300,12 @@ def resume_chat_turn(chat_id: str) -> dict:
     lives in the engine's user path and does not apply here —
     the resume history ends in a matched pair by construction.
     """
+    import chat_api
+
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404
-    settings = get_settings()
-    shell, shell_kind, shell_label = _detect_chat_shell()
+    settings = chat_api.get_settings()
+    shell, shell_kind, shell_label = chat_api._detect_chat_shell()
 
     def run(turn):
         try:

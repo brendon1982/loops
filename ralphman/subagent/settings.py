@@ -125,7 +125,7 @@ class SubagentSettings:
     def from_user_settings(cls, settings: dict) -> SubagentSettings:
         """Build one settings object from the user's settings file.
 
-        The key mapping mirrors the chat engine's (``chat_api_turns``
+        The key mapping mirrors the chat engine's (``chat_api.turns``
         binds these same keys into every turn; the classifier reads
         ``provider``/``baseUrl``/``model`` from this same store): ALL
         inference surfaces must respect the user's provider, endpoint,

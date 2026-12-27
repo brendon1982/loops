@@ -105,7 +105,7 @@ class _FakeQueue:
 class _PopAllQueue:
     """A drain seam backed by the store's REAL queued table.
 
-    The spawn path (``chat_api_turns._run_engine_turn``) wires the
+    The spawn path (``chat_api.turns._run_engine_turn``) wires the
     injection seam to ``store.drain_queued`` — pop-all-rows-in-
     insertion-order — not to a canned batch list. This stand-in calls
     the real method, so the wiring test exercises the same delivery
@@ -418,7 +418,7 @@ class InjectionBoundaryTest(ChatEngineTestCase):
         self.assertEqual(payload["until"], "complete")
 
     def test_watch_parked_failed_emit_does_not_break_the_turn(self):
-        # The bus publish can fail (chat_api_turns wires the emit seam
+        # The bus publish can fail (chat_api.turns wires the emit seam
         # straight to the bus with no guard); the park notification is
         # a hint — a raising emit must never break the parked turn.
         watch_call = _feature_watch_call(self)

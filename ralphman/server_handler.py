@@ -6,7 +6,7 @@ Moved out of ``server.py`` so that module stays a thin entry point:
 loop-settings helpers defined here) and keeps ``main()`` and the
 shutdown backstops. The handler itself is a pure router — every route
 delegates to a focused module (paths, scheduler_service, board_api,
-sse, chat_api_routes, goals_api, index_render) and only static-file
+sse, chat_api.routes, goals_api, index_render) and only static-file
 assembly and the settings helpers live here. The workspace registry
 (`/api/workspaces*`) is NOT routed here: it belongs to the control
 plane (control_plane.py); registry paths 404 on a workspace server.
@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import board_api
 import chat_api
-import chat_api_routes
+from chat_api import routes as chat_api_routes
 import events_api
 import goals_api
 import health_api

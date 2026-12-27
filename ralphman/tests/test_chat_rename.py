@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the shared chat rename helper (ralphman/chat_api.py).
+"""Unit tests for the shared chat rename helper (ralphman/chat_api/).
 
 The helper is the single rename path both the auto-classifier
 and the ``chat_rename`` tool go through: it renames the chat in

@@ -98,7 +98,7 @@ class ToolFunctionTests(unittest.TestCase):
 
 class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
     def setUp(self):
-        # Wire the shared rename helper (ralphman/chat_api.py) to a
+        # Wire the shared rename helper (ralphman/chat_api/) to a
         # temporary store so the wired test exercises the shared helper
         # (store rename + chat_updated event) end to end.
         # Per-test template copy (PathsTemplateMixin) before configure.

@@ -3,7 +3,7 @@
 
 The engine-boundary rules (where the seams may fire) live in
 ``test_chat_engine_injection``; this module covers the *wiring*: that
-``chat_api_turns._run_engine_turn`` — the single call site for
+``chat_api.turns._run_engine_turn`` — the single call site for
 ``run_chat_turn``, used by both ``send_chat_message`` (via
 ``_spawn_turn``) and the dispatcher's batch spawn
 (``queue_dispatch._spawn_queued`` -> ``_spawn_turn``) — hands the
@@ -86,11 +86,11 @@ class SpawnPathInjectionTest(ChatEngineTestCase):
 
     def setUp(self):
         super().setUp()
-        # ``chat_api`` must be imported first: ``chat_api_turns`` is
+        # ``chat_api`` must be imported first: ``chat_api.turns`` is
         # re-exported by it, and importing the child module directly
         # first hits a partial-initialization cycle.
         import chat_api  # noqa: F401
-        import chat_api_turns
+        from chat_api import turns as chat_api_turns
         import turns as turn_manager_module
         self._turns_module = turn_manager_module
         # The wired ``clear_stop_flag`` looks ``turn_manager_module.manager``
@@ -122,7 +122,7 @@ class SpawnPathInjectionTest(ChatEngineTestCase):
         what the seam tests below exercise directly.
         """
         import chat_api  # noqa: F401  (import order — see setUp)
-        import chat_api_turns
+        from chat_api import turns as chat_api_turns
 
         captured = {}
 

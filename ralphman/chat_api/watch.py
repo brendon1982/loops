@@ -1,6 +1,6 @@
 """Cancel-watch: the escape hatch while a watch is pending.
 
-Extracted from ``chat_api.py`` to keep that module under the
+Extracted from the package facade (``chat_api/__init__``) to keep
 file-size guardrail. ``chat_api`` re-exports the public names so the
 route handlers and tests keep working.
 """
@@ -12,8 +12,6 @@ import logging
 from chat_engine.park import SUBAGENT_TOOL_NAME, dangling_parkable_calls
 import paths
 import turns as turn_manager_module
-
-from chat_api import _decorate_chat_state
 
 logger = logging.getLogger("ralphman.chat-api")
 
@@ -48,6 +46,11 @@ def cancel_watch(chat_id: str) -> dict:
     :class:`ValueError` when nothing is pending (the route maps it to
     409).
     """
+    # Lazy: the facade re-exports this module's public names at the
+    # bottom of ``chat_api/__init__``, so a module-level import of the
+    # package would be circular.
+    from chat_api import _decorate_chat_state
+
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404
     messages = store.list_messages(chat_id)
