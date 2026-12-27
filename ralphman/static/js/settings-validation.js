@@ -145,9 +145,6 @@ const SETTINGS_RULES = [
   ["interval", (data) =>
     !Number.isFinite(data.interval) || data.interval < 0
       ? "Interval must be at least 0." : ""],
-  ["chatDuplicateStopAt", (data) =>
-    !Number.isInteger(data.chatDuplicateStopAt) || data.chatDuplicateStopAt < 1
-      ? "Chat duplicate stop threshold must be at least 1." : ""],
   ["chatImageMaxSizeMB", (data) =>
     !Number.isInteger(data.chatImageMaxSizeMB) || data.chatImageMaxSizeMB < 1
       ? "Chat image max size must be at least 1 MB." : ""],

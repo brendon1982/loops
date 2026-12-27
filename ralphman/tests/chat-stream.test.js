@@ -5,9 +5,9 @@
 // on the global chats channel, the multi-stream attachment registry,
 // and connection pile-up on chat switch (static/js/chat-stream.js
 // stream wiring). The catalogue-event tests (chat_created /
-// chat_deleted) and the turn-event tests (duplicate ladder, turn
-// lifecycle) live in chat-stream-catalogue.test.js and
-// chat-stream-turn-events.test.js (line-size split).
+// chat_deleted) and the turn-event tests (turn lifecycle) live in
+// chat-stream-catalogue.test.js and chat-stream-turn-events.test.js
+// (line-size split).
 
 const { describe, it, expect, flush, run } =
   require("./harness.js");

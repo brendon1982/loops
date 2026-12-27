@@ -270,16 +270,6 @@ function buildLogEventNode(event, deps) {
     case "tool_result":
       return wrapped(buildLogCollapsible(event, deps2,
         logToolResultSummary(payload), logToolResultBody(payload)));
-    case "duplicate_warning":
-      return note("warning",
-        "Repeated tool call: " + (payload.command || "unknown")
-        + (payload.count !== undefined && payload.count !== null
-          ? " (\u00d7" + payload.count + ")" : ""));
-    case "duplicate_blocked":
-    case "stuck":
-      return note("error",
-        (kind === "stuck" ? "Stuck on: " : "Duplicate tool call blocked: ")
-        + (payload.command || "unknown"));
     case "complete":
       return note("ok", "Complete. " + (payload.content || ""));
     case "blocked":

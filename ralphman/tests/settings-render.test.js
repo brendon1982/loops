@@ -65,7 +65,7 @@ describe("Settings view: rendering", () => {
     const fieldIds = [
       "setting-model", "setting-base-url", "setting-max-tokens",
       "setting-max-iterations", "setting-max-steps", "setting-interval",
-      "setting-verbose", "setting-duplicate-detection-enabled",
+      "setting-verbose",
       "setting-progress-steps",
       "setting-progress-prompt-limit", "setting-command-timeout",
       "setting-max-output", "setting-max-write-size",
@@ -73,8 +73,6 @@ describe("Settings view: rendering", () => {
       "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt",
-      "setting-chat-duplicate-detection-enabled",
-      "setting-chat-duplicate-stop-at",
       "setting-chat-image-max-size-mb",
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
@@ -87,7 +85,7 @@ describe("Settings view: rendering", () => {
       "setting-skills-dir",
       "setting-compact-mode",
     ];
-    expect(fieldIds).toHaveLength(38);
+    expect(fieldIds).toHaveLength(35);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -195,7 +193,6 @@ describe("Settings view: rendering", () => {
     expect(el.settingInterval.value).toBe("1");
     expect(el.settingVerbose.value).toBe(true);
     expect(el.settingChatSystemPrompt.value).toBe("You are a helpful assistant.");
-    expect(el.settingChatDuplicateStopAt.value).toBe("8");
     expect(el.settingLoopPrompt.value).toBe("You are Ralph, an autonomous coding agent.");
   });
 
@@ -207,13 +204,13 @@ describe("Settings view: rendering", () => {
     await mod.refresh();
     el.settingModel.value = "  gpt-edited  ";
     el.settingModel.control.dispatchEvent({ type: "input" });
-    el.settingChatDuplicateStopAt.value = "12";
-    el.settingChatDuplicateStopAt.control.dispatchEvent({ type: "input" });
+    el.settingChatImageMaxSizeMB.value = "20";
+    el.settingChatImageMaxSizeMB.control.dispatchEvent({ type: "input" });
     el.btnSaveSettings.click();
     await flush();
     const payload = fetchMock.lastBody;
     expect(payload.model).toBe("gpt-edited");
-    expect(payload.chatDuplicateStopAt).toBe(12);
+    expect(payload.chatImageMaxSizeMB).toBe(20);
   });
 
   it("populates the chat system prompt field from the settings", async () => {
@@ -248,18 +245,6 @@ describe("Settings view: rendering", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.loopPrompt).toBe("Trim me.");
-  });
-
-  it("sends duplicateDetectionEnabled in the save payload", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
-    ]);
-    await mod.refresh();
-    el.settingDuplicateDetectionEnabled.value = false;
-    el.btnSaveSettings.click();
-    await flush();
-    expect(fetchMock.lastBody.duplicateDetectionEnabled).toBe(false);
   });
 
   // The skills section tests (Chat/Loop columns, per-consumer save
@@ -318,30 +303,6 @@ describe("Settings view: rendering", () => {
     el.btnSaveSettings.click();
     await flush();
     expect(fetchMock.lastBody.progressSteps).toBe(8);
-  });
-
-  it("sends chatDuplicateStopAt in the save payload", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
-    ]);
-    await mod.refresh();
-    el.settingChatDuplicateStopAt.value = "12";
-    el.btnSaveSettings.click();
-    await flush();
-    expect(fetchMock.lastBody.chatDuplicateStopAt).toBe(12);
-  });
-
-  it("sends chatDuplicateDetectionEnabled in the save payload", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
-    ]);
-    await mod.refresh();
-    el.settingChatDuplicateDetectionEnabled.value = false;
-    el.btnSaveSettings.click();
-    await flush();
-    expect(fetchMock.lastBody.chatDuplicateDetectionEnabled).toBe(false);
   });
 
   it("sends chatImageMaxSizeMB in the save payload", async () => {

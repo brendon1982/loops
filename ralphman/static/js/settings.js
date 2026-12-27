@@ -50,12 +50,7 @@ function createSettingsModule(deps) {
       "setting-code-edit-node-max-replacements"),
     settingInterval: byId("setting-interval"),
     settingVerbose: byId("setting-verbose"),
-    settingDuplicateDetectionEnabled: byId(
-      "setting-duplicate-detection-enabled"),
-    settingChatDuplicateDetectionEnabled: byId(
-      "setting-chat-duplicate-detection-enabled"),
     settingChatSystemPrompt: byId("setting-chat-system-prompt"),
-    settingChatDuplicateStopAt: byId("setting-chat-duplicate-stop-at"),
     settingChatImageMaxSizeMB: byId("setting-chat-image-max-size-mb"),
     settingLoopPrompt: byId("setting-loop-prompt"),
     settingSkillsDir: byId("setting-skills-dir"),
@@ -150,12 +145,7 @@ function createSettingsModule(deps) {
       String(settings.codeEditNodeMaxReplacements);
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.value = Boolean(settings.verbose);
-    el.settingDuplicateDetectionEnabled.value =
-      Boolean(settings.duplicateDetectionEnabled);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
-    el.settingChatDuplicateDetectionEnabled.value =
-      Boolean(settings.chatDuplicateDetectionEnabled);
-    el.settingChatDuplicateStopAt.value = String(settings.chatDuplicateStopAt);
     el.settingChatImageMaxSizeMB.value = String(settings.chatImageMaxSizeMB);
     el.settingLoopPrompt.value = settings.loopPrompt || "";
     el.settingSkillsDir.value = settings.skillsDir || ".skills";
@@ -243,11 +233,7 @@ function createSettingsModule(deps) {
         el.settingCodeEditNodeMaxReplacements.value),
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.value,
-      duplicateDetectionEnabled: el.settingDuplicateDetectionEnabled.value,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
-      chatDuplicateDetectionEnabled:
-        el.settingChatDuplicateDetectionEnabled.value,
-      chatDuplicateStopAt: Number(el.settingChatDuplicateStopAt.value),
       chatImageMaxSizeMB: Number(el.settingChatImageMaxSizeMB.value),
       loopPrompt: el.settingLoopPrompt.value.trim(),
       skillsDir: el.settingSkillsDir.value.trim(),

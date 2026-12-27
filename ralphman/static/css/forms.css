@@ -80,9 +80,9 @@ button.icon-only {
    complete field package — label, control, hint — inside its shadow
    DOM) that grow with the window; the full-row children (heading,
    textareas, skills, hints) span every column. The minimum is set
-   low enough that the longest checkbox label ("Chat duplicate
-   detection enabled") keeps its one line. The marker styling lives
-   in the component's own sheet (css/stylized-field.css). */
+   low enough that the longest checkbox label keeps its one line.
+   The marker styling lives in the component's own sheet
+   (css/stylized-field.css). */
 .settings-section {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));

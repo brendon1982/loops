@@ -43,8 +43,6 @@
                  hint="Seconds to sleep between loop iterations."></stylized-field>
                 <stylized-field id="setting-verbose" label="Verbose" kind="checkbox"
                  hint="Print full command output instead of a truncated view."></stylized-field>
-                <stylized-field id="setting-duplicate-detection-enabled" label="Duplicate detection enabled" kind="checkbox"
-                 hint="Master on/off for the duplicate ladder; disabling it removes the duplicate ladder, including the runaway-iteration brake."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Loop progress record</h3>
@@ -64,10 +62,6 @@
                 <stylized-field id="setting-chat-system-prompt" label="Chat system prompt" kind="textarea" rows="4"
                  placeholder="(empty = built-in default)"
                  hint="System prompt for chat turns; empty uses the built-in default."></stylized-field>
-                <stylized-field id="setting-chat-duplicate-detection-enabled" label="Chat duplicate detection enabled" kind="checkbox"
-                 hint="Master on/off for chat duplicate detection; disabling it stops the chat turn's duplicate warnings, blocks, reflections, and the duplicate stop reply."></stylized-field>
-                <stylized-field id="setting-chat-duplicate-stop-at" label="Chat duplicate stop threshold" kind="number" min="1"
-                 hint="Repeated identical tool calls that stop a chat turn."></stylized-field>
                 <stylized-field id="setting-chat-image-max-size-mb" label="Chat image max size (MB)" kind="number" min="1"
                  hint="Maximum decoded size of a single image attachment sent in chat."></stylized-field>
               </section>

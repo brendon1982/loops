@@ -33,13 +33,9 @@ it("styles model messages, tool bubbles and severities distinctly", async () => 
         payload: { name: "run_command", command: "ls -la",
           exit_code: 0, result: "file.txt" },
         created: null },
-      { seq: null, iteration: 1, kind: "duplicate_warning", step: 3,
-        payload: { command: "ls -la", count: 2 }, created: null },
-      { seq: null, iteration: 1, kind: "duplicate_blocked", step: 4,
-        payload: { command: "ls -la" }, created: null },
-      { seq: null, iteration: 1, kind: "complete", step: 5,
+      { seq: null, iteration: 1, kind: "complete", step: 3,
         payload: { content: "All done." }, created: null },
-      { seq: null, iteration: 1, kind: "progress_phase", step: 6,
+      { seq: null, iteration: 1, kind: "progress_phase", step: 4,
         payload: {}, created: null },
     ],
   });
@@ -57,14 +53,14 @@ it("styles model messages, tool bubbles and severities distinctly", async () => 
   await flush();
   const events = dom.getElementById("iteration-events").children;
   // model(content) + model(tool call, bubble inside) + tool_result
-  // + warning + blocked + complete + progress note = 7 rows. Steps
-  // 1,2,3,4,5,6 each get a step-group wrapper; the tool_result
-  // shares step 2 with the preceding model message, so its row sits
-  // bare right after the wrapper (tight spacing within the step).
-  expect(events).toHaveLength(7);
+  // + complete + progress note = 5 rows. Steps 1,2,3,4 each get a
+  // step-group wrapper; the tool_result shares step 2 with the
+  // preceding model message, so its row sits bare right after the
+  // wrapper (tight spacing within the step).
+  expect(events).toHaveLength(5);
   const wrapperCount = Array.from(events)
     .filter((c) => c.hasClass("log-event-group")).length;
-  expect(wrapperCount).toBe(6);
+  expect(wrapperCount).toBe(4);
   // Each row is either the wrapper (whose single child is the event
   // node) or the bare event node itself (the fake DOM querySelector
   // matches descendants only, never the element itself).
@@ -81,14 +77,10 @@ it("styles model messages, tool bubbles and severities distinctly", async () => 
   expect(rows[2].hasClass("log-event-collapsible")).toBeTruthy();
   expect(rows[2].fullText).toContain("\u2713 $ ls -la");
   expect(rows[2].fullText).toContain("\u2192 exit 0");
-  expect(rows[3].hasClass("log-event-warning")).toBeTruthy();
-  expect(rows[3].text()).toContain("Repeated tool call: ls -la (\u00d72)");
-  expect(rows[4].hasClass("log-event-error")).toBeTruthy();
-  expect(rows[4].text()).toContain("Duplicate tool call blocked: ls -la");
-  expect(rows[5].hasClass("log-event-ok")).toBeTruthy();
-  expect(rows[5].text()).toContain("Complete. All done.");
-  expect(rows[6].hasClass("log-event-note")).toBeTruthy();
-  expect(rows[6].text()).toContain("Progress phase");
+  expect(rows[3].hasClass("log-event-ok")).toBeTruthy();
+  expect(rows[3].text()).toContain("Complete. All done.");
+  expect(rows[4].hasClass("log-event-note")).toBeTruthy();
+  expect(rows[4].text()).toContain("Progress phase");
 });
 
 it("renders completion, blocked, error and stopped events with severities", async () => {

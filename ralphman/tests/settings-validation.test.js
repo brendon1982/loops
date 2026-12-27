@@ -162,17 +162,6 @@ describe("Settings view: validation", () => {
     expect(saveCall).toBeFalsy();
   });
 
-  it("rejects a chat duplicate stop threshold below 1", async () => {
-    setup();
-    await mod.refresh();
-    el.settingChatDuplicateStopAt.value = "0";
-    const ok = await mod.save();
-    expect(ok).toBe(false);
-    expect(el.settingsMessage.textContent).toContain("Chat duplicate stop threshold");
-    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
-    expect(saveCall).toBeFalsy();
-  });
-
   it("rejects a max output below 500", async () => {
     await expectRejected("settingMaxOutput", "100", "Max output");
   });

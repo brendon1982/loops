@@ -143,7 +143,7 @@ function createBoardStreamModule(deps) {
 
   const RUNNING_KINDS = new Set([
     "iteration_start", "model_message", "tool_call", "tool_result",
-    "duplicate_warning", "progress_phase", "reflection", "goal_phase",
+    "progress_phase", "reflection", "goal_phase",
   ]);
 
   const TERMINAL_KINDS = new Set([

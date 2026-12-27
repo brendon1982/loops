@@ -1,18 +1,17 @@
 "use strict";
 
-// Tests for the chat module's turn-event stream plumbing: the
-// duplicate-tool-call ladder and the turn lifecycle events
-// (turn_started / turn_error / turn_completed / turn_cancelled)
-// (static/js/chat-stream.js turn wiring). Extracted mechanically
-// from chat-stream.test.js so every file stays under the line-size
-// limit.
+// Tests for the chat module's turn-event stream plumbing: the turn
+// lifecycle events (turn_started / turn_error / turn_completed /
+// turn_cancelled / turn_status) (static/js/chat-stream.js turn
+// wiring). Extracted mechanically from chat-stream.test.js so every
+// file stays under the line-size limit.
 
 const { describe, it, expect, flush, run } =
   require("./harness.js");
 const { CHAT_C1, CHATS, chatsFixture } =
   require("./chat-test-helpers.js");
 
-describe("Chat stream: duplicate ladder + turn lifecycle events", () => {
+describe("Chat stream: turn lifecycle events", () => {
   let setup = require("./chat-test-helpers.js").setup;
   // Per-boot accessors: setup() (chat-test-helpers.js) refills these
   // getters' backing state on every call; reading them inside each
@@ -33,39 +32,6 @@ describe("Chat stream: duplicate ladder + turn lifecycle events", () => {
     streamStub = acc.streamStub;
     return p;
   };
-
-// -- duplicate-ladder toast notices --------------------------------------
-// The ladder subscriptions live in the chat stream wiring
-// (chat-stream.js): rare statuses belong in toasts, not the
-// transcript or a status line. (Moved here from
-// chat-messages.test.js — the tests drive stream subscriptions.)
-
-it("shows toast notices for duplicate ladder events", async () => {
-  await setup();
-  await chat.refresh();
-  dom.getElementById("chat-list").children[0].children[0].click();
-  await flush();
-  // duplicate_warning: the model repeated a call; the turn keeps running.
-  streamStub.emit("duplicate_warning", {
-    chatId: "c1", command: "ls", intent: "run_command:ls", count: 2,
-  });
-  expect(acc.toastTexts).toEqual(["Repeated tool call detected: ls"]);
-  expect(acc.toastCards[0].hasClass("warning")).toBeTruthy();
-  // duplicate_blocked: the call was not executed.
-  streamStub.emit("duplicate_blocked", {
-    chatId: "c1", command: "ls", intent: "run_command:ls", count: 3,
-  });
-  expect(acc.toastTexts).toEqual([
-    "Repeated tool call detected: ls",
-    "Duplicate tool call blocked: ls",
-  ]);
-  expect(acc.toastCards[1].hasClass("error")).toBeTruthy();
-  // Events for another chat are ignored.
-  streamStub.emit("duplicate_blocked", {
-    chatId: "c2", command: "rm", intent: "run_command:rm", count: 3,
-  });
-  expect(acc.toastTexts).toHaveLength(2);
-});
 
 // -- turn_error delivery: unguarded, names the chat -------------------------
 // A turn failure must be seen even when the user is not watching that

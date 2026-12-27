@@ -52,10 +52,7 @@ const SETTINGS = {
   codeEditNodeMaxReplacements: 50,
   interval: 1,
   verbose: true,
-  duplicateDetectionEnabled: true,
-  chatDuplicateDetectionEnabled: true,
   chatSystemPrompt: "You are a helpful assistant.",
-  chatDuplicateStopAt: 8,
   chatImageMaxSizeMB: 10,
   loopPrompt: "You are Ralph, an autonomous coding agent.",
   skillsDir: ".skills",
@@ -159,12 +156,7 @@ let ctx, dom, el, mod, fetchMock, toastTimers;
       settingCodeEditNodeMaxReplacements: dom.getElementById("setting-code-edit-node-max-replacements"),
       settingInterval: dom.getElementById("setting-interval"),
       settingVerbose: dom.getElementById("setting-verbose"),
-      settingDuplicateDetectionEnabled:
-        dom.getElementById("setting-duplicate-detection-enabled"),
-      settingChatDuplicateDetectionEnabled:
-        dom.getElementById("setting-chat-duplicate-detection-enabled"),
       settingChatSystemPrompt: dom.getElementById("setting-chat-system-prompt"),
-      settingChatDuplicateStopAt: dom.getElementById("setting-chat-duplicate-stop-at"),
       settingChatImageMaxSizeMB: dom.getElementById("setting-chat-image-max-size-mb"),
       settingLoopPrompt: dom.getElementById("setting-loop-prompt"),
       settingSkillsDir: dom.getElementById("setting-skills-dir"),

@@ -182,17 +182,6 @@ function createChatStreamModule(deps) {
       if (!state.selected || payload.chatId !== state.selected) return;
       if (subagents) subagents.refreshRuns();
     });
-    // Duplicate-ladder events: toast notices so the user can see why
-    // the turn stalled on repeated tool calls (rare statuses belong in
-    // toasts, not the transcript or a status line).
-    stream.subscribe("duplicate_warning", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      toast("Repeated tool call detected: " + (payload.command || "unknown"), "warning");
-    });
-    stream.subscribe("duplicate_blocked", (payload) => {
-      if (!state.selected || payload.chatId !== state.selected) return;
-      toast("Duplicate tool call blocked: " + (payload.command || "unknown"), "error");
-    });
     for (const type of ["turn_completed", "turn_cancelled"]) {
       stream.subscribe(type, (payload) => {
         if (!state.selected || payload.chatId !== state.selected) return;

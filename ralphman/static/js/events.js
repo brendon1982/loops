@@ -21,7 +21,7 @@ const KNOWN_EVENTS = [
   // One in-flight phase transition ({chatId, mode: "thinking" |
   // "executing"}) — relabels the turn-running placeholder.
   "turn_status",
-  "duplicate_warning", "duplicate_blocked", "chat_updated",
+  "chat_updated",
   "context_usage", "compaction_recorded", "watch_parked",
   "watch_resumed", "subagent_parked", "subagent_resumed",
   "queued", "queue_removed", "queue_drained",

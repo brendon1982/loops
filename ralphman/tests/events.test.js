@@ -412,7 +412,6 @@ describe("Event stream", () => {
     const source = sources[0];
     for (const type of ["message", "turn_started", "turn_completed",
                         "turn_cancelled", "turn_error", "turn_status",
-                        "duplicate_warning", "duplicate_blocked",
                         "chat_updated", "context_usage",
                         "compaction_recorded", "watch_parked",
                         "subagent_parked", "subagent_resumed",
