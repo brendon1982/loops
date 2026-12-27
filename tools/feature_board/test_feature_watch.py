@@ -27,7 +27,7 @@ from tools.db_template import (  # noqa: E402
 from tools.test_db import inspect_connect  # noqa: E402
 from tools.feature_board.feature_watch import feature_watch
 from tools.feature_board.watch_support import expire_pending_for  # noqa: E402
-from tools.chat_registry import execute_tool  # noqa: E402
+from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 
@@ -425,7 +425,7 @@ class FeatureWatchDispatchTests(FeatureWatchTestCase):
         self.assertIn("error: unknown tool", outcome.result)
 
     def test_feature_watch_is_chat_only_in_the_registries(self):
-        from tools.chat_registry import TOOLS as CHAT_TOOLS
+        from tools.chat_support.chat_registry import TOOLS as CHAT_TOOLS
         from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOLS
         chat_names = {spec["function"]["name"] for spec in CHAT_TOOLS}
         loop_names = {spec["function"]["name"] for spec in LOOP_TOOLS}

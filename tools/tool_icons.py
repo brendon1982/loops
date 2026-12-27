@@ -2,7 +2,7 @@
 bubbles.
 
 The key set is derived programmatically from the registries (the union
-of ``tools/chat_registry.py`` and ``tools/feature_board/loop_registry_v2.py``, each
+of ``tools/chat_support/chat_registry.py`` and ``tools/feature_board/loop_registry_v2.py``, each
 at the full capability superset so capability-gated slots like
 ``read_image`` are covered) — the same pattern
 ``tools/browser_tools.py`` uses to derive its name frozenset — so the
@@ -115,7 +115,7 @@ def registered_tool_names() -> set[str]:
     a registry.
     """
     from shared.provider_capabilities import ProviderCapabilities
-    from tools.chat_registry import tools_for as chat_tools_for
+    from tools.chat_support.chat_registry import tools_for as chat_tools_for
     from tools.feature_board.loop_registry_v2 import tools_for as loop_tools_for
 
     everything = ProviderCapabilities(tool_result_images=True)

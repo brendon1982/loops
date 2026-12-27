@@ -8,7 +8,7 @@ consumers must never see.
 
 The base v2 tool set is the core tools plus ``progress_update``, the
 loop's in-memory ``compact`` tool (the loop-flavoured spec from
-``tools/compact.py``: it collapses the iteration's message list, not
+``tools/chat_support/compact.py``: it collapses the iteration's message list, not
 the chat's store), and ``read_skill`` (the loop consumer resolves
 skills against the loop's workspace with the ``loop`` enable map).
 One
@@ -29,7 +29,7 @@ from shared.provider_capabilities import (
     ProviderCapabilities,
 )
 from tools.browser_tools import BROWSER_TOOL_SPECS
-from tools.compact import LOOP_COMPACT_TOOL_SPEC
+from tools.chat_support.compact import LOOP_COMPACT_TOOL_SPEC
 from tools.core import (
     CODE_TOOL_SPECS,
     CORE_TOOL_SPECS,

@@ -18,7 +18,7 @@ Registry isolation
 ------------------
 
 The spec is registered in the chat registry
-(:mod:`tools.chat_registry`) only — the loop registries
+(:mod:`tools.chat_support.chat_registry`) only — the loop registries
 (``tools/loop_registry.py``, ``tools/feature_board/loop_registry_v2.py``) must never
 see it. The dispatch branch in ``tools/core.py`` is shared, but a tool
 whose spec is not in a registry's ``TOOLS`` list is reported as unknown

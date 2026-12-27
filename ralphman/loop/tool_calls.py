@@ -18,7 +18,7 @@ from shared.context_stats import (
 )
 from shared.provider_capabilities import capabilities_for
 from tools.feature_board.loop_registry_v2 import execute_tool, tool_metadata
-from tools.compact import LOOP_TOOL_NAME
+from tools.chat_support.compact import LOOP_TOOL_NAME
 from tools.file_tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME
 
 from .context_recovery import ContextRecovery

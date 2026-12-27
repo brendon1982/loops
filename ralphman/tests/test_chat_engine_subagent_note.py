@@ -48,7 +48,7 @@ from chat_engine_helpers import (  # noqa: E402
     ChatEngineTestCase,
     fake_chat_fn,
 )
-from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
+from tools.chat_support.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 from tools.subagent.specs import TOOL_SPEC_SUBAGENT  # noqa: E402
 
 #: The subagent spawn tool's spec and non-subagent tool specs, built

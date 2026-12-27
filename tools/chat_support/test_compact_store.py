@@ -37,9 +37,9 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-from tools.chat_registry import execute_tool as chat_execute_tool  # noqa: E402
-from tools.chat_registry import tool_metadata as chat_tool_metadata  # noqa: E402
-from tools.compact import TOOL_NAME  # noqa: E402
+from tools.chat_support.chat_registry import execute_tool as chat_execute_tool  # noqa: E402
+from tools.chat_support.chat_registry import tool_metadata as chat_tool_metadata  # noqa: E402
+from tools.chat_support.compact import TOOL_NAME  # noqa: E402
 from tools.db_template import PathsTemplateMixin  # noqa: E402
 
 _PATH_ATTRS = ("ROOT_DIR", "RUNS_DIR",
@@ -223,7 +223,7 @@ class CompactFnTests(StoreWiredCompactTestCase):
         self.assertEqual(record["dropped_chars"],
                          len("early turn") + len("result one"))
         # The rendered confirmation must not claim call2's result.
-        from tools.compact import compact as compact_tool
+        from tools.chat_support.compact import compact as compact_tool
         result = compact_tool(self.chat_id, lambda s: record,
                               {"summary": "the summary"})
         self.assertIn("3 message(s)", result)

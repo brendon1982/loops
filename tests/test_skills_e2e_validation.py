@@ -56,10 +56,10 @@ def tearDownModule():
 
 import chat_engine  # noqa: E402
 from shared import skills as skills_module  # noqa: E402
-from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
-from tools.chat_registry import (execute_tool as chat_execute_tool,  # noqa: E402
+from tools.chat_support.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
+from tools.chat_support.chat_registry import (execute_tool as chat_execute_tool,  # noqa: E402
                                  tool_metadata as chat_tool_metadata)
-from tools.chat_scope import set_workspace_scope  # noqa: E402
+from tools.chat_support.chat_scope import set_workspace_scope  # noqa: E402
 from tools.file_tools.read_skill import read_skill_tool  # noqa: E402
 
 _MARKER = "MARKER: override body wins."
@@ -204,7 +204,7 @@ class RegistryValidationTest(unittest.TestCase):
         # (board-context knowledge) and the v2 loop registry (the loop
         # resolves skills against its workspace with the ``loop``
         # consumer's enable map — see ralphman/loop/tool_seams.py).
-        from tools.chat_registry import TOOLS as CHAT_SPECS
+        from tools.chat_support.chat_registry import TOOLS as CHAT_SPECS
         from tools.feature_board.loop_registry_v2 import TOOLS as V2_SPECS
         self.assertIn("read_skill",
                       {s["function"]["name"] for s in CHAT_SPECS})

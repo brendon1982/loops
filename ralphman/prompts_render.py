@@ -72,7 +72,7 @@ def _chat_sections(settings: dict, tool_specs: bool = True):
         # (the turn's tool_specs argument); the inventory resolves the
         # gate from the settings' provider exactly like the turn.
         from shared.provider_capabilities import capabilities_for
-        from tools.chat_registry import tools_for
+        from tools.chat_support.chat_registry import tools_for
         specs = tools_for(capabilities_for(settings.get("provider")))
     return compose_system_prompt(
         settings=settings, workspace=_workspace(), tool_specs=specs,

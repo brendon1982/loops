@@ -36,7 +36,7 @@ from tools.feature_board.watch_support import (  # noqa: E402
     expire_pending_for,
     register_subscription,
 )
-from tools.chat_registry import execute_tool  # noqa: E402
+from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
 

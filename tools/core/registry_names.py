@@ -1,7 +1,8 @@
 """Tool-name sets and spec aliases shared by the core factories.
 
-The registries (``tools/chat_registry.py``, ``tools/feature_board/loop_registry_v2.py``)
-build their ``TOOLS`` lists from the spec aliases here; ``tools/core/dispatch.py`` and
+The registries (``tools/chat_support/chat_registry.py``,
+``tools/feature_board/loop_registry_v2.py``) build their ``TOOLS`` lists
+from the spec aliases here; ``tools/core/dispatch.py`` and
 ``tools/core/metadata.py`` route the board/feature tool names through the
 frozensets here. One source per tool vocabulary: registries, dispatch, and
 metadata routing all read the same sets, so a new tool lands everywhere it
@@ -10,7 +11,7 @@ belongs the moment it is added here.
 
 from __future__ import annotations
 
-from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
+from tools.chat_support.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
 from tools.code_tools.code_edit_node import TOOL_SPEC as CODE_EDIT_NODE_SPEC
 from tools.code_tools.code_search_def import TOOL_SPEC as CODE_SEARCH_DEF_SPEC
 from tools.code_tools.code_search_node import TOOL_SPEC as CODE_SEARCH_NODE_SPEC
@@ -60,7 +61,7 @@ READ_IMAGE_TOOL_SPEC = READ_IMAGE_SPEC
 PROGRESS_UPDATE_TOOL_SPEC = PROGRESS_UPDATE_SPEC
 
 #: The chat's extra tool: renames the chat the current turn is running
-#: in. Registered in ``tools/chat_registry.py`` only — the loop
+#: in. Registered in ``tools/chat_support/chat_registry.py`` only — the loop
 #: registries must never see it.
 CHAT_RENAME_TOOL_SPEC = CHAT_RENAME_SPEC
 

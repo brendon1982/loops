@@ -195,8 +195,8 @@ A session's lease persists across the host's work units:
 
 ## Dispatch plumbing (host side)
 
-The registries (`tools/chat_registry.py`, `tools/feature_board/loop_registry_v2.py`,
-`tools/subagent_registry.py`) append the twelve browser specs from
+The registries (`tools/chat_support/chat_registry.py`, `tools/feature_board/loop_registry_v2.py`,
+`tools/chat_support/subagent_registry.py`) append the twelve browser specs from
 `tools/browser_tools.py`. The dispatcher branch in
 `tools/core/host_dispatch.py` accepts a `session_id` keyword (falling
 back to `chat_id` for the chat engine's historic argument name) and

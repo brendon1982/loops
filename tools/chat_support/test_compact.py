@@ -38,8 +38,8 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-from tools.chat_registry import TOOLS as CHAT_TOOLS
-from tools.compact import (
+from tools.chat_support.chat_registry import TOOLS as CHAT_TOOLS
+from tools.chat_support.compact import (
     LOOP_COMPACT_TOOL_SPEC, MAX_SUMMARY_CHARS, TOOL_NAME, TOOL_SPEC,
     compact, loop_compact, loop_compact_spec_for,
 )

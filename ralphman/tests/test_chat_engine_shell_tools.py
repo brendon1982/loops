@@ -87,7 +87,7 @@ class ChatShellAwareToolListTests(ChatEngineTestCase):
         self.assertEqual(_run_command_description(tools), BASE_DESCRIPTION)
 
     def test_shared_specs_not_mutated_by_a_shell_aware_build(self):
-        from tools import chat_registry
+        from tools.chat_support import chat_registry
         self._captured_tools(shell=SHELL, shell_kind=SHELL_KIND,
                              shell_label=SHELL_LABEL)
         # The registry's own list still carries the static description.

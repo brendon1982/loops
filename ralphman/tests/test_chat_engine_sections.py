@@ -36,7 +36,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 import chat_engine  # noqa: E402
-from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
+from tools.chat_support.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 
 _NONBOARD_SPECS = [
     {"function": {"name": "run_command"}},

@@ -298,10 +298,10 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # Regression test for the original bug: the chat used to call
         # ``ralph.chat``, which hardcoded the core-only loop tool list,
         # so the model never saw the board tools. The engine must pass
-        # ``tools=TOOLS`` from ``tools.chat_registry`` (all tools,
+        # ``tools=TOOLS`` from ``tools.chat_support.chat_registry`` (all tools,
         # board, feature, watch, chat_rename, and browser tools
         # included) on every model call.
-        from tools.chat_registry import TOOLS
+        from tools.chat_support.chat_registry import TOOLS
         seen = []
 
         def chat_fn(base_url, api_key, model, messages, **kwargs):
@@ -321,7 +321,7 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         expected = []
         for spec in TOOLS:
             if spec.get("function", {}).get("name") == "compact":
-                from tools.compact import compact_spec_for
+                from tools.chat_support.compact import compact_spec_for
                 spec = compact_spec_for("strip")
             expected.append(spec)
         expected.append(CONTEXT_WINDOW_STATS_TOOL_SPEC)

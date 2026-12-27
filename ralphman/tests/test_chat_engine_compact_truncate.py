@@ -424,7 +424,7 @@ class TruncateSpecSelectionTest(unittest.TestCase):
     """The compact tool's registered description follows the mode."""
 
     def test_truncate_description_matches_the_mode_map(self):
-        from tools.compact import (TOOL_SPEC, TOOL_SPEC_DESCRIPTIONS,
+        from tools.chat_support.compact import (TOOL_SPEC, TOOL_SPEC_DESCRIPTIONS,
                                    compact_spec_for)
         spec = compact_spec_for("truncate")
         self.assertEqual(spec["function"]["name"], "compact")
@@ -435,8 +435,8 @@ class TruncateSpecSelectionTest(unittest.TestCase):
         self.assertEqual(compact_spec_for("truncate"), spec)
 
     def test_registry_spec_is_never_mutated(self):
-        from tools.chat_registry import COMPACT_SPEC
-        from tools.compact import compact_spec_for
+        from tools.chat_support.chat_registry import COMPACT_SPEC
+        from tools.chat_support.compact import compact_spec_for
         strip_desc = COMPACT_SPEC["function"]["description"]
         truncate_params = compact_spec_for("truncate")[
             "function"]["parameters"]

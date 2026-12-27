@@ -61,7 +61,7 @@ class RegistryMembershipTests(unittest.TestCase):
             self.assertIn(tool, names)
 
     def test_chat_registry_has_code_tools(self):
-        from tools.chat_registry import TOOLS
+        from tools.chat_support.chat_registry import TOOLS
 
         names = registered_names(TOOLS)
         for tool in CODE_TOOL_NAMES:

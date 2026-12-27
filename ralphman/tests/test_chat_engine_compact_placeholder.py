@@ -315,7 +315,7 @@ class CompactSpecSelectionTest(unittest.TestCase):
     """
 
     def test_each_mode_gets_its_own_description_under_one_name(self):
-        from tools.compact import (TOOL_SPEC, TOOL_SPEC_DESCRIPTIONS,
+        from tools.chat_support.compact import (TOOL_SPEC, TOOL_SPEC_DESCRIPTIONS,
                                    compact_spec_for)
         for mode in ("strip", "placeholder"):
             spec = compact_spec_for(mode)
@@ -329,8 +329,8 @@ class CompactSpecSelectionTest(unittest.TestCase):
             compact_spec_for("placeholder")["function"]["description"])
 
     def test_registry_spec_is_never_mutated(self):
-        from tools.chat_registry import COMPACT_SPEC
-        from tools.compact import (MAX_SUMMARY_CHARS,
+        from tools.chat_support.chat_registry import COMPACT_SPEC
+        from tools.chat_support.compact import (MAX_SUMMARY_CHARS,
                                    TOOL_SPEC_DESCRIPTIONS,
                                    compact_spec_for)
         strip_desc = COMPACT_SPEC["function"]["description"]

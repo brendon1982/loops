@@ -39,9 +39,9 @@ from chat_engine_helpers import (  # noqa: E402
     ChatEngineTestCase,
     fake_chat_fn,
 )
-from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
+from tools.chat_support.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
-from tools.nudge import tool_precedence_nudge  # noqa: E402
+from tools.chat_support.nudge import tool_precedence_nudge  # noqa: E402
 
 
 class BuildChatMessagesNudgeTest(unittest.TestCase):

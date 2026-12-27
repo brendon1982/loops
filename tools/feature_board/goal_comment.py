@@ -21,7 +21,7 @@ Registration
 ------------
 
 The ``TOOL_SPEC`` is appended to the chat registry's ``TOOLS`` list
-(``tools/chat_registry.py``); dispatch and labelling live in
+(``tools/chat_support/chat_registry.py``); dispatch and labelling live in
 ``tools/core.py``. Goal tools are chat-only and never registered for
 the loops.
 """

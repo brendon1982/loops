@@ -39,7 +39,7 @@ def tearDownModule():
 
 import chat_engine  # noqa: E402
 from shared import skills as skills_module  # noqa: E402
-from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
+from tools.chat_support.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 
 _BOARD_SPEC = {"function": {"name": "goal_list"}}
 _NONBOARD_SPECS = [

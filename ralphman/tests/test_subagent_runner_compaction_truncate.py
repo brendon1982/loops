@@ -357,7 +357,7 @@ class SubagentRunnerTruncateTest(SubagentRunnerTemplateMixin,
         # The spec text the runner offers follows the mode: the
         # truncate description from the shared mode map (the runner
         # builds the default client's spec through compact_spec_for).
-        from tools.compact import (TOOL_SPEC_DESCRIPTIONS,
+        from tools.chat_support.compact import (TOOL_SPEC_DESCRIPTIONS,
                                    compact_spec_for)
         self.assertEqual(compact_spec_for("truncate")["function"]
                          ["description"],

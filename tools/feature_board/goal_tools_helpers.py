@@ -16,7 +16,7 @@ from tools.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
-from tools.chat_registry import execute_tool  # noqa: E402
+from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 
 
 class GoalToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):

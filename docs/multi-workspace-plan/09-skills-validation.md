@@ -44,8 +44,8 @@ by the validation (the new test module + docs only).
    genuinely needed. It is not: the listing injection and the tool
    dispatch are exercised end to end through their real production
    entry points (`chat_engine.build_chat_messages`,
-   `tools.chat_registry.execute_tool`), and the scope swap is
-   exercised through its real tool function (`tools.chat_scope.
+   `tools.chat_support.chat_registry.execute_tool`), and the scope swap is
+   exercised through its real tool function (`tools.chat_support.chat_scope.
    set_workspace_scope`) — the engine re-reads the chat's scoped root
    as the turn's workspace each turn, so resolving against the scoped
    root is exactly what a scoped turn sees.

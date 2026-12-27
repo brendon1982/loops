@@ -48,8 +48,8 @@ from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
 from shared.skills import build_skill_listing
 from shared.normalization import normalize_tool_calls
 from shared.token_usage import accumulate
-from tools.compact import compact_spec_for
-from tools.subagent_registry import tools_for
+from tools.chat_support.compact import compact_spec_for
+from tools.chat_support.subagent_registry import tools_for
 
 from .compaction import (
     SubagentRunCancelled,
@@ -278,7 +278,7 @@ def _make_default_chat(settings: SubagentSettings):
     provider-gated list plus the chat-style compact spec (the
     runner's compaction decision — see :mod:`ralphman.subagent.
     compaction`). The offered spec's description is selected by the
-    settings' ``compactMode`` (``tools.compact.compact_spec_for``), so
+    settings' ``compactMode`` (``tools.chat_support.compact.compact_spec_for``), so
     the rules shown to the model match the view the runner applies;
     the spec's summary description carries the settings'
     ``compactSummaryMaxChars`` cap — the same cap the run-scoped

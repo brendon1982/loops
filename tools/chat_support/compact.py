@@ -55,7 +55,7 @@ Registry isolation
 ------------------
 
 The spec is registered in the chat registry
-(:mod:`tools.chat_registry`) only — the loop registries
+(:mod:`tools.chat_support.chat_registry`) only — the loop registries
 (``tools/loop_registry.py``, ``tools/feature_board/loop_registry_v2.py``) must never
 see it.
 """

@@ -42,7 +42,7 @@ from chat_engine_helpers import (  # noqa: E402
     ChatEngineTestCase,
     fake_chat_fn,
 )
-from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
+from tools.chat_support.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 #: A board tool's spec (any chat-registry board tool will do) and
 #: non-board tool specs, built the same way as registry specs so the
 #: nudge builder can read their sections.

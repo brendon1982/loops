@@ -154,7 +154,7 @@ def _assert_browser_specs(module):
 
 class TestBrowserSpecsRegistered(unittest.TestCase):
     def test_chat_registry(self):
-        import tools.chat_registry as mod
+        import tools.chat_support.chat_registry as mod
         _assert_browser_specs(mod)
 
     def test_loop_registry_v2(self):
@@ -163,7 +163,7 @@ class TestBrowserSpecsRegistered(unittest.TestCase):
 
 
 class TestChatSessionMapping(_BrowserDispatchTestBase):
-    import tools.chat_registry as _mod
+    import tools.chat_support.chat_registry as _mod
     registry_module = _mod
     host_session = None  # the chat host maps chat_id, not session_id
 
@@ -272,7 +272,7 @@ class TestLoopSessionMapping(_BrowserDispatchTestBase):
 
 
 class TestToolResultChannel(_BrowserDispatchTestBase):
-    import tools.chat_registry as _mod
+    import tools.chat_support.chat_registry as _mod
     registry_module = _mod
 
     def test_lease_failure_surfaces_as_tool_error(self):

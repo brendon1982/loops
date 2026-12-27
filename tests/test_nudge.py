@@ -1,4 +1,4 @@
-"""Tests for the tool-precedence nudge generator (``tools/nudge.py``).
+"""Tests for the tool-precedence nudge generator (``tools/chat_support/nudge.py``).
 
 The generator is pure data: it takes the tool specs present in a
 registry and renders the three-section precedence block. These tests
@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.nudge import tool_precedence_nudge  # noqa: E402
+from tools.chat_support.nudge import tool_precedence_nudge  # noqa: E402
 
 #: The full loop/chat tool set (the specs the loop registry offers).
 FULL_TOOLS = [

@@ -30,9 +30,9 @@ from tools.feature_board.board_search import BOARD_SEARCH_TOOL_SPECS
 from tools.feature_board.goal_tag import GOAL_TAG_TOOL_SPECS
 from tools.feature_board.goal_tools import GOAL_CORE_TOOL_SPECS
 from tools.feature_board.goal_watch import GOAL_WATCH_TOOL_SPECS
-from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
-from tools.chat_scope import TOOL_SPEC as CHAT_SCOPE_SPEC
-from tools.compact import TOOL_SPEC as COMPACT_SPEC
+from tools.chat_support.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
+from tools.chat_support.chat_scope import TOOL_SPEC as CHAT_SCOPE_SPEC
+from tools.chat_support.compact import TOOL_SPEC as COMPACT_SPEC
 from tools.file_tools.read_skill import TOOL_SPEC as READ_SKILL_SPEC
 from tools.core import (CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome,
                         make_execute_tool, make_tool_metadata)

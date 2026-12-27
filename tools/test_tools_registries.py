@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.chat_registry import TOOLS, execute_tool
+from tools.chat_support.chat_registry import TOOLS, execute_tool
 from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOLS
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool
 from tools.tools_helpers import detect_test_shell
@@ -126,7 +126,7 @@ class ToolGatingTests(unittest.TestCase):
     def test_module_level_tools_are_conservative(self):
         """The import-time ``TOOLS`` (both registries) never includes
         the capability-gated ``read_image`` spec."""
-        from tools.chat_registry import TOOLS as CHAT_TOOLS
+        from tools.chat_support.chat_registry import TOOLS as CHAT_TOOLS
         from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
 
         for tools in (CHAT_TOOLS, LOOP_V2_TOOLS, TOOLS, LOOP_TOOLS):
@@ -135,7 +135,7 @@ class ToolGatingTests(unittest.TestCase):
 
     def test_chat_tools_for_anthropic_includes_read_image(self):
         from shared.provider_capabilities import capabilities_for
-        from tools.chat_registry import tools_for
+        from tools.chat_support.chat_registry import tools_for
 
         names = {spec["function"]["name"]
                  for spec in tools_for(capabilities_for("anthropic"))}
@@ -149,7 +149,7 @@ class ToolGatingTests(unittest.TestCase):
         both the chat and v2-loop registries offer the ``read_image``
         slot for it."""
         from shared.provider_capabilities import capabilities_for
-        from tools.chat_registry import tools_for as chat_tools_for
+        from tools.chat_support.chat_registry import tools_for as chat_tools_for
         from tools.feature_board.loop_registry_v2 import tools_for as loop_tools_for
 
         caps = capabilities_for("openai-responses")
@@ -161,7 +161,7 @@ class ToolGatingTests(unittest.TestCase):
 
     def test_chat_tools_for_openai_compatible_excludes_read_image(self):
         from shared.provider_capabilities import capabilities_for
-        from tools.chat_registry import tools_for
+        from tools.chat_support.chat_registry import tools_for
 
         gated = tools_for(capabilities_for("openai-compatible"))
         self.assertNotIn("read_image",
@@ -187,8 +187,8 @@ class ToolGatingTests(unittest.TestCase):
     def test_gated_lists_do_not_mutate_the_module_level_list(self):
         """``tools_for`` returns a fresh list; ``TOOLS`` stays intact."""
         from shared.provider_capabilities import capabilities_for
-        from tools.chat_registry import TOOLS as CHAT_TOOLS
-        from tools.chat_registry import tools_for
+        from tools.chat_support.chat_registry import TOOLS as CHAT_TOOLS
+        from tools.chat_support.chat_registry import tools_for
         from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
         from tools.feature_board.loop_registry_v2 import tools_for as v2_tools_for
 

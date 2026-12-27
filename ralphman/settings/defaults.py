@@ -110,7 +110,7 @@ DEFAULTS = {
     # is a user setting; the chat uses it to compute context pressure
     # (the ``context_usage`` event).
     "contextWindow": 128000,
-    # Character cap on the compact tool's summary (tools/compact.py).
+    # Character cap on the compact tool's summary (tools/chat_support/compact.py).
     # The summary replaces the stripped tool results, so it must stay
     # small; the cap mirrors the tool module's default (8000).
     "compactSummaryMaxChars": 8000,

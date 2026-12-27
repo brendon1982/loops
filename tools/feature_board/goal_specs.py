@@ -318,7 +318,7 @@ GOAL_CORE_TOOL_SPECS = [
 ]
 
 #: The read-only board access: listing and reading goals, no mutation.
-#: Registered in the subagent registry (``tools/subagent_registry.py``)
+#: Registered in the subagent registry (``tools/chat_support/subagent_registry.py``)
 #: only — it is the goal-tool subset a subagent is allowed.
 GOAL_READ_ONLY_TOOL_SPECS = [
     TOOL_SPEC_LIST,

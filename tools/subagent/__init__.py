@@ -7,7 +7,7 @@ chat-only (dispatched from ``tools/subagent/spawn.py`` and
 coherent reader of a run's transcript is the parent that spawned the
 run (it knows the run id) or a human; sibling runs are ignorant of
 each other and must not cross-talk. The subagent registry
-(``tools/subagent_registry.py``) offers the core and code tools, the
+(``tools/chat_support/subagent_registry.py``) offers the core and code tools, the
 browser tools, a read-only board subset, the board insight/query/
 search tools, and one tool of its own:
 

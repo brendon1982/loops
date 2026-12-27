@@ -18,7 +18,7 @@ just the first). Covered here:
   registry carries an extra (fake) member.
 
 The model is faked via the ``chat_fn`` injection point; tool execution
-uses the real chat tool registry (``tools.chat_registry``) against a
+uses the real chat tool registry (``tools.chat_support.chat_registry``) against a
 temporary workspace.
 
 Run with:  python -m unittest ralphman.tests.test_park_seam -v
@@ -50,7 +50,7 @@ def tearDownModule():
 import chat_engine  # noqa: E402
 import chat_engine.park as park  # noqa: E402
 import chat_engine.tool_batch as tool_batch  # noqa: E402
-import tools.chat_registry as chat_registry  # noqa: E402
+import tools.chat_support.chat_registry as chat_registry  # noqa: E402
 from chat_engine_helpers import (  # noqa: E402
     ChatEngineTestCase,
     fake_chat_fn,

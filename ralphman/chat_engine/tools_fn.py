@@ -16,7 +16,7 @@ here mechanically) and is re-exported below so existing
 from __future__ import annotations
 
 from shared.token_usage import call_usage
-from tools.compact import compact_spec_for as _compact_spec_for
+from tools.chat_support.compact import compact_spec_for as _compact_spec_for
 
 # Re-exported so ``from ralphman.chat_engine.tools_fn import X`` keeps
 # working for the compact group extracted into .compact_fn.
@@ -222,7 +222,7 @@ def build_turn_tool_specs(provider_caps, *, shell_label=None,
     executor). Extracted from the turn module to keep it under the
     file-size guardrail.
     """
-    from tools.chat_registry import tools_for
+    from tools.chat_support.chat_registry import tools_for
     from tools.file_tools.shell_aware_tools import shell_aware_specs
 
     chat_tools = tools_for(provider_caps)

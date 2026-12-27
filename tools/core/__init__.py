@@ -2,7 +2,7 @@
 
 This module is the shared core behind the two registries:
 
-- ``tools/chat_registry.py`` — the tool set offered to the chat engine
+- ``tools/chat_support/chat_registry.py`` — the tool set offered to the chat engine
   (``ralphman/chat_engine.py``).
 - ``tools/loop_registry.py`` — the tool set offered to the Ralph loops
   (``ralph/`` and ``ralphman/loop/engine.py``).

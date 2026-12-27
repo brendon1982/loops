@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-from tools.subagent_registry import TOOLS, execute_tool, tool_metadata
-from tools.subagent_registry import tools_for
+from tools.chat_support.subagent_registry import TOOLS, execute_tool, tool_metadata
+from tools.chat_support.subagent_registry import tools_for
 
 #: The twelve browser tools every host registry exposes.
 BROWSER_NAMES = [
@@ -146,7 +146,7 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
             timeout=30, max_output=8000, **kwargs)
 
     def test_subagent_report_unknown_in_other_registries(self):
-        from tools.chat_registry import execute_tool as chat_execute
+        from tools.chat_support.chat_registry import execute_tool as chat_execute
         from tools.feature_board.loop_registry_v2 import (
             execute_tool as loop_execute_tool)
 
@@ -159,7 +159,7 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
         """The transcript reader belongs to the chat registry (the
         parent that spawned a run — or a human — reads it); the loop
         registry must not offer it."""
-        from tools.chat_registry import execute_tool as chat_execute
+        from tools.chat_support.chat_registry import execute_tool as chat_execute
         from tools.feature_board.loop_registry_v2 import (
             execute_tool as loop_execute_tool)
 
@@ -196,7 +196,7 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
         # The chat registry is the deliberate counterexample: there
         # the name IS routable (the batch executor's park decision
         # keys on it).
-        from tools.chat_registry import execute_tool as chat_execute
+        from tools.chat_support.chat_registry import execute_tool as chat_execute
         outcome = self._dispatch(chat_execute, "subagent",
                                  {"brief": "spawn me"})
         self.assertNotIn("error: unknown tool", outcome.result)
@@ -207,7 +207,7 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
                           {"summary": "did it",
                            "status": "complete"})["label"],
             "subagent_report (status=complete)")
-        from tools.chat_registry import tool_metadata as chat_metadata
+        from tools.chat_support.chat_registry import tool_metadata as chat_metadata
         self.assertEqual(
             chat_metadata("subagent_transcript",
                           {"run_id": "run-7"})["label"],

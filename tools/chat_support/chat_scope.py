@@ -24,7 +24,7 @@ Registry isolation
 ------------------
 
 The spec is registered in the chat registry
-(:mod:`tools.chat_registry`) only — the loop registries must never
+(:mod:`tools.chat_support.chat_registry`) only — the loop registries must never
 see it (the ``chat_rename`` contract).
 """
 

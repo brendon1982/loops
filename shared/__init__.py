@@ -5,7 +5,7 @@ Dependency rule
 ``shared/`` imports nothing from ``ralph/``, ``ralphman/`` (including
 ``ralphman.loop``), or
 the ``tools/`` registries (``tools.loop_registry``,
-``tools.feature_board.loop_registry_v2``, ``tools.chat_registry``). It is the neutral
+``tools.feature_board.loop_registry_v2``, ``tools.chat_support.chat_registry``). It is the neutral
 layer that every consumer except the frozen v1 loop can use:
 
 * the v2 loop (``ralphman/loop/``),

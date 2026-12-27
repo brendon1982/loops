@@ -15,7 +15,7 @@ never a path (the ``shared.prompt_files`` discipline, enforced by
 Registry isolation
 ------------------
 
-The spec is registered in the chat registry (:mod:`tools.chat_registry`)
+The spec is registered in the chat registry (:mod:`tools.chat_support.chat_registry`)
 and the v2 loop registry (:mod:`tools.feature_board.loop_registry_v2`). Each host
 wires the tool with its own consumer's enable map (``chat`` for chats,
 ``loop`` for loop iterations) and the run's workspace root.
