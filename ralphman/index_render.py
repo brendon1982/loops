@@ -16,15 +16,16 @@ import paths
 PARTIAL_MARKER_RE = re.compile(r"<!--\s*partial:\s*([^\s>]+?)\s*-->")
 
 #: Placeholder token the workspace skeleton carries where the injected
-#: config must appear; ``_render_index`` substitutes a server-built
+#: app config must appear; ``_render_index`` substitutes a server-built
 #: ``<script>`` tag for it. Kept as a literal marker (not a partial) so
 #: the substitution never re-scans injected content for partial markers.
-DATE_FORMAT_MARKER = "<!-- date-format-config -->"
+APP_CONFIG_MARKER = "<!-- app-config -->"
 
-#: Script template for the injected date-format config. ``%s`` is the
-#: JSON-encoded ``dateFormat`` setting; ``formatDate`` in
-#: ``static/js/format.js`` reads ``window.__dateFormat``.
-DATE_FORMAT_SCRIPT = '<script>window.__dateFormat = %s;</script>'
+#: Script template for the injected app config. ``%s`` is the
+#: JSON-encoded client-facing config dict (see :func:`_client_config`);
+#: ``setAppConfig`` in ``static/js/config.js`` is the single seam the
+#: client reads it through.
+APP_CONFIG_SCRIPT = '<script>setAppConfig(%s);</script>'
 
 _logger = logging.getLogger("ralphman.index_render")
 
@@ -38,22 +39,31 @@ def _default_date_format():
     return default_settings()["dateFormat"]
 
 
-def _date_format_script() -> str:
-    """Build the injected date-format config script tag.
+def _client_config() -> dict:
+    """Build the client-facing app config injected into the page.
 
-    Reads the current ``dateFormat`` setting so the assembled page
-    carries the configured format on the FIRST paint (the client never
-    fetches it). Best-effort: an unreadable settings file falls back to
-    the default ("" = browser locale) rather than breaking the page.
+    The dict carries every setting the client needs on the FIRST paint
+    (it never fetches config). Today that is just ``dateFormat``; adding
+    the next client-facing key is one line here plus its accessor in
+    ``static/js/config.js``. The client-side counterpart is
+    ``appConfigFromSettings`` (settings.js's live-apply path extracts
+    the same keys from a fresh GET /api/settings payload).
+
+    Best-effort: an unreadable settings file falls back to the defaults
+    rather than breaking the page.
     """
-    default = _default_date_format()
     try:
-        value = paths.get_settings_store().load().get("dateFormat", default)
+        stored = paths.get_settings_store().load()
     except Exception:  # noqa: BLE001 - page render must never break
-        _logger.debug("date-format injection: settings load failed; "
-                      "falling back to the default", exc_info=True)
-        value = default
-    return DATE_FORMAT_SCRIPT % json.dumps(value)
+        _logger.debug("app-config injection: settings load failed; "
+                      "falling back to the defaults", exc_info=True)
+        stored = {}
+    return {"dateFormat": stored.get("dateFormat", _default_date_format())}
+
+
+def _app_config_script() -> str:
+    """Build the injected app-config script tag (see :func:`_client_config`)."""
+    return APP_CONFIG_SCRIPT % json.dumps(_client_config())
 
 
 def _read(partials_dir: str, name: str) -> str:
@@ -77,10 +87,10 @@ def _render_index(skeleton="index.html", partials_subdir="partials"):
     rejected. Raises OSError/ValueError on failure so the caller can turn
     them into a 500.
 
-    A skeleton carrying the :data:`DATE_FORMAT_MARKER` comment gets it
-    replaced with an inline ``<script>`` tag injecting the current
-    ``dateFormat`` setting (:func:`_date_format_script`) so the client
-    renders dates in the configured format from the first paint. The
+    A skeleton carrying the :data:`APP_CONFIG_MARKER` comment gets it
+    replaced with an inline ``<script>`` tag calling ``setAppConfig()``
+    with the client-facing config (:func:`_client_config`) so the page
+    renders with the configured settings from the first paint. The
     marker is substituted AFTER the partial pass, so injected content
     never re-scans for partial markers; skeletons without it (e.g. the
     control plane) render unchanged.
@@ -95,7 +105,7 @@ def _render_index(skeleton="index.html", partials_subdir="partials"):
 
     template = PARTIAL_MARKER_RE.sub(_substitute, template)
 
-    if DATE_FORMAT_MARKER in template:
-        template = template.replace(DATE_FORMAT_MARKER, _date_format_script())
+    if APP_CONFIG_MARKER in template:
+        template = template.replace(APP_CONFIG_MARKER, _app_config_script())
 
     return template.encode("utf-8")

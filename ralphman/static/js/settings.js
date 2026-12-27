@@ -310,6 +310,20 @@ function createSettingsModule(deps) {
       // linger next to the success toast (the outcome itself is the toast).
       setMessage("");
       toast("Settings saved. They apply to the next loop.", "success");
+      // Apply client-facing config live in this tab: refetch the
+      // canonical settings and run the same seam the page-injection
+      // script uses (setAppConfig). The refetch — not the POST response
+      // body — is deliberate: there is exactly ONE apply path,
+      // refetch -> apply. Already-rendered date text is NOT force-
+      // re-rendered: formatDate reads the config at render time, so it
+      // changes on each view's next natural re-render. Best-effort: a
+      // failed refetch leaves the current config untouched.
+      try {
+        const fresh = await api.settings();
+        setAppConfig(appConfigFromSettings(fresh.settings));
+      } catch (err) {
+        logClientError("settings save: live-config refetch failed", err);
+      }
       return true;
     } catch (err) {
       toast(err.message, "error");
