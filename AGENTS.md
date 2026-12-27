@@ -6,7 +6,7 @@ system prompt (tool usage, work loop, promise markers); does not repeat it.
 ## File size limit
 
 - New Python files and client-side JS/CSS source and tests:
-  **max 500 lines**. Enforced by `tests/test_file_size_guardrail.py`
+  **max 500 lines**. Enforced by `tests/guardrails/test_file_size_guardrail.py`
   (fails the suite on any over-limit file not in the allowlist). The
   guardrail walks every Python file repo-wide plus JS/CSS under the
   client-side roots (`ralphman/static/js`, `ralphman/static/css`,
@@ -72,7 +72,7 @@ Entry points: `python run_tests.py` (parallel by default) or
   sequential (~2.5 min, exceeds the tool timeout), runs modules
   in-process (defeating the runner's per-module isolation), and never
   runs the JS suite. Raw pytest is acceptable only for a single narrow
-  module during diagnosis (e.g. `python -m pytest tests/test_foo.py`).
+  module during diagnosis (e.g. `python -m pytest tests/guardrails/test_foo.py`).
   The JS
   suite runs via node automatically and is skipped on machines without
   node; pass `--python-only` only when deliberately isolating a
@@ -131,7 +131,7 @@ Entry points: `python run_tests.py` (parallel by default) or
   `time` globally; never assert on real wall-clock values. Protocol:
   `docs/clock-seam.md`.
 - **Every test module that can reach the network must install a fail-fast
-  network guard** (`tests/network_guard.py` pattern: block
+  network guard** (`tests/guardrails/network_guard.py` pattern: block
   `socket.create_connection` in `setUpModule`, restore in
   `tearDownModule`). A missed mock should fail immediately, not hang or
   silently hit the configured API. Per-module installation is required;

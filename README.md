@@ -283,16 +283,16 @@ The suites are:
 
 | Suite | What it runs |
 | --- | --- |
-| `tests` | Repository-root tests (code tools, guardrails, dup-lint), discovered from the repository root |
-| `tools` | The `tools/` package's own test modules |
-| `ralphman` | Web UI server tests, discovered from inside `ralphman/` |
+| `tests` | Repository-root tests (browser, code tools, guardrails, dup-lint), discovered from the repository root |
+| `tools` | The `tools/` package's own test modules (family-package suites plus `tools/tests/`), discovered from the repository root |
+| `ralphman` | Web UI server tests (`ralphman/tests/`, area subfolders), discovered from the repository root |
 | `loop` | Loop engine tests in `ralphman/loop/tests/`, discovered from the repository root |
 | `js` | Client behaviour tests via `node ralphman/tests/run-all.js`; skipped automatically when `node` is not on PATH |
 
 The Python suites are `unittest`-based; `pytest` is not required and is not
-installed. Note that `ralphman/` is not an importable package, so its suite
-must be discovered from inside that directory — `run_tests.py` handles this
-for you.
+installed. `ralphman/tests/` is deliberately not a package: its modules run
+per-file (`unittest discover -s <dir> -t <dir> -p <file>`) from the
+repository root — `run_tests.py` handles this for you.
 
 The parallel runner does not use the suite grouping above: it discovers
 every Python test module individually (including `shared/tests/`, which
@@ -382,9 +382,9 @@ Cross-cutting design documents live in `docs/`:
 | `ralphman/` | The web UI server: board + scheduler + coordinator, loop engine, chat, settings, events, health, logs |
 | `ralphman/loop/` | The loop engine: prompt builder, iteration steps, progress store/notes, event sinks, per-card settings |
 | `shared/` | Cross-consumer shared layer: API clients and routing, prompt text, constants, normalization, token usage |
-| `tools/` | Tool implementations organized into family packages — `file_tools/` (file/shell surface), `code_tools/` (Tree-sitter surface), `feature_board/` (board/goal/feature tools and `loop_registry_v2.py`), `chat_support/` (chat-scoped tools and `chat_registry.py`) — plus cross-cutting glue (`tools_helpers.py`, `db_template.py`, `sqlite_conn.py`) and repo tooling (`semgrep_run.py`) at the top level |
-| `tests/` | Repository-root test modules (code tools, guardrails, dup-lint), plus the network guard |
-| `shared/tests/` | Tests for the shared layer |
+| `tools/` | Tool implementations organized into family packages — `file_tools/` (file/shell surface), `code_tools/` (Tree-sitter surface), `feature_board/` (board/goal/feature tools and `loop_registry_v2.py`), `chat_support/` (chat-scoped tools and `chat_registry.py`) — plus cross-cutting glue in `support/` (`tools_helpers.py`, `db_template.py`, `browser_tools.py`, ...), the cross-tool plumbing (`sqlite_conn.py`), the tool test tree (`tests/`), and repo tooling (`semgrep_run.py`) |
+| `tests/` | Repository-root test modules, subfolderized by area: `browser/`, `code_tools/`, `guardrails/` (incl. the network-guard re-export and dup-lint/file-size guardrails) |
+| `shared/tests/` | Tests for the shared layer, subfolderized into `clients/` (API clients) and `context/` (context/prompt utilities) |
 | `docs/` | Cross-cutting design documentation |
 | `run_tests.py` | Test runner: runs every Python and JS suite, times each, exits non-zero on failure. Launchers: `run_tests.cmd`, `./run_tests.sh` |
 | `run_tests_parallel.py` | Parallel test runner: shards every Python test module across worker processes |
