@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the turn manager (ralphman/turns.py) and the engine's
+"""Unit tests for the turn manager (ralphman/chat_support/turns.py) and the engine's
 event/cancellation instrumentation, driven through a fake ``chat_fn``.
 The engine's phase-mode seam lives in ``test_chat_engine_modes.py``.
 
@@ -33,7 +33,7 @@ def tearDownModule():
 
 
 import chat_engine  # noqa: E402
-import turns  # noqa: E402
+from chat_support import turns  # noqa: E402
 from chats import ChatStore  # noqa: E402
 
 SETTINGS = {

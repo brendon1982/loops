@@ -6,7 +6,7 @@ Some subsystem threads follow the *log-and-reraise* crash policy: a
 ``BaseException`` escape from the loop is logged at critical level and
 then re-raised, so the thread dies (the scheduler's top-level guard and
 the coordinator's housekeeping loop both do this on purpose — the
-death is the visibility mechanism; see ``ralphman/scheduler.py`` and
+death is the visibility mechanism; see the ``ralphman/scheduler`` package and
 ``ralphman/coordinator/core.py``). In production the server installs
 ``logging_setup.install_excepthook()``, which records every escape on
 the ``ralphman.excepthook`` logger. The tests never install a hook, so

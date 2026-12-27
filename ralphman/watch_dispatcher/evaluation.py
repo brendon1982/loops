@@ -18,7 +18,7 @@ from ._common import watch_support
 
 #: The edge condition fired by the durable iteration-finished event
 #: (``goal.iteration``). The string is spelled here (not imported from
-#: ``tools.watch_support``) so the dispatcher package stays importable
+#: ``tools.feature_board.watch_support``) so the dispatcher package stays importable
 #: under both import styles; the vocabulary pin test keeps the two in
 #: sync.
 ITERATION_COMPLETED = "iteration_completed"
@@ -71,7 +71,7 @@ class EvaluationMixin:
         return fired
 
     def _goal_satisfied(self, condition: str, column: str) -> bool:
-        """The goal condition vocabulary (tools.watch_support)."""
+        """The goal condition vocabulary (tools.feature_board.watch_support)."""
         if condition == ITERATION_COMPLETED:
             # Edge condition: only the event path fires it, never a
             # state predicate — the explicit False guards against the
@@ -86,7 +86,7 @@ class EvaluationMixin:
         return column in ("done", "failed")
 
     def _feature_satisfied(self, condition: str, feature: dict) -> bool:
-        """The feature condition vocabulary (tools.watch_support).
+        """The feature condition vocabulary (tools.feature_board.watch_support).
 
         A goal failure sets the feature's ``needs_attention`` flag
         atomically with the card move but leaves ``status`` 'running',

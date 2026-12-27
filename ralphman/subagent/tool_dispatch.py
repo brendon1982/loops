@@ -22,7 +22,7 @@ from shared.context_stats import (
     CONTEXT_WINDOW_STATS_TOOL_NAME,
     build_context_stats,
 )
-from tools.subagent_registry import execute_tool
+from tools.chat_support.subagent_registry import execute_tool
 
 from .runner_state import (
     _announced_without_result,

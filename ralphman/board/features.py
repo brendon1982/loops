@@ -267,7 +267,7 @@ class FeaturesMixin:
         """The archive/unarchive status write (shared by both ops).
 
         The wip-child guard stands in for the scheduler-boundary check
-        the API layer runs (``tools.feature_stop_support``): a ``wip``
+        the API layer runs (``tools.feature_board.feature_stop_support``): a ``wip``
         card is by definition the one currently being worked, so a
         feature with a wip child is refused the archive transition.
         The history row (reason ``status``) records the transition from

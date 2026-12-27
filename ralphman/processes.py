@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 
 import paths
-import turns as turn_manager_module
+from chat_support import turns as turn_manager_module
 from shared.clock import get_clock
 
 # Guards shutdown_all() so it runs its work exactly once, no matter how
@@ -95,7 +95,7 @@ def _shutdown_all_once() -> None:
     if paths.log_exporter is not None:
         paths.log_exporter.stop()
     board_api._stop_card_poller()
-    # cancel_all() also sets turns.shutdown_event, so every turn worker
+    # cancel_all() also sets chat_support.turns.shutdown_event, so every turn worker
     # treats the shutdown like a cancellation and stops at its next check
     # (loop top / between tool calls). The drain stays bounded: if a
     # worker is still alive when the wait expires, ChatStore.close()

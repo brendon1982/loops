@@ -38,7 +38,7 @@ A side menu switches between six views:
 
 **SQLite is the source of truth; `.ralph/` is a derived archive.** The loop
 engine (`ralphman/loop/`) writes its events only to the goal's SQLite database;
-the log exporter (`log_exporter.py`) mirrors those events into the
+the log exporter (`log_exporter/`) mirrors those events into the
 `.ralph/<run-id>/` filesystem tree so the Logs view keeps working and real
 file dates are preserved. Never edit `.ralph/` by hand expecting the change
 to stick - the databases are authoritative.
@@ -76,6 +76,9 @@ The automated test suite already redirects everything into temp dirs via
 
 * `server.py` - HTTP server + JSON router; delegates to the focused
   modules below.
+* `server_support/` - the HTTP handler (`server_handler`), static-file
+  helpers and index rendering; `server.py` re-exports the handler and
+  server classes.
 * `static/index.html` - single page application markup (assembled from
   the partials in `static/partials/`).
 * `static/js/` - front-end modules: `api.js` (API client), `nav.js`
@@ -88,19 +91,21 @@ The automated test suite already redirects everything into temp dirs via
 * `board/` / `board.py` / `board_api/` - the card catalogue store,
   features, links and the board HTTP routes.
 * `migrations/` - all SQLite schema migrations (see below).
-* `scheduler.py` / `scheduler_service/` - the in-server scheduler thread
+* `scheduler/` / `scheduler_service/` - the in-server scheduler thread
   and its lifecycle controls.
 * `coordinator/` - the feature lifecycle coordinator: eligibility
   promotion, attention detection, and the watch sweep.
-* `consumer_loop.py` / `consumer_watchdog.py` -
-  the durable-queue consumers that drive the watch
-  dispatcher and the chat turn.
-* `chat_api*.py` / `chat_engine/` / `chat_consumer.py` - the chat view's
-  HTTP surface, engine and turn consumer.
-* `events.py` / `events_log/` / `events_api.py` - the durable event
-  queue and its API.
+* `consumers/` - the durable-queue consumers that drive the watch
+  dispatcher and the chat turn, plus their liveness watchdog.
+* `chat_api/` / `chat_engine/` - the chat view's HTTP surface and
+  engine; the turn consumer lives in `consumers/chat.py`.
+* `chat_support/` - the turn manager (`turns`) and the chat
+  auto-classifier (`chat_classifier`).
+* `events/` / `events_log/` - the in-memory SSE bus (with its read
+  API and the canonical log-event wire model) and the durable event
+  queue.
 * `health/` / `health_api.py` - the health bus and its endpoint.
-* `log_exporter.py` - mirrors goal-DB events into the `.ralph/` tree.
+* `log_exporter/` - mirrors goal-DB events into the `.ralph/` tree.
 * `paths.py` - workspace/data path constants, lazy stores and
   `configure()`.
 * `static/css/` - stylesheets: `base.css`, `layout.css`, `chat.css`,

@@ -22,7 +22,7 @@ The implementation is create-and-enqueue:
 
 The mandatory ``workspace`` argument is validated before anything is
 created (required, non-empty, absolute, existing, a real directory —
-the same semantics as ``tools.chat_scope``) so a bad scope never
+the same semantics as ``tools.chat_support.chat_scope``) so a bad scope never
 produces a run record.
 
 The returned string is a placeholder: it is appended to the API view
@@ -65,7 +65,7 @@ def spawn_subagent(store, log, arguments: dict, *,
     The ``workspace`` argument is the run's MANDATORY scope: the
     absolute directory path the subagent's tools operate against. It
     is validated (required, absolute, existing, a directory — the same
-    error-string semantics as ``tools.chat_scope.set_workspace_scope``)
+    error-string semantics as ``tools.chat_support.chat_scope.set_workspace_scope``)
     and the resolved absolute path is persisted on the run record, so
     the worker and recovery execute the run against the stored value —
     never the chat's scope, never the server default.

@@ -72,7 +72,7 @@ class SchedulerTestBase(BoardTemplateMixin, unittest.TestCase):
     # setUp/tearDown come from the shared template harness
     # (db_template.py): one pre-migrated template per class, one copy
     # per test, opened with the test-only ``journal_mode="OFF"`` seam
-    # (see ``tools/sqlite_conn.py``). Data isolation is unchanged.
+    # (see ``tools/support/sqlite_conn.py``). Data isolation is unchanged.
 
     def setUp(self):
         super().setUp()

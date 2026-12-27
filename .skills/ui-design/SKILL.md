@@ -310,7 +310,7 @@ width-tolerance affordance is `flex-wrap: wrap` on `.panel-header` /
 
 ## Where new CSS goes (stylesheet map)
 
-Pages are assembled by `ralphman/index_render.py` from the skeletons
+Pages are assembled by `ralphman/server_support/index_render.py` from the skeletons
 `static/index.html` (workspace server) and `static/control_plane.html`
 (control plane); the `<link>` tags live in `static/partials/head.html`
 and `static/partials/control_head.html`. Sheets are flat, single-class,

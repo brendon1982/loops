@@ -116,12 +116,12 @@ def delete_feature(feature_id: str) -> None:
 def _feature_in_flight(store, feature_id: str) -> bool:
     """True when one of the feature's goal loops is in flight.
 
-    Thin wrapper over the shared core (``tools/feature_stop_support.py``)
+    Thin wrapper over the shared core (``tools/feature_board/feature_stop_support.py``)
     so the move guard and the stop endpoint stay in sync with the
     ``feature_stop`` chat tool; the scheduler is resolved from
     ``ralphman.paths``.
     """
-    from tools.feature_stop_support import feature_in_flight
+    from tools.feature_board.feature_stop_support import feature_in_flight
     return feature_in_flight(store, feature_id, paths.scheduler)
 
 
@@ -180,7 +180,7 @@ def stop_feature(feature_id: str) -> tuple[bool, str]:
     validate_feature_id(feature_id)
     store = paths.get_board_store()
     store.get_feature(feature_id)  # existence check -> 404
-    from tools.feature_stop_support import stop_feature_loop
+    from tools.feature_board.feature_stop_support import stop_feature_loop
     ok, message = stop_feature_loop(store, feature_id, paths.scheduler)
     if not ok:
         return False, message

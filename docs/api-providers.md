@@ -87,7 +87,7 @@ surface:
 - v2 loop (`ralphman/loop/api.py` + `loop/engine.py`) — the loop
   `Settings` dataclass carries `provider`, built by
   `coordinator/defaults.py` and `scheduler_service/loop_runner.py`;
-- chat classifier (`ralphman/chat_classifier.py`) binds
+- chat classifier (`ralphman/chat_support/chat_classifier.py`) binds
   `provider=settings.get("provider")` into its default `chat_fn`.
 
 Every surface keeps its injected-fake seam (`chat_fn=`, `chat=`,
@@ -141,7 +141,7 @@ provider supports is preferred over offering one it would reject.
 
 ### How the registries gate tools
 
-`tools/chat_registry.py` and `tools/loop_registry_v2.py` each expose:
+`tools/chat_support/chat_registry.py` and `tools/feature_board/loop_registry_v2.py` each expose:
 
 - ``tools_for(capabilities)`` — the tool list for a provider's
   capabilities. The ``read_image`` spec is appended only when

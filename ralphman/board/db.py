@@ -178,12 +178,12 @@ class DbMixin:
         rows cancelled. Best-effort: a broken write returns 0.
         """
         try:
-            from tools import watch_support
+            from tools.feature_board import watch_support
         except ImportError:  # running with ralphman/ itself on sys.path
             import sys as _sys
             _sys.path.insert(0, os.path.dirname(os.path.dirname(
                 os.path.abspath(__file__))))
-            from tools import watch_support
+            from tools.feature_board import watch_support
         return watch_support.cancel_pending_for_chat(self, chat_id)
 
     #: Default clock for the file-removal retry backoff. ``BoardStore``

@@ -6,7 +6,7 @@ The coordinator is a raw ``threading.Thread`` service (not a
 share the consumers' heartbeat loop — the publish helper below is
 called from its own housekeeping loop instead.
 
-Design decisions (settled, mirroring :mod:`ralphman.scheduler_health`):
+Design decisions (settled, mirroring :mod:`ralphman.scheduler.health`):
 
 * **The watchdog registry is deliberately NOT used.** The watchdog's
   restart logic assumes :class:`ThreadedService` semantics; the

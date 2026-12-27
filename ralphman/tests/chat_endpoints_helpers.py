@@ -250,7 +250,7 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         # Keep every runtime file (catalogue, settings, pid/log) inside
         # the temp dir so the real data directory is never touched.
         # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/sqlite_conn.py``): throwaway databases skip the WAL
+        # ``tools/support/sqlite_conn.py``): throwaway databases skip the WAL
         # close-time checkpoint. Data isolation is unchanged - every
         # test still gets its own temp dir and store. The shared
         # harness (db_template.PathsTemplateMixin) builds one

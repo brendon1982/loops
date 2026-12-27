@@ -27,7 +27,7 @@ from tools.board_insight.support import (
     _bounded_int,
     _non_negative_int,
 )
-from tools.feature_tools import _fmt_time
+from tools.feature_board.feature_tools import _fmt_time
 
 #: The store seam: ``run_transcripts(run_id) -> iterable of row
 #: mappings``. ``None`` means no store binding is in effect; the tool

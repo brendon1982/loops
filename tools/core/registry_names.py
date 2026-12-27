@@ -1,7 +1,8 @@
 """Tool-name sets and spec aliases shared by the core factories.
 
-The registries (``tools/chat_registry.py``, ``tools/loop_registry_v2.py``)
-build their ``TOOLS`` lists from the spec aliases here; ``tools/core/dispatch.py`` and
+The registries (``tools/chat_support/chat_registry.py``,
+``tools/feature_board/loop_registry_v2.py``) build their ``TOOLS`` lists
+from the spec aliases here; ``tools/core/dispatch.py`` and
 ``tools/core/metadata.py`` route the board/feature tool names through the
 frozensets here. One source per tool vocabulary: registries, dispatch, and
 metadata routing all read the same sets, so a new tool lands everywhere it
@@ -10,21 +11,21 @@ belongs the moment it is added here.
 
 from __future__ import annotations
 
-from tools.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
-from tools.code_edit_node import TOOL_SPEC as CODE_EDIT_NODE_SPEC
-from tools.code_search_def import TOOL_SPEC as CODE_SEARCH_DEF_SPEC
-from tools.code_search_node import TOOL_SPEC as CODE_SEARCH_NODE_SPEC
-from tools.code_outline import TOOL_SPEC as CODE_OUTLINE_SPEC
-from tools.code_symbol_at import TOOL_SPEC as CODE_SYMBOL_AT_SPEC
-from tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
-from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
+from tools.chat_support.chat_rename import TOOL_SPEC as CHAT_RENAME_SPEC
+from tools.code_tools.code_edit_node import TOOL_SPEC as CODE_EDIT_NODE_SPEC
+from tools.code_tools.code_search_def import TOOL_SPEC as CODE_SEARCH_DEF_SPEC
+from tools.code_tools.code_search_node import TOOL_SPEC as CODE_SEARCH_NODE_SPEC
+from tools.code_tools.code_outline import TOOL_SPEC as CODE_OUTLINE_SPEC
+from tools.code_tools.code_symbol_at import TOOL_SPEC as CODE_SYMBOL_AT_SPEC
+from tools.code_tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
+from tools.file_tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.subagent.specs import TOOL_SPEC_SUBAGENT
-from tools.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
-from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
-from tools.read_image import TOOL_SPEC as READ_IMAGE_SPEC
-from tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
-from tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
-from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
+from tools.feature_board.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
+from tools.file_tools.read_file import TOOL_SPEC as READ_FILE_SPEC
+from tools.file_tools.read_image import TOOL_SPEC as READ_IMAGE_SPEC
+from tools.file_tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
+from tools.file_tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
+from tools.file_tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 
 #: The core tools every registry starts from (including
 #: ``search_file``).
@@ -33,7 +34,7 @@ CORE_TOOL_SPECS = [RUN_COMMAND_SPEC, READ_FILE_SPEC, WRITE_FILE_SPEC,
 
 #: The Tree-sitter code tools. The full set (including the write tools
 #: ``code_edit_node`` / ``code_wrap_node``) is registered in the loop
-#: registry (``tools/loop_registry_v2.py``) and the chat registry — the
+#: registry (``tools/feature_board/loop_registry_v2.py``) and the chat registry — the
 #: agent building code needs them.
 CODE_TOOL_SPECS = [CODE_OUTLINE_SPEC, CODE_SYMBOL_AT_SPEC,
                    CODE_SEARCH_DEF_SPEC, CODE_SEARCH_NODE_SPEC,
@@ -55,12 +56,12 @@ READ_IMAGE_TOOL_SPEC = READ_IMAGE_SPEC
 
 #: The v2 loop's extra tool: the progress record lives in the goal
 #: database and is updated through this tool (goal C). Registered in
-#: ``tools/loop_registry_v2.py`` only — the chat and review
+#: ``tools/feature_board/loop_registry_v2.py`` only — the chat and review
 #: registries must never see it.
 PROGRESS_UPDATE_TOOL_SPEC = PROGRESS_UPDATE_SPEC
 
 #: The chat's extra tool: renames the chat the current turn is running
-#: in. Registered in ``tools/chat_registry.py`` only — the loop
+#: in. Registered in ``tools/chat_support/chat_registry.py`` only — the loop
 #: registries must never see it.
 CHAT_RENAME_TOOL_SPEC = CHAT_RENAME_SPEC
 

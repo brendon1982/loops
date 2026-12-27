@@ -72,7 +72,7 @@ def _chat_sections(settings: dict, tool_specs: bool = True):
         # (the turn's tool_specs argument); the inventory resolves the
         # gate from the settings' provider exactly like the turn.
         from shared.provider_capabilities import capabilities_for
-        from tools.chat_registry import tools_for
+        from tools.chat_support.chat_registry import tools_for
         specs = tools_for(capabilities_for(settings.get("provider")))
     return compose_system_prompt(
         settings=settings, workspace=_workspace(), tool_specs=specs,
@@ -200,7 +200,7 @@ CLASSIFIER_SAMPLE_HISTORY = [
 
 def _classifier_messages(settings: dict):
     """The classifier's message list via the real builder."""
-    import chat_classifier
+    from chat_support import chat_classifier
     return chat_classifier.build_classify_messages(
         CLASSIFIER_SAMPLE_HISTORY, settings=settings)
 
@@ -234,7 +234,7 @@ def kind_sections(kind: str, settings: dict) -> list[dict]:
             views.append({
                 "name": "classify_instruction",
                 "text": _classify_instruction_text(),
-                "provenance": "ralphman.chat_classifier.CLASSIFY_PROMPT",
+                "provenance": "ralphman.chat_support.chat_classifier.CLASSIFY_PROMPT",
                 "condition": "always; appended after the trimmed "
                              "history as a user message",
                 "included": True,
@@ -251,7 +251,7 @@ def kind_sections(kind: str, settings: dict) -> list[dict]:
 
 
 def _classify_instruction_text() -> str:
-    import chat_classifier
+    from chat_support import chat_classifier
     return chat_classifier.CLASSIFY_PROMPT
 
 
@@ -315,7 +315,7 @@ def render_kind(kind: str, variant: str) -> dict:
         if views:
             views[-1]["name"] = "classify_instruction"
             views[-1]["provenance"] = (
-                "ralphman.chat_classifier.CLASSIFY_PROMPT")
+                "ralphman.chat_support.chat_classifier.CLASSIFY_PROMPT")
         return {"kind": kind, "variant": variant, "messages": views}
     raise ValueError("Unknown prompt kind: %s" % kind)
 

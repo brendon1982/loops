@@ -21,7 +21,7 @@ flush timer, the board card poller):
 * the payload always carries ``scheduler_busy`` — and ``current_card_id``
   while busy — read from the scheduler's public liveness surface, so an
   operator can tell "pool unhealthy" from "scheduler busy" (mirrors the
-  ``loop_worker_alive`` design in :mod:`ralphman.scheduler_health`).
+  ``loop_worker_alive`` design in :mod:`ralphman.scheduler.health`).
 
 Exactly one instance drives the browser subsystem at a time (server
 wiring starts/stops it; tests join it on teardown).

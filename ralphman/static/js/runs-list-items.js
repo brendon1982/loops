@@ -66,7 +66,7 @@ function createRunsListItemsModule(deps) {
 
   // Split an exported run folder name into its timestamp prefix and its
   // run_id suffix, joined by "--" (mirrors the exporter's
-  // RUN_FOLDER_SEPARATOR in ralphman/log_exporter.py). Legacy folders
+  // RUN_FOLDER_SEPARATOR in the ralphman/log_exporter package). Legacy folders
   // exported before run identity existed carry no suffix: runId is
   // then the empty string (omitted from the render, never a
   // placeholder). The suffix is the FIRST "--"-separated segment: the

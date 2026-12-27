@@ -42,7 +42,7 @@ PROVIDER_CHOICES = ("openai-compatible", "anthropic", "openai-responses")
 #:   2. the view the mode selects, implemented where the compact view is
 #:      built (``ralphman/chat_engine/context.py``); the engine resolves
 #:      anything but the exact mode it knows to ``strip``;
-#:   3. the mode-selected spec description in ``tools/compact.py``
+#:   3. the mode-selected spec description in ``tools/chat_support/compact.py``
 #:      (``TOOL_SPEC_DESCRIPTIONS``) and the mode-selected system note
 #:      (``ralphman/chat_engine/prompt_constants.py``);
 #:   4. client touchpoints — an ``<option>`` in
@@ -59,7 +59,7 @@ COMPACT_MODE_CHOICES = ("strip", "placeholder", "truncate")
 #: ``YYYY-MM-DD HH:MM:SS``. Mirrored client-side in
 #: ``static/js/settings-validation.js``; consumed by ``formatDate`` in
 #: ``static/js/format.js`` (the value reaches it via the page render,
-#: see ``index_render._render_index``).
+#: see ``server_support.index_render._render_index``).
 DATE_FORMAT_CHOICES = ("", "iso")
 
 # Validation rules mirror ralph.py's parse_args().

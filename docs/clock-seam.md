@@ -85,7 +85,7 @@ established patterns solve this:
    ```
 
    Used in `ralphman/tests/test_sse.py` and
-   `test_watch_dispatcher_clock.py`.
+   `ralphman/tests/watch/test_watch_dispatcher_clock.py`.
 
 2. **Cooperative fake** — `ralphman/tests/read_image_helpers.py`'s
    `CooperativeFakeClock` sleeps a tiny real slice per virtual step, so
@@ -97,16 +97,16 @@ established patterns solve this:
 
 | Site | Seam style | What runs on it |
 |---|---|---|
-| `ralphman/consumer_watchdog.py` | module-level `_clock` + `set_clock()` | rate-limit gate for subsystem restarts (`WATCHDOG_INTERVAL`); tests inject via `set_clock()` and reset with `set_clock(None)` in cleanup |
+| `ralphman/consumers/watchdog.py` | module-level `_clock` + `set_clock()` | rate-limit gate for subsystem restarts (`WATCHDOG_INTERVAL`); tests inject via `set_clock()` and reset with `set_clock(None)` in cleanup |
 | `ralphman/processes.py` | `get_clock()` | consumer drain deadline |
-| `ralphman/turns.py` | `get_clock()` | `wait_all` thread-join deadline |
+| `ralphman/chat_support/turns.py` | `get_clock()` | `wait_all` thread-join deadline |
 | `ralphman/sse.py` (`_pull_event`) | `clock=` parameter, default `RealClock()` | heartbeat deadline slices |
 | `ralphman/board/db.py`, `board/__init__.py`, `chats/store.py` | constructor-injected `clock`/`_clock` attribute | retry/backoff sleep loops |
 | `ralphman/chats/messages.py` | class attribute `_clock` (flush timer) | flush-interval sleep slices |
 | `ralphman/loop/progress_store.py` | constructor-injected `clock` | busy-retry deadline loop on locked databases |
 | `ralphman/watch_dispatcher/core.py` (+ `delivery.py`) | constructor-injected `self.clock` | wait-for-worker-exit poll loop |
 | `shared/anthropic_client.py`, `shared/api_client.py` | `clock=` parameter (`sleeper`) | exponential backoff sleep |
-| `tools/run_command.py`, `tools/core/dispatch.py` | `clock=` parameter forwarded through dispatch | command deadline / elapsed measurement |
+| `tools/file_tools/run_command.py`, `tools/core/dispatch.py` | `clock=` parameter forwarded through dispatch | command deadline / elapsed measurement |
 
 The rule of thumb: a constructor parameter when the object already
 takes dependencies, a module-level clock with a `set_clock()` reset
@@ -115,7 +115,7 @@ nothing to thread through.
 
 ## The guardrail
 
-`tools/test_no_direct_time_calls.py` scans the production trees
+`tools/tests/test_no_direct_time_calls.py` scans the production trees
 (`ralphman`, `shared`, `tools`, `loop`) for direct `time.sleep(` and
 `time.monotonic(` calls and fails on any offender.
 

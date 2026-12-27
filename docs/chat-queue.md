@@ -2,8 +2,8 @@
 
 How a message sent while a chat is busy is stored, held, and eventually
 delivered — based on `ralphman/chats/queued.py`,
-`ralphman/chat_api.py` / `ralphman/chat_api_routes.py`,
-`ralphman/chat_api_turns.py`, `ralphman/queue_dispatch.py`,
+`ralphman/chat_api/` (package: `__init__.py`, `routes.py`),
+`ralphman/chat_api/turns.py`, `ralphman/queue_dispatch.py`,
 `ralphman/chat_engine/turn.py`, and
 `ralphman/static/js/chat-queue.js`.
 
@@ -118,14 +118,14 @@ on the chat row in the side list.
 
 ## API surface
 
-- **Enqueue-on-busy** (`ralphman/chat_api_turns.py`):
+- **Enqueue-on-busy** (`ralphman/chat_api/turns.py`):
   `send_chat_message` checks the turn manager; if a turn is running it
   calls `store.enqueue` and `queue_dispatch.arm_queue_dispatch`, then
   returns the chat record — attachments included: a busy send with
   attachments enqueues like a plain busy send, and the queued item
   carries the attachment metadata through to the dispatched turn.
   The chat-level stop flag is deliberately **not** cleared on this path.
-- **GET `/api/chats/<id>/queued`** (`ralphman/chat_api_routes.py`) —
+- **GET `/api/chats/<id>/queued`** (`ralphman/chat_api/routes.py`) —
   the strip's refresh endpoint: `{"queued": [...]}`.
 - **DELETE `/api/chats/<id>/queued/<message_id>`** — per-row delete;
   404 for an unknown id or chat, 400 for a non-integer id.
@@ -135,7 +135,7 @@ on the chat row in the side list.
 - **`queuedCount` in the list payload** — each record in
   `GET /api/chats` carries `queuedCount` (the per-chat queue length),
   which the side list renders as a badge on the chat row.
-- **`queued` in the getChat payload** (`ralphman/chat_api.py`):
+- **`queued` in the getChat payload** (`ralphman/chat_api/`):
   `get_chat_full` attaches `chat["queued"] = store.list_queued(chat_id)`
   so the UI strip renders on chat open without a second fetch.
 

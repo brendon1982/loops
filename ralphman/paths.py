@@ -143,7 +143,7 @@ subagent_worker = None
 registry_store = None
 
 # Test-only journal-mode seam for the registry store (see
-# tools/sqlite_conn.py), forwarded at lazy construction. None — the
+# tools/support/sqlite_conn.py), forwarded at lazy construction. None — the
 # production default — keeps WAL; tests configure() with e.g. "OFF".
 registry_journal_mode = None
 
@@ -260,7 +260,7 @@ def configure(root=None, instance=None, data_dir=None,
     hooks read it from here.
 
     ``journal_mode`` is a test-only seam remembered for the lazily
-    built stores (see ``tools/sqlite_conn.py``). ``None`` — the
+    built stores (see ``tools/support/sqlite_conn.py``). ``None`` — the
     production default — keeps WAL; tests may pass e.g. ``"OFF"`` so
     throwaway databases skip the WAL close-time checkpoint. Production
     never passes it.

@@ -2,7 +2,7 @@
 
 How the client stays current without refresh buttons, based on
 `ralphman/static/js/events.js`, `ralphman/static/js/board.js`,
-`ralphman/static/js/chat.js`, `ralphman/sse.py`, `ralphman/events.py`,
+`ralphman/static/js/chat.js`, `ralphman/sse.py`, `ralphman/events/`,
 and `ralphman/board_api/`.
 
 This doc is the pattern to follow when migrating a "refresh button"
@@ -119,7 +119,7 @@ Key semantics:
 - A 15s heartbeat (`: ping` comment) keeps intermediaries from
   reaping idle connections. Client disconnects (broken pipe/reset)
   unsubscribe cleanly in the `finally` block.
-- The bus itself (`events.py`) is in-process with a **256-event queue
+- The bus itself (`events/bus.py`) is in-process with a **256-event queue
   per subscriber**; on overflow the *subscriber is dropped* (a too
   slow or dead client never blocks publishers). The client's reconnect
   refetch heals the resulting gap.
@@ -171,7 +171,7 @@ event is self-sufficient AND a recovery refetch path still exists.
               per-key on view leave (onLeave) — same subscribe-when-
               screen-open model, and the view replaced its old 10s
               poll with this stream. Server side
-              ralphman/log_exporter.py publishes runs_updated once
+              ralphman/log_exporter/__init__.py publishes runs_updated once
               per flush that actually appended rows to the .ralph
               tree (the files this view reads); the client refetches
               /api/runs on receipt.
@@ -269,7 +269,7 @@ refetches.
 - **Client:** `health-view.js` subscribes `health_updated` →
   `refresh()` (full `/api/health` refetch). The server is the
   authority; the payload is a trigger only.
-- **Tested:** `ralphman/tests/test_health_sse_bridge.py` (server-side:
+- **Tested:** `ralphman/tests/health/test_health_sse_bridge.py` (server-side:
   report → bus publish, observer ordering, failure isolation) and
   `ralphman/tests/health-view-live.test.js` (client-side: attach on
   show, refetch on event, per-key close on leave).
@@ -293,14 +293,14 @@ refetches.
   exactly the list it names (`refreshList("queue")` /
   `refreshList("deadLetter")`) — not both, so a queue write never
   refetches the dead-letter panel.
-- **Tested:** `ralphman/tests/test_events_sse_notify.py` (notify shape,
+- **Tested:** `ralphman/tests/events/test_events_sse_notify.py` (notify shape,
   board-channel skip, best-effort failure) and
   `ralphman/tests/events-view-live.test.js` (per-list refetch, attach
   on show, per-key close).
 
 ### Logs/runs — publish on file-append in the exporter
 
-- **Publish point:** `ralphman/log_exporter.py`. The exporter is a
+- **Publish point:** `ralphman/log_exporter/__init__.py`. The exporter is a
   background daemon that appends goal-loop events into the `.ralph`
   run tree — files this view reads, with no mutation hook in a store
   to piggyback on. `flush_once()` publishes `runs_updated` **once per
@@ -315,7 +315,7 @@ refetches.
   a flush can land while the user is reading a run. The subscription
   is attached/detached per view-show like the other two; the old 10s
   poll was replaced, not kept.
-- **Tested:** `ralphman/tests/test_log_exporter_publish.py` (one publish per
+- **Tested:** `ralphman/tests/logging/test_log_exporter_publish.py` (one publish per
   non-empty pass, none on empty passes, failure isolation) and
   `ralphman/tests/runs.test.js` (attach on show, scroll-preserving
   refetch, per-key close).

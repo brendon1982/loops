@@ -12,7 +12,7 @@ The payload is built through the contract's
 ``make_goal_iteration`` constructor (the typed-payload rule); the
 publish itself is best-effort — a failure is logged at debug with the
 traceback and never changes the loop's behavior (the same discipline
-as ``ralphman/scheduler_publish.py``).
+as ``ralphman/scheduler/publish.py``).
 """
 
 from __future__ import annotations

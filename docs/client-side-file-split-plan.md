@@ -2,7 +2,7 @@
 
 Execution plan for splitting every over-limit client-side asset
 (JS source, CSS, JS tests) under the 500-line rule of
-`tests/test_file_size_guardrail.py`. This document is the only
+`tests/guardrails/test_file_size_guardrail.py`. This document is the only
 deliverable of its goal: **no file is split here**. Every later goal in
 this feature executes from these sections without re-exploring.
 
@@ -40,7 +40,7 @@ Two script orders exist, in the foot partials:
   `workspaces.js` and vice versa.
 
 Both HTML pages are assembled from `<!-- partial: NAME -->` markers by
-`ralphman/index_render.py:14,17` (`_render_index`), so **adding a JS
+`ralphman/server_support/index_render.py:14,17` (`_render_index`), so **adding a JS
 file means editing the relevant foot partial** — the skeleton
 `index.html` / `control_plane.html` themselves never mention scripts.
 
@@ -159,7 +159,7 @@ Wiring: script line in `foot.html` after `chat-queue.js`, before
 
 | New file | Area (current functions) |
 |---|---|
-| `settings-validation.js` | `validate` (:364-532) — pure rule mirroring the server's; no DOM. Note `tests/test_settings_parity.py` pins client/server rule parity, so keep the rules' text byte-identical when moving |
+| `settings-validation.js` | `validate` (:364-532) — pure rule mirroring the server's; no DOM. Note `ralphman/tests/settings/test_settings_parity.py` pins client/server rule parity, so keep the rules' text byte-identical when moving |
 | `settings.js` (remainder) | Element map, `renderSkills`/`mergeSkillEntries`, `render`, `collect`, `reset`, `isFieldModified`, `markModified`, `paintButtonIcons`, `wire`, `registerView` |
 
 Wiring: script line in `foot.html` before `settings.js`; mirrored in
@@ -262,7 +262,7 @@ Split sketches (execute under pure-refactor discipline):
 
 ## 4. Guardrail `EXCLUDED_DIRS` recommendation
 
-Current state (`tests/test_file_size_guardrail.py:48-57`): excludes
+Current state (`tests/guardrails/test_file_size_guardrail.py:48-57`): excludes
 `__pycache__, .venv, venv, node_modules, .git, vendor, vendored,
 third_party` and walks `*.py` only under `resolve_scan_root()`
 (`RALPH_SCAN_ROOT` aware).

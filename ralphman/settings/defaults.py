@@ -16,7 +16,7 @@ Channel ownership (one source of truth per value):
   maps this module's keys onto the dataclass.
 
 Every key here must have a matching field in ``ralphman/loop/settings.py``;
-``ralphman/tests/test_settings_parity.py::ChannelParityTest`` fails loudly when a
+``ralphman/tests/settings/test_settings_parity.py::ChannelParityTest`` fails loudly when a
 key is missing from either channel.
 
 This module holds the ``DEFAULTS`` dict, the prompt-text constants
@@ -110,7 +110,7 @@ DEFAULTS = {
     # is a user setting; the chat uses it to compute context pressure
     # (the ``context_usage`` event).
     "contextWindow": 128000,
-    # Character cap on the compact tool's summary (tools/compact.py).
+    # Character cap on the compact tool's summary (tools/chat_support/compact.py).
     # The summary replaces the stripped tool results, so it must stay
     # small; the cap mirrors the tool module's default (8000).
     "compactSummaryMaxChars": 8000,
@@ -128,7 +128,7 @@ DEFAULTS = {
     "readImageMaxSizeMB": 10,
     # search_file behaviour. ``searchSkipDirs`` lists directory
     # names skipped during workspace-wide recursion (the module constant
-    # SKIP_DIRS in tools/search_file.py plus ``.ralph``, which caused the
+    # SKIP_DIRS in tools/file_tools/search_file.py plus ``.ralph``, which caused the
     # original context blowup). The other three replace the module
     # constants DEFAULT_CONTEXT_LINES / DEFAULT_MAX_MATCHES /
     # MAX_LINE_CHARS; the model's per-call arguments still win.
@@ -157,7 +157,7 @@ DEFAULTS = {
     # Character cap for the progress record in the loop's system prompt
     # (loop engine only: ``ProgressStore.read_for_prompt`` replaces an
     # over-limit record with a condensation instruction; see
-    # ChannelParityTest in ralphman/tests/test_settings_parity.py).
+    # ChannelParityTest in ralphman/tests/settings/test_settings_parity.py).
     "progressPromptLimit": 20000,
     # Prompt-file injection: workspace-relative files whose
     # contents are injected into the loop/chat prompts as guidance
@@ -193,7 +193,7 @@ DEFAULTS = {
     ),
     # Chat-only board tool row limits (board_query / board_search are
     # never registered for the loops, so these have no CLI/loop
-    # counterpart; see ChannelParityTest in ralphman/tests/test_settings_parity.py).
+    # counterpart; see ChannelParityTest in ralphman/tests/settings/test_settings_parity.py).
     "boardQueryLimit": 100,
     "boardSearchLimit": 20,
     "interval": 1,

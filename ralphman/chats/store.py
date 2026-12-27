@@ -59,7 +59,7 @@ class ChatStore(MessageOperations, CompactionOperations,
         self.catalogue_path = catalogue_path or CATALOGUE_DB
         self.directory = directory or os.path.join(
             os.path.dirname(self.catalogue_path), "chats")
-        # Test-only seam (see tools/sqlite_conn.py): ``None`` — the
+        # Test-only seam (see tools/support/sqlite_conn.py): ``None`` — the
         # production default — keeps WAL everywhere. Tests may pass an
         # explicit journal mode (e.g. "OFF") so throwaway databases skip
         # the WAL close-time checkpoint. Production never passes it.

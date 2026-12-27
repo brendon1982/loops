@@ -42,18 +42,18 @@ except ImportError:  # running with ralphman/ itself on sys.path
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_classifier  # noqa: E402,F401
-import chat_consumer  # noqa: E402
+from chat_support import chat_classifier  # noqa: E402,F401
+from consumers import chat as chat_consumer  # noqa: E402
 import chat_engine  # noqa: E402,F401
 import coordinator as coordinator_module  # noqa: E402
 import events_log  # noqa: E402
 import paths  # noqa: E402,F401
 import processes  # noqa: E402,F401
-import turns as turn_manager_module  # noqa: E402
+from chat_support import turns as turn_manager_module  # noqa: E402
 import watch_dispatcher  # noqa: E402
 from chats import ChatStore  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402
-from tools import watch_support  # noqa: E402
+from tools.feature_board import watch_support  # noqa: E402
 
 # ``coordinator`` imports the package-qualified ``ralphman.events_log``
 # (its try-branch succeeds whenever the parent dir is importable), so

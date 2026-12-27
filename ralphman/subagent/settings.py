@@ -12,20 +12,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from shared.constants import DEFAULT_BASE_URL
-from tools.edit_file import DEFAULT_MAX_HUNKS
-from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
-from tools.run_command import (
+from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE
+from tools.file_tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_TASKKILL_TIMEOUT,
 )
-from tools.search_file import (
+from tools.file_tools.search_file import (
     DEFAULT_CONTEXT_LINES,
     DEFAULT_MAX_MATCHES,
     MAX_LINE_CHARS,
     SKIP_DIRS,
 )
-from tools.write_file import DEFAULT_MAX_WRITE_SIZE
+from tools.file_tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 
 def _resolve_compact_mode(settings: dict) -> str:
@@ -125,7 +125,7 @@ class SubagentSettings:
     def from_user_settings(cls, settings: dict) -> SubagentSettings:
         """Build one settings object from the user's settings file.
 
-        The key mapping mirrors the chat engine's (``chat_api_turns``
+        The key mapping mirrors the chat engine's (``chat_api.turns``
         binds these same keys into every turn; the classifier reads
         ``provider``/``baseUrl``/``model`` from this same store): ALL
         inference surfaces must respect the user's provider, endpoint,

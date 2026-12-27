@@ -135,11 +135,11 @@ def resolve_shell(shell: list[str] | None,
     """Resolve the shell triple, defaulting to host shell detection.
 
     Shared by the loop engine and the agent runner: when the
-    caller passes no shell, :func:`tools.run_command.detect_shell` picks
+    caller passes no shell, :func:`tools.file_tools.run_command.detect_shell` picks
     the host shell; explicit values are normalised to non-empty strings.
     """
     if shell is None:
-        from tools.run_command import detect_shell
+        from tools.file_tools.run_command import detect_shell
 
         shell, shell_kind, shell_label = detect_shell()
     return list(shell), shell_kind or "posix", shell_label or " ".join(shell)

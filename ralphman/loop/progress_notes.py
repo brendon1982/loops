@@ -3,7 +3,7 @@
 Loop-only fallback, NOT a vendored copy: the production scheduler path
 always passes a :class:`~ralphman.loop.progress_store.ProgressStore` and never
 touches these file writers. They exist for standalone ``run_loop`` calls
-without a store (CLI use, tests, ``tools/verify_log_exporter.py``).
+without a store (CLI use, tests, ``tools/support/verify_log_exporter.py``).
 """
 
 from __future__ import annotations

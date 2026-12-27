@@ -16,7 +16,7 @@ here mechanically) and is re-exported below so existing
 from __future__ import annotations
 
 from shared.token_usage import call_usage
-from tools.compact import compact_spec_for as _compact_spec_for
+from tools.chat_support.compact import compact_spec_for as _compact_spec_for
 
 # Re-exported so ``from ralphman.chat_engine.tools_fn import X`` keeps
 # working for the compact group extracted into .compact_fn.
@@ -33,7 +33,7 @@ def _make_chat_rename_fn(store, chat_id: str):
     """Build the ``chat_rename_fn`` callable for one chat turn.
 
     The rename goes through the shared helper
-    (``ralphman/chat_api.py::rename_chat``) so the store rename and the
+    (``ralphman/chat_api.rename_chat``) so the store rename and the
     ``chat_updated`` SSE event cannot drift from the other rename paths.
     The helper resolves the store through ``paths.get_chat_store()``;
     when that global is not this turn's store (tests inject one, or the
@@ -222,8 +222,8 @@ def build_turn_tool_specs(provider_caps, *, shell_label=None,
     executor). Extracted from the turn module to keep it under the
     file-size guardrail.
     """
-    from tools.chat_registry import tools_for
-    from tools.shell_aware_tools import shell_aware_specs
+    from tools.chat_support.chat_registry import tools_for
+    from tools.file_tools.shell_aware_tools import shell_aware_specs
 
     chat_tools = tools_for(provider_caps)
     if shell_label:

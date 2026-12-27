@@ -25,7 +25,7 @@ if _WORKSPACE_ROOT not in sys.path:
 
 from shared.token_usage import accumulate  # noqa: E402
 
-from log_events import canonical_jsonl_event  # noqa: E402
+from events.log_events import canonical_jsonl_event  # noqa: E402
 
 MAX_FILE_SIZE = 1024 * 1024                  # 1 MiB limit for file contents
 
