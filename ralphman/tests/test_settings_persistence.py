@@ -101,6 +101,24 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(saved["compactSummaryMaxChars"], 8000)
         self.assertEqual(store.load()["compactSummaryMaxChars"], 8000)
 
+    def test_orphan_duplicate_ladder_keys_are_tolerated_on_load_and_save(self):
+        """A settings.json carrying removed duplicate-ladder keys loads
+        and saves without error; the orphan keys are dropped."""
+        orphans = {"duplicateDetectionEnabled": False,
+                   "chatDuplicateDetectionEnabled": False,
+                   "chatDuplicateStopAt": 3}
+        store = loop_settings.SettingsStore(path=self.path)
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump(dict(orphans, maxSteps=9), fh)
+        loaded = store.load()
+        self.assertEqual(loaded["maxSteps"], 9)
+        for key in orphans:
+            self.assertNotIn(key, loaded)
+        saved = store.save(dict(loaded, **orphans))
+        for key in orphans:
+            self.assertNotIn(key, saved)
+        self.assertEqual(store.load(), saved)
+
     def test_save_writes_valid_json(self):
         store = loop_settings.SettingsStore(path=self.path)
         store.save({"maxSteps": 7})

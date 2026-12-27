@@ -149,8 +149,6 @@ class SubagentSettings:
             max_tokens=int(settings.get("maxTokens", 16384)),
             command_timeout=float(settings.get("commandTimeout", 120.0)),
             max_output=int(settings.get("maxOutput", 8000)),
-            duplicate_detection_enabled=bool(
-                settings.get("duplicateDetectionEnabled", True)),
             poll_interval=float(settings.get("pollInterval",
                                              DEFAULT_POLL_INTERVAL)),
             kill_grace_timeout=float(settings.get(

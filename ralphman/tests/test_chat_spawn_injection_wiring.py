@@ -67,7 +67,6 @@ _SETTINGS = {
     "searchMaxMatches": 50,
     "searchLineMaxChars": 500,
     "contextWindow": 128000,
-    "chatDuplicateStopAt": 8,
 }
 
 

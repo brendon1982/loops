@@ -142,11 +142,6 @@ DEFAULTS = {
     "codeSearchDefMaxBytes": 102_400,
     "codeSearchNodeMaxResults": 20,
     "codeEditNodeMaxReplacements": 50,
-    # Duplicate ladder: master on/off for the loop's repeated-call
-    # detection. When false a loop iteration emits no duplicate warning,
-    # no block, no reflection, and never reports the run as stuck because
-    # of repeated identical calls.
-    "duplicateDetectionEnabled": True,
     # Workspace-scoped language plugins: list of file extensions
     # (e.g. [".py", ".js"]) the ``code_*`` tools may use in this workspace.
     # ``None`` (default) means every registered plugin is available.
@@ -204,12 +199,6 @@ DEFAULTS = {
         "The current chat's title is provided in the system context; "
         "use the chat_rename tool to rename it when the user asks."
     ),
-    # Duplicate ladder: master on/off for chat turns' repeated-call
-    # detection. When false a chat turn emits no duplicate warning, no
-    # block, no reflection message, and never stops with the duplicate
-    # stop reply.
-    "chatDuplicateDetectionEnabled": True,
-    "chatDuplicateStopAt": 8,
     # Maximum decoded size (in megabytes) of a single image attachment
     # accepted on the chat send route. Base64 transport inflates the
     # payload ~33%, so the route's body-size allowance is derived from

@@ -98,8 +98,6 @@ class ChannelParityTest(unittest.TestCase):
             "--code-edit-node-max-replacements",
             "RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS"),
         "interval": ("interval", "--interval", "RALPH_INTERVAL"),
-        "duplicate_detection_enabled": ("duplicateDetectionEnabled", None,
-                                         None),
         "skills": ("skills", None, None),
         "skills_dir": ("skillsDir", None, None),
     }
@@ -118,9 +116,12 @@ class ChannelParityTest(unittest.TestCase):
     # Fields that intentionally have no ralphman/CLI counterpart:
     # ``model``/``base_url``/``api_key`` are fed through other channels
     # (``--model``/``--base-url`` flags and the settings file itself), and
-    # the duplicate ladder / retry knobs are engine-internal.
+    # the duplicate ladder / retry knobs are engine-internal: the
+    # user-facing ``duplicateDetectionEnabled`` setting is gone, so the
+    # engine field keeps only its dataclass default.
     EXEMPT = {
         "model", "base_url", "api_key",
+        "duplicate_detection_enabled",
         "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
         "max_truncated_tool_call_retries",
         "max_length_truncated_retries",

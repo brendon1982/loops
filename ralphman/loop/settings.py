@@ -75,10 +75,10 @@ class Settings:
     #: ``no_action``.
     max_length_truncated_retries: int = 2
     interval: float = 0.0
-    #: Master on/off for the duplicate ladder in one loop iteration
-    #: (``duplicateDetectionEnabled``); when false repeated identical
-    #: tool calls are never warned about, blocked, reflected on, or
-    #: treated as stuck.
+    #: Master on/off for the duplicate ladder in one loop iteration;
+    #: when false repeated identical tool calls are never warned about,
+    #: blocked, reflected on, or treated as stuck. Engine-internal — the
+    #: settings store no longer exposes a user-facing key for it.
     duplicate_detection_enabled: bool = True
     duplicate_warn_at: int = DUPLICATE_WARN_AT
     duplicate_block_at: int = DUPLICATE_BLOCK_AT

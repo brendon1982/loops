@@ -56,7 +56,7 @@ COMPACT_MODE_CHOICES = ("strip", "placeholder", "truncate")
 _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
                "readImageMaxSizeMB",
-               "chatDuplicateStopAt", "chatImageMaxSizeMB",
+               "chatImageMaxSizeMB",
                "boardQueryLimit", "boardSearchLimit",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
                "searchLineMaxChars",
@@ -90,7 +90,6 @@ _MIN_FIELD_LIMITS = (
     ("progressPromptLimit", 1000, False),
     ("promptFileLimit", 1000, False),
     ("interval", 0, False),
-    ("chatDuplicateStopAt", 1, False),
     ("chatImageMaxSizeMB", 1, False),
     ("boardQueryLimit", 1, False),
     ("boardSearchLimit", 1, False),
@@ -123,7 +122,6 @@ _MIN_FIELD_LABELS = {
     "progressPromptLimit": "Progress prompt limit",
     "promptFileLimit": "Prompt file limit",
     "interval": "Interval",
-    "chatDuplicateStopAt": "Chat duplicate stop threshold",
     "chatImageMaxSizeMB": "Chat image max size",
     "boardQueryLimit": "Board query limit",
     "boardSearchLimit": "Board search limit",
@@ -276,9 +274,7 @@ def validate_settings(data) -> dict:
         raise ValueError("Verbose must be true or false.")
     result["verbose"] = verbose
 
-    for field in ("codeToolsEnabled",
-                  "duplicateDetectionEnabled",
-                  "chatDuplicateDetectionEnabled"):
+    for field in ("codeToolsEnabled",):
         value = data.get(field, result[field])
         if not isinstance(value, bool):
             raise ValueError("%s must be true or false." % field)
