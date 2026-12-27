@@ -96,6 +96,5 @@ their state, navigates to their UIs from the switcher, stops them
 cleanly with a full launcher-log trail, and exposes the drift check
 that verifies a declaration against the filesystem in both directions.
 Workspace servers no longer answer the registry routes. The remaining
-steps are the user's: relocate the live data dir
-(`06-data-relocation.md`) and register the live workspace in the live
+steps are the user's: register the live workspace in the live
 registry.

@@ -20,8 +20,7 @@ record of what shipped.
   per turn; board and goal tools stay server-scoped regardless.
 - **Data-location independence**: persisted paths are hints resolved at
   read time, and derived paths hang off the data location, so the data
-  dir can be moved without rewriting state. The live move is done, and
-  the relocation tool plus its procedure are kept for the next one.
+  dir can be moved without rewriting state. The live move is done.
 - **Instance data contract**: `--instance` suffixes the board catalogue,
   chat catalogue, settings and server log; goal databases stay shared
   by card-id uniqueness. The default no-instance path is unchanged.
@@ -31,8 +30,7 @@ record of what shipped.
   Codified as a standing contract with pinned tests.
 
 The numbered phases 3 and 4 (data hierarchy, move script) were
-superseded by the distribution model rather than built; their useful
-mechanics survive as relocation tooling. Skills enable/disable
+superseded by the distribution model rather than built. Skills enable/disable
 configuration has landed and been validated end to end on a scratch
 instance (evidence appended to `09-skills-validation.md`). The
 remaining follow-up work is scheduled as a board feature
@@ -47,7 +45,7 @@ validation record is `09-skills-validation.md`.
 ## Verified live operating model (relocation done; control plane live)
 
 - The **live data dir has been relocated** out of the source tree to an
-  arbitrary location (the manual step in `06-data-relocation.md`). The
+  arbitrary location (a manual step). The
   source checkout is now just a normal workspace directory; the dist
   artifact can live anywhere.
 - **Launch path**: a separate **control-plane process**
@@ -100,7 +98,7 @@ plane:
   `worktree_root` on the entry means the worktree feature is disabled
   for that workspace and work happens directly in the directory);
 - **data location** — wherever the user relocated the data (arbitrary
-  path; see `06-data-relocation.md`);
+  path);
 - **dist location** (optional) — the distribution artifact the
   instance runs from; unset means the control plane's own checkout;
 - **launch command** (optional) — the declared argv; when unset, the
@@ -137,7 +135,7 @@ manual/experimental use.
 | 1 — Terminology pass | Done |
 | 2 — Control plane + registry | Done (4 goals + follow-up: entries describe the final layout — data location, workspace dir, dist location, launch command; drift check `tools/check_registry_drift.py` + drift API endpoints) |
 | 3-pre — Distribution seed | Done (4 goals); the bridge launcher (since removed) proved the dist/source seam live |
-| 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`); move mechanics delivered as `tools/relocate_data.py` + `06-data-relocation.md` — **the live move is done** (data dir relocated out of the source tree) |
+| 3/4 — Data hierarchy + move script | Superseded by 3-pre (reference in `03-future-phases.md`) — **the live move is done** (data dir relocated out of the source tree) |
 | **5 — Feature worktrees** | **Done** (5 goals; validation record in `04-validation.md`) |
 | **6 — Chat scope swap** | **Done** (4 goals; validation record in `05-phase6-validation.md`) |
 | Follow-up — skills mechanism | **Landed 2026-12-19** (3-goal feature: resolver + `read_skill` tool + level-1 listing, mechanics-only board note, end-to-end validation — record in `09-skills-validation.md`). Went straight to skills per user decision — no intermediary stopgap. See `03-future-phases.md` pieces B/C. |

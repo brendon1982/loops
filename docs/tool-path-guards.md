@@ -76,9 +76,7 @@ the argument is not a path; **deliberate** = no guard, by design.
 ### Non-tool modules with path arguments (not model-callable)
 
 Not audited as tools — no registry offers a spec — but noted so the
-audit is complete: `tools/relocate_data.py` (data-dir relocation
-utility; source/target are operator-supplied admin paths),
-`tools/semgrep_run.py` and `tools/verify_log_exporter.py` (gate
+audit is complete: `tools/semgrep_run.py` and `tools/verify_log_exporter.py` (gate
 wrappers anchored to the checkout root), `tools/sqlite_conn.py` and
 `tools/db_template.py` (connection/test plumbing), and
 `tools/check_registry_drift.py` (CLI). These never appear in a tool
