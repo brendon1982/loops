@@ -26,9 +26,6 @@ if _WORKSPACE_ROOT not in sys.path:
 
 from .cancel import TurnCancelled
 from .context import (
-    CHAT_DUPLICATE_BLOCK_AT,
-    CHAT_DUPLICATE_STOP_AT_DEFAULT,
-    CHAT_DUPLICATE_WARN_AT,
     api_key_from_env,
     build_chat_messages,
     resolve_chat_context,
@@ -83,8 +80,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   shell_label: str = None, command_timeout: float,
                   max_output: int, api_key: str = None,
                   chat_fn=None, emit=None, should_cancel=None,
-                  duplicate_stop_at: int = CHAT_DUPLICATE_STOP_AT_DEFAULT,
-                  duplicate_detection_enabled: bool = True,
                   max_tokens: int = None,
                   poll_interval: float = None,
                   kill_grace_timeout: float = None,
@@ -109,8 +104,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     ``chat_fn`` defaults to ``shared.api_router.chat`` with the
     provider-gated tool list (``tools.chat_registry.tools_for``) and can
     be replaced in tests. Every lifecycle event (``turn_started``,
-    ``message``, ``turn_completed``, ``turn_cancelled``, ``turn_error``,
-    plus the duplicate-ladder events) goes out through ``emit``. So do
+    ``message``, ``turn_completed``, ``turn_cancelled``, ``turn_error``)
+    goes out through ``emit``. So do
     the ``turn_status`` phase events the client's two-mode placeholder
     keys on: ``{"mode": "thinking"}`` before every model call (the API
     client is non-streaming, so "in flight" IS the semantics) and
@@ -133,10 +128,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     non-watch tool calls left by a cancelled or crashed batch are
     answered with placeholder results so the API view stays
     well-formed. Watch calls are the parking signal and are never
-    repaired here. Repeated identical tool calls within one turn are
-    detected by the duplicate ladder (warn at 2, block at 3, stop at
-    ``duplicate_stop_at``, default 8); the state is per-turn only and
-    ``duplicate_detection_enabled`` is the kill switch.
+    repaired here.
 
     The context window is guarded around every model call (see
     :mod:`chat_engine.overflow_guard`): a request that provably exceeds
@@ -165,7 +157,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     from functools import partial
 
     from shared import api_router
-    from shared.duplicates import DuplicateThresholds
     # The turn's effective workspace: the chat's ``scoped_root`` when
     # set and still existing, else the caller-passed server default
     # (re-read every turn, see ``_resolve_turn_workspace``). Everything
@@ -176,7 +167,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # this same mode.
     compact_mode = resolve_compact_mode(settings)
     from shared.provider_capabilities import capabilities_for
-    from shared.prompts import chat_reflection_message
 
     # The per-call tool-kwargs builder lives in :mod:`tools_fn` next to
     # the callable factories it wires; bind this turn's store, chat,
@@ -215,15 +205,9 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         chat_fn = partial(api_router.chat,
                           provider=settings.get("provider"))
 
-    thresholds = DuplicateThresholds(
-        enabled=duplicate_detection_enabled,
-        warn_at=CHAT_DUPLICATE_WARN_AT,
-        block_at=CHAT_DUPLICATE_BLOCK_AT,
-        stop_at=int(duplicate_stop_at),
-    )
     # Whether this provider's dialect accepts images in tool results;
     # when off, image payloads are dropped from the API view and the
-    # persisted message (debug-logged). Duplicate state: per-turn only.
+    # persisted message (debug-logged).
     provider_caps = capabilities_for(settings.get("provider"))
     tool_result_images = provider_caps.tool_result_images
     # The offered tool list: see :func:`tools_fn.build_turn_tool_specs`.
@@ -233,7 +217,6 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         compact_summary_max_chars=compact_summary_max_chars,
         settings=settings)
 
-    duplicate_states: dict = {}
     if api_key is None:
         api_key = api_key_from_env()
     if emit is None:
@@ -357,8 +340,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         messages=messages, workspace=workspace, shell=shell,
         shell_kind=shell_kind, command_timeout=command_timeout,
         max_output=max_output, add_message=_add, emit=emit,
-        tool_kwargs_fn=_tool_kwargs, thresholds=thresholds,
-        duplicate_states=duplicate_states,
+        tool_kwargs_fn=_tool_kwargs,
         tool_result_images=tool_result_images,
         context_stats_fn=_stats_result,
         should_cancel=should_cancel,

@@ -13,7 +13,6 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .progress_notes import append_progress_section
 from .progress_store import ProgressStore
 from .settings import Settings
 from .sinks import EventSink
@@ -101,13 +100,6 @@ class _RunState:
                 limit=self.settings.progress_limit)
         from .context import read_text
         return read_text(progress_path)
-
-    def add_progress_note(self, progress_path: Path, section: str) -> None:
-        """Append an engine diagnostic note to the progress record."""
-        if self.progress_store is not None:
-            self.progress_store.append_note(section)
-        else:
-            append_progress_section(progress_path, section)
 
     def now(self) -> float:
         return time.time()

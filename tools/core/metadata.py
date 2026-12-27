@@ -1,8 +1,8 @@
 """The ``tool_metadata`` labelling factory.
 
 ``make_tool_metadata()`` builds the ``tool_metadata`` function one
-registry offers for duplicate detection: a best-effort structured
-metadata dict whose ``label`` names the actual target of the call.
+registry offers: a best-effort structured metadata dict whose ``label``
+names the actual target of the call.
 """
 
 from __future__ import annotations
@@ -38,11 +38,11 @@ def make_tool_metadata(tools: list, *, board_tools: bool = False):
 
     def tool_metadata(name: str, arguments: dict, *,
                       board_path: str | None = None) -> dict:
-        """Best-effort structured metadata for duplicate detection.
+        """Best-effort structured metadata for the call.
 
         Always includes a human-readable `label` naming the actual target
         of the call (the command, or the tool plus path/range/mode/hunk
-        count), so console output, logs, and stuck notes name what really
+        count), so console output and logs name what really
         ran.
 
         ``board_path`` (optional) is recorded in the metadata of board

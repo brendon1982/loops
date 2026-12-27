@@ -20,7 +20,6 @@ CONFIG_KEYS = (
     "command_timeout", "max_output", "max_tokens",
     "poll_interval", "kill_grace_timeout", "taskkill_timeout",
     "max_write_size", "max_edit_hunks",
-    "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
     "run_id",
 )
 
@@ -48,17 +47,11 @@ def build_config(card: dict, run_id: str | None = None) -> dict | None:
 
     The values come from the card's workspace and the current loop
     settings (the same source the scheduler builds the engine's
-    settings from). The duplicate thresholds are constants shared
-    with ``shared/constants.py``. ``run_id`` is the engine run's
-    identity stamped onto the folder name; ``None`` when the events
-    carry no run attribution.
+    settings from). ``run_id`` is the engine run's identity stamped
+    onto the folder name; ``None`` when the events carry no run
+    attribution.
     """
     try:
-        from shared.constants import (
-            DUPLICATE_BLOCK_AT,
-            DUPLICATE_STOP_AT,
-            DUPLICATE_WARN_AT,
-        )
         from ralphman.loop.settings import Settings
     except ImportError:  # pragma: no cover - packaging guard
         return None
@@ -89,9 +82,6 @@ def build_config(card: dict, run_id: str | None = None) -> dict | None:
         "taskkill_timeout": settings.taskkill_timeout,
         "max_write_size": settings.max_write_size,
         "max_edit_hunks": settings.max_edit_hunks,
-        "duplicate_warn_at": DUPLICATE_WARN_AT,
-        "duplicate_block_at": DUPLICATE_BLOCK_AT,
-        "duplicate_stop_at": DUPLICATE_STOP_AT,
         "run_id": run_id,
     }
     return {key: config[key] for key in CONFIG_KEYS}

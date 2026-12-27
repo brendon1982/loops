@@ -6,8 +6,7 @@ against the iteration's live context state: the settings trio, the
 iteration's :class:`NudgeDecision`, and the SAME pre-flight estimate
 :class:`ralphman.loop.context_recovery.ContextRecovery` computes — so
 the reported figure can never disagree with a refusal decision (the
-no-disagreement property pinned below). The duplicate ladder never
-fires on the tool: an identical repeated stats call is legitimate.
+no-disagreement property pinned below).
 
 Run with:  python -m unittest ralphman.loop.tests.test_context_stats_wiring -v
 """
@@ -272,9 +271,8 @@ class StatsNoDisagreementTests(EngineTestBase):
         self.assertEqual(tool_figure, engine_figure)
 
 
-class StatsDuplicateLadderTests(EngineTestBase):
-    """A repeated identical stats call is legitimate: the duplicate
-    ladder must not block or stop it."""
+class StatsRepeatedCallTests(EngineTestBase):
+    """A repeated identical stats call is legitimate and always executes."""
 
     def test_repeated_stats_calls_are_never_blocked(self):
         sink = MemorySink()
@@ -289,9 +287,6 @@ class StatsDuplicateLadderTests(EngineTestBase):
                           chat=chat)
         self.assertEqual(result.status, "complete")
         self.assertEqual(len(_stats_results(sink)), 3)
-        self.assertEqual([e for e in sink.events
-                          if e["kind"] in ("duplicate_blocked", "stuck",
-                                           "duplicate_warning")], [])
 
 
 if __name__ == "__main__":

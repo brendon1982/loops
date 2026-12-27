@@ -6,8 +6,7 @@ the registry list and dispatches a call against the run's live state:
 the settings trio, the run's :class:`NudgeDecision`, and the SAME
 pre-flight estimate :func:`shared.context_overflow.estimate` computes —
 so the reported figure can never disagree with the runner's refusal
-decision (the no-disagreement property pinned below). The duplicate
-ladder never fires on the tool: it is read-only with no side effects.
+decision (the no-disagreement property pinned below).
 
 Run with:  python -m unittest ralphman.tests.test_subagent_context_stats -v
 """

@@ -2,8 +2,8 @@
 record lives in the goal DB.
 
 The system prompt's progress section comes from the store, the
-``progress_update`` tool writes to the store, stuck/blocked notes
-land in the store, and ``PROGRESS.md`` is never read or written.
+``progress_update`` tool writes to the store, and ``PROGRESS.md`` is
+never read or written.
 
 Run with:  python -m unittest ralphman.loop.tests.test_engine_progress_store -v
 """
@@ -82,37 +82,6 @@ class TestProgressStorePath(EngineTestBase):
         self.assertIn("progress appended", tool_result["payload"]["result"])
         self.assertIn("Did the thing.", self.progress_store.read())
 
-    def test_stuck_note_lands_in_store_not_on_disk(self):
-        # PROGRESS.md is deleted so any file-based write would fail.
-        (self.workspace / "PROGRESS.md").unlink()
-        sink = MemorySink()
-        chat = FakeChat([
-            {"content": "", "tool_calls": [
-                tool_call("c1", "read_file", {"path": "GOAL.md"})]},
-        ] * 6)
-        result = run_loop(GOAL, self.workspace, sink, self.settings(),
-                          chat=chat, progress_store=self.progress_store)
-        self.assertEqual(result.status, "failed")
-        self.assertIn("stuck", sink.kinds(1))
-        record = self.progress_store.read()
-        self.assertIn("## Stuck", record)
-        self.assertFalse((self.workspace / "PROGRESS.md").exists())
-
-    def test_blocked_note_lands_in_store(self):
-        (self.workspace / "PROGRESS.md").unlink()
-        sink = MemorySink()
-        chat = FakeChat([
-            {"content": "", "tool_calls": [
-                tool_call("c1", "read_file", {"path": "GOAL.md"})]},
-        ] * 12)
-        result = run_loop(GOAL, self.workspace, sink,
-                          self.settings(max_iterations=3),
-                          chat=chat, progress_store=self.progress_store)
-        self.assertEqual(result.status, "failed")
-        record = self.progress_store.read()
-        self.assertIn("## Stuck", record)
-        self.assertIn("## Blocked", record)
-        self.assertFalse((self.workspace / "PROGRESS.md").exists())
 
     def test_no_progress_md_written_on_store_path(self):
         # A sentinel PROGRESS.md must survive the run untouched: the
@@ -202,19 +171,6 @@ class TestProgressStorePath(EngineTestBase):
         self.assertIn("blocked_ignored", kinds)
         self.assertNotIn("complete", kinds)
 
-    def test_file_fallback_without_store_still_works(self):
-        # Without a store, the file-based PROGRESS.md path is kept.
-        sink = MemorySink()
-        chat = FakeChat([
-            {"content": "", "tool_calls": [
-                tool_call("c1", "read_file", {"path": "GOAL.md"})]},
-        ] * 6)
-        result = run_loop(GOAL, self.workspace, sink, self.settings(),
-                          chat=chat)
-        self.assertEqual(result.status, "failed")
-        progress = (self.workspace / "PROGRESS.md").read_text(
-            encoding="utf-8")
-        self.assertIn("## Stuck", progress)
 
 
 if __name__ == "__main__":

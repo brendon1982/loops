@@ -8,9 +8,7 @@ cap, the turn's :class:`shared.context_pressure.NudgeDecision`
 (last report, observed growth, nudged flag), and the SAME pre-flight
 estimate :mod:`chat_engine.overflow_guard` computes — so the
 reported figure can never disagree with the guard's refusal decision
-(the no-disagreement property pinned below). The duplicate ladder
-never fires on the tool: an identical repeated stats call is
-legitimate.
+(the no-disagreement property pinned below).
 
 Run with:  python -m unittest ralphman.tests.test_chat_engine_context_stats -v
 """
@@ -249,9 +247,8 @@ class StatsNoDisagreementTest(ChatEngineTestCase):
         self.assertEqual(tool_figure, engine_figure)
 
 
-class StatsDuplicateLadderTest(ChatEngineTestCase):
-    """A repeated identical stats call is legitimate: the duplicate
-    ladder must not block or stop it."""
+class StatsRepeatedCallTest(ChatEngineTestCase):
+    """A repeated identical stats call is legitimate and always executes."""
 
     def test_repeated_stats_calls_are_never_blocked(self):
         responses = [

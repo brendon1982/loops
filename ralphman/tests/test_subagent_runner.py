@@ -10,7 +10,6 @@ dir):
 * filing ``subagent_report`` ends the run (``complete``/``failed`` per
   the reported status, the payload persisted);
 * a model stop WITHOUT a report fails the run;
-* the duplicate ladder trips and fails the run;
 * cancel mid-batch ends the run ``cancelled`` with interruption
   placeholders for the dangling announced calls;
 * the max-iterations guard fails the run;
@@ -170,34 +169,6 @@ class SubagentRunnerTest(SubagentRunnerTemplateMixin, unittest.TestCase):
         stored = self.store.get_subagent_run(run["id"])
         self.assertEqual(stored["status"], STATUS_FAILED)
         self.assertIsNone(stored["report"])
-
-    def test_duplicate_ladder_stops_the_run(self):
-        run = self.new_run()
-        # One repeated identical read: warn at 2, block at 3, stop at 4
-        # (the ladder's default thresholds). Each reply gets FRESH
-        # dicts — a shared reply object would alias one tool_calls list
-        # across every returned message and let the runner's own
-        # snapshot mutate under it.
-        def repeat_reply():
-            return {"content": "", "tool_calls": [
-                tool_call("c1", "read_file", {"path": "marker.txt"})]}
-
-        # 32 replies: the ladder trips at the 4th attempt, the runner
-        # then files the block placeholders for the rest of that
-        # batch, so the script must outlast the trip + its batch.
-        chat = FakeChat([repeat_reply() for _ in range(32)])
-        result = self.run_it(run["id"], chat)
-        self.assertEqual(result.status, STATUS_FAILED)
-        self.assertIn("stuck", result.error)
-        self.assertIn("duplicate", result.error)
-        stored = self.store.get_subagent_run(run["id"])
-        self.assertIn("duplicate", stored["error"] or "")
-        # Every announced call got exactly one result row (the stop
-        # path owns the trailing flush — no duplicates).
-        rows = self.store.list_subagent_messages(run["id"])
-        tool_rows = [r for r in rows if r["role"] == "tool"]
-        self.assertEqual(len(tool_rows), 4)
-        self.assertIn("run stopped: duplicate loop", tool_rows[-1]["content"])
 
     def test_cancel_mid_run_persists_placeholders(self):
         run = self.new_run()

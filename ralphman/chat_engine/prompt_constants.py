@@ -203,15 +203,3 @@ POST_COMPACT_NUDGE_TEXT = (
     "by calling the tool for the next step directly — describing a step "
     "is not performing it."
 )
-
-# Chat duplicate ladder: warn/block match the loop, but the stop count is
-# much higher so a user who legitimately repeats a command is not cut off.
-CHAT_DUPLICATE_WARN_AT = 2
-CHAT_DUPLICATE_BLOCK_AT = 3
-CHAT_DUPLICATE_STOP_AT_DEFAULT = 8
-
-STOPPED_DUPLICATE_REPLY = (
-    "I stopped this turn because the same tool call kept returning the "
-    "same result and was blocked repeatedly. Please rephrase the request "
-    "or tell me what you expected, and I will try a different approach."
-)

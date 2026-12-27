@@ -15,7 +15,6 @@ from contextlib import ExitStack
 
 from shared.constants import BLOCKED_RE, COMPLETE_RE
 from shared.context_pressure import NudgeDecision, nudge_text
-from shared.duplicates import DuplicateState, DuplicateThresholds
 from shared.normalization import normalize_tool_calls
 from shared.prompts import progress_message
 from shared.token_usage import accumulate
@@ -46,11 +45,10 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                   chat) -> dict:
     """Run one iteration; returns a dict with ``status`` and details.
 
-    Statuses mirror ``ralph.iteration.IterationResult``: ``complete``,
-    ``blocked``, ``stuck``, ``no_action``, ``empty``, ``step_limit``.
-    ``context_exhausted`` is the loop's own addition: the context
-    recovery ladder ran out of checkpoints and no request could be
-    sent without crossing the window.
+    Statuses: ``complete``, ``blocked``, ``no_action``, ``empty``,
+    ``step_limit``. ``context_exhausted`` is the loop's own addition:
+    the context recovery ladder ran out of checkpoints and no request
+    could be sent without crossing the window.
 
     The forced-progress latch is one-shot for this iteration: it is
     consumed when the work phase ends early because of it (the forced
@@ -68,13 +66,6 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
     tool call in :mod:`ralphman.loop.tool_calls`).
     """
     settings = state.settings
-    duplicate_states: dict[str, DuplicateState] = {}
-    thresholds = DuplicateThresholds(
-        enabled=settings.duplicate_detection_enabled,
-        warn_at=settings.duplicate_warn_at,
-        block_at=settings.duplicate_block_at,
-        stop_at=settings.duplicate_stop_at,
-    )
     messages: list[dict] = [
         {"role": "system", "content": system_prompt},
         {
@@ -315,8 +306,7 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                     "tool_calls": calls,
                 })
                 outcome = execute_calls(state, iteration, step, messages, calls,
-                                        duplicate_states, thresholds, nudge,
-                                        recovery=recovery)
+                                        nudge, recovery=recovery)
                 if outcome is not None:
                     return outcome
                 continue
@@ -352,8 +342,6 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
 
 def execute_calls(state: _RunState, iteration: int, step: int,
                   messages: list[dict], calls: list[dict],
-                  duplicate_states: dict[str, DuplicateState],
-                  thresholds: DuplicateThresholds,
                   nudge: NudgeDecision | None = None,
                   recovery=None) -> dict | None:
     """Re-export of :func:`ralphman.loop.tool_calls.execute_calls`.
@@ -362,6 +350,5 @@ def execute_calls(state: _RunState, iteration: int, step: int,
     name stays importable from here so existing call sites keep working.
     """
     return _execute_calls(state, iteration, step, messages, calls,
-                          duplicate_states, thresholds, nudge,
-                          recovery=recovery)
+                          nudge, recovery=recovery)
 

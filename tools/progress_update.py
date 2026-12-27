@@ -42,20 +42,6 @@ dispatch branch in ``tools/core.py`` is additive and shared, but a tool
 whose spec is not in a registry's ``TOOLS`` list is reported as unknown
 there, so v1's view of the tools never changes.
 
-Duplicate detection
--------------------
-
-``tools/intent.py::operation_key`` hashes non-``run_command`` tools by
-exact arguments, so an identical repeated ``progress_update`` would trip
-the duplicate ladder. This tool is deliberately EXEMPT from the ladder:
-``operation_key`` returns ``None`` for ``progress_update``, and the
-engine skips duplicate bookkeeping for ``None`` keys. Rationale: the
-progress record is expected to be updated once per iteration with
-similar (sometimes identical) content — e.g. a stuck iteration that
-appends the same "no progress" section twice is not a duplicate loop,
-it is the loop working as designed. Keying by mode alone would be
-worse: it would collapse every append into one intent and fire the
-ladder on legitimate per-iteration updates.
 """
 
 from __future__ import annotations

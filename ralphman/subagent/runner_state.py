@@ -60,8 +60,8 @@ class _RunContext:
     """The per-run wiring the helpers receive.
 
     ``chat`` is the injected model client (set by ``run_subagent``);
-    ``report``/``stuck`` are the batch-lifetime signals the tool
-    branches set for the loop to observe after the batch lands.
+    ``report`` is the batch-lifetime signal the tool branch sets for
+    the loop to observe after the batch lands.
     """
 
     store: object
@@ -74,13 +74,8 @@ class _RunContext:
     chat: object = None
     compact_fn: object = None
     report: dict | None = None
-    stuck: str = ""
     token_total: dict | None = None
     iterations: int = 0
-    #: Run-lifetime duplicate-ladder state, keyed by ``command_key``
-    #: (the loop's per-iteration map cannot work here: a subagent's
-    #: repeated reads arrive one-per-iteration).
-    duplicate_states: dict = field(default_factory=dict)
     #: Run-lifetime context-pressure nudge state. One
     #: ``shared.context_pressure.NudgeDecision`` per RUN (not per
     #: iteration): a subagent run is one continuous task, so the

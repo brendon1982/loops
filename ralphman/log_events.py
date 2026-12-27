@@ -25,7 +25,7 @@ Canonical event
 
 * ``kind`` uses engine naming: ``model_message``, ``tool_call``,
   ``tool_result``, ``iteration_start``, ``iteration_end``,
-  ``duplicate_warning``, ``stuck``, ``progress_phase``, ``complete``,
+  ``progress_phase``, ``complete``,
   ``blocked``, ``error``, ``stopped``, ``step_limit``,
   ``max_iterations``, the note kinds, ...
 * ``payload`` is a flat dict: ``content``, ``tool_calls`` (flat call

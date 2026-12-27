@@ -233,8 +233,7 @@ def _check_run_folder(target_root: str, name: str, run_id: str,
     else:
         with open(config_path) as handle:
             config = json.load(handle)
-        for key in ("base_url", "model", "workspace", "max_iterations",
-                    "duplicate_warn_at"):
+        for key in ("base_url", "model", "workspace", "max_iterations"):
             if key not in config:
                 failures.append("%s: config.json missing key %r" % (name, key))
         if run_id and config.get("run_id") != run_id:

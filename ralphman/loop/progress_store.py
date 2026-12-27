@@ -4,7 +4,7 @@ Goal C replaces the ``PROGRESS.md`` file with a single-row ``progress``
 table in the goal DB (schema migration 5,
 ``ralphman/migrations/board_migrations.py``). The model updates the
 record through the ``progress_update`` tool (:mod:`tools.progress_update`);
-the engine writes its diagnostic notes (stuck/blocked) through
+diagnostic notes can be appended through
 :func:`ProgressStore.append_note`.
 
 Design
@@ -261,7 +261,7 @@ class ProgressStore:
                      delete=True)
 
     def append_note(self, section: str) -> None:
-        """Append an engine diagnostic note (stuck/blocked).
+        """Append an engine diagnostic note.
 
         Same append semantics as :func:`append`; a separate method so
         the engine's write path is explicit at the call site. Notes go

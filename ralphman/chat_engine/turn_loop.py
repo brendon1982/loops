@@ -30,8 +30,6 @@ from .tools_fn import (
 )
 from .watch import _parked_events
 
-from shared.prompts import chat_reflection_message
-
 logger = logging.getLogger("ralphman.chat_engine.turn")
 
 
@@ -62,8 +60,7 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
     # :data:`length_retry.LENGTH_RETRY_MAX`; see that module).
     length_retries = 0
     # No round limit: the loop runs until the model replies without tool
-    # calls. Repeated identical calls are handled by the duplicate ladder
-    # (warn -> block -> reflect -> stop at the configured threshold).
+    # calls.
     while True:
         if should_cancel():
             # Loop-top cancel: no batch was announced for THIS round;
@@ -155,11 +152,6 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
             # payload see the tool results just persisted).
             compactions = state_box["compactions"]
             history = store.list_messages(chat_id)
-            if outcome.get("stopped"):
-                # The ladder hit the chat stop threshold: end the turn
-                # with an explanatory message instead of looping.
-                emit("turn_completed", {"chatId": chat_id})
-                return {"reply": outcome["reply"]}
             if outcome.get("parked"):
                 # Parking: end the turn; the delivery resumes the chat
                 # when the wait ends. The parked events let the client
@@ -183,12 +175,6 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
                     and not dangling_parkable_calls(history)):
                 if inject_queued():
                     rebind_api_view()
-            reflection = outcome.get("reflection")
-            if reflection:
-                reflection_text = chat_reflection_message(
-                    reflection[0], target=reflection[1])
-                messages.append({"role": "user", "content": reflection_text})
-                add_message("user", reflection_text)
             continue
         # Token-cap truncation (``finish_reason == "length"``, see
         # :mod:`length_retry`), text-only: warn naming the cap, then

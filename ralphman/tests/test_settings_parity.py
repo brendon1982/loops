@@ -115,14 +115,10 @@ class ChannelParityTest(unittest.TestCase):
 
     # Fields that intentionally have no ralphman/CLI counterpart:
     # ``model``/``base_url``/``api_key`` are fed through other channels
-    # (``--model``/``--base-url`` flags and the settings file itself), and
-    # the duplicate ladder / retry knobs are engine-internal: the
-    # user-facing ``duplicateDetectionEnabled`` setting is gone, so the
-    # engine field keeps only its dataclass default.
+    # (``--model``/``--base-url`` flags and the settings file itself),
+    # and the retry knobs are engine-internal.
     EXEMPT = {
         "model", "base_url", "api_key",
-        "duplicate_detection_enabled",
-        "duplicate_warn_at", "duplicate_block_at", "duplicate_stop_at",
         "max_truncated_tool_call_retries",
         "max_length_truncated_retries",
         # Engine-internal: the scheduler passes the board DB path from

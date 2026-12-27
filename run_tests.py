@@ -17,7 +17,7 @@ Usage:
 
 Suites
 ------
-``tests``        Loop-program tests (duplicates, progress, main, normalize,
+``tests``        Loop-program tests (progress, main, normalize,
                  network guard). Discovered from the repository root.
 ``tools``        ``tools/test_tools.py`` and ``tools/test_intent.py``.
 ``ralphman``     Web UI server tests. Discovered from inside

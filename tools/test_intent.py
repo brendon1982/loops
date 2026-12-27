@@ -6,13 +6,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from shared.duplicates import (
-    ACTION_BLOCK,
-    ACTION_RUN,
-    ACTION_WARN,
-    DuplicateState,
-    evaluate_call,
-)
 from tools.intent import (  # noqa: E402
     board_intent,
     canonical_json,
@@ -389,48 +382,23 @@ class BoardIntentTests(unittest.TestCase):
                          intent_signature("search_file", args))
 
 
-class SearchFileLadderTests(unittest.TestCase):
-    """A repeated identical search_file call trips the duplicate ladder."""
+class SearchFileKeyingTests(unittest.TestCase):
+    """Identical search_file calls key to the same intent signature."""
 
-    def _simulate(self, name, arguments, result, calls):
-        """Run the ladder for `calls` identical calls; return decisions.
-
-        Mirrors the loop's bookkeeping: the key comes from
-        ``operation_key``, and ``same_count`` is incremented after each
-        executed (non-blocked) call whose result matches the last one.
-        """
-        key = operation_key(name, arguments)
-        self.assertIsNotNone(key)
-        state = None
-        decisions = []
-        for _ in range(calls):
-            decision = evaluate_call(state)
-            decisions.append(decision)
-            if decision.action in (ACTION_RUN, ACTION_WARN):
-                if state is not None and state.last_result == result:
-                    state.same_count += 1
-                else:
-                    state = DuplicateState(last_result=result)
-        return decisions
-
-    def test_identical_search_warns_then_blocks(self):
+    def test_identical_search_shares_one_key(self):
         args = {"pattern": "wireStream", "path": "board.js"}
-        decisions = self._simulate("search_file", args, "3 matches", 3)
-        self.assertEqual(decisions[0].action, ACTION_RUN)
-        self.assertEqual(decisions[1].action, ACTION_WARN)
-        self.assertEqual(decisions[2].action, ACTION_BLOCK)
+        key = operation_key("search_file", args)
+        self.assertIsNotNone(key)
+        self.assertEqual(key, operation_key("search_file", args))
 
-    def test_different_pattern_does_not_trip_ladder(self):
-        # Two genuinely different searches never share a key, so each
-        # call is a fresh first sighting: always run.
+    def test_different_patterns_get_different_keys(self):
+        # Two genuinely different searches never share a key.
         seen = set()
         for pattern in ("alpha", "beta", "gamma"):
             key = operation_key("search_file",
                                 {"pattern": pattern, "path": "board.js"})
             self.assertNotIn(key, seen)
             seen.add(key)
-            decision = evaluate_call(None)
-            self.assertEqual(decision.action, ACTION_RUN)
 
 
 class FeatureIntentTests(unittest.TestCase):

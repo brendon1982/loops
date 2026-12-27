@@ -3,8 +3,7 @@
 The shared copies were seeded from the v2 loop's former vendored
 modules; those vendored copies have since been deleted, so the
 cross-package parity comparison is gone. What remains is a behavioural
-spot-check of the
-shared modules themselves (ladder decisions, normalisation, prompt
+spot-check of the shared modules themselves (normalisation, prompt
 text, constants).
 """
 
@@ -19,7 +18,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import shared.constants as shared_constants
-import shared.duplicates as shared_duplicates
 import shared.normalization as shared_normalization
 import shared.prompts as shared_prompts
 
@@ -27,9 +25,7 @@ import shared.prompts as shared_prompts
 class ConstantsTests(unittest.TestCase):
     def test_constants_present(self):
         for name in ("COMPLETE_RE", "BLOCKED_RE", "DURATION_LINE_RE",
-                     "DUPLICATE_WARN_AT", "DUPLICATE_BLOCK_AT",
-                     "DUPLICATE_STOP_AT", "DEFAULT_PROGRESS_STEPS",
-                     "DEFAULT_BASE_URL"):
+                     "DEFAULT_PROGRESS_STEPS", "DEFAULT_BASE_URL"):
             with self.subTest(name=name):
                 self.assertTrue(hasattr(shared_constants, name))
 
@@ -56,67 +52,6 @@ class NormalizationTests(unittest.TestCase):
     def test_normalize_tool_calls_stable_ids(self):
         result = shared_normalization.normalize_tool_calls([{}], 7)
         self.assertEqual(result[0]["id"], "call_7_0")
-
-
-class DuplicatesTests(unittest.TestCase):
-    def test_evaluate_call_ladder(self):
-        for same_count in range(0, 6):
-            for blocked_count in range(0, 4):
-                state = shared_duplicates.DuplicateState(
-                    last_result="r", same_count=same_count,
-                    blocked_count=blocked_count)
-                with self.subTest(same=same_count, blocked=blocked_count):
-                    decision = shared_duplicates.evaluate_call(state)
-                    self.assertIn(decision.action,
-                                  (shared_duplicates.ACTION_RUN,
-                                   shared_duplicates.ACTION_WARN,
-                                   shared_duplicates.ACTION_BLOCK,
-                                   shared_duplicates.ACTION_STOP))
-
-    def test_evaluate_call_none_state_runs(self):
-        self.assertEqual(
-            shared_duplicates.evaluate_call(None).action,
-            shared_duplicates.ACTION_RUN,
-        )
-
-    def test_evaluate_call_disabled_ladder_always_runs(self):
-        thresholds = shared_duplicates.DuplicateThresholds(enabled=False)
-        # States that would warn, block, or stop with the enabled ladder.
-        for same_count in (1, 2, 3, 4, 6):
-            for blocked_count in (0, 2):
-                state = shared_duplicates.DuplicateState(
-                    last_result="r", same_count=same_count,
-                    blocked_count=blocked_count)
-                with self.subTest(same=same_count, blocked=blocked_count):
-                    decision = shared_duplicates.evaluate_call(
-                        state, thresholds=thresholds)
-                    self.assertEqual(decision.action,
-                                     shared_duplicates.ACTION_RUN)
-                    self.assertIsNone(decision.warning)
-                    self.assertIsNone(decision.block_text)
-        # None state still runs when disabled.
-        self.assertEqual(
-            shared_duplicates.evaluate_call(
-                None, thresholds=thresholds).action,
-            shared_duplicates.ACTION_RUN,
-        )
-
-    def test_evaluate_call_does_not_mutate_state(self):
-        state = shared_duplicates.DuplicateState(last_result="r", same_count=2)
-        shared_duplicates.evaluate_call(state)
-        self.assertEqual(state.same_count, 2)
-        self.assertEqual(state.blocked_count, 0)
-
-    def test_command_key(self):
-        cases = [
-            ("run_command", {"command": "ls -la"}),
-            ("read_file", {"path": "a.txt", "start_line": 1, "end_line": 5}),
-            ("write_file", {"path": "a.txt", "content": "x"}),
-        ]
-        for name, arguments in cases:
-            with self.subTest(name=name):
-                self.assertIsNotNone(
-                    shared_duplicates.command_key(name, arguments))
 
 
 class PromptsTests(unittest.TestCase):
@@ -147,10 +82,6 @@ class PromptsTests(unittest.TestCase):
         message = shared_prompts.progress_message(5)
         self.assertIn("condense earlier", message)
         self.assertIn("under the prompt limit", message)
-
-    def test_reflection_message(self):
-        self.assertIn("git status",
-                      shared_prompts.reflection_message("git status"))
 
 
 if __name__ == "__main__":

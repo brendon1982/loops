@@ -24,7 +24,6 @@ temporary workspace.
 Run with:  python -m unittest ralphman.tests.test_park_seam -v
 """
 
-import json
 import os
 import sys
 import unittest
@@ -167,7 +166,6 @@ class ParkBatchDecisionTest(ChatEngineTestCase):
                     add_message=add_message,
                     emit=lambda event_type, payload: None,
                     tool_kwargs_fn=lambda call_id: {},
-                    thresholds=None, duplicate_states={},
                     tool_result_images=False,
                     should_cancel=lambda: False,
                     refresh_history=lambda: None,
@@ -185,8 +183,7 @@ class ParkBatchDecisionTest(ChatEngineTestCase):
         self.assertEqual([m["tool_call_id"] for m in tool_results],
                          ["call_normal"])
 
-    def _run_batch_with(self, tool_calls, execute, duplicate_states=None,
-                        thresholds=None):
+    def _run_batch_with(self, tool_calls, execute):
         """Build a batch executor with ``execute`` swapped in."""
         chat_id = self.chat["id"]
         messages = self.store.list_messages(chat_id)
@@ -207,7 +204,6 @@ class ParkBatchDecisionTest(ChatEngineTestCase):
                 add_message=add_message,
                 emit=lambda event_type, payload: None,
                 tool_kwargs_fn=lambda call_id: {},
-                thresholds=thresholds, duplicate_states=duplicate_states or {},
                 tool_result_images=False,
                 should_cancel=lambda: False,
                 refresh_history=lambda: None,
@@ -244,55 +240,6 @@ class ParkBatchDecisionTest(ChatEngineTestCase):
         self.assertEqual([m["tool_call_id"] for m in tool_results],
                          ["call_subagent"])
         self.assertIn("error: RuntimeError", tool_results[0]["content"])
-
-    def test_blocked_parkable_call_does_not_park(self):
-        # A parkable call BLOCKED by the duplicate ladder never
-        # executes and never parks: the block text persists and the
-        # turn continues with the reflection. A chat wedged on a
-        # blocked call's dangling announcement would never drain.
-        chat_id = self.chat["id"]
-        self.store.add_message(
-            chat_id, "assistant", "",
-            tool_calls=[_announce("call_sub", "subagent",
-                                  '{"brief": "same brief"}')])
-        self.store.add_message(
-            chat_id, "assistant", "",
-            tool_calls=[_announce("call_sub2", "subagent",
-                                  '{"brief": "same brief"}')])
-
-        def fake_execute_tool(name, arguments, **kwargs):
-            class _Outcome:
-                result = "ok"
-                images = None
-            return _Outcome()
-
-        # Pre-seed the ladder so the FIRST call of the batch already
-        # sits at the block rung: ``same_count`` at ``block_at - 1``
-        # evaluates to block without executing. The thresholds and
-        # the state map are injected directly (no module patching).
-        from shared.duplicates import (
-            DuplicateState,
-            DuplicateThresholds,
-            command_key,
-        )
-        batch = self.store.list_messages(chat_id)[-1]["tool_calls"]
-        arguments = json.loads(batch[0]["function"]["arguments"])
-        states = {command_key("subagent", arguments,
-                              shell_kind="sh"): DuplicateState(
-                                  last_result=None, same_count=2,
-                                  blocked_count=0)}
-        outcome = self._run_batch_with(
-            batch, fake_execute_tool,
-            duplicate_states=states,
-            thresholds=DuplicateThresholds(warn_at=2, block_at=3,
-                                           stop_at=99))
-        self.assertFalse(outcome.get("parked"))
-        stored = self.store.list_messages(chat_id)
-        tool_results = [m for m in stored if m["role"] == "tool"]
-        # The block text persisted against the call; no delivery can
-        # arrive for it.
-        self.assertEqual([m["tool_call_id"] for m in tool_results],
-                         ["call_sub2"])
 
     def test_orphan_repair_ignores_parkable_calls(self):
         # The turn-start guard keys on the same seam: with the fake

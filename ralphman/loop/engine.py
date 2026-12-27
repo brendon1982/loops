@@ -10,16 +10,16 @@ Modelled on ``ralph/main.py`` + ``ralph/iteration.py`` but restructured:
   ``tools/`` ``cancel_check`` hook), so a stop terminates the child
   process tree and the run returns status ``stopped``.
 
-Ownership: the duplicate-detection ladder, normalisation, prompt helpers,
-and constants come from the shared canonical modules under ``shared/``;
-only the loop-specific pieces (the system-prompt builder, the PROGRESS.md
-file fallbacks, the progress store, the sinks) live under ``ralphman/loop/``.
-The v1 loop is a frozen disaster-recovery loop and keeps its own copies.
+Ownership: normalisation, prompt helpers, and constants come from the
+shared canonical modules under ``shared/``; only the loop-specific pieces
+(the system-prompt builder, the PROGRESS.md file fallbacks, the progress
+store, the sinks) live under ``ralphman/loop/``. The v1 loop is a frozen
+disaster-recovery loop and keeps its own copies.
 
 This module is the run-level orchestrator (:func:`run_loop`); the
 per-run bookkeeping lives in :mod:`ralphman.loop.state`, the iteration
 step loop and tool-call handling in :mod:`ralphman.loop.steps`, and the
-stuck/blocked progress notes in :mod:`ralphman.loop.notes`.
+blocked progress notes in :mod:`ralphman.loop.notes`.
 """
 
 from __future__ import annotations
@@ -30,7 +30,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .context import build_system_prompt
-from .notes import write_blocked_note, write_stuck_note
 from .progress_store import ProgressStore
 from .settings import Settings
 from .sinks import EventSink
@@ -175,7 +174,7 @@ def run_loop(
 
     ``progress_store`` (optional, goal C) is the :class:`ProgressStore`
     the loop's progress record lives in: the system prompt's progress
-    section comes from ``progress_store.read_for_prompt()``, stuck/blocked
+    section comes from ``progress_store.read_for_prompt()``, blocked
     diagnostics go through ``progress_store.append_note()``, and the
     ``progress_update`` tool executes against the store. When ``None``
     (standalone CLI use, tests), the file-based ``PROGRESS.md`` fallback
@@ -217,7 +216,6 @@ def run_loop(
     goal_path = workspace / "GOAL.md"
     progress_path = workspace / "PROGRESS.md"
 
-    previous_stuck_key: str | None = None
     iteration = 0
     try:
         while iteration < settings.max_iterations:
@@ -318,28 +316,8 @@ def run_loop(
                     error=outcome.get("error", "context budget exhausted"),
                     iterations=iteration,
                 )
-            if status == "stuck":
-                write_stuck_note(state, progress_path, iteration, outcome)
-                state.emit(iteration, "stuck", None, {
-                    "command": outcome.get("stuck_command", ""),
-                    "count": outcome.get("stuck_count", 0),
-                })
-                stuck_key = outcome.get("stuck_key")
-                if stuck_key is not None and previous_stuck_key == stuck_key:
-                    write_blocked_note(state, progress_path, iteration,
-                                       outcome.get("stuck_command", ""))
-                    state.emit(iteration, "blocked", None,
-                               {"reason": "repeated stuck pattern"})
-                    return LoopResult(
-                        STATUS_FAILED,
-                        error="blocked: repeated stuck pattern",
-                        iterations=iteration,
-                    )
-                previous_stuck_key = stuck_key
-            else:
-                previous_stuck_key = None
-                state.emit(iteration, "iteration_end", None,
-                           {"status": status})
+            state.emit(iteration, "iteration_end", None,
+                       {"status": status})
 
             if iteration < settings.max_iterations and settings.interval > 0:
                 if cancel_event.wait(settings.interval):

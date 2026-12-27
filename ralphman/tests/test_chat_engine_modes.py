@@ -190,7 +190,7 @@ class TurnPhaseModeTest(ChatTemplateMixin, unittest.TestCase):
         self.assertTrue(all(p["chatId"] == self.chat["id"]
                             for p in phases))
 
-    def test_blocked_duplicate_call_emits_no_executing_phase(self):
+    def test_identical_calls_all_execute(self):
         call = {"id": None, "type": "function",
                 "function": {"name": "write_file",
                              "arguments": '{"path": "b.txt", "content": "x"}'}}
@@ -205,19 +205,12 @@ class TurnPhaseModeTest(ChatTemplateMixin, unittest.TestCase):
         self.manager.start_turn(self.chat["id"], lambda t: self._body(
             t, chat_fn, events_out, statuses))
         self.manager.wait_all(timeout=5)
-        # An executing status means the tool ACTUALLY EXECUTES (the
-        # emit sits at the non-blocked dispatch site, mirroring the
-        # loop engine's goal_phase semantics). With the ladder's
-        # default thresholds (warn 2 / block 3) the first two
-        # identical calls execute (each announcing thinking +
-        # executing); the third is blocked before it runs and
-        # announces thinking alone. The block injects a reflection
-        # user message, so the final model call announces the last
-        # thinking. The invariant: no blocked call ever carries an
-        # executing label.
+        # All identical calls execute unconditionally (the ladder is
+        # gone). Each announces thinking + executing; the final model
+        # call ("done") announces the last thinking.
         self.assertEqual(statuses, ["thinking", "executing",
                                     "thinking", "executing",
-                                    "thinking",
+                                    "thinking", "executing",
                                     "thinking"])
         self.assertIn("turn_completed", events_out)
 

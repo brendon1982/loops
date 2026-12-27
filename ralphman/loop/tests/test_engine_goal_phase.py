@@ -115,41 +115,6 @@ class GoalPhaseSequenceTests(EngineTestBase):
         self.assertEqual(_phases(sink),
                          ["thinking", "executing", "executing", "thinking"])
 
-    def test_blocked_call_emits_no_executing_phase(self):
-        # A duplicate-blocked call never executes: no executing phase
-        # for it (the block path emits duplicate_blocked instead).
-        sink = MemorySink()
-        chat = FakeChat([
-            {"content": "", "tool_calls": [
-                tool_call("c1", "read_file", {"path": "GOAL.md",
-                                             "start_line": 1,
-                                             "end_line": 1})]},
-            {"content": "", "tool_calls": [
-                tool_call("c2", "read_file", {"path": "GOAL.md",
-                                             "start_line": 1,
-                                             "end_line": 1})]},
-            {"content": "", "tool_calls": [
-                tool_call("c3", "read_file", {"path": "GOAL.md",
-                                             "start_line": 1,
-                                             "end_line": 1})]},
-            {"content": "<promise>COMPLETE</promise>", "tool_calls": []},
-        ])
-        run_loop(GOAL, self.workspace, sink,
-                 self.settings(duplicate_detection_enabled=True,
-                               duplicate_warn_at=2, duplicate_block_at=3,
-                               duplicate_stop_at=4),
-                 chat=chat)
-        # The third identical read is blocked before executing (no
-        # executing phase for it). The block injects a reflection
-        # re-ask, so there is one extra thinking phase for that fourth
-        # model call: four thinking phases, two executions.
-        self.assertEqual(_phases(sink),
-                         ["thinking", "executing", "thinking",
-                          "executing", "thinking", "thinking"])
-        kinds = sink.kinds(1)
-        self.assertIn("duplicate_warning", kinds)
-        self.assertIn("duplicate_blocked", kinds)
-
 
 if __name__ == "__main__":
     unittest.main()

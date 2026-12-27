@@ -1,7 +1,7 @@
 """Tests for Tree-sitter shell intent parsing.
 
 Covers the posix/powershell Tree-sitter path in ``tools.intent.shell``
-and the ``shell_kind`` threading through ``command_key``. The cmd.exe
+and the ``shell_kind`` threading through ``shell_intent``. The cmd.exe
 text-based parser keeps its own coverage in ``tools/test_intent.py``.
 """
 
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import unittest
 
-from shared.duplicates import command_key
 from tools.intent.shell import shell_intent
 from tools.intent.shell_parser import (
     has_parse_errors,
@@ -173,36 +172,27 @@ class CmdFallbackTests(unittest.TestCase):
         )
 
 
-class CommandKeyTests(unittest.TestCase):
-    """``command_key`` threads ``shell_kind`` through to the intent."""
+class ShellKindThreadingTests(unittest.TestCase):
+    """``shell_intent`` threads ``shell_kind`` through to the key."""
 
-    def test_command_key_posix(self):
+    def test_shell_kind_posix(self):
         self.assertEqual(
-            command_key("run_command", {"command": "cat a.txt"},
-                        shell_kind="posix"),
+            shell_intent("cat a.txt", shell_kind="posix"),
             "read:a.txt",
         )
 
-    def test_command_key_powershell(self):
-        key = command_key(
-            "run_command",
-            {"command": "Get-ChildItem *.txt | Select-String hello"},
+    def test_shell_kind_powershell(self):
+        key = shell_intent(
+            "Get-ChildItem *.txt | Select-String hello",
             shell_kind="powershell",
         )
         self.assertIn("Get-ChildItem", key)
         self.assertIn("Select-String", key)
 
-    def test_command_key_default_is_cmd(self):
+    def test_shell_kind_default_is_cmd(self):
         self.assertEqual(
-            command_key("run_command", {"command": "cat a.txt"}),
-            command_key("run_command", {"command": "cat a.txt"},
-                        shell_kind="cmd"),
-        )
-
-    def test_command_key_non_run_command_ignores_shell_kind(self):
-        self.assertEqual(
-            command_key("read_file", {"path": "a.txt"}, shell_kind="posix"),
-            command_key("read_file", {"path": "a.txt"}),
+            shell_intent("cat a.txt"),
+            shell_intent("cat a.txt", shell_kind="cmd"),
         )
 
 
@@ -213,8 +203,7 @@ class WrapperSegmentTests(unittest.TestCase):
     emptiness guard a segment consisting solely of ``env``/``sudo``
     empties the token list and raises ``IndexError`` — which used to
     kill the whole loop run (the intent key is built before every
-    ``run_command`` executes, regardless of the duplicate-detection
-    setting).
+    ``run_command`` executes).
     """
 
     def test_bare_env_segment_does_not_crash(self):

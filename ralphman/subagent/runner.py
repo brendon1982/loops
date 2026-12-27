@@ -166,7 +166,6 @@ def run_subagent(store, run_id: str, *, workspace=None,
                                report=report)
             if status == "stop":
                 error = (outcome.get("error")
-                         or context.stuck
                          or "model stopped without filing a report")
                 return _finish(store, run_id, context, STATUS_FAILED,
                                error=error)

@@ -2,8 +2,7 @@
 
 Runs the real loop engine against the live endpoint with a
 locate-and-show goal, using the refined DEFAULT_PROMPT as instructions.
-Records which tool the model chose, how many steps it took, and whether
-the duplicate ladder stayed quiet on a single legitimate search.
+Records which tool the model chose and how many steps it took.
 """
 import json
 import sys
@@ -53,13 +52,10 @@ def main():
     )
 
     tool_calls = []
-    dup_events = []
     for iteration, kind, step, payload in sink.events:
         if kind == "tool_call":
             tool_calls.append((step, payload.get("name"),
                                payload.get("arguments")))
-        elif kind in ("duplicate_warning", "duplicate_blocked", "stuck"):
-            dup_events.append((kind, step, payload))
 
     print("=== RESULT ===")
     print("status:", result.status)
@@ -78,9 +74,7 @@ def main():
             print(f"--- step {step} search_file result ({len(content)} chars) ---")
             print(content[:1500])
             print()
-    print("=== DUPLICATE LADDER EVENTS ===")
-    print(dup_events if dup_events else "none (no false positives)")
-    print()
+
     print("=== FINAL (truncated) ===")
     print(result.final[:800])
 

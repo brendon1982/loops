@@ -159,23 +159,6 @@ class EngineIntegrationTest(EngineTestBase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["payload"]["status"], "blocked")
 
-    def test_stuck_iteration_publishes(self):
-        # Repeated identical tool calls: the engine's duplicate ladder
-        # reports 'stuck' for the first iteration; the iteration finish
-        # still publishes (the stuck status does not end the run — the
-        # second iteration completes).
-        result, rows = self._run([
-            _turn("c1", "GOAL.md", 1),
-            _turn("c2", "GOAL.md", 1),
-            _turn("c3", "GOAL.md", 1),
-            _turn("c4", "GOAL.md", 1),
-            _turn("c5", "GOAL.md", 1),
-            DONE,
-        ])
-        self.assertEqual(len(rows), 2)
-        statuses = [row["payload"]["status"] for row in rows]
-        self.assertIn("stuck", statuses)
-        self.assertIn("complete", statuses)
 
     def test_stopped_iteration_publishes(self):
         cancel = threading.Event()

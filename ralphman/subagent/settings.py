@@ -11,12 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from shared.constants import (
-    DEFAULT_BASE_URL,
-    DUPLICATE_BLOCK_AT,
-    DUPLICATE_STOP_AT,
-    DUPLICATE_WARN_AT,
-)
+from shared.constants import DEFAULT_BASE_URL
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.run_command import (
@@ -57,10 +52,6 @@ class SubagentSettings:
     max_iterations: int = 100_000
     command_timeout: float = 120.0
     max_output: int = 8000
-    duplicate_detection_enabled: bool = True
-    duplicate_warn_at: int = DUPLICATE_WARN_AT
-    duplicate_block_at: int = DUPLICATE_BLOCK_AT
-    duplicate_stop_at: int = DUPLICATE_STOP_AT
     poll_interval: float = DEFAULT_POLL_INTERVAL
     kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT
     taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT

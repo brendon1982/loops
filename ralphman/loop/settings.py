@@ -15,13 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from shared.constants import (
-    DEFAULT_BASE_URL,
-    DEFAULT_PROGRESS_STEPS,
-    DUPLICATE_BLOCK_AT,
-    DUPLICATE_STOP_AT,
-    DUPLICATE_WARN_AT,
-)
+from shared.constants import DEFAULT_BASE_URL, DEFAULT_PROGRESS_STEPS
 from tools.compact import MAX_SUMMARY_CHARS
 from tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.search_file import (
@@ -75,14 +69,6 @@ class Settings:
     #: ``no_action``.
     max_length_truncated_retries: int = 2
     interval: float = 0.0
-    #: Master on/off for the duplicate ladder in one loop iteration;
-    #: when false repeated identical tool calls are never warned about,
-    #: blocked, reflected on, or treated as stuck. Engine-internal — the
-    #: settings store no longer exposes a user-facing key for it.
-    duplicate_detection_enabled: bool = True
-    duplicate_warn_at: int = DUPLICATE_WARN_AT
-    duplicate_block_at: int = DUPLICATE_BLOCK_AT
-    duplicate_stop_at: int = DUPLICATE_STOP_AT
     #: Seconds between polls of an in-flight ``run_command`` subprocess.
     poll_interval: float = DEFAULT_POLL_INTERVAL
     #: Seconds to wait for the process tree to exit after a kill.

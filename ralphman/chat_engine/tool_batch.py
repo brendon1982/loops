@@ -3,15 +3,15 @@
 
 Extracted from :mod:`ralphman.chat_engine.turn` (the turn module had
 outgrown the file-size guardrail): the whole tool-batch loop —
-duplicate-ladder evaluation, watch parking, compaction rebuilds, and
-tool-result persistence — lives here so the turn loop reads as
-model call -> batch execution -> injection boundary -> repeat.
+watch parking, compaction rebuilds, and tool-result persistence —
+lives here so the turn loop reads as model call -> batch execution ->
+injection boundary -> repeat.
 
 The factory returns a per-turn runner closing over the turn's mutable
-state (duplicate ladder, compaction list, the API-view / history
-rebuild). All side effects (persistence via ``add_message``, bus
-events via ``emit``) go through the injected callables, so the
-execution path itself never touches the store or the turn loop.
+state (compaction list, the API-view / history rebuild). All side
+effects (persistence via ``add_message``, bus events via ``emit``) go
+through the injected callables, so the execution path itself never
+touches the store or the turn loop.
 """
 
 from __future__ import annotations
@@ -33,21 +33,10 @@ if _WORKSPACE_ROOT not in sys.path:
 from shared.context_stats import (
     CONTEXT_WINDOW_STATS_TOOL_NAME as _CONTEXT_WINDOW_STATS_TOOL_NAME,
 )
-from shared.duplicates import (
-    ACTION_BLOCK,
-    ACTION_STOP,
-    ACTION_WARN,
-    DuplicateState,
-    command_key,
-    evaluate_call,
-)
-from shared.normalization import normalize_tool_result
-
 from .compact_view import resolve_compact_mode
 from .context import (
     COMPACT_MODE_STRIP,
     POST_COMPACT_NUDGE_TEXT,
-    STOPPED_DUPLICATE_REPLY,
     TurnCancelled as _TurnCancelled,
 )
 from .park import is_parkable_tool
@@ -66,25 +55,22 @@ logger = logging.getLogger("ralphman.chat_engine.turn")
 
 def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         shell, shell_kind, command_timeout, max_output,
-                        add_message, emit, tool_kwargs_fn, thresholds,
-                        duplicate_states, tool_result_images,
+                        add_message, emit, tool_kwargs_fn,
+                        tool_result_images,
                         should_cancel, refresh_history,
                         rebuild_messages, state_box,
                         context_stats_fn=None, set_mode=None):
     """Build ``run_batch`` for one chat turn.
 
     ``run_batch`` executes one assistant message's complete tool-call
-    batch and returns one of four outcomes (the turn loop decides
+    batch and returns one of three outcomes (the turn loop decides
     what each means):
 
-    * ``{"stopped": True, "reply": ...}`` — the duplicate ladder hit
-      the stop threshold; the reply message is already persisted.
     * ``{"parked": True}`` — a parkable call in the batch parked the
       turn; no result was appended for it.
-    * ``{"reflection": (name, target)}`` — calls were blocked; the
-      loop appends the reflection user message before continuing.
     * ``{}`` — the batch ran to completion; every result is
       persisted, ready for the injection boundary.
+    (The turn loop treats any other truthy outcome the same as ``{}``.)
 
     The API-view list is mutated in place — appended tool results,
     rebuilt after a compact call through ``rebuild_messages`` — and is
@@ -115,9 +101,6 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
         is handling; the persistence decision at the bottom of the
         loop keys on ``parks`` (set in the park branch only).
         """
-        blocked_commands: list = []
-        blocked_targets: list = []
-        stop_requested = False
         # Parking: when the assistant message carries a parkable tool
         # call (see :mod:`ralphman.chat_engine.park`), the turn parks
         # after this message: the call is executed (its subscription
@@ -171,10 +154,7 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             name = call.get("function", {}).get("name", "")
             if name == _CONTEXT_WINDOW_STATS_TOOL_NAME:
                 # Read-only stats: no workspace scope, no side
-                # effects, and the duplicate ladder never fires on
-                # the tool (an identical repeated stats call is
-                # legitimate — a model inspecting its own budget
-                # twice in one turn must not be blocked).
+                # effects.
                 if context_stats_fn is None:
                     result = ("error: context stats are unavailable "
                               "for this turn")
@@ -195,9 +175,9 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             images = None
             # Whether this call parked the turn: a parkable call
             # parks ONLY when it executed and yielded a real result.
-            # A blocked ladder call or an ``error:`` result does not
-            # park — the turn continues with the result persisted.
-            # Otherwise the call would dangle forever: a parked
+            # An ``error:`` result does not park — the turn
+            # continues with the result persisted. Otherwise the
+            # call would dangle forever: a parked
             # call's result is never persisted (it arrives from the
             # delivery against the call_id), so a spawn that failed
             # at dispatch time would leave the chat parked on a
@@ -211,127 +191,77 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             except (json.JSONDecodeError, ValueError) as exc:
                 result = "error: tool arguments are not valid JSON: %s" % exc
             else:
+                # The client placeholder's "executing" phase
+                # event, fired per executed call at the dispatch
+                # site: an "executing" status means the tool is
+                # about to run. The stats call never executes, so
+                # it carries no executing label (mirrors the loop
+                # engine's goal_phase semantics).
+                emit("turn_status", {"chatId": chat_id,
+                                     "mode": "executing"})
+                if set_mode is not None:
+                    set_mode("executing")
+                # The in-flight cancel: a tool that observes the
+                # cancel check (run_command kills its subprocess
+                # tree) polls it from deep inside execution; the
+                # check returning True is the signal for the tool
+                # to kill its subprocess and unwind. The poll
+                # mirrors ``should_cancel`` exactly, except that
+                # a True answer additionally raises from the tool's
+                # frame as the engine's TurnCancelled carrying
+                # what was announced and what already ran — the
+                # tool cannot persist the batch's context itself,
+                # so the exception must ride out through the
+                # batch's cancel handler.
+                def _inflight_cancel():
+                    if should_cancel():
+                        _cancel(_TurnCancelled(
+                            "Tool cancelled mid-execution."))
+                    return False
+
                 try:
-                    metadata = _tool_metadata(name, arguments)
-                except Exception:  # noqa: BLE001 - label is cosmetic
-                    metadata = {}
-                label = metadata.get("label", name)
-                key = command_key(name, arguments, shell_kind=shell_kind)
-                state = duplicate_states.get(key)
-                decision = evaluate_call(state, thresholds=thresholds)
-                if decision.action in (ACTION_BLOCK, ACTION_STOP):
-                    # Do not execute the tool; mirror the loop's wording.
-                    result = decision.block_text + (
-                        f"intent: {key}\n"
-                        f"command: {label}"
+                    outcome = _execute_tool(
+                        name, arguments,
+                        workspace=workspace, shell=shell,
+                        shell_kind=shell_kind,
+                        timeout=command_timeout,
+                        max_output=max_output,
+                        cancel_check=_inflight_cancel,
+                        **tool_kwargs_fn(call_id),
                     )
-                    emit("duplicate_blocked", {
-                        "chatId": chat_id,
-                        "command": label,
-                        "intent": key,
-                        "count": decision.count,
-                    })
-                    if decision.action == ACTION_STOP:
-                        stop_requested = True
-                    else:
-                        state.blocked_count += 1
-                        duplicate_states[key] = state
-                        blocked_commands.append(label)
-                        # The ladder knows the target file from the
-                        # call arguments; carry it into the
-                        # reflection so it can name the concrete
-                        # better action (goal: tool-aware
-                        # reflection).
-                        blocked_targets.append(
-                            str(metadata.get("path") or "") or None)
-                else:
-                    # The client placeholder's "executing" phase
-                    # event, fired per executed call at the dispatch
-                    # site: an "executing" status means the tool is
-                    # about to run. Ladder-blocked calls (the branch
-                    # above) and the stats call never execute, so
-                    # they carry no executing label (mirrors the loop
-                    # engine's goal_phase semantics).
-                    emit("turn_status", {"chatId": chat_id,
-                                         "mode": "executing"})
-                    if set_mode is not None:
-                        set_mode("executing")
-                    # The in-flight cancel: a tool that observes the
-                    # cancel check (run_command kills its subprocess
-                    # tree) polls it from deep inside execution; the
-                    # check returning True is the signal for the tool
-                    # to kill its subprocess and unwind. The poll
-                    # mirrors ``should_cancel`` exactly, except that
-                    # a True answer additionally raises from the tool's
-                    # frame as the engine's TurnCancelled carrying
-                    # what was announced and what already ran — the
-                    # tool cannot persist the batch's context itself,
-                    # so the exception must ride out through the
-                    # batch's cancel handler.
-                    def _inflight_cancel():
-                        if should_cancel():
-                            _cancel(_TurnCancelled(
-                                "Tool cancelled mid-execution."))
-                        return False
+                except _TurnCancelled:
+                    raise
+                except Exception:
+                    # The flag may have landed during a tool that
+                    # observes cancellation by raising instead of
+                    # returning False (e.g. ``asyncio.Cancelled
+                    # Error`` under a cooperative shutdown). The
+                    # flag is the only cancel trigger: when it is
+                    # set, convert the tool's unwind into the
+                    # batch's TurnCancelled so the cancel path
+                    # persists the batch context; any other tool
+                    # failure rides out unchanged.
+                    if should_cancel():
+                        _cancel(_TurnCancelled(
+                            "Tool cancelled mid-execution."))
+                    raise
 
-                    try:
-                        outcome = _execute_tool(
-                            name, arguments,
-                            workspace=workspace, shell=shell,
-                            shell_kind=shell_kind,
-                            timeout=command_timeout,
-                            max_output=max_output,
-                            cancel_check=_inflight_cancel,
-                            **tool_kwargs_fn(call_id),
-                        )
-                    except _TurnCancelled:
-                        raise
-                    except Exception:
-                        # The flag may have landed during a tool that
-                        # observes cancellation by raising instead of
-                        # returning False (e.g. ``asyncio.Cancelled
-                        # Error`` under a cooperative shutdown). The
-                        # flag is the only cancel trigger: when it is
-                        # set, convert the tool's unwind into the
-                        # batch's TurnCancelled so the cancel path
-                        # persists the batch context; any other tool
-                        # failure rides out unchanged.
-                        if should_cancel():
-                            _cancel(_TurnCancelled(
-                                "Tool cancelled mid-execution."))
-                        raise
-
-                    result = outcome.result
-                    # The tool's image payloads (currently only
-                    # ``read_image`` produces them) ride alongside
-                    # the text result — when this provider's dialect
-                    # accepts tool-result images. Otherwise the
-                    # images are dropped from both the API view and
-                    # the persisted message (debug-logged: the drop
-                    # is deliberate, never silent).
-                    images = outcome.images
-                    if images and not tool_result_images:
-                        logger.debug(
-                            "provider %r does not accept tool-result "
-                            "images; dropping %d image(s) from the "
-                            "result of %s",
-                            settings.get("provider"), len(images), name)
-                        images = None
-                    normalized = normalize_tool_result(result)
-                    if state is None or normalized != state.last_result:
-                        state = DuplicateState(last_result=normalized)
-                    else:
-                        state.same_count += 1
-                        state.blocked_count = 0
-                    duplicate_states[key] = state
-                    if decision.action == ACTION_WARN:
-                        result += decision.warning
-                        emit("duplicate_warning", {
-                            "chatId": chat_id,
-                            "command": label,
-                            "intent": key,
-                            "count": state.same_count,
-                        })
+                result = outcome.result
+                # The tool's image payloads (currently only
+                # ``read_image`` produces them) ride alongside
+                # the text result — when this provider's dialect
+                # accepts tool-result images. Otherwise the
+                # images are dropped from both the API view and
+                # the persisted message (debug-logged: the drop
+                # is deliberate, never silent).
+                images = outcome.images
+                if images and not tool_result_images:
+                    logger.debug(
+                        "provider %r does not accept tool-result "
+                        "images; dropping %d image(s) from the "
+                        "result of %s",
+                        settings.get("provider"), len(images), name)
+                    images = None
             # A successful compact tool call records a compaction.
             # The result is persisted BEFORE the API-view rebuild so
             # the rebuild (which reads the store) already carries it:
@@ -394,9 +324,9 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             # Every non-parking result is appended to the API view and
             # persisted like any other message (a parked call's result
             # is not persisted - see the park branch above). A parkable
-            # call whose execution was blocked by the ladder or that
-            # came back as an ``error:`` result does not park: its
-            # result is persisted here and the turn continues.
+            # call that came back as an ``error:`` result does not
+            # park: its result is persisted here and the turn
+            # continues.
             if not parks:
                 executed_ids.add(call_id)
                 if images:
@@ -410,18 +340,8 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
             # would miss it and wrongly report nothing compactable).
             # Cheap: the compact branch above already does the same.
             refresh_history()
-        if stop_requested:
-            # The ladder hit the chat stop threshold: end the turn
-            # with an explanatory message instead of looping forever.
-            reply = STOPPED_DUPLICATE_REPLY
-            add_message("assistant", reply)
-            return {"stopped": True, "reply": reply}
         if parked:
             return {"parked": True}
-        if blocked_commands:
-            return {"reflection": (
-                blocked_commands[0],
-                next((t for t in blocked_targets if t), None))}
         return {}
 
     return run_batch
