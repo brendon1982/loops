@@ -18,7 +18,6 @@ writer per data dir).
 | `03-future-phases.md` | Every phase's design record (5, 6, 7, superseded 3/4), the **standing UI scoping contract**, open items, manual steps, and the follow-up record (skills mechanism **landed**; prompt consolidation, feature-level depends_on, and skills config **scheduled as board features**; merge-chat exploration **resolved**) | When changing the control plane, a workspace server, or the shared client modules — the UI scoping contract is standing text. |
 | `04-validation.md` | Phase 5 end-to-end validation record (scenario, evidence, deviations) | When you need proof of the worktree lifecycle behavior. |
 | `05-phase6-validation.md` | Phase 6 end-to-end validation record (scope swap behavior, evidence) | When you need proof of the scope-swap behavior. |
-| `06-data-relocation.md` | Data-dir relocation procedure + `tools/relocate_data.py` (dry-run, copy-verify-remove, rollback, DR notes, validation evidence) | Before moving the data dir, or when changing anything path-derivation related. |
 | `07-phase7-validation.md` | Phase 7 end-to-end validation record (control plane launch/supervision/drift/route split) | When you need proof of the control-plane behavior. |
 | `08-board-instancing-validation.md` | `--instance` board-isolation validation record (instanced vs shared files, isolation evidence) | When you need proof of the instance data contract. |
 | `09-skills-validation.md` | Skills mechanism end-to-end validation record (listing gating, built-in resolution, workspace override, scope-swap immunity, traversal rejection) | When you need proof of the skills contract. |
@@ -39,12 +38,10 @@ detailed in `03-future-phases.md`.
   dir lives in the source tree), Phase 7 (control-plane extraction;
   record in `07-phase7-validation.md`), board instancing (record in
   `08-board-instancing-validation.md`), **the live data-dir
-  relocation** (manual step completed; procedure in
-  `06-data-relocation.md`), and **Phase 8** (UI scoping — audited
+  relocation** (manual step completed), and **Phase 8** (UI scoping — audited
   against the delivered code, no gaps, contract codified as standing
   text). Old Phases 3/4 (data hierarchy + move script) were
-  superseded by the distribution model, but the move mechanics
-  themselves are delivered as tooling.
+  superseded by the distribution model.
 - **Live operating model**: a separate control-plane process holds the
   registry and launches workspace servers as supervised siblings from
   the switcher; the data dir lives outside the source tree and its
