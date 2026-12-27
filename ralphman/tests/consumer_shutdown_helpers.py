@@ -43,7 +43,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
 import board_migrations  # noqa: E402,F401  (registers the schemas)
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
 import chat_classifier  # noqa: E402,F401
-import chat_consumer  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
 import chat_engine  # noqa: E402,F401
 import coordinator as coordinator_module  # noqa: E402
 import events_log  # noqa: E402

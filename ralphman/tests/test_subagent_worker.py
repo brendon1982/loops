@@ -63,8 +63,8 @@ from subagent_worker_helpers import (  # noqa: E402
     SubagentWorkerFixtureMixin,
 )
 
-from ralphman import consumer_loop  # noqa: E402
-from ralphman.consumer_loop import MAX_FAILURES  # noqa: E402
+from ralphman import consumers as consumer_loop  # noqa: E402
+from ralphman.consumers import MAX_FAILURES  # noqa: E402
 from ralphman.subagent.cancellation import SubagentCancellation  # noqa: E402
 from ralphman.subagent.runner_state import _RunContext  # noqa: E402
 from ralphman.subagent.settings import SubagentSettings  # noqa: E402

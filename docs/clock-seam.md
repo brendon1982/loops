@@ -97,7 +97,7 @@ established patterns solve this:
 
 | Site | Seam style | What runs on it |
 |---|---|---|
-| `ralphman/consumer_watchdog.py` | module-level `_clock` + `set_clock()` | rate-limit gate for subsystem restarts (`WATCHDOG_INTERVAL`); tests inject via `set_clock()` and reset with `set_clock(None)` in cleanup |
+| `ralphman/consumers/watchdog.py` | module-level `_clock` + `set_clock()` | rate-limit gate for subsystem restarts (`WATCHDOG_INTERVAL`); tests inject via `set_clock()` and reset with `set_clock(None)` in cleanup |
 | `ralphman/processes.py` | `get_clock()` | consumer drain deadline |
 | `ralphman/turns.py` | `get_clock()` | `wait_all` thread-join deadline |
 | `ralphman/sse.py` (`_pull_event`) | `clock=` parameter, default `RealClock()` | heartbeat deadline slices |

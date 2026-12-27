@@ -58,7 +58,7 @@ MYPY_INSTALL_HINT = (
 EXPECTED_COUPLED_MODULES = {
     "board_api/_common.py",
     "chat_classifier.py",
-    "chat_consumer.py",
+    "consumers/chat.py",
     "coordinator/publish.py",
     "scheduler/publish.py",
     "subagent/queue.py",

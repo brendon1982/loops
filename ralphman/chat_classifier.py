@@ -7,7 +7,7 @@ first turn completes, :func:`maybe_classify_chat` (called from the turn
 worker in ``chat_api.send_chat_message``) checks whether the chat still
 needs classification and, if so, publishes a ``chat.classify`` job on
 the durable queue. The consumer side lives in
-:mod:`chat_consumer`, which claims the chat and runs the one-shot model
+:mod:`consumers.chat`, which claims the chat and runs the one-shot model
 call with bounded retries.
 
 Design notes
@@ -34,7 +34,7 @@ Design notes
   above never re-enqueues it. :func:`sweep_stuck_chats` (run at server
   start after the watchdog pass, and on the watchdog's timer alongside
   it) releases such claims and re-enqueues the job; see
-  :mod:`chat_consumer` for the wiring.
+  :mod:`consumers.chat` for the wiring.
 * **Rename path**: on success the rename goes through the shared
   ``chat_api.rename_chat`` helper so the store update and the
   ``chat_updated`` SSE event cannot drift from the manual rename path.
@@ -294,7 +294,7 @@ def maybe_classify_chat(store, chat_id: str,
         return False
     if not store.list_messages(chat_id):
         return False
-    # Same dual-import pattern as ``chat_consumer``: prefer the
+    # Same dual-import pattern as ``consumers.chat``: prefer the
     # package-qualified module so the producer and the consumer always
     # share one ``events_log`` instance (and one default log) in tests;
     # the server (ralphman/ itself on sys.path) falls back to the plain
@@ -405,9 +405,9 @@ def _unread_job_exists(log, chat_id: str) -> bool:
     # The consumer name is the chat consumer's queue identity; import
     # it from the consumer module so the two can never drift.
     try:
-        from ralphman import chat_consumer as _chat_consumer
+        from ralphman.consumers import chat as _chat_consumer
     except ImportError:
-        import chat_consumer as _chat_consumer
+        from consumers import chat as _chat_consumer
     rows = log.read_events(
         _chat_consumer.CONSUMER_NAME,
         channel=_events_log.CHAT_CLASSIFY_TOPIC, limit=500)

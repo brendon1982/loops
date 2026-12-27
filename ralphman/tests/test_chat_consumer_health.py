@@ -35,7 +35,7 @@ import events_log  # noqa: E402
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
-import chat_consumer  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
 from ralphman.health.aggregator import HealthAggregator  # noqa: E402
 from ralphman.health.bus import HealthBus  # noqa: E402
 from ralphman.health.report import (  # noqa: E402

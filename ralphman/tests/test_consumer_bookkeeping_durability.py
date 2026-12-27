@@ -39,13 +39,13 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import chat_consumer  # noqa: E402
-import consumer_loop  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
+import consumers as consumer_loop  # noqa: E402
 import events_log  # noqa: E402
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
-from consumer_loop import (  # noqa: E402
+from consumers import (  # noqa: E402
     FAILED,
     HANDLED,
     IGNORED,

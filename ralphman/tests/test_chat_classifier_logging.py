@@ -43,9 +43,9 @@ def tearDownModule():
 import events_log  # noqa: E402
 import paths  # noqa: E402
 
-import chat_consumer  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
 
-# ``chat_consumer`` imports the package-qualified ``ralphman.chat_classifier``
+# ``consumers.chat`` imports the package-qualified ``ralphman.chat_classifier``
 # (the same dual-import pattern ``test_chat_classifier.py`` documents);
 # alias it so the ``_test_chat_fn`` seam below reaches the module under
 # test.

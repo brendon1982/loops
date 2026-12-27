@@ -3,7 +3,7 @@
 
 The durable-queue consumers — the watch dispatcher
 (:mod:`watch_dispatcher`) and the chat consumer
-(:mod:`chat_consumer`) — share one contract on top of the
+(:mod:`consumers.chat`) — share one contract on top of the
 :mod:`events_log` queue:
 
 * **Outcome-based acking.** Each consumer's per-row handler returns an

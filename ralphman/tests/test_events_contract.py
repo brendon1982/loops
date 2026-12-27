@@ -60,13 +60,13 @@ from events_log import contract  # noqa: E402
 # reaches every producer path under test (the same pattern
 # ``test_coordinator_helpers`` documents).
 import coordinator as coordinator_module  # noqa: E402
-import chat_consumer as chat_consumer_module  # noqa: E402
+from consumers import chat as chat_consumer_module  # noqa: E402
 import watch_dispatcher._common as watch_common  # noqa: E402
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
-from ralphman import consumer_loop  # noqa: E402
-from ralphman.consumer_loop import (  # noqa: E402
+from ralphman import consumers as consumer_loop  # noqa: E402
+from ralphman.consumers import (  # noqa: E402
     HANDLED,
     IGNORED,
     FAILED,
@@ -76,7 +76,7 @@ import board_api._common as board_common  # noqa: E402
 from scheduler import publish as scheduler_publish  # noqa: E402
 from coordinator import publish as coordinator_publish  # noqa: E402
 import chat_classifier  # noqa: E402
-import chat_consumer  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
 from watch_dispatcher import core as watch_core  # noqa: E402
 
 

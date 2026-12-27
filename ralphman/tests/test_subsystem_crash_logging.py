@@ -58,7 +58,7 @@ def tearDownModule():
 
 
 import board_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_consumer  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
 import events_log  # noqa: E402
 import watch_dispatcher  # noqa: E402
 from chats import ChatStore  # noqa: E402

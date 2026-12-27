@@ -64,12 +64,12 @@ from paths_snapshot import PathsSnapshotMixin  # noqa: E402
 from db_template import PathsTemplateMixin  # noqa: E402
 from waiting import wait_until as _wait_until  # noqa: E402
 
-import chat_consumer  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
 # Import the watchdog through the canonical package name: the liveness
-# registry lives in ``ralphman.consumer_watchdog``, and a bare import
+# registry lives in ``ralphman.consumers.watchdog``, and a bare import
 # would create a second module object with a separate registry.
-from ralphman import consumer_watchdog  # noqa: E402
-from ralphman.consumer_watchdog import (  # noqa: E402
+from ralphman.consumers import watchdog as consumer_watchdog  # noqa: E402
+from ralphman.consumers.watchdog import (  # noqa: E402
     WATCHDOG_INTERVAL,
     ConsumerWatchdog,
     deregister_service,

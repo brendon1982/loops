@@ -83,17 +83,17 @@ event_bus_module = _install_events_alias()
 from .loop_runner import _run_card_loop
 
 try:
-    from ralphman import card_link_consumer as card_link_consumer_module
-    from ralphman import chat_consumer as chat_consumer_module
-    from ralphman import consumer_watchdog
+    from ralphman.consumers import card_link as card_link_consumer_module
+    from ralphman.consumers import chat as chat_consumer_module
+    from ralphman.consumers import watchdog as consumer_watchdog
     from ralphman import coordinator as coordinator_module
     from ralphman import log_exporter as log_exporter_module
     from ralphman import scheduler as scheduler_module
     from ralphman import watch_dispatcher as watch_dispatcher_module
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import card_link_consumer as card_link_consumer_module
-    import chat_consumer as chat_consumer_module
-    # The watchdog registry lives in ``ralphman.consumer_watchdog``;
+    from consumers import card_link as card_link_consumer_module
+    from consumers import chat as chat_consumer_module
+    # The watchdog registry lives in ``ralphman.consumers.watchdog``;
     # import it through the package name so the server path and the
     # test path share ONE registry (a bare import would fork it).
     import os as _os
@@ -102,7 +102,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
         _os.path.abspath(__file__)))
     if _pkg_root not in _sys.path:
         _sys.path.insert(0, _pkg_root)
-    from ralphman import consumer_watchdog
+    from ralphman.consumers import watchdog as consumer_watchdog
     import coordinator as coordinator_module
     import log_exporter as log_exporter_module
     import scheduler as scheduler_module
@@ -385,7 +385,7 @@ def start_watchdog() -> consumer_watchdog.ConsumerWatchdog:
     """Start the consumer liveness watchdog thread (idempotent).
 
     The watchdog is a :class:`~ralphman.threaded_service.ThreadedService`
-    of its own: every :data:`~ralphman.consumer_watchdog.WATCHDOG_INTERVAL`
+    of its own: every :data:`~ralphman.consumers.watchdog.WATCHDOG_INTERVAL`
     seconds it walks the registry of started services and restarts any
     whose thread died without a deliberate stop. Called once at server
     start (``server.main``); the pass itself is exposed as

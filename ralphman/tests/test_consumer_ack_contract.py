@@ -40,15 +40,15 @@ import events_log  # noqa: E402
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
-from ralphman import consumer_loop  # noqa: E402
-from ralphman.consumer_loop import (  # noqa: E402
+from ralphman import consumers as consumer_loop  # noqa: E402
+from ralphman.consumers import (  # noqa: E402
     HANDLED,
     IGNORED,
     FAILED,
     MAX_FAILURES,
     consume_rows,
 )
-import chat_consumer  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
 
 
 class _FakeLog:

@@ -22,8 +22,8 @@ import board_api  # noqa: E402
 import chat_api  # noqa: E402
 from chat_api import routes as chat_api_routes  # noqa: E402
 import chat_classifier  # noqa: E402
-import chat_consumer  # noqa: E402
-import consumer_loop  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
+import consumers as consumer_loop  # noqa: E402
 import coordinator  # noqa: E402
 import events_log  # noqa: E402
 import goals_api  # noqa: E402

@@ -9,7 +9,7 @@ log, filters for those events, and persists the chat-card link
 (:meth:`chats.ChatStore.add_link`) so repeated "ask agent" actions and
 future flows find the chat the card was created from.
 
-Design (mirrors :mod:`chat_consumer`)
+Design (mirrors :mod:`consumers.chat`)
 -------------------------------------
 
 * **Whole-log read, filtered in the handler** — the events live on the
@@ -31,7 +31,7 @@ Design (mirrors :mod:`chat_consumer`)
   the chat and card ids and returns ``failed``: the loop retries the
   row with a bound and dead-letters it past the budget.
 * **Ack contract** — the handler returns an outcome
-  (:mod:`consumer_loop`): ``handled`` / ``ignored`` advance the cursor;
+  (:mod:`consumers`): ``handled`` / ``ignored`` advance the cursor;
   ``failed`` does not.
 """
 
@@ -42,17 +42,20 @@ import os
 
 try:
     from ralphman import events_log
-    from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from ralphman.threaded_service import ThreadedService
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
     import events_log
-    from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     # Import through the SAME package name the primary path uses, so
     # the base class (and the liveness registry it feeds) is one module
     # object even when both import styles meet in one process.
     from ralphman.threaded_service import ThreadedService
+
+# Sibling import: the shared ack contract is the package facade itself
+# (a plain relative import — no circularity: the facade imports nothing).
+from . import FAILED, HANDLED, IGNORED, consume_rows  # noqa: F401,E402
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "card-link-consumer"

@@ -37,7 +37,7 @@ Design (settled per the goal)
   enqueued; nothing in this module can touch it. A job that raises is
   logged with the subsystem name and traceback.
 * **Ack contract** — the handler returns an outcome
-  (:mod:`consumer_loop`): ``handled`` / ``ignored`` advance the cursor;
+  (:mod:`consumers`): ``handled`` / ``ignored`` advance the cursor;
   ``failed`` does not — the row is re-read on the next pass and
   dead-lettered past the retry bound. A missing ``chatId`` is
   ``ignored`` (a malformed job is never this consumer's work); a
@@ -58,20 +58,20 @@ import os
 try:
     from ralphman import chat_classifier
     from ralphman import events_log
-    from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
     from ralphman.threaded_service import ThreadedService
     from events_log.contract import ContractError, decode_chat_classify
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    _sys.path.insert(0, os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))
     import chat_classifier
     import events_log
-    from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
-    # Import through the SAME package name the primary path uses, so
-    # the base class (and the liveness registry it feeds) is one module
-    # object even when both import styles meet in one process.
     from ralphman.threaded_service import ThreadedService
     from events_log.contract import ContractError, decode_chat_classify
+
+# Sibling import: the shared ack contract is the package facade itself
+# (a plain relative import — no circularity: the facade imports nothing).
+from . import FAILED, HANDLED, IGNORED, consume_rows  # noqa: F401,E402
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "chat-consumer"
@@ -132,7 +132,7 @@ class ChatConsumer(ThreadedService):
         """Read the durable queue and process every classification job.
 
         Returns the number of events acked. The cursor advances per row
-        under the ack contract (:mod:`consumer_loop`): a failed
+        under the ack contract (:mod:`consumers`): a failed
         job is retried on the next pass and dead-lettered past the
         retry bound (a re-read for an already-classified chat is a
         harmless no-op — the claim guard).

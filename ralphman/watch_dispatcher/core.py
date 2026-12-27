@@ -105,9 +105,9 @@ from .iteration_eval import IterationEvaluationMixin
 from .replay import ReplayMixin
 
 try:
-    from ralphman.consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
+    from ralphman.consumers import FAILED, HANDLED, IGNORED, consume_rows
 except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from consumer_loop import FAILED, HANDLED, IGNORED, consume_rows
+    from consumers import FAILED, HANDLED, IGNORED, consume_rows
 
 try:
     from ralphman.threaded_service import ThreadedService

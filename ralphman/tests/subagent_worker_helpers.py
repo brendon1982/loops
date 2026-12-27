@@ -30,8 +30,8 @@ import chat_migrations  # noqa: F401,E402  (registers the schemas)
 import paths  # noqa: E402
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 
-from ralphman import consumer_loop, events_log  # noqa: E402
-from ralphman.consumer_loop import MAX_FAILURES  # noqa: E402
+from ralphman import consumers as consumer_loop, events_log  # noqa: E402
+from ralphman.consumers import MAX_FAILURES  # noqa: E402
 from ralphman.subagent.queue import publish_subagent_job  # noqa: E402
 from ralphman.subagent.worker import (  # noqa: E402
     CONSUMER_NAME,
@@ -61,7 +61,7 @@ class SubagentWorkerFixtureMixin(ChatTemplateMixin):
         self.log = events_log.EventLog(self.board_path,
                                        journal_mode="OFF")
         self.chat_id = self.store.create_chat("Parent")["id"]
-        # Isolate the module-level failure budget (consumer_loop).
+        # Isolate the module-level failure budget (consumers).
         consumer_loop._failures.clear()
         self.jobs = []
         # A throwaway workspace directory: the spawn contract hands

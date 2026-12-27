@@ -51,12 +51,12 @@ def tearDownModule():
 
 import chat_api  # noqa: E402,F401  (imported for its side effects only)
 import chat_classifier  # noqa: E402
-import chat_consumer  # noqa: E402
-import consumer_watchdog  # noqa: E402
+from consumers import chat as chat_consumer  # noqa: E402
+from consumers import watchdog as consumer_watchdog  # noqa: E402
 import events_log  # noqa: E402
 import paths  # noqa: E402
 
-# ``chat_consumer`` imports the package-qualified ``ralphman.chat_classifier``
+# ``consumers.chat`` imports the package-qualified ``ralphman.chat_classifier``
 # and ``ralphman.events_log`` (its try-branch succeeds whenever the
 # parent dir is importable), so the top-level modules and the consumer's
 # can be two distinct module objects with separate globals (the same

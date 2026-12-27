@@ -42,7 +42,7 @@ import board_migrations  # noqa: E402,F401  (registers the schemas)
 import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from db_template import ChatTemplateMixin  # noqa: E402
 import events_log  # noqa: E402
-import card_link_consumer  # noqa: E402
+from consumers import card_link as card_link_consumer  # noqa: E402
 from chats import ChatNotFoundError, ChatStore  # noqa: E402
 
 
@@ -221,7 +221,7 @@ class CardLinkRedeliveryTest(ChatTemplateMixin, unittest.TestCase):
         # Replay the same event (read from seq 0, ignoring the cursor).
         rows = self.log.read_events(card_link_consumer.CONSUMER_NAME,
                                     after_seq=0)
-        from ralphman.consumer_loop import consume_rows
+        from ralphman.consumers import consume_rows
         acked = consume_rows(self.log, card_link_consumer.CONSUMER_NAME,
                              rows, consumer._handle_event)  # noqa: SLF001
         self.assertEqual(acked, 1)
