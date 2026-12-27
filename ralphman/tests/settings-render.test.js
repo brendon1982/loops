@@ -84,8 +84,9 @@ describe("Settings view: rendering", () => {
       "setting-loop-prompt",
       "setting-skills-dir",
       "setting-compact-mode",
+      "setting-date-format",
     ];
-    expect(fieldIds).toHaveLength(35);
+    expect(fieldIds).toHaveLength(36);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -146,6 +147,17 @@ describe("Settings view: rendering", () => {
     expect(options[0].attributes.value).toBe("strip");
     expect(options[1].attributes.value).toBe("placeholder");
     expect(options[2].attributes.value).toBe("truncate");
+  });
+
+  it("offers the date format choices in the dropdown, locale first", () => {
+    setup();
+    // The <select> lives inside the field component's shadow DOM.
+    const options = Array.from(el.settingDateFormat.control.children);
+    expect(options).toHaveLength(2);
+    // The default ("" = browser locale) is the first option, matching
+    // the built-in default in ralphman/settings/defaults.py.
+    expect(options[0].attributes.value).toBe("");
+    expect(options[1].attributes.value).toBe("iso");
   });
 
   it("progress steps hint explains the reservation/budget semantics", () => {
@@ -222,6 +234,29 @@ describe("Settings view: rendering", () => {
     ]);
     await mod.refresh();
     expect(el.settingChatSystemPrompt.value).toBe("Answer like a pirate.");
+  });
+
+  it("populates the date format dropdown from GET /api/settings", async () => {
+    setup([
+      { method: "GET", url: "/api/settings",
+        body: { settings: Object.assign({}, SETTINGS,
+          { dateFormat: "iso" }), defaults: SETTINGS } },
+    ]);
+    await mod.refresh();
+    expect(el.settingDateFormat.value).toBe("iso");
+  });
+
+  it("sends dateFormat in the save payload", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    expect(el.settingDateFormat.value).toBe("");
+    el.settingDateFormat.value = "iso";
+    const ok = await mod.save();
+    expect(ok).toBe(true);
+    expect(fetchMock.lastBody.dateFormat).toBe("iso");
   });
 
   it("populates the loop prompt field from the settings", async () => {

@@ -164,6 +164,22 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings({"maxSteps": 5})
         self.assertEqual(result["provider"], "openai-compatible")
 
+    def test_date_format_defaults_to_empty(self):
+        result = loop_settings.validate_settings({"maxSteps": 5})
+        self.assertEqual(result["dateFormat"], "")
+
+    def test_date_format_accepts_every_choice(self):
+        for good in ("", "iso"):
+            result = loop_settings.validate_settings({"dateFormat": good})
+            self.assertEqual(result["dateFormat"], good)
+
+    def test_date_format_rejects_unknown_values(self):
+        for bad in ("ISO", "locale", "unix", 5, True, None, ["iso"]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError) as ctx:
+                    loop_settings.validate_settings({"dateFormat": bad})
+                self.assertIn("Date format", str(ctx.exception))
+
     def test_int_fields_must_be_integers(self):
         for field in ("maxIterations", "maxSteps", "progressSteps", "maxOutput"):
             with self.assertRaises(ValueError):

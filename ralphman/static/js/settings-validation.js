@@ -21,6 +21,12 @@
 // ralphman/settings/validation.py.
 const COMPACT_MODES = ["strip", "placeholder", "truncate"];
 
+// The ``dateFormat`` choices the client accepts (mirror of
+// ``DATE_FORMAT_CHOICES`` in ralphman/settings/validation.py):
+// "" = browser locale (default), "iso" = fixed UTC "YYYY-MM-DD
+// HH:MM:SS". Membership check only.
+const DATE_FORMATS = ["", "iso"];
+
 // The rule table: [settings key, check] in rule order. The key names the
 // field a failure marks ("" = no single field: the status line and toast
 // are the only channels); the check returns the problem message or "".
@@ -80,6 +86,9 @@ const SETTINGS_RULES = [
   ["compactMode", (data) =>
     COMPACT_MODES.indexOf(data.compactMode) === -1
       ? "Compact mode must be one of: " + COMPACT_MODES.join(", ") + "." : ""],
+  ["dateFormat", (data) =>
+    DATE_FORMATS.indexOf(data.dateFormat) === -1
+      ? "Date format must be one of: browser locale, iso." : ""],
   ["pollInterval", (data) =>
     !Number.isFinite(data.pollInterval) || data.pollInterval <= 0
       ? "Poll interval must be positive." : ""],

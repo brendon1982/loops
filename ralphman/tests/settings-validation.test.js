@@ -136,6 +136,21 @@ describe("Settings view: validation", () => {
     expect(saveCall).toBeFalsy();
   });
 
+  it("rejects an unrecognized date format", async () => {
+    // The select only offers the known choices, but a hand-sent
+    // payload must still be caught client-side (mirror of the
+    // server rule).
+    setup();
+    await mod.refresh();
+    el.settingDateFormat.value = "unix";
+    const ok = await mod.save();
+    expect(ok).toBe(false);
+    expect(el.settingsMessage.textContent)
+      .toContain("Date format must be one of");
+    const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+    expect(saveCall).toBeFalsy();
+  });
+
   it("rejects an invalid base URL", async () => {
     await expectRejected("settingBaseUrl", "not-a-url", "Base URL");
   });

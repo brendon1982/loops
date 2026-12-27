@@ -32,6 +32,9 @@
                 <stylized-field id="setting-compact-mode" label="Compact mode" kind="select"
                  options='[[&quot;strip&quot;, &quot;Strip&quot;], [&quot;placeholder&quot;, &quot;Placeholder&quot;], [&quot;truncate&quot;, &quot;Truncate&quot;]]'
                  hint="How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary, truncate drops everything before the latest compact call."></stylized-field>
+                <stylized-field id="setting-date-format" label="Date format" kind="select"
+                 options='[[&quot;&quot;, &quot;Browser locale (default)&quot;], [&quot;iso&quot;, &quot;ISO (UTC, YYYY-MM-DD HH:MM:SS)&quot;]]'
+                 hint="How dates and times render across the UI; browser locale keeps today's behavior, ISO renders a fixed UTC YYYY-MM-DD HH:MM:SS."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Loop budget</h3>
