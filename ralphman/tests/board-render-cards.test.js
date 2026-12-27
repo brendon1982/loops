@@ -5,6 +5,8 @@
 // fixtures live in board-fixtures.js. Every test moved verbatim.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
+const fs = require("fs");
+const path = require("path");
 const { feature, goal, FEATURES, FEATURE_HISTORY,
   SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED,
   INDEX_HTML, bootBoard, toastTexts } = require("./board-fixtures.js");
@@ -144,6 +146,20 @@ describe("feature cards and drag-and-drop", () => {
       const card = dom.getElementById("board-col-" + column).children[0];
       expect(card.draggable).toBe(true);
     }
+  });
+
+  it("board cards keep the pointer cursor (dragging does not change it)", () => {
+    // Structural CSS assertion (the css.test.js idiom): a card is a
+    // clickable action target, so it shows the pointer cursor even
+    // though it is also drag-reorderable -- the sheet must define no
+    // grab cursor for .board-card, and the base .board-card rule must
+    // carry cursor: pointer.
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "board-cards.css"), "utf-8");
+    expect(css).not.toMatch(/\.board-card[^{]*\{[^}]*cursor:\s*grab/);
+    const base = /\.board-card\s*\{([^}]*)\}/.exec(css);
+    expect(base).toBeTruthy();
+    expect(base[1]).toMatch(/cursor:\s*pointer/);
   });
   
   it("the feature card's header carries only the title and the flyout trigger", async () => {

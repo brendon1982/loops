@@ -136,8 +136,6 @@
   border-color: var(--border);
 }
 
-.board-card[draggable="true"] { cursor: grab; }
-
 .board-card-title {
   font-size: 0.85rem;
   font-weight: 600;
