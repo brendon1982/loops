@@ -43,7 +43,7 @@ import chat_migrations  # noqa: E402,F401  (registers the chats schema)
 import chat_api  # noqa: E402,F401
 import paths  # noqa: E402,F401
 from board import BoardStore  # noqa: E402
-from tools import watch_support  # noqa: E402
+from tools.feature_board import watch_support  # noqa: E402
 
 try:
     from ralphman.subagent.cancellation import (

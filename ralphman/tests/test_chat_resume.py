@@ -64,7 +64,7 @@ from paths_snapshot import (  # noqa: E402
     restore_paths,
     snapshot_paths,
 )
-from tools import watch_support  # noqa: E402
+from tools.feature_board import watch_support  # noqa: E402
 
 SETTINGS = {
     "model": "test-model",

@@ -46,7 +46,7 @@ from events_log import contract  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from watch_dispatcher.evaluation import ITERATION_COMPLETED  # noqa: E402
 from watch_dispatcher_helpers import WatchDispatcherFixtureMixin  # noqa: E402
-from tools import watch_support  # noqa: E402
+from tools.feature_board import watch_support  # noqa: E402
 
 
 class WatchDispatcherIterationTest(WatchDispatcherFixtureMixin,

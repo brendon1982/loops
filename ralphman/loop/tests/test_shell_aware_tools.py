@@ -30,7 +30,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
-from tools import loop_registry_v2  # noqa: E402
+from tools.feature_board import loop_registry_v2  # noqa: E402
 from tools import shell_aware_tools  # noqa: E402
 from tools.run_command import BASE_DESCRIPTION, TOOL_SPEC  # noqa: E402
 

@@ -38,7 +38,7 @@ from db_template import BoardTemplateMixin  # noqa: E402
 from waiting import poll_until  # noqa: E402
 from chats import ChatStore  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402
-from tools import watch_support  # noqa: E402
+from tools.feature_board import watch_support  # noqa: E402
 
 
 class WatchDispatcherFixtureMixin(BoardTemplateMixin):

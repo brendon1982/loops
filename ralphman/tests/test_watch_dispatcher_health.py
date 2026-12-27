@@ -46,7 +46,7 @@ from chat_support import turns as turn_manager_module  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
 from chats import ChatStore  # noqa: E402
 from watch_dispatcher import WatchDispatcher  # noqa: E402
-from tools import watch_support  # noqa: E402
+from tools.feature_board import watch_support  # noqa: E402
 from ralphman.health.report import (  # noqa: E402
     STATUS_DEGRADED,
     STATUS_HEALTHY,
