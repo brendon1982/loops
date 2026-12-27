@@ -23,7 +23,7 @@ the loops.
 
 from __future__ import annotations
 
-import time
+from shared.timefmt import format_utc
 
 from tools.feature_stop_support import stop_feature_loop
 
@@ -230,13 +230,12 @@ FEATURE_TOOL_SPECS = [
 # -- formatting helpers --------------------------------------------------------
 
 def _fmt_time(value) -> str:
-    """Format a unix timestamp as UTC ISO text (empty when absent)."""
-    if value is None:
-        return ""
-    try:
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(float(value)))
-    except (ValueError, OSError):
-        return str(value)
+    """Format a unix timestamp as UTC ISO text (empty when absent).
+
+    Thin alias over the shared formatter (:mod:`shared.timefmt`);
+    the name stays because many modules import it from here.
+    """
+    return format_utc(value)
 
 
 def _fmt_feature_line(feature: dict) -> str:
