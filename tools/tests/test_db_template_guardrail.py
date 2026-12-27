@@ -79,32 +79,32 @@ ALLOWLIST = {
     # built itself (absolute ``goal_db`` rows must travel with it), so
     # both the ``BoardStore`` construction and ``paths.configure()``
     # are the behavior under test, not incidental setup.
-    "ralphman/tests/test_board_goal_db_relocation.py",
+    "ralphman/tests/board/test_board_goal_db_relocation.py",
     # ``paths.configure()`` (bare and reconfigured) is the subject
     # under test: CLI/server startup configuration semantics.
-    "ralphman/tests/test_server_configure.py",
+    "ralphman/tests/server/test_server_configure.py",
     # ``paths.configure()`` is the subject under test: the cold-start
     # probes relocate a synthetic tree and assert configure() re-derives
     # static/data/runs under the relocated APP_DIR instead of the
     # source checkout's layout.
-    "ralphman/tests/test_server_cold_start.py",
+    "ralphman/tests/server/test_server_cold_start.py",
     # Reconfiguration is the subject: instance switching and drain-on-
     # shutdown behaviour require real ``paths.configure()`` runs.
-    "ralphman/tests/test_server_shutdown.py",
+    "ralphman/tests/server/test_server_shutdown.py",
     # The resume-API test needs the global ``paths`` configuration the
     # chat engine reads at call time; the harness copy is not enough
     # because the engine resolves the catalogue through ``paths``.
-    "ralphman/tests/test_chat_resume.py",
+    "ralphman/tests/chat_engine/test_chat_resume.py",
     # The ``journal_mode`` seam on ``BoardStore`` is the subject under
     # test: the module deliberately constructs stores to compare WAL
     # (production default) against the explicit throwaway value.
-    "ralphman/tests/test_board_journal_mode.py",
+    "ralphman/tests/board/test_board_journal_mode.py",
     # Flush/seam tests construct ``ChatStore`` directly against a temp
     # catalogue: the store's write/flush behaviour is the subject.
-    "ralphman/tests/test_chats_base.py",
+    "ralphman/tests/chats_store/test_chats_base.py",
     # Per-test settings plumbing: a throwaway ``ChatStore`` on a temp
     # catalogue carries the settings columns the wiring tests mutate.
-    "ralphman/tests/test_provider_wiring.py",
+    "ralphman/tests/chat_engine/test_provider_wiring.py",
     # Same per-test throwaway ``ChatStore`` pattern: the image-size
     # limit setting is carried through store rows into the engine.
     "ralphman/tests/test_read_image_integration.py",
@@ -118,7 +118,7 @@ ALLOWLIST = {
     # seeded per test to prove the board_query/board_search limit
     # settings reach execute_tool (the seeding is incidental per-test
     # data, not schema work worth templating).
-    "ralphman/tests/test_chat_engine_tools.py",
+    "ralphman/tests/chat_engine/test_chat_engine_tools.py",
     # Engine progress-store tests: the goal DB doubles as the progress
     # record; a second store instance on the same file is re-read to
     # assert the prompt section comes from the store.
