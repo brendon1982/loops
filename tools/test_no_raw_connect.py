@@ -40,7 +40,7 @@ ALLOWLIST = {
     # bypass the tool's connection layer to prove the ``mode=ro`` URI
     # itself refuses writes (and never creates a database). Routing
     # them through the helper would defeat the point.
-    "tools/test_board_query.py",
+    "tools/feature_board/test_board_query.py",
     # This guard itself: its docstring and NEEDLE constant mention the
     # scanned pattern.
     "tools/test_no_raw_connect.py",
