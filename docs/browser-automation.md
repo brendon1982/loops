@@ -79,7 +79,7 @@ same for every host: a chat agent's "turn" and a loop agent's
 - **`ralphman/browser/artifacts.py`.** Screenshot files are written
   under `<OS temp dir>/browser-artifacts/<lease_id>/...` (the root
   comes from the shared `shared/browser_paths.py` resolver, which
-  `tools/read_image.py` exempts from its workspace-escape guard).
+  `tools/file_tools/read_image.py` exempts from its workspace-escape guard).
   A lease's directory is deleted when the lease ends (release or
   reaping) via a best-effort hook in the session teardown path;
   sweeping the temp root for dirs left by crashed processes is a

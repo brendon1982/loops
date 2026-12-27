@@ -1,4 +1,4 @@
-"""Tests for the `read_skill` tool (tools/read_skill.py + dispatch wiring).
+"""Tests for the `read_skill` tool (tools/file_tools/read_skill.py + dispatch wiring).
 
 The tool is the level-2 read: the model passes a skill NAME, the
 shared resolver (``shared.skills``) returns the SKILL.md body, and
@@ -38,7 +38,7 @@ from tools.chat_registry import TOOLS as CHAT_TOOLS  # noqa: E402
 from tools.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_registry import tool_metadata as chat_tool_metadata
 from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS  # noqa: E402
-from tools.read_skill import TOOL_NAME, TOOL_SPEC, read_skill_tool
+from tools.file_tools.read_skill import TOOL_NAME, TOOL_SPEC, read_skill_tool
 
 BUILT_IN = "goal-drafting"
 

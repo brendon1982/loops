@@ -1,4 +1,4 @@
-"""Unit tests for `tools/write_file.py`."""
+"""Unit tests for `tools/file_tools/write_file.py`."""
 
 import sys
 import tempfile
@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.write_file import write_file
+from tools.file_tools.write_file import write_file
 
 
 class WriteFileTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class WriteFileTests(unittest.TestCase):
         self.assertIn("error: path escapes the workspace", result)
 
     def test_max_write_size_default(self):
-        from tools.write_file import DEFAULT_MAX_WRITE_SIZE
+        from tools.file_tools.write_file import DEFAULT_MAX_WRITE_SIZE
         result = write_file("a.txt", "x" * DEFAULT_MAX_WRITE_SIZE, self.workspace)
         self.assertIn("ok:", result)
 

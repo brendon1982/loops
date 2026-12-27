@@ -82,7 +82,7 @@ def _make_default_chat(settings: Settings):
     (``shared.provider_capabilities`` + ``tools_for``) and, when
     ``state`` is attached by :func:`run_loop`, the shell-aware
     ``run_command`` description for the shell triple the run actually
-    executes with (``tools.shell_aware_tools``) — so a provider that
+    executes with (``tools.file_tools.shell_aware_tools``) — so a provider that
     accepts images in tool results sees the ``read_image`` slot and the
     ``run_command`` description always names the run's shell.
     """
@@ -91,7 +91,7 @@ def _make_default_chat(settings: Settings):
     from shared.provider_capabilities import capabilities_for
     from tools.compact import LOOP_TOOL_NAME, loop_compact_spec_for
     from tools.feature_board.loop_registry_v2 import tools_for
-    from tools.shell_aware_tools import shell_aware_specs
+    from tools.file_tools.shell_aware_tools import shell_aware_specs
 
     provider_caps = capabilities_for(settings.provider)
 
@@ -159,7 +159,7 @@ def run_loop(
     returning one assistant message dict (``content``, ``tool_calls``).
     Defaults to the real OpenAI-compatible client from ``ralphman.loop.api``.
     ``shell``/``shell_kind``/``shell_label`` default to the host shell
-    detection from ``tools.run_command``.
+    detection from ``tools.file_tools.run_command``.
 
     ``instructions`` is the loop's instruction text (the system-prompt
     base): the scheduler resolves it from the workspace DB / global
@@ -236,7 +236,7 @@ def run_loop(
 
             # The default chat client derives the shell-aware
             # ``run_command`` description from the run's resolved shell
-            # triple (``tools.shell_aware_tools``); attach the state so
+            # triple (``tools.file_tools.shell_aware_tools``); attach the state so
             # each model call builds its tool list with the shell the
             # run executes with.
             _attach_shell_state(chat, state)

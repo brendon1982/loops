@@ -17,14 +17,14 @@ from tools.code_tools.code_search_node import TOOL_SPEC as CODE_SEARCH_NODE_SPEC
 from tools.code_tools.code_outline import TOOL_SPEC as CODE_OUTLINE_SPEC
 from tools.code_tools.code_symbol_at import TOOL_SPEC as CODE_SYMBOL_AT_SPEC
 from tools.code_tools.code_wrap_node import TOOL_SPEC as CODE_WRAP_NODE_SPEC
-from tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
+from tools.file_tools.edit_file import TOOL_SPEC as EDIT_FILE_SPEC
 from tools.subagent.specs import TOOL_SPEC_SUBAGENT
 from tools.feature_board.progress_update import TOOL_SPEC as PROGRESS_UPDATE_SPEC
-from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
-from tools.read_image import TOOL_SPEC as READ_IMAGE_SPEC
-from tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
-from tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
-from tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
+from tools.file_tools.read_file import TOOL_SPEC as READ_FILE_SPEC
+from tools.file_tools.read_image import TOOL_SPEC as READ_IMAGE_SPEC
+from tools.file_tools.run_command import TOOL_SPEC as RUN_COMMAND_SPEC
+from tools.file_tools.search_file import TOOL_SPEC as SEARCH_FILE_SPEC
+from tools.file_tools.write_file import TOOL_SPEC as WRITE_FILE_SPEC
 
 #: The core tools every registry starts from (including
 #: ``search_file``).

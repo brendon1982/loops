@@ -1,4 +1,4 @@
-"""Unit tests for `tools/run_command.py`."""
+"""Unit tests for `tools/file_tools/run_command.py`."""
 
 import sys
 import tempfile
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from unittest import mock
 
-from tools.run_command import (
+from tools.file_tools.run_command import (
     BASE_DESCRIPTION,
     build_shell_aware_description,
     detect_shell,
@@ -97,7 +97,7 @@ class RunCommandTests(unittest.TestCase):
 class DetectShellTests(unittest.TestCase):
     def test_override_pwsh_classifies_powershell(self):
         with mock.patch.dict("os.environ", {"RALPH_SHELL": "pwsh"}), \
-                mock.patch("tools.run_command.shutil.which",
+                mock.patch("tools.file_tools.run_command.shutil.which",
                            return_value="/fake/pwsh"):
             shell, kind, label = detect_shell()
         self.assertEqual(shell, ["/fake/pwsh"])
@@ -106,7 +106,7 @@ class DetectShellTests(unittest.TestCase):
 
     def test_override_powershell_classifies_powershell(self):
         with mock.patch.dict("os.environ", {"RALPH_SHELL": "powershell"}), \
-                mock.patch("tools.run_command.shutil.which",
+                mock.patch("tools.file_tools.run_command.shutil.which",
                            return_value="/fake/powershell"):
             shell, kind, label = detect_shell()
         self.assertEqual(shell, ["/fake/powershell"])
@@ -114,14 +114,14 @@ class DetectShellTests(unittest.TestCase):
 
     def test_override_cmd_classifies_cmd(self):
         with mock.patch.dict("os.environ", {"RALPH_SHELL": "cmd.exe"}), \
-                mock.patch("tools.run_command.shutil.which",
+                mock.patch("tools.file_tools.run_command.shutil.which",
                            return_value="C:\\Windows\\cmd.exe"):
             shell, kind, label = detect_shell()
         self.assertEqual(kind, "cmd")
 
     def test_override_bash_classifies_posix(self):
         with mock.patch.dict("os.environ", {"RALPH_SHELL": "bash"}), \
-                mock.patch("tools.run_command.shutil.which",
+                mock.patch("tools.file_tools.run_command.shutil.which",
                            return_value="/bin/bash"):
             shell, kind, label = detect_shell()
         self.assertEqual(kind, "posix")
@@ -132,9 +132,9 @@ class DetectShellTests(unittest.TestCase):
                 return "C:\\Program Files\\PowerShell\\pwsh.exe"
             return None
 
-        with mock.patch("tools.run_command.os.name", "nt"), \
-                mock.patch("tools.run_command.Path.is_file", return_value=False), \
-                mock.patch("tools.run_command.shutil.which", side_effect=fake_which), \
+        with mock.patch("tools.file_tools.run_command.os.name", "nt"), \
+                mock.patch("tools.file_tools.run_command.Path.is_file", return_value=False), \
+                mock.patch("tools.file_tools.run_command.shutil.which", side_effect=fake_which), \
                 mock.patch.dict("os.environ", {}, clear=True):
             shell, kind, label = detect_shell()
         self.assertEqual(shell, ["C:\\Program Files\\PowerShell\\pwsh.exe"])
@@ -142,9 +142,9 @@ class DetectShellTests(unittest.TestCase):
         self.assertEqual(label, "PowerShell")
 
     def test_windows_falls_back_to_cmd(self):
-        with mock.patch("tools.run_command.os.name", "nt"), \
-                mock.patch("tools.run_command.Path.is_file", return_value=False), \
-                mock.patch("tools.run_command.shutil.which", return_value=None), \
+        with mock.patch("tools.file_tools.run_command.os.name", "nt"), \
+                mock.patch("tools.file_tools.run_command.Path.is_file", return_value=False), \
+                mock.patch("tools.file_tools.run_command.shutil.which", return_value=None), \
                 mock.patch.dict("os.environ", {"COMSPEC": "C:\\Windows\\cmd.exe"},
                                 clear=True):
             shell, kind, label = detect_shell()
@@ -157,9 +157,9 @@ class DetectShellTests(unittest.TestCase):
                 return "C:\\pwsh.exe"
             return None
 
-        with mock.patch("tools.run_command.os.name", "nt"), \
-                mock.patch("tools.run_command.Path.is_file", return_value=True), \
-                mock.patch("tools.run_command.shutil.which", side_effect=fake_which), \
+        with mock.patch("tools.file_tools.run_command.os.name", "nt"), \
+                mock.patch("tools.file_tools.run_command.Path.is_file", return_value=True), \
+                mock.patch("tools.file_tools.run_command.shutil.which", side_effect=fake_which), \
                 mock.patch.dict("os.environ", {}, clear=True):
             shell, kind, label = detect_shell()
         self.assertEqual(kind, "posix")

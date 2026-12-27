@@ -5,7 +5,7 @@ description.
 ``run_chat_turn`` builds its provider-gated tool list per turn and,
 when the caller resolved a shell label (``chat_api``'s detection),
 replaces the ``run_command`` description with the shell-aware variant
-(``tools.shell_aware_tools``). Without a label the list stays static.
+(``tools.file_tools.shell_aware_tools``). Without a label the list stays static.
 The shared module-level specs are never mutated.
 
 The model is faked via ``chat_fn`` injection; no network.
@@ -37,7 +37,7 @@ def tearDownModule():
 
 
 from chat_engine_helpers import ChatEngineTestCase, fake_chat_fn  # noqa: E402
-from tools.run_command import BASE_DESCRIPTION  # noqa: E402
+from tools.file_tools.run_command import BASE_DESCRIPTION  # noqa: E402
 
 #: A resolved shell triple injected straight into the turn — no host
 #: detection happens for an injected shell.

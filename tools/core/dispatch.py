@@ -37,25 +37,25 @@ from tools.core.outcome import ToolOutcome
 from tools.core.registry_names import BOARD_TOOLS
 from tools.core.registry_names import FEATURE_TOOLS
 from tools.core.registry_names import SUBAGENT_TOOLS
-from tools.edit_file import DEFAULT_MAX_HUNKS
-from tools.edit_file import edit_file
+from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.file_tools.edit_file import edit_file
 from tools.feature_board.feature_watch import feature_watch
 from tools.feature_board.goal_watch import goal_watch
-from tools.read_file import read_file
-from tools.read_image import DEFAULT_MAX_IMAGE_SIZE
-from tools.read_image import read_image
-from tools.run_command import (
+from tools.file_tools.read_file import read_file
+from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE
+from tools.file_tools.read_image import read_image
+from tools.file_tools.run_command import (
     DEFAULT_KILL_GRACE_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
     DEFAULT_TASKKILL_TIMEOUT,
 )
-from tools.run_command import run_command
-from tools.search_file import search_file
+from tools.file_tools.run_command import run_command
+from tools.file_tools.search_file import search_file
 from tools.subagent.report import subagent_report
 from tools.subagent.spawn import spawn_subagent
 from tools.subagent.transcript import subagent_transcript
-from tools.write_file import DEFAULT_MAX_WRITE_SIZE
-from tools.write_file import write_file
+from tools.file_tools.write_file import DEFAULT_MAX_WRITE_SIZE
+from tools.file_tools.write_file import write_file
 
 logger = logging.getLogger("ralphman.tools.dispatch")
 

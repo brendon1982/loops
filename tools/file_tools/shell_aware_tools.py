@@ -1,9 +1,9 @@
 """Build tool lists whose ``run_command`` description names the real shell.
 
 The loop and the chat both offer the ``run_command`` tool to their
-model. The static description in ``tools.run_command.TOOL_SPEC`` never
+model. The static description in ``tools.file_tools.run_command.TOOL_SPEC`` never
 names the shell; this module derives a per-session variant from the
-*already-resolved* shell triple (what ``tools.run_command.detect_shell``
+*already-resolved* shell triple (what ``tools.file_tools.run_command.detect_shell``
 returns, or an injected shell — detection never happens here) so the
 description always matches the shell the commands actually execute in.
 
@@ -18,7 +18,7 @@ from __future__ import annotations
 import copy
 import logging
 
-from tools.run_command import TOOL_NAME, build_shell_aware_description
+from tools.file_tools.run_command import TOOL_NAME, build_shell_aware_description
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +29,7 @@ def shell_aware_specs(specs: list[dict], shell: list[str],
 
     ``shell``/``shell_kind``/``human_label`` are the resolved triple
     passed straight into
-    :func:`tools.run_command.build_shell_aware_description`. The input
+    :func:`tools.file_tools.run_command.build_shell_aware_description`. The input
     list and the spec dicts it holds are never mutated; every spec the
     result carries is a fresh copy.
 

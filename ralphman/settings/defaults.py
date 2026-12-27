@@ -128,7 +128,7 @@ DEFAULTS = {
     "readImageMaxSizeMB": 10,
     # search_file behaviour. ``searchSkipDirs`` lists directory
     # names skipped during workspace-wide recursion (the module constant
-    # SKIP_DIRS in tools/search_file.py plus ``.ralph``, which caused the
+    # SKIP_DIRS in tools/file_tools/search_file.py plus ``.ralph``, which caused the
     # original context blowup). The other three replace the module
     # constants DEFAULT_CONTEXT_LINES / DEFAULT_MAX_MATCHES /
     # MAX_LINE_CHARS; the model's per-call arguments still win.

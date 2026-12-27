@@ -223,7 +223,7 @@ def build_turn_tool_specs(provider_caps, *, shell_label=None,
     file-size guardrail.
     """
     from tools.chat_registry import tools_for
-    from tools.shell_aware_tools import shell_aware_specs
+    from tools.file_tools.shell_aware_tools import shell_aware_specs
 
     chat_tools = tools_for(provider_caps)
     if shell_label:

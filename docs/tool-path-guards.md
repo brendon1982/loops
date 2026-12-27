@@ -14,7 +14,7 @@ ids, not paths, or does not touch the filesystem.
 ## The workspace guard
 
 Ten file/code tools enforce the policy with the same three-step idiom
-(siblings of `tools/read_file.py`):
+(siblings of `tools/file_tools/read_file.py`):
 
 ```python
 target = (workspace / path).resolve()
@@ -35,7 +35,7 @@ except ValueError:
 
 ## The exempt root (`read_image` only)
 
-`tools/read_image.py` adds one exemption on top of the workspace
+`tools/file_tools/read_image.py` adds one exemption on top of the workspace
 guard: the browser automation artifact directory returned by
 `shared/browser_paths.browser_artifact_base()`
 (`<OS temp dir>/browser-artifacts`). Rationale: `browser_screenshot`
@@ -115,7 +115,7 @@ spec; the model cannot pass them paths.
 
 ## Fixed during the audit (small obvious gaps)
 
-- `tools/edit_file.py` and `tools/code_tools/code_wrap_node.py` had the workspace
+- `tools/file_tools/edit_file.py` and `tools/code_tools/code_wrap_node.py` had the workspace
   guard but no negative test pinning it (every sibling had one). The
   guard code was already correct; `test_path_escape_rejected` tests
   were added to `tools/test_tools_edit_file.py` and

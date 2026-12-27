@@ -472,7 +472,7 @@ def ask_agent_chat(card_id: str, card_kind: str, option_id: str,
 
 def _detect_chat_shell():
     """Detect the shell the same way the Ralph loop does."""
-    from tools.run_command import detect_shell
+    from tools.file_tools.run_command import detect_shell
     return detect_shell()
 
 

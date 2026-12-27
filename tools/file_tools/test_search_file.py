@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.search_file import (
+from tools.file_tools.search_file import (
     DEFAULT_MAX_BYTES,
     MAX_LINE_CHARS,
     search_file,

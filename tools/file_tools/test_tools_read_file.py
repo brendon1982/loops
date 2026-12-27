@@ -1,4 +1,4 @@
-"""Unit tests for `tools/read_file.py`."""
+"""Unit tests for `tools/file_tools/read_file.py`."""
 
 import sys
 import tempfile
@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tools.read_file import read_file
+from tools.file_tools.read_file import read_file
 
 
 class ReadFileTests(unittest.TestCase):

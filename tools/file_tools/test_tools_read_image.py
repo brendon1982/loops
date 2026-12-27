@@ -1,4 +1,4 @@
-"""Unit tests for `tools/read_image.py` and the ToolOutcome images field."""
+"""Unit tests for `tools/file_tools/read_image.py` and the ToolOutcome images field."""
 
 import base64
 import os
@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.core.outcome import ToolOutcome
-from tools.read_image import DEFAULT_MAX_IMAGE_SIZE, read_image
+from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE, read_image
 
 # A minimal but structurally valid 1x1 PNG (bytes never decoded as image).
 _PNG_BYTES = (

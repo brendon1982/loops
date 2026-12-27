@@ -39,7 +39,7 @@ from tools.core import (
     make_execute_tool,
     make_tool_metadata,
 )
-from tools.read_skill import TOOL_SPEC as READ_SKILL_TOOL_SPEC
+from tools.file_tools.read_skill import TOOL_SPEC as READ_SKILL_TOOL_SPEC
 
 def _base_specs() -> list:
     """The v2 tool specs that do not depend on provider capabilities."""

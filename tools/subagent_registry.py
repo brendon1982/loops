@@ -51,7 +51,7 @@ from tools.core import (
     make_tool_metadata,
 )
 from tools.feature_board.goal_specs import GOAL_READ_ONLY_TOOL_SPECS
-from tools.read_skill import TOOL_SPEC as READ_SKILL_TOOL_SPEC
+from tools.file_tools.read_skill import TOOL_SPEC as READ_SKILL_TOOL_SPEC
 from tools.subagent import SUBAGENT_OWN_TOOL_SPECS
 
 

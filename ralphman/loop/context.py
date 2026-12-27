@@ -216,7 +216,7 @@ def build_system_prompt(
         condition="when the configured prompt files resolve")
     # The shell the commands actually run in is described in the
     # ``run_command`` tool description (see
-    # ``tools.shell_aware_tools``), not as a run-context line.
+    # ``tools.file_tools.shell_aware_tools``), not as a run-context line.
     run_context = [
         "# Run context",
         f"Workspace: {workspace}",

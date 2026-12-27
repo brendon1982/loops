@@ -60,7 +60,7 @@ from tools.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 from tools.chat_registry import (execute_tool as chat_execute_tool,  # noqa: E402
                                  tool_metadata as chat_tool_metadata)
 from tools.chat_scope import set_workspace_scope  # noqa: E402
-from tools.read_skill import read_skill_tool  # noqa: E402
+from tools.file_tools.read_skill import read_skill_tool  # noqa: E402
 
 _MARKER = "MARKER: override body wins."
 

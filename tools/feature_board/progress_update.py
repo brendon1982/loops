@@ -8,7 +8,7 @@ is the model's write path to that record:
   (blank-line-joined, mirroring the old file-append semantics);
 * ``mode="replace"``: rewrite the record — either wholesale with
   ``content``, or by applying exact-match ``{find, replace}`` hunks
-  (mirroring :mod:`tools.edit_file` discipline: each ``find`` must match
+  (mirroring :mod:`tools.file_tools.edit_file` discipline: each ``find`` must match
   exactly once; if any hunk fails, nothing is written);
 * ``mode="read"``: return the full record text plus its character count
   (the self-recovery path the prompt truncation marker points at).
@@ -46,8 +46,8 @@ there, so v1's view of the tools never changes.
 
 from __future__ import annotations
 
-from tools.edit_file import DEFAULT_MAX_HUNKS
-from tools.write_file import DEFAULT_MAX_WRITE_SIZE
+from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
+from tools.file_tools.write_file import DEFAULT_MAX_WRITE_SIZE
 
 TOOL_NAME = "progress_update"
 

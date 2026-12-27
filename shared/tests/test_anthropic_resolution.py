@@ -26,7 +26,7 @@ from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 from shared import anthropic_client
 from tools.feature_board.board_search import TOOL_SPEC_SEARCH
 from tools.core.api_spec import api_spec
-from tools.read_file import TOOL_SPEC as READ_FILE_SPEC
+from tools.file_tools.read_file import TOOL_SPEC as READ_FILE_SPEC
 
 
 class _FakeResponse(io.BytesIO):

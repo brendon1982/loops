@@ -106,7 +106,7 @@ established patterns solve this:
 | `ralphman/loop/progress_store.py` | constructor-injected `clock` | busy-retry deadline loop on locked databases |
 | `ralphman/watch_dispatcher/core.py` (+ `delivery.py`) | constructor-injected `self.clock` | wait-for-worker-exit poll loop |
 | `shared/anthropic_client.py`, `shared/api_client.py` | `clock=` parameter (`sleeper`) | exponential backoff sleep |
-| `tools/run_command.py`, `tools/core/dispatch.py` | `clock=` parameter forwarded through dispatch | command deadline / elapsed measurement |
+| `tools/file_tools/run_command.py`, `tools/core/dispatch.py` | `clock=` parameter forwarded through dispatch | command deadline / elapsed measurement |
 
 The rule of thumb: a constructor parameter when the object already
 takes dependencies, a module-level clock with a `set_clock()` reset
