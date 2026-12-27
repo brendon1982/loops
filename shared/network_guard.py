@@ -25,7 +25,7 @@ addresses (anything other than ``127.0.0.0/8``, ``::1``, or
 ``localhost``). The goal is to block egress to the configured API, not
 to break the in-process test servers.
 
-``tests/network_guard.py`` re-exports ``setUpModule``/``tearDownModule``
+``tests/guardrails/network_guard.py`` re-exports ``setUpModule``/``tearDownModule``
 from here; ``tests/test_network_guard.py`` self-tests the guard.
 """
 

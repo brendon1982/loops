@@ -1,6 +1,6 @@
 """Self-test for the shared fail-fast network guard.
 
-Verifies the guard installed by ``tests/network_guard.py`` (a re-export
+Verifies the guard installed by ``tests/guardrails/network_guard.py`` (a re-export
 of ``shared/network_guard.py``): non-loopback connections are blocked
 with an ``AssertionError``, loopback connections pass through, and
 ``tearDownModule`` restores the real ``socket.create_connection``.
