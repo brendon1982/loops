@@ -5,7 +5,7 @@ It goes through the shared rename path (store rename +
 ``chat_updated`` SSE event) and is registered in the chat registry
 only — the loop registries must never see it.
 
-Run with:  python -m unittest tools.test_chat_rename -v
+Run with:  python -m unittest tools.chat_support.test_chat_rename -v
 """
 
 from __future__ import annotations

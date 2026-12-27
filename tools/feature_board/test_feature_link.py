@@ -4,7 +4,7 @@ Covers listing, adding, removing (specific link and all-of-kind),
 deleted-target resolution, cycle and self-link errors, unknown-feature
 and missing-argument errors, dispatch through the chat registry, and
 proof that the tool is chat-only (never dispatchable in the loop
-registry). Mirrors tools/test_goal_link.py for the feature namespace.
+registry). Mirrors tools/feature_board/test_goal_link.py for the feature namespace.
 """
 
 import os

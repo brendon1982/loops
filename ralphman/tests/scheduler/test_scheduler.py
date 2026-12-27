@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for the in-server scheduler (ralphman/scheduler.py).
+"""Unit tests for the in-server scheduler (ralphman/scheduler package).
 
 The loop engine is injected as a fake runner, so no network, no model,
 and no subprocesses are involved. Shared harness (``FakeRunner``,

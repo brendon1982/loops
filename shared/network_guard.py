@@ -26,7 +26,7 @@ addresses (anything other than ``127.0.0.0/8``, ``::1``, or
 to break the in-process test servers.
 
 ``tests/guardrails/network_guard.py`` re-exports ``setUpModule``/``tearDownModule``
-from here; ``tests/test_network_guard.py`` self-tests the guard.
+from here; ``tests/guardrails/test_network_guard.py`` self-tests the guard.
 """
 
 import socket

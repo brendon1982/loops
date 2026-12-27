@@ -1,6 +1,6 @@
 """Integration test: the browser tools against REAL headless Chromium.
 
-The unit tests in ``tests/test_browser_tools.py`` inject a fake
+The unit tests in ``tests/browser/test_browser_tools.py`` inject a fake
 session/page layer at every boundary; this module drives the production
 path end-to-end with no fakes: a real :class:`BrowserTools` over a real
 :class:`~ralphman.browser.pool.BrowserPool` and

@@ -15,7 +15,7 @@ These tests call ``message_text.format_result`` directly with fixed
 timestamps: the formatter is pure and never reads a clock, so every
 assertion here is deterministic without a clock seam. The
 ``Waited:`` rendering itself is covered by
-``shared/tests/test_duration.py``; what is covered here is the
+``shared/tests/context/test_duration.py``; what is covered here is the
 placement, the label wording, the degradation, and the new lines.
 
 Run with:  python -m unittest ralphman.tests.watch.test_watch_dispatcher_fire_shape -v

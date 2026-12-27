@@ -5,7 +5,7 @@ status, missing ids, bad limits), unknown-feature errors, and the
 registry dispatch — including ``goal_create`` with ``feature_id`` and
 the loop registry's blindness to feature tools.
 
-Run with:  python -m unittest tools.test_feature_tools -v
+Run with:  python -m unittest tools.feature_board.test_feature_tools -v
 """
 
 import os

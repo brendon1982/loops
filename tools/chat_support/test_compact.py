@@ -11,7 +11,7 @@ checks the summary shape and cap, and renders the mode-accurate
 confirmation line from the record's ``compact_mode`` and (in truncate
 mode) the engine-computed drop set.
 
-Run with:  python -m unittest tools.test_compact -v
+Run with:  python -m unittest tools.chat_support.test_compact -v
 """
 
 from __future__ import annotations

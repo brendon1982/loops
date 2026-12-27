@@ -16,7 +16,7 @@ Channel ownership (one source of truth per value):
   maps this module's keys onto the dataclass.
 
 Every key here must have a matching field in ``ralphman/loop/settings.py``;
-``ralphman/tests/test_settings_parity.py::ChannelParityTest`` fails loudly when a
+``ralphman/tests/settings/test_settings_parity.py::ChannelParityTest`` fails loudly when a
 key is missing from either channel.
 
 This module holds the ``DEFAULTS`` dict, the prompt-text constants
@@ -157,7 +157,7 @@ DEFAULTS = {
     # Character cap for the progress record in the loop's system prompt
     # (loop engine only: ``ProgressStore.read_for_prompt`` replaces an
     # over-limit record with a condensation instruction; see
-    # ChannelParityTest in ralphman/tests/test_settings_parity.py).
+    # ChannelParityTest in ralphman/tests/settings/test_settings_parity.py).
     "progressPromptLimit": 20000,
     # Prompt-file injection: workspace-relative files whose
     # contents are injected into the loop/chat prompts as guidance
@@ -193,7 +193,7 @@ DEFAULTS = {
     ),
     # Chat-only board tool row limits (board_query / board_search are
     # never registered for the loops, so these have no CLI/loop
-    # counterpart; see ChannelParityTest in ralphman/tests/test_settings_parity.py).
+    # counterpart; see ChannelParityTest in ralphman/tests/settings/test_settings_parity.py).
     "boardQueryLimit": 100,
     "boardSearchLimit": 20,
     "interval": 1,

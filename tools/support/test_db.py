@@ -4,7 +4,7 @@
 Rule: tests open throwaway databases only through this helper or the
 template harnesses (``ralphman/tests/db_template.py``,
 ``tools/support/db_template.py``); raw ``sqlite3.connect`` in test files is not
-allowed (enforced by ``tools/test_no_raw_connect.py``). Production code
+allowed (enforced by ``tools/tests/test_no_raw_connect.py``). Production code
 never imports this module.
 
 The helper mirrors :mod:`tools.sqlite_conn` (the production factory)

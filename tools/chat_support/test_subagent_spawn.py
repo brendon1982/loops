@@ -12,7 +12,7 @@ Two layers:
   log patched in — the branch wires the injected chat id and call id,
   and a store failure degrades to an ``error: ...`` string.
 
-Run with:  python -m pytest tools/test_subagent_spawn.py
+Run with:  python -m pytest tools/chat_support/test_subagent_spawn.py
 """
 
 import os

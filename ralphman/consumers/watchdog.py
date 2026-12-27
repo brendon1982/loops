@@ -57,7 +57,7 @@ Design (decided per the goal)
   verdict, not a replacement.
 
 Run with the server; tests: ``python -m unittest
-ralphman.tests.test_consumer_watchdog -v``.
+ralphman.tests.consumer.test_consumer_watchdog -v``.
 """
 
 from __future__ import annotations

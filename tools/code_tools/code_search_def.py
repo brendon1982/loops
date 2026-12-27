@@ -15,7 +15,7 @@ Design notes:
   or omit it to search the whole workspace.
 * The walk skips ``__pycache__``, ``.venv``, ``venv``, ``node_modules``,
   ``.git``, ``vendor``, ``vendored``, and ``third_party`` (the same
-  exclusion list as ``tests/test_file_size_guardrail.py``).
+  exclusion list as ``tests/guardrails/test_file_size_guardrail.py``).
 * Files with syntax errors are skipped silently but counted; a note
   reports how many were skipped.
 * Results are sorted by path then line, capped at ``max_results``

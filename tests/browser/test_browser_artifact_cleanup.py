@@ -4,7 +4,7 @@ Proves the session layer deletes a lease's artifact directory on
 every teardown path: explicit release, the TTL reaper, and the
 lapsed-lease discard inside ``acquire``. The artifact base is a temp
 dir (no real-data paths, no Playwright); the pool, context, and clock
-are the same fakes ``tests/test_browser_session.py`` uses. Cleanup
+are the same fakes ``tests/browser/test_browser_session.py`` uses. Cleanup
 failures are proven to be swallowed and logged -- they never change
 the release/reap outcome.
 """

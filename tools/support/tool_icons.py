@@ -6,7 +6,7 @@ of ``tools/chat_support/chat_registry.py`` and ``tools/feature_board/loop_regist
 at the full capability superset so capability-gated slots like
 ``read_image`` are covered) — the same pattern
 ``tools/support/browser_tools.py`` uses to derive its name frozenset — so the
-map cannot drift from the tools that exist. ``tools/test_tool_icons.py``
+map cannot drift from the tools that exist. ``tools/tests/test_tool_icons.py``
 fails loudly when a registered tool is neither deliberately mapped here
 nor listed in :data:`DEFAULT_ICONS`.
 

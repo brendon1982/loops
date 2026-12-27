@@ -5,7 +5,7 @@ The guard sequence is shared with the board API's stop endpoint through
 against a real BoardStore in a temp workspace with a fake scheduler
 injected at the boundary (never the production scheduler).
 
-Run with:  python -m unittest tools.test_feature_stop -v
+Run with:  python -m unittest tools.feature_board.test_feature_stop -v
 """
 
 import sys

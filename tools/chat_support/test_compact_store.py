@@ -8,7 +8,7 @@ the mode-aware confirmation fields) and the chat-registry dispatch path.
 Both share the paths-template harness (``tools.support.db_template.
 PathsTemplateMixin``), factored into the base class below.
 
-Run with:  python -m unittest tools.test_compact_store -v
+Run with:  python -m unittest tools.chat_support.test_compact_store -v
 """
 
 from __future__ import annotations

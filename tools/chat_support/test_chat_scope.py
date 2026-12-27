@@ -5,7 +5,7 @@ reset with ``""``) through the store's own connect path, and is
 registered in the chat registry only — the loop registries must never
 see it. Path validation is existence/directory-ness only (no sandbox).
 
-Run with:  python -m unittest tools.test_chat_scope -v
+Run with:  python -m unittest tools.chat_support.test_chat_scope -v
 """
 
 from __future__ import annotations

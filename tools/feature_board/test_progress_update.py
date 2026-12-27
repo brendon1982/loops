@@ -1,6 +1,6 @@
 """Unit tests for the `progress_update` tool and the v2 loop registry.
 
-Run with:  python -m unittest tools.test_progress_update -v
+Run with:  python -m unittest tools.feature_board.test_progress_update -v
 """
 
 from __future__ import annotations

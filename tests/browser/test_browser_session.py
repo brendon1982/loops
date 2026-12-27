@@ -4,7 +4,7 @@ Every external boundary is a fake: the pool (fake ``acquire_process`` /
 ``release_process``), the browser context (fake contexts with their own
 cookie/storage jars), and time (the shared clock seam — ``FakeClock``).
 No Playwright, no browser, no network, no filesystem here; the
-real-browser path is covered by ``tests/test_browser_session_integration.py``.
+real-browser path is covered by ``tests/browser/test_browser_session_integration.py``.
 """
 
 import sys

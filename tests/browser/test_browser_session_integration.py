@@ -1,6 +1,6 @@
 """Integration test: the session manager against REAL headless Chromium.
 
-The unit tests in ``tests/test_browser_session.py`` inject fakes at
+The unit tests in ``tests/browser/test_browser_session.py`` inject fakes at
 every boundary; this module exercises the production path end-to-end:
 a real :class:`~ralphman.browser.pool.BrowserPool` launches real
 Chromium, and :class:`~ralphman.browser.session.SessionManager` hands

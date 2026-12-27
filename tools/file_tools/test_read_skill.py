@@ -7,7 +7,7 @@ or falls back to the pure tool function. Both the chat registry and
 the v2 loop registry offer it; each host wires the tool with its own
 consumer's enable map (``loop`` consumer for loop runs).
 
-Run with:  python -m unittest tools.test_read_skill -v
+Run with:  python -m unittest tools.file_tools.test_read_skill -v
 """
 
 from __future__ import annotations

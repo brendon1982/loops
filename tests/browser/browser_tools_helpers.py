@@ -17,7 +17,7 @@ modules within the file-size limit). The test module drives
 
 No Playwright, browser, real network, or ``ralphman/data`` access
 happens here; the real-browser path is covered by
-``tests/test_browser_tools_integration.py``.
+``tests/browser/test_browser_tools_integration.py``.
 """
 
 import os

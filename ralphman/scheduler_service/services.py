@@ -55,7 +55,7 @@ def _install_events_alias():
             break
     if canonical is None:
         canonical = pkg_events if pkg_events is not None else bare_events
-    if canonical is None:  # pragma: no cover - events.py is next to us
+    if canonical is None:  # pragma: no cover - the events package is next to us
         raise ImportError("cannot import the events bus module")
 
     # A fork that got loaded before this ran owns the bus the rest of

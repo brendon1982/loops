@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 # Allow running this module directly
-# (`python shared/tests/responses_client_normalization.py`) as well as
+# (`python shared/tests/clients/responses_client_normalization.py`) as well as
 # via discovery from the repository root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 

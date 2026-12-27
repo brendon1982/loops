@@ -6,7 +6,7 @@ context/page, the artifact directory (a temp dir passed through the
 ``artifact_base`` seam), and time (the shared ``FakeClock``). No
 Playwright, no browser, no real network, and no ``ralphman/data``
 writes here; the real-browser path is covered by
-``tests/test_browser_tools_integration.py``.
+``tests/browser/test_browser_tools_integration.py``.
 """
 
 import os

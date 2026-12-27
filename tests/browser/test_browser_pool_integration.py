@@ -1,6 +1,6 @@
 """Integration test: the process pool against REAL headless Chromium.
 
-The unit tests in ``tests/test_browser_pool.py`` inject fakes at every
+The unit tests in ``tests/browser/test_browser_pool.py`` inject fakes at every
 boundary; this module exercises the production factories end-to-end:
 the pool's default ``playwright_factory`` starts a real Playwright
 driver, the default ``process_factory`` launches real headless
