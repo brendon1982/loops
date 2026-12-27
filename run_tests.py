@@ -17,12 +17,17 @@ Usage:
 
 Suites
 ------
+Each suite's ``unittest discover`` recursion picks up test modules in
+subfolders of its tree; the parallel runner's subfolder convention
+(dotted modules under an ``__init__.py`` package; ``ralphman/tests``
+per-file discover) applies here too. ``ralphman/tests`` is discovered
+from the repo root in both modes: ``-s ralphman/tests -t
+ralphman/tests``, because modules there import via ``from ralphman
+import ...`` and need the repo root on the path.
 ``tests``        Loop-program tests (progress, main, normalize,
                  network guard). Discovered from the repository root.
 ``tools``        ``tools/test_*.py`` (discovered from the repository root).
-``ralphman``     Web UI server tests. Discovered from inside
-                 ``ralphman/`` because that directory is not an
-                 importable package.
+``ralphman``     Web UI server tests (``ralphman/tests/``).
 ``loop``        The v2 loop's tests (``ralphman/loop/tests/``),
                  discovered from the repository root.
 ``js``           Client-side behaviour tests, run via
@@ -53,9 +58,10 @@ SUITES = [
     ("tools", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
       "-s", "tools", "-t", ".", "-p", "test_*.py"]),
-    ("ralphman", "unittest", os.path.join(ROOT, "ralphman"),
+    ("ralphman", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
-      "-s", "tests", "-t", "tests", "-p", "test_*.py"]),
+      "-s", os.path.join("ralphman", "tests"),
+      "-t", os.path.join("ralphman", "tests"), "-p", "test_*.py"]),
     ("loop", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
       "-s", os.path.join("ralphman", "loop", "tests"), "-t", ".",
