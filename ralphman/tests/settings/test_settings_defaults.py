@@ -113,6 +113,28 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["dateFormat"], "")
 
+    def test_thinking_level_defaults(self):
+        """The three thinking-level keys default to "auto" (unset)."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["loopThinkingLevel"], "auto")
+        self.assertEqual(defaults["chatThinkingLevel"], "auto")
+        self.assertEqual(defaults["subagentThinkingLevel"], "auto")
+
+    def test_anthropic_thinking_budget_defaults_mirror_the_module(self):
+        """The budget defaults are the placeholders in
+        ``shared/reasoning.ANTHROPIC_BUDGETS`` (low/medium/high)."""
+        from shared import reasoning as shared_reasoning
+        defaults = loop_settings.default_settings()
+        self.assertEqual(
+            defaults["anthropicThinkingBudgetLow"],
+            shared_reasoning.ANTHROPIC_BUDGETS["low"])
+        self.assertEqual(
+            defaults["anthropicThinkingBudgetMedium"],
+            shared_reasoning.ANTHROPIC_BUDGETS["medium"])
+        self.assertEqual(
+            defaults["anthropicThinkingBudgetHigh"],
+            shared_reasoning.ANTHROPIC_BUDGETS["high"])
+
     def test_board_limit_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["boardQueryLimit"], 100)
