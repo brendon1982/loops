@@ -90,7 +90,11 @@ when delegation is actually about to happen.
   call — a bounded digest: status, run id, iteration count, error, the
   report fields, and a character-capped transcript tail
   (`ralphman/subagent/digest.py`) — then fires ONE resume for the
-  batch, never one per run.
+  batch, never one per run. Settlement is batch-scoped: one assistant
+  message's `tool_calls` array is the batch, the chat's message table
+  is the source of truth (`ralphman/chat_engine/batch_settle.py`), and
+  the resume starts only when every announced call — including watch
+  siblings from the same message — has a tool result.
 - **Durability**: runs persist and are recovered after a restart by
   resuming from their transcript (`ralphman/subagent/recovery.py`).
 - **The report channel**: the subagent's REQUIRED final act is filing

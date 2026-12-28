@@ -9,10 +9,11 @@ contract's reusability for the feature kind, dispatch
 through the chat registry, and proof that the tool is chat-only (never
 dispatchable in the loop registry).
 
-Duplicate registrations are absorbed at registration time (one pending
-row per chat + target + condition; the second call still gets a
-well-formed "already watching" result), while a different condition on
-the same target remains a legitimately distinct watch.
+Duplicate registrations are rejected at registration time (one pending
+row per chat + target + condition; the second call gets an ``error:``
+result naming the existing subscription, answered in the same turn so
+the call never dangles), while a different condition on the same target
+remains a legitimately distinct watch.
 
 The old blocking-mode tests (polling loop, timeout, cancellation) are
 replaced, not extended: the blocking mode is gone.
@@ -195,10 +196,11 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual([r["id"] for r in rows], [1])
 
-    def test_second_registration_result_says_already_watching(self):
-        # The duplicate call still gets a well-formed result against
-        # its own call (not an error): the watch is already armed and
-        # the chat stays parked on the existing subscription.
+    def test_second_registration_result_is_an_error_naming_the_subscription(self):
+        # The duplicate call is answered with an ``error:`` result in
+        # the same turn (an error result never parks, so the call can
+        # never dangle): the watch is already armed against the first
+        # call and the chat stays parked on the existing subscription.
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         first = goal_watch(self.store, goal_id=goal["id"],
                            until="done", chat_id="chat-1",
@@ -208,9 +210,10 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
                             tool_call_id="call-2")
         self.assertFalse(first.startswith("error:"))
         self.assertIn("subscription #1 created", first)
-        self.assertFalse(second.startswith("error:"))
-        self.assertIn("already watching", second)
+        self.assertTrue(second.startswith("error:"))
         self.assertIn("subscription #1", second)
+        self.assertIn("already", second)
+        self.assertIn("do not register another one", second)
         self.assertIn("goal", second)
         self.assertIn(goal["id"], second)
         self.assertIn("done", second)
@@ -228,7 +231,7 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         goal_watch(self.store, goal_id=goal["id"], chat_id="chat-1")
         result = goal_watch(self.store, goal_id=goal["id"], until="any",
                             chat_id="chat-1")
-        self.assertIn("already watching", result)
+        self.assertTrue(result.startswith("error:"))
         self.assertEqual(len(self.subscriptions()), 1)
 
     def test_different_condition_is_a_distinct_watch(self):

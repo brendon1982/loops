@@ -28,10 +28,12 @@ and durability replaces it (the subscription survives restarts).
 it fires, so an agent wanting continued coverage must re-register
 (another ``iteration_completed`` or ``any``).
 
-Duplicate registrations are absorbed at registration time: re-watching
+Duplicate registrations are rejected at registration time: re-watching
 the same feature with the same condition while a pending subscription
-exists does not insert a second row — the tool returns an
-"already watching" result against the existing subscription.
+exists does not insert a second row — the tool answers the duplicate
+call with an ``error:`` result in the same turn (it must never park:
+the delivery answers the original call's id, so a parked duplicate
+could only dangle forever).
 
 Expiry is lazy: when the watched feature is deleted, its pending
 subscriptions never fire — the dispatcher marks them ``expired`` at
@@ -62,7 +64,7 @@ from __future__ import annotations
 from tools.feature_board.board_support import get_board_store  # noqa: F401  (convention)
 from tools.feature_board.watch_support import (
     DUPLICATE,
-    format_already_watching,
+    format_duplicate_error,
     format_registration,
     register_subscription,
     validate_condition,
@@ -153,14 +155,15 @@ def feature_watch(store, feature_id: str, until: str = None,
         store, chat_id, "feature", feature_id, until, call_id=tool_call_id)
     # The stored condition is the normalised one (``any`` is stored as
     # its alias target ``left_running``); the result strings name the
-    # stored condition. A duplicate registration is absorbed by the
-    # contract: report the existing subscription instead.
+    # stored condition. A duplicate registration is rejected by the
+    # contract with an ``error:`` result answered in this same turn
+    # (the existing subscription delivers against the original call).
     condition = validate_condition("feature", until)
     if not isinstance(condition, str) or condition.startswith("error:"):
         condition = str(until or "").strip().lower() or "left_running"
     if error == DUPLICATE:
-        return format_already_watching("feature", feature_id,
-                                       condition, sub_id)
+        return format_duplicate_error("feature", feature_id,
+                                      condition, sub_id)
     if error is not None:
         return error
     return format_registration("feature", feature_id, condition, sub_id)

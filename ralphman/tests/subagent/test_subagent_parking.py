@@ -72,10 +72,11 @@ class SubagentDeliveryTests(ChatTemplateMixin, unittest.TestCase):
             run["id"], status=status, report=report_fields or None)
         return run
 
-    def deliver(self):
+    def deliver(self, run_id=None):
         return deliver_if_batch_settled(
             self.store, self.chat_id, self.emit,
-            resume_fn=lambda cid: self.events.append(("resume", cid)))
+            resume_fn=lambda cid: self.events.append(("resume", cid)),
+            run_id=run_id)
 
     def resumes(self):
         return [e for e in self.events if e[0] == "resume"]
@@ -214,6 +215,54 @@ class SubagentDeliveryTests(ChatTemplateMixin, unittest.TestCase):
         self.assertFalse(deliver_if_batch_settled(
             self.store, self.chat_id, self.emit,
             resume_fn=lambda cid: None))
+
+    def test_stray_older_running_run_does_not_delay_the_batch(self):
+        # Regression: the settle check used to be chat-wide — any run
+        # of the chat left ``running`` held the resume. Settlement is
+        # per-batch now: a stray run of an OLDER, unrelated assistant
+        # message never delays the candidate batch's delivery or its
+        # one resume (the hook's own batch settles on its own).
+        stray = self.store.create_subagent_run(
+            self.chat_id, "old stray brief", tool_call_id="call-stray")
+        self.store.add_message(self.chat_id, "assistant", "",
+                               tool_calls=[_assistant_call("call-stray")])
+        # The stray stays running (its batch is genuinely open).
+        run = self.store.create_subagent_run(
+            self.chat_id, "brief", tool_call_id="call-a")
+        self.store.add_message(self.chat_id, "assistant", "",
+                               tool_calls=[_assistant_call("call-a")])
+        self.finish(run)
+        self.assertTrue(self.deliver(run_id=run["id"]))
+        self.assertEqual([m["tool_call_id"] for m in self.tool_results()],
+                         ["call-a"])
+        self.assertEqual(len(self.resumes()), 1)
+        self.assertEqual(self.resumes()[0][1], self.chat_id)
+        # The stray's call is untouched: its batch is still open.
+        self.assertEqual(self.store.get_subagent_run(stray["id"])["status"],
+                         "running")
+
+    def test_watch_sibling_holds_the_resume_until_it_delivers(self):
+        # A batch that announced a subagent call AND a goal_watch call
+        # in one assistant message: the subagent delivery appends its
+        # digest but must NOT resume (the watch sibling is dangling).
+        # The settle check runs over the whole batch; the watch
+        # delivery (or the cancel path) runs the same check and starts
+        # the one resume.
+        run = self.store.create_subagent_run(
+            self.chat_id, "brief", tool_call_id="call-sub")
+        self.store.add_message(self.chat_id, "assistant", "",
+                               tool_calls=[_assistant_call("call-sub"),
+                                           _assistant_call("call-watch",
+                                                           "goal_watch")])
+        self.finish(run)
+        self.assertFalse(self.deliver())
+        # The digest landed, attributed to the subagent call.
+        self.assertEqual([m["tool_call_id"] for m in self.tool_results()],
+                         ["call-sub"])
+        # No resume, no resumed banner: the watch sibling holds it.
+        self.assertEqual(self.resumes(), [])
+        self.assertEqual([e for e in self.events
+                          if e[1] == "subagent_resumed"], [])
 
     def test_resume_failure_is_swallowed_and_logged(self):
         """A busy chat never wedges the batch: resume errors are logged."""

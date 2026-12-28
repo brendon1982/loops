@@ -26,10 +26,12 @@ design and durability replaces it (the subscription survives restarts).
 it fires, so an agent wanting continued coverage must re-register
 (another ``iteration_completed`` or ``any``).
 
-Duplicate registrations are absorbed at registration time: re-watching
+Duplicate registrations are rejected at registration time: re-watching
 the same goal with the same condition while a pending subscription
-exists does not insert a second row — the tool returns an
-"already watching" result against the existing subscription.
+exists does not insert a second row — the tool answers the duplicate
+call with an ``error:`` result in the same turn (it must never park:
+the delivery answers the original call's id, so a parked duplicate
+could only dangle forever).
 
 Expiry is lazy: when the watched goal is deleted, its pending
 subscriptions never fire — the dispatcher marks them ``expired`` at
@@ -55,7 +57,7 @@ from __future__ import annotations
 from tools.feature_board.board_support import get_board_store  # noqa: F401  (convention)
 from tools.feature_board.watch_support import (
     DUPLICATE,
-    format_already_watching,
+    format_duplicate_error,
     format_registration,
     register_subscription,
 )
@@ -144,8 +146,11 @@ def goal_watch(store, goal_id: str, until: str = None,
     sub_id, error = register_subscription(
         store, chat_id, "goal", goal_id, until, call_id=tool_call_id)
     if error == DUPLICATE:
+        # The duplicate is answered in the same turn (an ``error:``
+        # result does not park): the existing subscription delivers
+        # against the original call, never this one.
         condition = str(until or "").strip().lower() or "any"
-        return format_already_watching("goal", goal_id, condition, sub_id)
+        return format_duplicate_error("goal", goal_id, condition, sub_id)
     if error is not None:
         return error
     return format_registration("goal", goal_id,
