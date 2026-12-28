@@ -27,6 +27,12 @@
                  hint="Maximum tokens the model may generate per response."></stylized-field>
                 <stylized-field id="setting-context-window" label="Context window" kind="number" min="1"
                  hint="Size of the model's context window in tokens; used to show context pressure in the chat."></stylized-field>
+                <stylized-field id="setting-anthropic-thinking-budget-low" label="Anthropic thinking budget — low (tokens)" kind="number" min="1"
+                 hint="Tokens the Anthropic client may spend thinking at the low level."></stylized-field>
+                <stylized-field id="setting-anthropic-thinking-budget-medium" label="Anthropic thinking budget — medium (tokens)" kind="number" min="1"
+                 hint="Tokens the Anthropic client may spend thinking at the medium level."></stylized-field>
+                <stylized-field id="setting-anthropic-thinking-budget-high" label="Anthropic thinking budget — high (tokens)" kind="number" min="1"
+                 hint="Tokens the Anthropic client may spend thinking at the high level."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Loops</h3>
@@ -45,6 +51,9 @@
                  hint="Progress budget: the last N steps of each iteration are reserved for updating the progress record (work steps = max steps − this)."></stylized-field>
                 <stylized-field id="setting-progress-prompt-limit" label="Progress prompt limit (chars)" kind="number" min="1000"
                  hint="Character cap on the progress record injected into the prompt."></stylized-field>
+                <stylized-field id="setting-loop-thinking-level" label="Default thinking level" kind="select"
+                 options='[[&quot;&quot;, &quot;Auto (default)&quot;], [&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
+                 hint="Thinking level requested by the loop: Auto sends no reasoning request at all (today's behaviour), None explicitly disables reasoning, Low/Medium/High request that thinking level."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Chat</h3>
@@ -53,6 +62,15 @@
                  hint="System prompt for chat turns; empty uses the built-in default."></stylized-field>
                 <stylized-field id="setting-chat-image-max-size-mb" label="Chat image max size (MB)" kind="number" min="1"
                  hint="Maximum decoded size of a single image attachment sent in chat."></stylized-field>
+                <stylized-field id="setting-chat-thinking-level" label="Default thinking level" kind="select"
+                 options='[[&quot;&quot;, &quot;Auto (default)&quot;], [&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
+                 hint="Thinking level requested by chat turns: Auto sends no reasoning request at all (today's behaviour), None explicitly disables reasoning, Low/Medium/High request that thinking level."></stylized-field>
+              </section>
+              <section class="settings-section">
+                <h3>Agent</h3>
+                <stylized-field id="setting-subagent-thinking-level" label="Default thinking level" kind="select"
+                 options='[[&quot;&quot;, &quot;Auto (default)&quot;], [&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
+                 hint="Thinking level requested by the sub-agent: Auto sends no reasoning request at all (today's behaviour), None explicitly disables reasoning, Low/Medium/High request that thinking level."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Prompt injection</h3>

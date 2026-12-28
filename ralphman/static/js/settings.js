@@ -26,6 +26,12 @@ function createSettingsModule(deps) {
     settingMaxOutput: byId("setting-max-output"),
     settingMaxTokens: byId("setting-max-tokens"),
     settingContextWindow: byId("setting-context-window"),
+    settingAnthropicThinkingBudgetLow: byId(
+      "setting-anthropic-thinking-budget-low"),
+    settingAnthropicThinkingBudgetMedium: byId(
+      "setting-anthropic-thinking-budget-medium"),
+    settingAnthropicThinkingBudgetHigh: byId(
+      "setting-anthropic-thinking-budget-high"),
     settingCompactSummaryMaxChars: byId("setting-compact-summary-max-chars"),
     settingCompactMode: byId("setting-compact-mode"),
     settingDateFormat: byId("setting-date-format"),
@@ -49,6 +55,10 @@ function createSettingsModule(deps) {
     settingCodeSearchNodeMaxResults: byId("setting-code-search-node-max-results"),
     settingCodeEditNodeMaxReplacements: byId(
       "setting-code-edit-node-max-replacements"),
+    settingLoopThinkingLevel: byId("setting-loop-thinking-level"),
+    settingChatThinkingLevel: byId("setting-chat-thinking-level"),
+    settingSubagentThinkingLevel: byId(
+      "setting-subagent-thinking-level"),
     settingInterval: byId("setting-interval"),
     settingVerbose: byId("setting-verbose"),
     settingChatSystemPrompt: byId("setting-chat-system-prompt"),
@@ -115,6 +125,12 @@ function createSettingsModule(deps) {
     el.settingMaxOutput.value = String(settings.maxOutput);
     el.settingMaxTokens.value = String(settings.maxTokens);
     el.settingContextWindow.value = String(settings.contextWindow);
+    el.settingAnthropicThinkingBudgetLow.value =
+      String(settings.anthropicThinkingBudgetLow);
+    el.settingAnthropicThinkingBudgetMedium.value =
+      String(settings.anthropicThinkingBudgetMedium);
+    el.settingAnthropicThinkingBudgetHigh.value =
+      String(settings.anthropicThinkingBudgetHigh);
     el.settingCompactSummaryMaxChars.value = String(settings.compactSummaryMaxChars);
     el.settingCompactMode.value = settings.compactMode || "strip";
     el.settingDateFormat.value = settings.dateFormat || "";
@@ -145,6 +161,13 @@ function createSettingsModule(deps) {
       String(settings.codeSearchNodeMaxResults);
     el.settingCodeEditNodeMaxReplacements.value =
       String(settings.codeEditNodeMaxReplacements);
+    // Missing stored levels fall back to "auto" (the server default):
+    // settings written before the thinking keys existed must not blank
+    // the dropdown.
+    el.settingLoopThinkingLevel.value = settings.loopThinkingLevel || "auto";
+    el.settingChatThinkingLevel.value = settings.chatThinkingLevel || "auto";
+    el.settingSubagentThinkingLevel.value =
+      settings.subagentThinkingLevel || "auto";
     el.settingInterval.value = String(settings.interval);
     el.settingVerbose.value = Boolean(settings.verbose);
     el.settingChatSystemPrompt.value = settings.chatSystemPrompt || "";
@@ -208,6 +231,12 @@ function createSettingsModule(deps) {
       maxOutput: Number(el.settingMaxOutput.value),
       maxTokens: Number(el.settingMaxTokens.value),
       contextWindow: Number(el.settingContextWindow.value),
+      anthropicThinkingBudgetLow: Number(
+        el.settingAnthropicThinkingBudgetLow.value),
+      anthropicThinkingBudgetMedium: Number(
+        el.settingAnthropicThinkingBudgetMedium.value),
+      anthropicThinkingBudgetHigh: Number(
+        el.settingAnthropicThinkingBudgetHigh.value),
       compactSummaryMaxChars: Number(el.settingCompactSummaryMaxChars.value),
       compactMode: el.settingCompactMode.value,
       dateFormat: el.settingDateFormat.value,
@@ -234,6 +263,12 @@ function createSettingsModule(deps) {
       codeSearchNodeMaxResults: Number(el.settingCodeSearchNodeMaxResults.value),
       codeEditNodeMaxReplacements: Number(
         el.settingCodeEditNodeMaxReplacements.value),
+      // The "" (unset) option stores as "auto": both spellings mean
+      // "no reasoning request", and the server's THINKING_LEVELS has
+      // no "" member.
+      loopThinkingLevel: el.settingLoopThinkingLevel.value || "auto",
+      chatThinkingLevel: el.settingChatThinkingLevel.value || "auto",
+      subagentThinkingLevel: el.settingSubagentThinkingLevel.value || "auto",
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.value,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),

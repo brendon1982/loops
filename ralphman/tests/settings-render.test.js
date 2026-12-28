@@ -36,6 +36,7 @@ describe("Settings view: rendering", () => {
       "Model & API",
       "Loops",
       "Chat",
+      "Agent",
       "Prompt injection",
       "Skills",
       "Tool limits",
@@ -53,7 +54,7 @@ describe("Settings view: rendering", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(11);
+    expect(sections).toHaveLength(12);
     const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);
@@ -75,6 +76,11 @@ describe("Settings view: rendering", () => {
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
       "setting-chat-system-prompt",
       "setting-chat-image-max-size-mb",
+      "setting-loop-thinking-level", "setting-chat-thinking-level",
+      "setting-subagent-thinking-level",
+      "setting-anthropic-thinking-budget-low",
+      "setting-anthropic-thinking-budget-medium",
+      "setting-anthropic-thinking-budget-high",
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
@@ -87,7 +93,7 @@ describe("Settings view: rendering", () => {
       "setting-compact-mode",
       "setting-date-format",
     ];
-    expect(fieldIds).toHaveLength(36);
+    expect(fieldIds).toHaveLength(42);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
