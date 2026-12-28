@@ -5,12 +5,12 @@
 // element's shadow DOM, plus a baseline-tracked "modified" marker.
 //
 // Layout by kind: every kind stacks (label block, control beneath,
-// hint below); kind="checkbox" instead renders the control and its
-// label on one row — box first, label after — the control placed
-// before the label in the shadow template's label-row element
-// (which carries a `checkbox` class; the non-checkbox row is
-// `display: contents`, a transparent box, so the stacked flow is
-// unchanged).
+// hint below). kind="checkbox" instead keeps the control and its
+// label inline on one row — box first, label after: configure() adds
+// a `checkbox` class to the label row and moves the control before
+// the label. The row's top margin drops it onto the control line a
+// stacked kind's control occupies, so the checkbox's control box —
+// and its center — aligns with neighbouring inputs' in the grid row.
 //
 // The marker is the standard form effect: when the current value
 // drifts from the stored baseline, the control gains a warn-coloured
@@ -95,25 +95,32 @@ const STYLIZED_FIELD_TEMPLATE = `
   label { display: block; }
   .hint { display: block; }
   .hint-example { display: block; }
-  /* The label row is the field's flow container: the control and the
-     label are its children (configure() inserts the built control).
-     Every kind flows as blocks — the control in its own box, the
-     label above it (the row itself is a transparent box so the outer
+  /* Every kind stacks: the label block and the control beneath it.
+     The template's label row holds the control and (for the stacked
+     kinds) the label; configure() places the built control. For the
+     stacked kinds the row is a transparent box (display: contents),
+     so the control flows beneath the label block and the outer
      sheet's ::part(label)/::part(control) rules keep owning their
-     spacing). For kind="checkbox" the configure() step adds the
-     checkbox class and places the control before the label: the box
-     first, then the label, on one row. */
+     spacing. */
   /* Controls size border-box: the outer sheet's width rules
      (::part(control)) set width: 100%, and the UA default
      content-box would add padding + border on top, overflowing the
      grid column by that much. */
   .control { box-sizing: border-box; }
   .label-row { display: contents; }
+  /* kind="checkbox" turns the row into the control line: a flex row
+     with the box first, the label after. The top margin drops the row
+     onto the line a stacked kind's control occupies (label footprint
+     plus the box-vs-input center correction), so the box's center
+     meets the neighbouring inputs' in the grid row. */
   .label-row.checkbox {
     display: flex;
     align-items: center;
     gap: 0.4rem;
+    margin-top: 1.5425rem;
   }
+  /* The label beside the box keeps the outer sheet's ::part(label)
+     typography; here it flows inline next to the box. */
   .label-row.checkbox label {
     display: inline;
     margin-bottom: 0;
@@ -140,10 +147,10 @@ class StylizedFieldElement extends HTMLElement {
     // loaded before this file, so setTemplate is available here.
     setTemplate(root, STYLIZED_FIELD_TEMPLATE);
     this._label = root.querySelector("label");
-    // The shadow label row (label; configure() inserts the control as
-    // its second child): `display: contents` for every kind (a
-    // transparent box — the stacked flow is unchanged), flex row once
-    // the `checkbox` class is added.
+    // The shadow label row (label; configure() places the built
+    // control): `display: contents` for every kind (a transparent box
+    // — the control flows beneath the label block), flex row once the
+    // `checkbox` class is added.
     this._labelRow = root.querySelector(".label-row");
     this._hint = root.querySelector(".hint");
     this._example = root.querySelector(".hint-example");
@@ -152,13 +159,9 @@ class StylizedFieldElement extends HTMLElement {
     this._baselineRaw = undefined;   // normalized baseline value
     this._hasBaseline = false;
     this._modified = false;
-    // Pristine/touched tracking. A field starts pristine (the user has
-    // not interacted with its control); only a real input/change event
-    // on the inner control marks it touched. The modified marker means
-    // "touched AND different from the baseline", never merely a value
-    // drift: programmatic writes (a form loading saved values) and
-    // setBaseline reset to pristine, so loading a record that differs
-    // from its defaults does not flash marks.
+    // Pristine/touched tracking — the marker means touched AND
+    // different from the baseline; programmatic writes and setBaseline
+    // reset to pristine (see the module docstring's invariant).
     this._touched = false;
 
     // The error state: the host `invalid` class plus the message the
@@ -200,12 +203,14 @@ class StylizedFieldElement extends HTMLElement {
     const kindAttr = this.getAttribute("kind") || "text";
     const kind = kindAttr === "number" || kindAttr === "checkbox" ||
       kindAttr === "select" || kindAttr === "textarea" ? kindAttr : "text";
-    // A checkbox reads better inline: the box first, then the label,
-    // on one row (the shadow .label-row flex layout). The layout
-    // class is set here and latched with _built, so a field never
-    // flips layout after it has been configured.
     this._kind = kind;
-    if (kind === "checkbox") this._labelRow.classList.add("checkbox");
+    if (kind === "checkbox") {
+      // The checkbox class turns the row into the flex control line
+      // (box first, label after) and applies the top margin that
+      // aligns it with the neighbouring inputs' control line (the
+      // shadow CSS above).
+      this._labelRow.classList.add("checkbox");
+    }
     const passThrough = ["type", "min", "max", "step", "autocomplete",
       "rows", "placeholder"];
     const passthrough = {};
@@ -240,14 +245,13 @@ class StylizedFieldElement extends HTMLElement {
       this._clearErrorState();
       this._evaluate();
     });
-    // Place the control inside the row — first for a checkbox (box
-    // first, then the label, on one line), after the label for the
-    // stacked kinds (control beneath the label). The control is a
-    // direct shadow child either way, so its position comes from plain
-    // DOM placement — no slot assignment. The row is a transparent box
-    // (display: contents) for the stacked kinds, so the control flows
-    // beneath the label and the hint/example stay the root's last
-    // children.
+    // Place the control inside the row — first for a checkbox (the
+    // flex row shows the box first, then the row's label), after the
+    // row's label for the stacked kinds (the transparent row lets the
+    // control flow beneath the label block). The control is a direct
+    // shadow child either way, so its position comes from plain DOM
+    // placement — no slot assignment. The hint/example stay the root's
+    // last children.
     if (kind === "checkbox") {
       this._labelRow.insertBefore(control, this._label);
     } else {

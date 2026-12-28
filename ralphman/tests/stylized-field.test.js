@@ -227,8 +227,10 @@ describe("<stylized-field>", () => {
 
     // Checkbox layout: the label row carries a `checkbox` class (and
     // only checkboxes do) so the shadow flex rule puts the control and
-    // its label on one row, box first. The other kinds keep the
-    // transparent row (`display: contents`).
+    // its label on one row, box first, and a top margin drops the row
+    // onto the control line a stacked kind's control occupies — the
+    // box's center then meets the neighbouring inputs' centers. The
+    // other kinds keep the transparent row (`display: contents`).
     describe("checkbox row layout", () => {
       it("marks the label row with the checkbox class for checkbox fields", () => {
         const cb = makeField('kind="checkbox" label="Verbose" baseline="false"');
@@ -282,6 +284,18 @@ describe("<stylized-field>", () => {
         // across the row as a flex item; the shadow rule keeps it at
         // its native box size.
         expect(js).toContain('.label-row.checkbox input[type="checkbox"]');
+      });
+
+      it("offsets the row onto the control line so centers align", () => {
+        // The checkbox row carries a top margin dropping it onto the
+        // line a stacked kind's control occupies, so the box's center
+        // meets the neighbouring input controls' centers in the grid
+        // row. The fake DOM has no geometry, so the offset is asserted
+        // on the shipped rule (the margin lives inside the flex rule).
+        const js = readStatic("js/stylized-field.js");
+        const rule = js.match(/\.label-row\.checkbox \{[^}]*\}/);
+        expect(rule).toBeTruthy();
+        expect(rule[0]).toContain("margin-top:");
       });
     });
 
