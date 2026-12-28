@@ -1,10 +1,10 @@
 // Tests for the add form's Quick add mode: the mode switch (add mode
 // only), the quick-add containers, the name+folder-only validation and
-// payload, and the quick-add create's "created" state — the form stays
-// open with the resolved data dir / port readable in the resolved-
-// values block until Done returns to the list. Advanced field behavior
-// lives in workspaces-form.test.js and workspaces-form-edit.test.js;
-// shared boot/fixtures live in workspaces-test-helpers.js.
+// payload, and the quick-add create's outcome — the form closes,
+// the registry refreshes and the list screen carries the confirmation
+// plus a success toast. Advanced field behavior lives in
+// workspaces-form.test.js and workspaces-form-edit.test.js; shared
+// boot/fixtures live in workspaces-test-helpers.js.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const acc = require("./workspaces-test-helpers.js");
@@ -26,15 +26,18 @@ describe("Workspaces switcher view: quick add mode", () => {
     return m;
   };
 
-  // The mock 201 create response: the stored entry the server returns,
-  // including the concrete data_dir and port it resolved.
+  // The created entry the mock server stores: the concrete data dir
+  // and port the server derived from name + workspace directory.
+  const CREATED = Object.assign({}, workspacesFixture().workspaces[0],
+    { id: "w3", name: "gamma", workspace_directory: "C:\\ws\\gamma",
+      data_dir: "C:\\ws\\gamma\\data", port: 8003 });
+
+  // The mock 201 create response, plus the list route returning the
+  // created entry so the refresh after the create shows its row.
   function quickAddRoutes(overrides) {
     return { extraRoutes: [
       { method: "POST", url: "/api/workspaces", status: 201,
-        body: Object.assign({}, workspacesFixture().workspaces[0],
-          { id: "w3", name: "gamma", workspace_directory: "C:\\ws\\gamma",
-            data_dir: "C:\\ws\\gamma\\data", port: 8003 },
-          overrides || {}) },
+        body: Object.assign({}, CREATED, overrides || {}) },
     ] };
   }
 
@@ -71,10 +74,9 @@ it("add opens in Quick add: switch visible, quick active, full controls hidden",
   expect(dom.getElementById("workspace-directory")
     .shadowRoot.querySelector("label").textContent)
     .toBe("Workspace directory");
-  // The resolved-values block exists, is hidden and empty.
-  const resolved = dom.getElementById("workspace-resolved");
-  expect(resolved.hidden).toBe(true);
-  expect(resolved.textContent).toBe("");
+  // There is no resolved-values block anywhere in the markup: the
+  // create's outcome is the list, not a result state.
+  expect(dom.getElementById("workspace-resolved")).toBeFalsy();
 });
 
 it("switching to Advanced flips the containers and pressed marks", async () => {
@@ -96,9 +98,6 @@ it("switching to Advanced flips the containers and pressed marks", async () => {
   expect(dom.getElementById("workspace-directory")
     .shadowRoot.querySelector("label").textContent)
     .toBe("Workspace directory");
-  // The quick-add-only resolved-values block is hidden in Advanced
-  // mode (its content only describes a completed quick-add create).
-  expect(dom.getElementById("workspace-resolved").hidden).toBe(true);
   // Switching back restores quick add, including its active tab.
   quick.click();
   expect(mod.isQuickAdd()).toBe(true);
@@ -116,10 +115,9 @@ it("edit mode has no mode switch and shows the full controls", async () => {
   expect(mod.isQuickAdd()).toBe(false);
   expect(dom.getElementById("workspace-full-controls").hidden).toBeFalsy();
   expect(dom.getElementById("workspace-identity-full").hidden).toBeFalsy();
-  expect(dom.getElementById("workspace-resolved").hidden).toBe(true);
 });
 
-it("quick-add submit posts ONLY name and workspace_directory, then the created state shows the resolved values", async () => {
+it("quick-add submit posts ONLY name and workspace_directory", async () => {
   setup(quickAddRoutes());
   dom.getElementById("btn-add-workspace").click();
   dom.getElementById("workspace-name").value = "gamma";
@@ -138,77 +136,69 @@ it("quick-add submit posts ONLY name and workspace_directory, then the created s
     ["name", "workspace_directory"]);
   expect(sent.name).toBe("gamma");
   expect(sent.workspace_directory).toBe("C:\\ws\\gamma");
-  // The form STAYS OPEN as the created state: the user is still on
-  // the form screen, not bounced back to the list.
-  expect(dom.getElementById("workspace-form").hidden).toBeFalsy();
-  expect(formView().hidden).toBeFalsy();
-  expect(listScreen().hidden).toBeTruthy();
-  // The created state's chrome: the title announces the result, the
-  // save button is Done, Cancel is gone (Done is the only exit).
-  expect(dom.getElementById("workspace-form-title").textContent)
-    .toBe("Workspace added");
-  expect(dom.getElementById("btn-workspace-save").textContent)
-    .toBe("Done");
-  expect(dom.getElementById("btn-workspace-cancel").hidden).toBe(true);
-  // The fields went inert so the values cannot be edited in place:
-  // both the <stylized-field> host and its inner control are disabled.
-  const nameField = dom.getElementById("workspace-name");
-  const dirField = dom.getElementById("workspace-directory");
-  expect(nameField.disabled).toBe(true);
-  expect(nameField.control.disabled).toBe(true);
-  expect(dirField.disabled).toBe(true);
-  expect(dirField.control.disabled).toBe(true);
-  // The resolved-values block is VISIBLE — the values are readable
-  // without any click or expansion.
-  const resolved = dom.getElementById("workspace-resolved");
-  expect(resolved.hidden).toBeFalsy();
-  expect(resolved.textContent).toContain("C:\\ws\\gamma\\data");
-  expect(resolved.textContent).toContain("8003");
-  expect(resolved.querySelectorAll("div")).toHaveLength(2);
-  expect(resolved.querySelectorAll("div")[0].textContent)
-    .toContain("Data directory");
-  expect(resolved.querySelectorAll("div")[1].textContent)
-    .toContain("Port");
-  // The success message names the workspace and the resolution — no
-  // pointer at a disclosure that no longer exists.
-  expect(visibleMessage().textContent).toContain("gamma");
-  expect(visibleMessage().textContent).toContain("resolved");
-  expect(visibleMessage().hasClass("error")).toBeFalsy();
 });
 
-it("the created state's Done returns to the list; the next add resets it", async () => {
+it("a successful create closes the form and reports on the list", async () => {
+  const deps = confirmStub(true);
+  const fixture = workspacesFixture();
+  fixture.workspaces.push(Object.assign({}, CREATED));
+  setup(Object.assign(quickAddRoutes(),
+    { list: fixture, confirm: deps.fn }));
+  dom.getElementById("btn-add-workspace").click();
+  dom.getElementById("workspace-name").value = "gamma";
+  dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
+  dom.getElementById("btn-workspace-save").click();
+  await flush(); await flush(); await flush();
+  // There is no result screen: the form closes and the list screen is
+  // back, with no discard confirmation on the way (the save landed).
+  expect(postCreates()).toHaveLength(1);
+  expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
+  expect(formView().hidden).toBeTruthy();
+  expect(listScreen().hidden).toBeFalsy();
+  expect(deps.calls).toHaveLength(0);
+  // The list surface carries the confirmation: the refreshed row for
+  // the created entry shows the server-derived data directory and port
+  // (they are never rendered in a result state of their own).
+  const created = acc.rows().find((li) => li.dataset.id === "w3");
+  expect(created).toBeTruthy();
+  expect(created.textContent).toContain("gamma");
+  expect(created.textContent).toContain("C:\\ws\\gamma\\data");
+  expect(created.textContent).toContain("8003");
+  // The confirmation also toasts (the outcome is the point of a
+  // create — docs/error-surfacing.md rule 3).
+  expect(acc.toastTexts).toEqual(['Workspace "gamma" added.']);
+  expect(acc.toastCards[0].hasClass("success")).toBeTruthy();
+  // No error styling survives on either span: the toast is the
+  // channel that carries the outcome.
+  expect(message().hasClass("error")).toBeFalsy();
+  expect(dom.getElementById("workspace-form-message")
+    .hasClass("error")).toBeFalsy();
+});
+
+it("a fresh add after a create is a clean blank form", async () => {
   setup(quickAddRoutes());
   dom.getElementById("btn-add-workspace").click();
   dom.getElementById("workspace-name").value = "gamma";
   dom.getElementById("workspace-directory").value = "C:\\ws\\gamma";
   dom.getElementById("btn-workspace-save").click();
   await flush(); await flush(); await flush();
-  // The created state is up: the resolved values are on screen.
-  expect(dom.getElementById("workspace-resolved").hidden).toBeFalsy();
-  // Done (the save button) closes the form straight back to the list
-  // — the created state is never dirty, so no discard confirmation.
-  const deps = confirmStub(true);
-  dom.getElementById("btn-workspace-save").click();
-  await flush(); await flush();
-  expect(postCreates()).toHaveLength(1);
-  expect(dom.getElementById("workspace-form").hidden).toBeTruthy();
-  expect(formView().hidden).toBeTruthy();
-  expect(listScreen().hidden).toBeFalsy();
-  expect(deps.calls).toHaveLength(0);
-  // A fresh add resets the created state: enabled fields, Add label,
-  // Cancel visible, and the resolved-values block cleared and hidden.
+  // The create landed on the list; reopening the form starts a fresh
+  // add: nothing disabled, the title back to Add workspace, and the
+  // fields blank again.
   dom.getElementById("btn-add-workspace").click();
   const nameField = dom.getElementById("workspace-name");
   expect(nameField.disabled).toBe(false);
   expect(nameField.control.disabled).toBe(false);
-  expect(dom.getElementById("btn-workspace-save").textContent)
-    .toBe("Add");
-  expect(dom.getElementById("btn-workspace-cancel").hidden).toBe(false);
-  expect(dom.getElementById("workspace-resolved").hidden).toBe(true);
-  expect(dom.getElementById("workspace-resolved").textContent)
-    .toBe("");
+  expect(dom.getElementById("workspace-directory").disabled).toBe(false);
+  expect(dom.getElementById("workspace-name").value).toBe("");
+  expect(dom.getElementById("workspace-directory").value).toBe("");
+  expect(mod.isQuickAdd()).toBe(true);
   expect(dom.getElementById("workspace-form-title").textContent)
     .toBe("Add workspace");
+  // The save button carries no text label of its own: its accessible
+  // name is the icon button's title/aria-label.
+  const save = dom.getElementById("btn-workspace-save");
+  expect(save.getAttribute("aria-label")).toBeTruthy();
 });
 
 it("mode switching preserves typed values; a fresh add resets to quick", async () => {

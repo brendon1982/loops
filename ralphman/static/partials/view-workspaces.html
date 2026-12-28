@@ -2,6 +2,9 @@
      per registry entry (identity, live instance status, actions) plus
      the add/edit form on its OWN screen (a sibling section that
      replaces the list while open, so the list never reflows).
+     The form screen follows the settings screen's idiom: a pinned
+     header (title/back affordance + Save/Cancel icon cluster) above a
+     .settings-scroll region holding the form and its status line.
      Registry + supervision only: no board/chat UI. -->
 <section id="workspaces-view" class="view view-single" hidden>
   <div id="workspaces-list-screen" class="panel">
@@ -25,12 +28,13 @@
   </div>
   <!-- The form screen: replaces the list screen while the add/edit
        form is open (workspaces.js toggles the two). Its header
-       carries the form's title and the back affordance, which
-       funnels through the unsaved-changes confirmation. -->
+       carries the form's title/back affordance on the left and the
+       Save/Cancel icon cluster on the right — the settings screen's
+       pinned-header idiom. Below the header a scroll region holds the
+       form and its status line. -->
   <section id="workspace-form-view" class="view view-single" hidden>
     <div class="panel">
-      <div class="panel-header workspace-form-header">
-        <span id="workspace-form-message" class="message status-line" hidden></span>
+      <div class="panel-header">
         <!-- The screen title IS the back affordance (click to return
              to the list, routed through the unsaved-changes confirm):
              a plain h2 would read as a label, so it is a button
@@ -40,90 +44,91 @@
                   title="Back to the workspace list">
           <h2 id="workspace-form-title" class="workspace-form-title">Add workspace</h2>
         </button>
-      </div>
-      <form id="workspace-form" class="workspace-form settings-form" hidden>
-        <!-- Edit mode only: the supervision-impact reminder the module
-             unhides and fills with the workspace's name (workspaces.js). -->
-        <p id="workspace-form-context" class="workspace-form-context" hidden></p>
-        <!-- Add mode only: the mode switch between Quick add (name +
-             workspace directory; the server derives the data dir and
-             port) and Advanced (every field), styled as a tab row
-             (components.css .tab-row/.tab) with the .active class on
-             the selected tab (workspaces-form.js). Hidden in edit
-             mode. -->
-        <div id="workspace-add-mode-switch" class="workspace-add-mode tab-row" hidden>
-          <button id="btn-add-mode-quick" type="button"
-                  class="tab active" aria-pressed="true">Quick add</button>
-          <button id="btn-add-mode-full" type="button"
-                  class="tab" aria-pressed="false">Advanced</button>
-        </div>
-        <section class="settings-section">
-          <h3>Identity</h3>
-          <!-- One stylized-field element per field (see
-               static/js/stylized-field.js): the element itself carries
-               the field id so the existing getElementById lookups keep
-               working; the label, hint and example line are the
-               component's attributes, rendered inside its shadow DOM.
-               The form writes/reads values through the element and
-               drives the modified marker through its baseline
-               (workspaces-form.js). -->
-          <stylized-field id="workspace-name" label="Name"
-            hint="A friendly label for this workspace — shown on the Workspaces screen."
-            example="e.g. Research Bot"
-            autocomplete="off"></stylized-field>
-          <stylized-field id="workspace-directory" label="Workspace directory"
-            hint="The source-code directory the workspace server runs against."
-            example="e.g. C:\systems\research"
-            autocomplete="off"></stylized-field>
-        </section>
-        <!-- Advanced-mode container: the storage/server sections, plus
-             their fields under the shared identity section. Hidden in
-             quick-add mode (workspaces-form.js toggles the container
-             and the identity section's advanced-only fields). -->
-        <section class="settings-section" id="workspace-identity-full" hidden>
-          <stylized-field id="workspace-worktree-root" label="Worktree root (optional)"
-            hint="Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees."
-            example="e.g. C:\systems\research-worktrees"
-            autocomplete="off"></stylized-field>
-          <stylized-field id="workspace-dist-dir" label="Dist directory (optional)"
-            hint="A re-distributed build to launch from instead of the source directory."
-            example="e.g. C:\systems\research-dist"
-            autocomplete="off"></stylized-field>
-        </section>
-        <div id="workspace-full-controls" hidden>
-        <section class="settings-section">
-          <h3>Storage</h3>
-          <stylized-field id="workspace-data-dir" label="Data directory"
-            hint="Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory."
-            example="e.g. C:\systems\research-data"
-            autocomplete="off"></stylized-field>
-        </section>
-        <section class="settings-section">
-          <h3>Server</h3>
-          <stylized-field id="workspace-port" kind="number" label="Port"
-            hint="Port for this workspace's server. Must be unique across workspaces."
-            example="e.g. 8001"
-            min="1" max="65535"></stylized-field>
-          <stylized-field id="workspace-launch-command" label="Launch command (optional)"
-            hint="Exact command used to start the workspace server. Empty uses the built-in default."
-            example="e.g. python server.py --data-dir C:\systems\research-data"
-            autocomplete="off"></stylized-field>
-        </section>
-        </div>
-        <!-- Quick add only: after a successful create, the form stays
-             open in a "created" state and the server-resolved data
-             directory and port render here directly (workspaces-form.js);
-             Done returns to the list. No disclosure wrapper — the
-             values are the result, not a secondary affordance. -->
-        <div id="workspace-resolved" class="workspace-resolved" hidden></div>
-        <div class="btn-cluster workspace-form-actions">
-          <button id="btn-workspace-save" type="submit">Add</button>
+        <!-- The form's actions, pinned in the header like the
+             settings screen's. Icons are painted by workspaces.js. -->
+        <div id="workspace-form-controls" class="btn-cluster">
+          <button id="btn-workspace-save" type="submit" class="icon-only"
+                  title="Save" aria-label="Save"></button>
           <!-- Cancel discards the form's edits, so it carries the
                danger treatment like every other destructive action. -->
           <button id="btn-workspace-cancel" type="button"
-                  class="danger">Cancel</button>
+                  class="danger icon-only"
+                  title="Cancel" aria-label="Cancel"></button>
         </div>
-      </form>
+      </div>
+      <div class="settings-scroll">
+        <form id="workspace-form" class="settings-form" hidden>
+          <!-- Edit mode only: the supervision-impact reminder the module
+               unhides and fills with the workspace's name (workspaces.js). -->
+          <p id="workspace-form-context" class="workspace-form-context" hidden></p>
+          <!-- Add mode only: the mode switch between Quick add (name +
+               workspace directory; the server derives the data dir and
+               port) and Advanced (every field), styled as a tab row
+               (components.css .tab-row/.tab) with the .active class on
+               the selected tab (workspaces-form.js). Hidden in edit
+               mode. -->
+          <div id="workspace-add-mode-switch" class="workspace-add-mode tab-row" hidden>
+            <button id="btn-add-mode-quick" type="button"
+                    class="tab active" aria-pressed="true">Quick add</button>
+            <button id="btn-add-mode-full" type="button"
+                    class="tab" aria-pressed="false">Advanced</button>
+          </div>
+          <section class="settings-section">
+            <h3>Identity</h3>
+            <!-- One stylized-field element per field (see
+                 static/js/stylized-field.js): the element itself carries
+                 the field id so the existing getElementById lookups keep
+                 working; the label, hint and example line are the
+                 component's attributes, rendered inside its shadow DOM.
+                 The form writes/reads values through the element and
+                 drives the modified marker through its baseline
+                 (workspaces-form.js). -->
+            <stylized-field id="workspace-name" label="Name"
+              hint="A friendly label for this workspace — shown on the Workspaces screen."
+              example="e.g. Research Bot"
+              autocomplete="off"></stylized-field>
+            <stylized-field id="workspace-directory" label="Workspace directory"
+              hint="The source-code directory the workspace server runs against."
+              example="e.g. C:\systems\research"
+              autocomplete="off"></stylized-field>
+          </section>
+          <!-- Advanced-mode container: the storage/server sections, plus
+               their fields under the shared identity section. Hidden in
+               quick-add mode (workspaces-form.js toggles the container
+               and the identity section's advanced-only fields). -->
+          <section class="settings-section" id="workspace-identity-full" hidden>
+            <stylized-field id="workspace-worktree-root" label="Worktree root (optional)"
+              hint="Where this workspace's feature worktrees are created. Leave empty to disable feature worktrees."
+              example="e.g. C:\systems\research-worktrees"
+              autocomplete="off"></stylized-field>
+            <stylized-field id="workspace-dist-dir" label="Dist directory (optional)"
+              hint="A re-distributed build to launch from instead of the source directory."
+              example="e.g. C:\systems\research-dist"
+              autocomplete="off"></stylized-field>
+          </section>
+          <div id="workspace-full-controls" hidden>
+            <section class="settings-section">
+              <h3>Storage</h3>
+              <stylized-field id="workspace-data-dir" label="Data directory"
+                hint="Where the workspace stores its data: board, chats, settings, logs. Kept separate from the source directory."
+                example="e.g. C:\systems\research-data"
+                autocomplete="off"></stylized-field>
+            </section>
+            <section class="settings-section">
+              <h3>Server</h3>
+              <stylized-field id="workspace-port" kind="number" label="Port"
+                hint="Port for this workspace's server. Must be unique across workspaces."
+                example="e.g. 8001"
+                min="1" max="65535"></stylized-field>
+              <stylized-field id="workspace-launch-command" label="Launch command (optional)"
+                hint="Exact command used to start the workspace server. Empty uses the built-in default."
+                example="e.g. python server.py --data-dir C:\systems\research-data"
+                autocomplete="off"></stylized-field>
+            </section>
+          </div>
+        </form>
+        <p id="workspace-form-message" class="message status-line" hidden></p>
+      </div>
     </div>
   </section>
 </section>

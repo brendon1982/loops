@@ -18,7 +18,11 @@
 //
 // Screens: the add/edit form is its OWN screen (#workspace-form-view,
 // a sibling section) that replaces the list screen while open, so the
-// list never shifts; openForm/closeForm toggle the two containers.
+// list never shifts; openForm/closeForm toggle the two containers. The
+// form screen follows the settings screen's idiom: a pinned header
+// (title/back affordance + the save/cancel cluster — an icon-only
+// cancel beside the save button's text) above a .settings-scroll region
+// holding the form and its status line.
 
 // The status the rows show before the fetch lands (or after a failed
 // one): "unknown" renders with the neutral badge class.
@@ -65,7 +69,7 @@ function createWorkspacesModule(deps) {
     modeFull: byId("btn-add-mode-full"),
     fullControls: byId("workspace-full-controls"),
     identityFull: byId("workspace-identity-full"),
-    resolved: byId("workspace-resolved"),
+    controls: byId("workspace-form-controls"),
   };
 
   // The navigation seam: window.location is not always available (the
@@ -96,8 +100,9 @@ function createWorkspacesModule(deps) {
   };
 
   // The message spans: the list panel's header line and the form
-  // screen's own header line. Exactly one is ever visible (the two
-  // screens swap), and the single-visible-message invariant lives in
+  // screen's status line (inside its scroll region, under the form).
+  // Exactly one is ever visible (the two screens swap), and the
+  // single-visible-message invariant lives in
   // setMessage: a write lands on the visible span and blanks the
   // hidden sibling, so a message can never bleed across a screen
   // transition. A validation failure answers on three channels: an
@@ -361,7 +366,7 @@ function createWorkspacesModule(deps) {
   // state object (state.form / state.formSnapshot stay in state) and
   // the shell functions the form drives.
   const form = createWorkspacesFormModule({
-    el, state, api, confirm: confirmFn, buildField,
+    el, state, api, confirm: confirmFn,
     callbacks: { setMessage, refresh },
   });
   const { suggestDataDir, suggestPort, applyAddSuggestions, formIsDirty,
@@ -371,13 +376,43 @@ function createWorkspacesModule(deps) {
 
   // -- wiring --------------------------------------------------------------------
 
-  // Icons precede their labels (the innerHTML pattern: the markup is a
-  // trusted constant and the .icon guard keeps a re-wire from
-  // duplicating the icon).
-  function wire() {
-    if (el.add && !el.add.querySelector(".icon")) {
-      el.add.innerHTML = icon("plus") + el.add.innerHTML;
+  // The header action cluster's icons: save is a check, cancel an
+  // X (the danger treatment is the class, the icon carries the
+  // affordance). Painted through the innerHTML pattern — the markup is
+  // a trusted constant and the .icon guard keeps a re-wire from
+  // duplicating the icon — never as an h() child (icons.js rule).
+  function paintButtonIcons() {
+    // Both header actions are icon-only buttons (the settings screen's
+    // cluster idiom); their accessible names come from the title and
+    // aria-label the markup sets, so no text label is painted.
+    const buttons = [
+      [el.save, icon("check")],
+      [el.cancel, icon("x-mark")],
+      [el.add, icon("plus")],
+    ];
+    for (const [button, markup] of buttons) {
+      if (!button || button.querySelector(".icon")) continue;
+      button.innerHTML = markup + button.innerHTML;
     }
+  }
+
+  // The top-edge fade (css/forms.css) only paints while content is
+  // scrolled above the pinned header: toggle data-scrolled on the
+  // form's scroll region from its scroll position (settings.js does
+  // the same for the settings screen).
+  function syncFormScroll() {
+    const scroll = el.form.parentNode;
+    if (!scroll) return;
+    const syncScrolled = () => {
+      scroll.dataset.scrolled = scroll.scrollTop > 0 ? "true" : "false";
+    };
+    scroll.addEventListener("scroll", syncScrolled);
+    syncScrolled();
+  }
+
+  function wire() {
+    paintButtonIcons();
+    syncFormScroll();
     el.add.addEventListener("click", openAddForm);
     el.form.addEventListener("submit", (event) => {
       if (event && event.preventDefault) event.preventDefault();

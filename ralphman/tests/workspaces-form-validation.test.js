@@ -119,7 +119,11 @@ it("a successful submit leaves no field in an error state", async () => {
     expect(host.error).toBe("");
     expect(host.hasClass("invalid")).toBeFalsy();
   }
-  expect(acc.toastTexts).toEqual(["Port must be an integer."]);
+  // The failure toast, then the create's success confirmation: the
+  // marks and the failure are gone, the outcome is the toast.
+  expect(acc.toastTexts).toEqual(["Port must be an integer.",
+    'Workspace "gamma" added.']);
+  expect(acc.toastCards[1].hasClass("success")).toBe(true);
 });
 });
 
