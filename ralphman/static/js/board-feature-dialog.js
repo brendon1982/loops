@@ -27,7 +27,8 @@
 //
 // The shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
 // wireTabs) live in board-helpers.js and are read as shared globals,
-// like textNode, clear and renderList from dom.js. The dialog's own
+// like textNode, clear and renderList from dom.js; the top-pin helper
+// (scrollTopTop) lives in board-dialog-scroll.js. The dialog's own
 // messages go to its status line (#feature-message).
 
 function createFeatureDialogModule(deps) {
@@ -70,8 +71,19 @@ function createFeatureDialogModule(deps) {
       const feature = await api.getFeature(featureId);
       shared.setSelectedFeature(featureId);
       state.editingFeature = false;
+      // The dialog ALWAYS opens on the goals tab: reset the tab
+      // state before rendering so no stale remembered tab (from a
+      // previous open's switch) can reach render()'s setFeatureTab
+      // call — the invariant lives in open(), not in the ordering of
+      // open()'s two statements.
+      state.featureTab = "goals";
       render(feature);
+      // The goals tab is the opening tab; pin its panel and the
+      // always-visible description to the top. The tabs' onSelect
+      // pins cover every later entry.
       setFeatureTab("goals");
+      scrollTopTop(el.featureGoals);
+      scrollTopTop(el.featureDescription);
       dialogMessage("");
       // The per-feature channel follows the feature dialog (the server
       // multiplexes the board base layer onto it, so lifecycle events
@@ -88,6 +100,11 @@ function createFeatureDialogModule(deps) {
     if (el.featureDialog) setHidden(el.featureDialog, true);
     shared.setSelectedFeature(null);
     state.editingFeature = false;
+    // The dialog always opens on the goals tab: reset the remembered
+    // tab so a close can never leave a stale "history" behind. (open()
+    // resets it before rendering too; close() covers the paths that
+    // hide the dialog without reopening.)
+    state.featureTab = "goals";
     dialogMessage("");
     // The Edit button's label belongs to the editing state: reset it
     // with the flag so a reopened dialog never shows a stale "Cancel".
@@ -267,7 +284,15 @@ function createFeatureDialogModule(deps) {
       goals: { button: el.featureTabGoals, panel: el.featureGoals },
       history: { button: el.featureTabHistory, panel: el.featureHistory },
     },
-    onSelect: (tab) => { state.featureTab = tab; },
+    onSelect: (tab) => {
+      state.featureTab = tab;
+      // Every open() clears the panels, so a surviving scroll
+      // position is stale: pin the entering tab's scroll area to the
+      // top. The pin runs here because wireTabs unhides the panel
+      // synchronously BEFORE onSelect, and a pin written to a
+      // still-hidden container (display: none) is a silent no-op.
+      scrollTopTop(tab === "goals" ? el.featureGoals : el.featureHistory);
+    },
   });
 
   function setFeatureTab(tab) {

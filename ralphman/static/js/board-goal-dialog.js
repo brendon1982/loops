@@ -37,7 +37,8 @@
 // board-helpers.js and the shared log-event renderer
 // (buildLogEventNode) in log-renderer.js; the generic helpers
 // (createSeqTracker, loadGuarded) live in dom.js, all read as shared
-// globals. The duration formatter lives in format.js.
+// globals. The top-pin helper (scrollTopTop) lives in
+// board-dialog-scroll.js; the duration formatter in format.js.
 
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
@@ -125,12 +126,15 @@ function createGoalDialogModule(deps) {
     },
     onSelect: (tab) => {
       state.goalTab = tab;
-      // Entering the Events tab pins the thread to the bottom. The
-      // pin must run here, not in open(): wireTabs unhides the panel
-      // synchronously BEFORE onSelect, and a bottom-pin written to a
+      // Entering the Events tab pins the thread to the bottom; the
+      // other tabs' scroll areas pin to the top (every open() clears
+      // their content, so any surviving position is stale). The pins
+      // must run here, not in open(): wireTabs unhides the panel
+      // synchronously BEFORE onSelect, and a pin written to a
       // still-hidden container (display: none) is a silent no-op the
-      // browser discards — the tab would land at the top.
+      // browser discards.
       if (tab === "events") scrollBottom(el.goalEvents);
+      else scrollTopTop(tab === "goal" ? el.goalDetail : el.goalHistory);
       if (tab === "history" && shared.getSelectedGoal()) {
         detail.loadHistory(shared.getSelectedGoal());
       }
@@ -184,6 +188,13 @@ function createGoalDialogModule(deps) {
       clear(el.goalEventsRail);
       clear(el.goalEvents);
       clear(el.goalHistory);
+      // Pin the dialog's own scroll areas to the top so no scroll
+      // position survives into a later open. #goal-detail starts
+      // visible after sync() re-shows the dialog; the panels behind
+      // other tabs are still hidden and stay pinned on tab entry
+      // (the onSelect pins above), so their stale writes are no-ops.
+      scrollTopTop(el.goalDetail);
+      scrollTopTop(el.goalHistory);
       dialogMessage("");
       shared.setRunning(false);
       // The status indicator's two-mode label resets to its default
@@ -221,6 +232,11 @@ function createGoalDialogModule(deps) {
       edit.renderGoalEditForm(card);
       detail.renderGoalDetail();
       renderForceProgressButton();
+      // The Goal tab is the opening tab and #goal-detail is visible
+      // by the time sync() re-shows the dialog: pin it to the top so
+      // no stale position survives the open — the tabs' onSelect
+      // pins cover every later entry.
+      scrollTopTop(el.goalDetail);
       // Page through the whole event history: the server caps each
       // page, so a single fetch would silently drop every event past
       // the first page. The seq tracker dedupes any overlap with the
