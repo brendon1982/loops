@@ -6,8 +6,9 @@ subscription id, a ``pending`` row exists with target_kind ``feature``
 and the right condition, the tool performs no polling (no sleep/wait),
 the condition vocabulary (complete / attention / left_running, with
 ``any`` as the alias for ``left_running``), duplicate registration
-absorption (one pending row per chat + target + condition; the second
-call gets an "already watching" result), argument validation,
+rejection (one pending row per chat + target + condition; the second
+call gets an ``error:`` result naming the existing subscription),
+argument validation,
 unknown-feature errors, lazy expiry of pending subscriptions when the
 watched feature is deleted, dispatch through the chat registry, and proof that the tool is
 chat-only (never dispatchable in the loop registry).
@@ -205,10 +206,11 @@ class FeatureWatchRegistrationTests(FeatureWatchTestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual([r["id"] for r in rows], [1])
 
-    def test_second_registration_result_says_already_watching(self):
-        # The duplicate call still gets a well-formed result against
-        # its own call (not an error): the watch is already armed and
-        # the chat stays parked on the existing subscription.
+    def test_second_registration_result_is_an_error_naming_the_subscription(self):
+        # The duplicate call is answered with an ``error:`` result in
+        # the same turn (an error result never parks, so the call can
+        # never dangle): the watch is already armed against the first
+        # call and the chat stays parked on the existing subscription.
         feature = self.store.create_feature("Alpha")
         first = feature_watch(self.store, feature_id=feature["id"],
                               until="complete", chat_id="chat-1",
@@ -218,9 +220,10 @@ class FeatureWatchRegistrationTests(FeatureWatchTestCase):
                                tool_call_id="call-2")
         self.assertFalse(first.startswith("error:"))
         self.assertIn("subscription #1 created", first)
-        self.assertFalse(second.startswith("error:"))
-        self.assertIn("already watching", second)
+        self.assertTrue(second.startswith("error:"))
         self.assertIn("subscription #1", second)
+        self.assertIn("already", second)
+        self.assertIn("do not register another one", second)
         self.assertIn("feature", second)
         self.assertIn(feature["id"], second)
         self.assertIn("complete", second)
@@ -239,7 +242,7 @@ class FeatureWatchRegistrationTests(FeatureWatchTestCase):
                       chat_id="chat-1")
         result = feature_watch(self.store, feature_id=feature["id"],
                                until="any", chat_id="chat-1")
-        self.assertIn("already watching", result)
+        self.assertTrue(result.startswith("error:"))
         rows = self.subscriptions()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["condition"], "left_running")

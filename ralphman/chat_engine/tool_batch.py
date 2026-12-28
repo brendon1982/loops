@@ -41,6 +41,7 @@ from .context import (
 )
 from .park import is_parkable_tool
 from .tools_fn import _load_compactions
+from .watch_dedup import scan_duplicate_watch_calls
 
 from tools.chat_support.chat_registry import (
     execute_tool as _execute_tool,
@@ -118,6 +119,40 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
         # cancel path persists a placeholder for each so the stored
         # transcript never keeps a dangling announcement.
         executed_ids: set = set()
+        # Pre-execution duplicate-watch scan: a watch call that
+        # duplicates a pending subscription (same chat + target +
+        # condition), or an earlier watch call in this very batch,
+        # rejects the WHOLE batch before anything executes — every
+        # call gets an error result and the turn continues, so the
+        # model can retry. Absorbing duplicates silently is not an
+        # option: the duplicate call's id would never be stored
+        # anywhere, and when the subscription fires the delivery
+        # answers only the original call — the duplicate dangles in
+        # the persisted history forever, making every later dispatch
+        # of this chat malformed.
+        rejection = scan_duplicate_watch_calls(
+            tool_calls, chat_id=chat_id,
+            board_path=(tool_kwargs_fn(tool_calls[0]["id"])
+                        if tool_calls else {}).get("board_path"))
+        if rejection:
+            logger.warning(
+                "chat %s: tool batch rejected before execution "
+                "(duplicate watch registration): %s", chat_id,
+                rejection)
+            for call in tool_calls:
+                call_id = call.get("id")
+                if not call_id:
+                    continue
+                tool_message = {
+                    "role": "tool",
+                    "tool_call_id": call_id,
+                    "content": rejection,
+                }
+                messages.append(tool_message)
+                executed_ids.add(call_id)
+                add_message("tool", rejection, tool_call_id=call_id)
+            refresh_history()
+            return {}
         # The compact mode this batch runs under (resolved once per
         # batch from the turn's settings): strip mode appends the
         # post-compact nudge after a successful compact (see below).

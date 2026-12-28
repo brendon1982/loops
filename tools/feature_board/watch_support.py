@@ -10,13 +10,16 @@ the contract defined here:
   is met"``. There is no polling loop, no blocking, and no timeout
   parameter: the wait is unbounded by design and durability replaces
   it (the subscription survives restarts).
-* **Duplicates are absorbed at registration.** Re-registering the
+* **Duplicates are rejected at registration.** Re-registering the
   same watch (same chat + target + condition, still pending) does
   NOT insert a second row: the contract returns the existing
-  subscription id with a ``"duplicate"`` marker and the tool tells
-  the model the watch is already armed. One intent therefore never
-  yields two subscriptions — a duplicate fire can no longer deliver
-  twice for one intent.
+  subscription id with a ``"duplicate"`` marker and the tool answers
+  the call with an ``error:`` result in the same turn (a duplicate
+  must never park — the delivery answers the original call's id).
+  One intent therefore never yields two subscriptions. The chat
+  engine's batch executor additionally rejects a whole batch
+  containing a duplicate watch call before execution (see
+  :mod:`ralphman.chat_engine.watch_dedup`).
 * **The result arrives later.** The dispatcher evaluates pending
   subscriptions when a target transitions and delivers the
   notification to the chat as an injected tool result.
@@ -165,7 +168,8 @@ def register_subscription(store, chat_id: str, target_kind: str,
 
     Returns ``(sub_id, None)`` on a fresh registration, ``(sub_id,
     DUPLICATE)`` when an identical pending subscription already
-    exists (no second row is inserted), or ``(None, error_string)``
+    exists (no second row is inserted; the tool turns the marker
+    into an ``error:`` tool result), or ``(None, error_string)``
     on a validation/existence/insert failure.
 
     Validates the arguments, checks the target exists (a watch on a
@@ -280,16 +284,19 @@ def format_registration(target_kind: str, target_id: str, condition: str,
             % (sub_id, target_kind, target_kind, target_id, condition))
 
 
-def format_already_watching(target_kind: str, target_id: str,
-                            condition: str, sub_id: int) -> str:
-    """The result string when an identical watch is already armed.
+def format_duplicate_error(target_kind: str, target_id: str,
+                           condition: str, sub_id: int) -> str:
+    """The error tool result when an identical watch is already pending.
 
-    Shared by both tools: the duplicate call gets a well-formed
-    result naming the existing subscription, so the model knows the
-    watch is armed and does not need to wait twice.
+    Shared by both tools' single-call path: the duplicate call is
+    answered in the same turn with an ``error:`` result naming the
+    existing subscription. A duplicate call must never park (a parked
+    call's result only arrives from the delivery, which answers the
+    ORIGINAL call's id) — answering it here keeps it out of the
+    dangling set and lets the model retry or move on.
     """
-    return ("already watching: subscription #%s covers this watch "
-            "(watching %s %s, condition '%s') — the notification "
-            "will arrive when the condition is met; you do not need "
-            "to wait twice" % (sub_id, target_kind, target_id,
-                               condition))
+    return ("error: a watch on %s %s (condition '%s') is already "
+            "pending — subscription #%s covers it and the "
+            "notification will arrive when the condition is met; do "
+            "not register another one" % (target_kind, target_id,
+                                          condition, sub_id))
