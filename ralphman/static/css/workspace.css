@@ -2,8 +2,11 @@
    cards (components.css .interact-card on top of .card-row, inside
    the shared .container-well): a header row (name + status badge), a
    labelled identity block of key/value field rows, and a right-aligned
-   action cluster. Plus the empty state and the message area. Colors
-   come from base.css's palette variables only. */
+   action cluster. Plus the empty state and the message area.
+   The add/edit form takes the stock settings idiom (forms.css
+   .settings-form / .settings-section / .settings-scroll) — only the
+   genuinely workspace-specific pieces are styled here. Colors come
+   from base.css's palette variables only. */
 
 /* The header row: name pinned left, badge pushed to the right edge.
    flex-wrap keeps the layout usable on narrow screens. */
@@ -58,26 +61,6 @@
   margin-top: 0.5rem;
 }
 
-/* The add/edit form: single column at a comfortable reading width
-   (the shared .settings-form class on the element supplies the field
-   grid — see forms.css). The form is its own screen
-   (#workspace-form-view) that replaces the list while open; the card
-   chrome (background, border, padding) matches the row cards so it
-   reads as a panel, not floating text. The vertical rhythm is set
-   here (not inherited from .settings-form's 1.25rem gap) so the
-   sections, context line, and mode switch sit at a consistent, even
-   spacing. No display is set here: the element also carries the
-   hidden attribute, and setting a display would fight base.css's
-   [hidden] !important contract. */
-.workspace-form {
-  max-width: 34rem;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 0.9rem 1rem;
-  gap: 1rem;
-}
-
 /* The edit-mode context line under the title: the supervision-impact
    reminder (start-time fields may need a restart). Muted like the
    field hints. No negative margin — the form's own gap provides the
@@ -96,28 +79,6 @@
    the form's own gap provides the rhythm. */
 .workspace-add-mode {
   margin: 0;
-}
-
-/* The quick-add resolved-values block: shown directly in the form's
-   "created" state after a successful create (workspaces-form.js) —
-   no disclosure wrapper, the values are the result, not a secondary
-   affordance. The same labelled key/value field rows the list rows
-   use (buildField), muted label treatment inherited from
-   .workspace-field-label. */
-.workspace-resolved {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  font-size: 0.8rem;
-  padding: 0.5rem 0 0;
-}
-
-/* The form screen's header: the title is the back affordance and sits
-   at the LEFT end (the shared panel-header's space-between would
-   otherwise be ambiguous with a single visible child; the message
-   span, when visible, takes the right). */
-.workspace-form-header {
-  justify-content: flex-start;
 }
 
 /* The title-as-back-affordance: a button carrying the h2, styled to
@@ -144,33 +105,11 @@
   color: var(--text);
 }
 
-/* The save/cancel cluster: left-aligned like the settings form's flow,
-   kept clear of the last hint above it. */
-.workspace-form-actions {
-  margin-top: 0.25rem;
-}
-
-/* The fields are <stylized-field> elements (each one a complete field
-   package — label, control, hint, example line — inside its shadow
-   DOM). Inside the sections' wrapping field grid (the shared
-   .settings-form idiom — see forms.css) a field spans the full row
-   and its control caps at a comfortable measure, so the form reads
-   as one column of field-width controls. The modified marker and
-   the example-line styling live in the component's own sheet
-   (css/stylized-field.css). */
-.workspace-form .settings-section stylized-field {
-  grid-column: 1 / -1;
-}
-
-.workspace-form .settings-section stylized-field::part(control) {
-  width: 100%;
-  max-width: 20rem;
-}
-
-/* The message areas: both the list panel header and the form screen's
-   header carry a message span (workspaces.js routes the text to the
-   visible screen's span); the min-height keeps the header steady when
-   the text appears. */
+/* The message areas: the list panel's header line and the form
+   screen's status line (inside its scroll region, under the form —
+   the settings screen's placement); workspaces.js routes the text to
+   the visible screen's span. The min-height keeps the layout steady
+   when the text appears. */
 #workspaces-message,
 #workspace-form-message {
   display: inline-block;

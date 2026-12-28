@@ -4,7 +4,7 @@
 // pre-filled forms, dirty tracking and modified marks, the edit
 // submit payloads, edit-mode hints and the supervision-impact context
 // line, cancel-with-unsaved-changes confirmation, Escape handling,
-// and the form panel styling.
+// and the form's stylesheet surface.
 //
 // Split from workspaces-form.test.js by surface area; shared
 // boot/fixtures live in workspaces-test-helpers.js. Every test moved
@@ -286,18 +286,26 @@ it("Escape closes a clean form but is ignored with unsaved changes", async () =>
   expect(form.hidden).toBeFalsy();
 });
 
-it("the form is styled as a distinct panel by workspace.css", () => {
-  // The JS harness does not load CSS; assert the stylesheet carries
-  // the panel chrome (so the form reads as its own block, not text
-  // floating above the rows). The modified-marker rules live in the
-  // <stylized-field> component's sheet now (the form's fields are
-  // components); stylized-field.test.js asserts those marker rules.
+it("the form carries no chrome overrides of the settings idiom", () => {
+  // The JS harness does not load CSS; assert the workspace sheet
+  // carries NO override of the settings form idiom: the form renders
+  // inside the .settings-scroll region on the shared
+  // .settings-form/.settings-section grid, so its own card chrome,
+  // reading width, control cap and full-row field rule are all gone
+  // (the layout itself is pinned structurally in
+  // workspaces-form-layout.test.js). The form element carries only the
+  // shared class.
   const css = fs.readFileSync(
     path.join(STATIC_DIR, "css", "workspace.css"), "utf-8");
-  const formBlock = css.match(/\.workspace-form\s*\{[^}]*\}/);
-  expect(formBlock).toBeTruthy();
-  expect(formBlock[0]).toContain("border");
-  expect(formBlock[0]).toContain("background");
+  expect(css).not.toMatch(/\.workspace-form\s*\{/);
+  expect(css).not.toContain(".workspace-form .settings-section");
+  expect(css).not.toContain(".workspace-resolved");
+  const form = dom.getElementById("workspace-form");
+  expect(form.hasClass("settings-form")).toBe(true);
+  expect(form.hasClass("workspace-form")).toBe(false);
+  // The modified-marker rules live in the <stylized-field> component's
+  // sheet (the form's fields are components); stylized-field.test.js
+  // asserts those marker rules.
   const fieldCss = fs.readFileSync(
     path.join(STATIC_DIR, "css", "stylized-field.css"), "utf-8");
   expect(fieldCss).toContain("stylized-field.modified::part(control)");

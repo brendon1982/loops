@@ -283,10 +283,10 @@ it("opening the form hides the list screen and closing it restores the list", as
   expect(listScreen().hidden).toBeFalsy();
 });
 
-it("the title is the back affordance and the header places it right", async () => {
+it("the title is the back affordance, left of the header's action cluster", async () => {
   // The screen title doubles as the back affordance: a button
-  // wrapping the h2 (not a separate Back button), and the header
-  // carries the class that right-aligns it.
+  // wrapping the h2 (not a separate Back button), sitting at the left
+  // end of the header with the Save/Cancel cluster to its right.
   setup();
   mod.openAddForm();
   const back = dom.getElementById("btn-workspace-back");
@@ -296,24 +296,50 @@ it("the title is the back affordance and the header places it right", async () =
   expect(back.children.length).toBe(1);
   expect(back.children[0].tagName).toBe("H2");
   // The harness DOM has no closest(): walk the parents by hand.
-  const header = back;
   let node = back;
   while (node && !(node.hasClass && node.hasClass("panel-header"))) {
     node = node.parentNode;
   }
   expect(node).toBeTruthy();
-  expect(node.hasClass("workspace-form-header")).toBeTruthy();
-  // No standalone "Back" text button remains: the header's only
-  // button is the title-as-back-affordance itself.
-  expect(node.querySelectorAll("button")).toHaveLength(1);
-  expect(node.querySelectorAll("button")[0]).toBe(back);
+  const cluster = dom.getElementById("workspace-form-controls");
+  expect(cluster).toBeTruthy();
+  expect(cluster.hasClass("btn-cluster")).toBeTruthy();
+  expect(cluster.parentNode).toBe(node);
+  // The title comes first, the cluster second.
+  expect([...node.children].indexOf(back)
+    < [...node.children].indexOf(cluster)).toBe(true);
+  // The cluster holds exactly the form's two actions.
+  const buttons = [...cluster.children].filter((c) => c.tagName === "BUTTON");
+  expect(buttons).toHaveLength(2);
+  expect(buttons[0].attributes.id).toBe("btn-workspace-save");
+  expect(buttons[1].attributes.id).toBe("btn-workspace-cancel");
+  // No standalone "Back" text button remains: the only back affordance
+  // in the header is the title itself.
+  expect(back.textContent).not.toContain("Back");
 });
 
-it("Cancel carries the danger treatment", () => {
-  // Cancel discards the form's edits, so it reads as destructive.
+it("the header actions are icon-only buttons with accessible names", async () => {
+  // The settings screen's idiom: both form actions are icon-only
+  // buttons in the header cluster, each with title + aria-label (the
+  // accessible name; icons.js rule) and its icon painted by the module
+  // through the innerHTML + .icon guard pattern.
   setup();
+  mod.openAddForm();
+  const save = dom.getElementById("btn-workspace-save");
   const cancel = dom.getElementById("btn-workspace-cancel");
+  expect(save.getAttribute("type")).toBe("submit");
+  expect(cancel.getAttribute("type")).toBe("button");
+  for (const button of [save, cancel]) {
+    expect(button.hasClass("icon-only")).toBe(true);
+    expect(button.getAttribute("title")).toBeTruthy();
+    expect(button.getAttribute("aria-label")).toBeTruthy();
+    // No text label: the glyph plus the accessible name is all.
+    expect(button.textContent.trim()).toBe("");
+    expect(button.querySelector(".icon")).toBeTruthy();
+  }
+  // Cancel discards the form's edits, so it reads as destructive.
   expect(cancel.classList.contains("danger")).toBeTruthy();
+  expect(save.classList.contains("danger")).toBeFalsy();
 });
 
 it("the back affordance closes the form view through cancelForm", async () => {
