@@ -167,6 +167,18 @@ describe("Settings view: rendering", () => {
     expect(options[1].attributes.value).toBe("iso");
   });
 
+  it("base URL hint names the API key env var and no provider", () => {
+    setup();
+    const field = dom.getElementById("setting-base-url");
+    const hint = field.getAttribute("hint") || "";
+    // The hint must explain where the API key comes from, and must
+    // stay provider-neutral: the endpoint serves every configured
+    // provider, so no provider name may appear in the copy.
+    expect(hint).toContain("RALPH_API_KEY");
+    expect(hint.toLowerCase()).not.toContain("openai");
+    expect(hint.toLowerCase()).not.toContain("anthropic");
+  });
+
   it("progress steps hint explains the reservation/budget semantics", () => {
     setup();
     const field = dom.getElementById("setting-progress-steps");

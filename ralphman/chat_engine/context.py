@@ -68,8 +68,13 @@ from ralphman.chat_engine.compact_view import (  # noqa: F401
 
 
 def api_key_from_env() -> str:
-    """Same environment lookup the Ralph loop uses."""
-    return os.environ.get("RALPH_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
+    """The single API-key environment lookup every surface uses.
+
+    ``RALPH_API_KEY`` is the standardized key variable for all
+    providers; empty string when unset.
+    """
+    return os.environ.get("RALPH_API_KEY", "")
+
 
 
 def build_chat_messages(history: list[dict], settings: dict = None,

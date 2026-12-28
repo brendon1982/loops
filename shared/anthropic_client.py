@@ -80,16 +80,15 @@ class ModelResolutionError(RuntimeError):
 
 
 def api_key_from_env() -> str:
-    """Resolve the Anthropic API key from the environment.
+    """Resolve the API key from the environment.
 
-    ``ANTHROPIC_API_KEY`` wins; otherwise the existing env posture
-    (``RALPH_API_KEY``, then ``OPENAI_API_KEY``) is used as a fallback
-    so a single configured key keeps working across providers. Empty
-    string when nothing is set.
+    ``RALPH_API_KEY`` is the standardized key variable for all
+    providers (kept for symmetry with the other clients, so
+    :mod:`shared.api_router` can fill the anthropic path through the
+    same lookup as every caller). Empty string when unset.
     """
-    return (os.environ.get("ANTHROPIC_API_KEY")
-            or os.environ.get("RALPH_API_KEY")
-            or os.environ.get("OPENAI_API_KEY", ""))
+    return os.environ.get("RALPH_API_KEY", "")
+
 
 
 def _request(base_url: str, path: str, api_key: str,

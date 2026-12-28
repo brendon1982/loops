@@ -41,7 +41,8 @@ dialect answered.
   lives in `shared/responses_translation.py`.
 - **`shared/api_router.py`** — the resolver. Deliberately thin: no
   HTTP, no translation, no retry logic of its own. It only picks the
-  client and fills in the API key for the anthropic path.
+  client and (when the caller's key is empty) fills in the API key
+  from `RALPH_API_KEY` for the anthropic path.
 
 ## The shared contract
 
@@ -95,16 +96,19 @@ Every surface keeps its injected-fake seam (`chat_fn=`, `chat=`,
 
 ## API key resolution
 
-- **OpenAI-compatible path**: the caller's key, unchanged. Callers
-  typically resolve it from `RALPH_API_KEY` then `OPENAI_API_KEY`.
+`RALPH_API_KEY` is the standardized key environment variable on
+every provider: callers resolve the key as
+`os.environ.get("RALPH_API_KEY", "")` — empty when unset — and no
+provider-specific key variable is read.
+
+- **OpenAI-compatible path**: the caller's key, unchanged.
 - **OpenAI Responses path**: the caller's key, unchanged. Responses
   engines in the wild may or may not need a key; whatever Bearer the
   caller configured is sent as-is.
 - **Anthropic path**: when the caller's key is empty, the resolver
-  fills it via `anthropic_client.api_key_from_env()`, which prefers
-  `ANTHROPIC_API_KEY`, then falls back to `RALPH_API_KEY`, then
-  `OPENAI_API_KEY` — so a single configured key keeps working across
-  providers.
+  fills it via `anthropic_client.api_key_from_env()`, which reads the
+  same `RALPH_API_KEY` — the fill resolves identically to the
+  callers' lookup, kept only for the resolver's uniform dispatch.
 
 ## Model resolution
 

@@ -231,33 +231,31 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
 
 
 class ApiKeyResolutionTests(unittest.TestCase):
-    """``api_key_from_env`` precedence: ANTHROPIC > RALPH > OPENAI."""
+    """``api_key_from_env`` reads only ``RALPH_API_KEY``."""
 
     def _with_env(self, **env):
         patcher = mock.patch.dict(os.environ, env, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_anthropic_key_wins(self):
-        self._with_env(ANTHROPIC_API_KEY="sk-ant",
-                       RALPH_API_KEY="ralph", OPENAI_API_KEY="openai")
-        self.assertEqual(anthropic_client.api_key_from_env(), "sk-ant")
-
-    def test_ralph_key_used_when_no_anthropic_key(self):
-        self._with_env(RALPH_API_KEY="ralph", OPENAI_API_KEY="openai")
+    def test_ralph_key_is_used(self):
+        self._with_env(RALPH_API_KEY="ralph")
         self.assertEqual(anthropic_client.api_key_from_env(), "ralph")
-
-    def test_openai_key_used_as_last_fallback(self):
-        self._with_env(OPENAI_API_KEY="openai")
-        self.assertEqual(anthropic_client.api_key_from_env(), "openai")
 
     def test_empty_when_nothing_set(self):
         self._with_env()
         self.assertEqual(anthropic_client.api_key_from_env(), "")
 
-    def test_empty_anthropic_key_falls_through(self):
-        self._with_env(ANTHROPIC_API_KEY="", RALPH_API_KEY="ralph")
-        self.assertEqual(anthropic_client.api_key_from_env(), "ralph")
+    def test_anthropic_key_env_var_is_ignored(self):
+        # The old ANTHROPIC_API_KEY preference is gone: the fill
+        # helper resolves identically to every caller's lookup.
+        self._with_env(ANTHROPIC_API_KEY="sk-ant")
+        self.assertEqual(anthropic_client.api_key_from_env(), "")
+
+    def test_openai_key_env_var_is_ignored(self):
+        # The old OPENAI_API_KEY fallback is gone.
+        self._with_env(OPENAI_API_KEY="openai")
+        self.assertEqual(anthropic_client.api_key_from_env(), "")
 
 
 if __name__ == "__main__":

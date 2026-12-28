@@ -4,7 +4,8 @@
 The chat uses the chat tool registry (``tools.chat_support.chat_registry``) and the
 same API settings (base URL, model) as the loop, read from the loop
 settings file. The API key comes from the environment, exactly like the
-loop (``RALPH_API_KEY`` / ``OPENAI_API_KEY``).
+loop (``RALPH_API_KEY`` — the standardized key variable on every
+provider).
 
 Prompt constants and message building live in
 :mod:`ralphman.chat_engine.context`; the tool-callable factories and
