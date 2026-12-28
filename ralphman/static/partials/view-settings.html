@@ -27,17 +27,12 @@
                  hint="Maximum tokens the model may generate per response."></stylized-field>
                 <stylized-field id="setting-context-window" label="Context window" kind="number" min="1"
                  hint="Size of the model's context window in tokens; used to show context pressure in the chat."></stylized-field>
-                <stylized-field id="setting-compact-summary-max-chars" label="Compact summary max chars" kind="number" min="1000" step="1"
-                 hint="Character cap on the compact tool's summary; the summary replaces the stripped tool results."></stylized-field>
-                <stylized-field id="setting-compact-mode" label="Compact mode" kind="select"
-                 options='[[&quot;strip&quot;, &quot;Strip&quot;], [&quot;placeholder&quot;, &quot;Placeholder&quot;], [&quot;truncate&quot;, &quot;Truncate&quot;]]'
-                 hint="How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary, truncate drops everything before the latest compact call."></stylized-field>
-                <stylized-field id="setting-date-format" label="Date format" kind="select"
-                 options='[[&quot;&quot;, &quot;Browser locale (default)&quot;], [&quot;iso&quot;, &quot;ISO (UTC, YYYY-MM-DD HH:MM:SS)&quot;]]'
-                 hint="How dates and times render across the UI; browser locale keeps today's behavior, ISO renders a fixed UTC YYYY-MM-DD HH:MM:SS."></stylized-field>
               </section>
               <section class="settings-section">
-                <h3>Loop budget</h3>
+                <h3>Loops</h3>
+                <stylized-field id="setting-loop-prompt" label="Loop prompt" kind="textarea" rows="10"
+                 placeholder="(the loop's instruction text; must not be empty)"
+                 hint="Instruction text the loop agent starts each iteration with."></stylized-field>
                 <stylized-field id="setting-max-iterations" label="Max iterations" kind="number" min="1"
                  hint="Outer fresh-context iterations of the loop."></stylized-field>
                 <stylized-field id="setting-max-steps" label="Max steps" kind="number" min="1"
@@ -46,19 +41,10 @@
                  hint="Seconds to sleep between loop iterations."></stylized-field>
                 <stylized-field id="setting-verbose" label="Verbose" kind="checkbox"
                  hint="Print full command output instead of a truncated view."></stylized-field>
-              </section>
-              <section class="settings-section">
-                <h3>Loop progress record</h3>
                 <stylized-field id="setting-progress-steps" label="Progress steps" kind="number" min="1"
                  hint="Progress budget: the last N steps of each iteration are reserved for updating the progress record (work steps = max steps − this)."></stylized-field>
                 <stylized-field id="setting-progress-prompt-limit" label="Progress prompt limit (chars)" kind="number" min="1000"
                  hint="Character cap on the progress record injected into the prompt."></stylized-field>
-              </section>
-              <section class="settings-section">
-                <h3>Loop prompt</h3>
-                <stylized-field id="setting-loop-prompt" label="Loop prompt" kind="textarea" rows="10"
-                 placeholder="(the loop's instruction text; must not be empty)"
-                 hint="Instruction text the loop agent starts each iteration with."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Chat</h3>
@@ -78,6 +64,13 @@
                  hint="Preamble line injected above the prompt-file sections."></stylized-field>
               </section>
               <section class="settings-section">
+                <h3>Skills</h3>
+                <stylized-field id="setting-skills-dir" label="Skills folder" placeholder=".skills"
+                 hint="Workspace-relative folder holding workspace skills (e.g. .skills — the canonical workspace-relative folder; workspace skills live there)."></stylized-field>
+                <div id="setting-skills" class="skills-list"></div>
+                <small class="hint">Skills the agent may read on demand; the Chat and Loop checkboxes enable a skill per consumer (the loop defaults off for the board-orchestration playbooks). Unchecking both keeps a skill out of every prompt and blocks its read. Saved with the rest of the settings.</small>
+              </section>
+              <section class="settings-section">
                 <h3>Tool limits</h3>
                 <stylized-field id="setting-command-timeout" label="Command timeout (s)" kind="number" min="0.1" step="any"
                  hint="Seconds before a shell command is killed."></stylized-field>
@@ -95,7 +88,15 @@
                  hint="Max rows returned by board_search in chat."></stylized-field>
               </section>
               <section class="settings-section">
-                <h3>Search</h3>
+                <h3>Compact Tool</h3>
+                <stylized-field id="setting-compact-summary-max-chars" label="Compact summary max chars" kind="number" min="1000" step="1"
+                 hint="Character cap on the compact tool's summary; the summary replaces the stripped tool results."></stylized-field>
+                <stylized-field id="setting-compact-mode" label="Compact mode" kind="select"
+                 options='[[&quot;strip&quot;, &quot;Strip&quot;], [&quot;placeholder&quot;, &quot;Placeholder&quot;], [&quot;truncate&quot;, &quot;Truncate&quot;]]'
+                 hint="How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary, truncate drops everything before the latest compact call."></stylized-field>
+              </section>
+              <section class="settings-section">
+                <h3>Search Tool</h3>
                 <stylized-field id="setting-search-skip-dirs" label="Skip dirs" placeholder=".git, __pycache__, node_modules, .ralph"
                  hint="Comma-separated directory names skipped during search_file recursion; empty skips nothing."></stylized-field>
                 <stylized-field id="setting-search-context-lines" label="Default context lines" kind="number" min="0"
@@ -123,20 +124,19 @@
                  hint="Cap on lines in new_text for code_edit_node; prevents accidental massive pastes."></stylized-field>
               </section>
               <section class="settings-section">
-                <h3>Skills</h3>
-                <stylized-field id="setting-skills-dir" label="Skills folder" placeholder=".skills"
-                 hint="Workspace-relative folder holding workspace skills (e.g. .skills — the canonical workspace-relative folder; workspace skills live there)."></stylized-field>
-                <div id="setting-skills" class="skills-list"></div>
-                <small class="hint">Skills the agent may read on demand; the Chat and Loop checkboxes enable a skill per consumer (the loop defaults off for the board-orchestration playbooks). Unchecking both keeps a skill out of every prompt and blocks its read. Saved with the rest of the settings.</small>
-              </section>
-              <section class="settings-section">
-                <h3>Command tool execution</h3>
+                <h3>Command tool</h3>
                 <stylized-field id="setting-poll-interval" label="Poll interval (s)" kind="number" min="0.01" step="any"
                  hint="Seconds between checks on a running process."></stylized-field>
                 <stylized-field id="setting-kill-grace-timeout" label="Kill grace timeout (s)" kind="number" min="0.1" step="any"
                  hint="How long to wait after terminating a command before force-killing its process tree."></stylized-field>
                 <stylized-field id="setting-taskkill-timeout" label="Taskkill timeout (s)" kind="number" min="0.1" step="any"
                  hint="How long the Windows taskkill call itself may take."></stylized-field>
+              </section>
+              <section class="settings-section">
+                <h3>Display options</h3>
+                <stylized-field id="setting-date-format" label="Date format" kind="select"
+                 options='[[&quot;&quot;, &quot;Browser locale (default)&quot;], [&quot;iso&quot;, &quot;ISO (UTC, YYYY-MM-DD HH:MM:SS)&quot;]]'
+                 hint="How dates and times render across the UI; browser locale keeps today's behavior, ISO renders a fixed UTC YYYY-MM-DD HH:MM:SS."></stylized-field>
               </section>
             </form>
             <p id="settings-message" class="message status-line"></p>

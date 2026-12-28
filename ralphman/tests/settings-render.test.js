@@ -34,16 +34,16 @@ describe("Settings view: rendering", () => {
 
     const SECTION_HEADINGS = [
       "Model & API",
-      "Loop budget",
-      "Loop progress record",
-      "Loop prompt",
+      "Loops",
       "Chat",
       "Prompt injection",
-      "Tool limits",
-      "Search",
-      "Code tools",
       "Skills",
-      "Command tool execution",
+      "Tool limits",
+      "Compact Tool",
+      "Search Tool",
+      "Code tools",
+      "Command tool",
+      "Display options",
     ];
   
   
@@ -119,15 +119,15 @@ describe("Settings view: rendering", () => {
     }
   });
 
-  it("the compact fields are grouped in the Model & API section", () => {
+  it("the compact fields are grouped in the Compact Tool section", () => {
     setup();
-    const modelApi = Array.from(el.settingsForm.children).find(
+    const compactTool = Array.from(el.settingsForm.children).find(
       (c) => c.hasClass("settings-section") && Array.from(c.children).some(
         (node) => node.tagName === "H3"
-          && node.textContent.trim() === "Model & API"));
+          && node.textContent.trim() === "Compact Tool"));
     const ids = ["setting-compact-summary-max-chars",
                  "setting-compact-mode"];
-    const indexes = ids.map((id) => Array.from(modelApi.children).indexOf(
+    const indexes = ids.map((id) => Array.from(compactTool.children).indexOf(
       dom.getElementById(id)));
     // Both compact fields sit in the same section, in document order,
     // with nothing wedged between them: each field is one
