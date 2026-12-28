@@ -81,7 +81,8 @@ def _subagent_delivery_hook(run_id: str) -> None:
         resume_fn = None
     deliver_if_batch_settled(
         paths.get_chat_store(), run["chat_id"],
-        _services.event_bus_module.bus.publish, resume_fn=resume_fn)
+        _services.event_bus_module.bus.publish, resume_fn=resume_fn,
+        run_id=run["id"])
 
 
 def _start_subagent_worker() -> None:

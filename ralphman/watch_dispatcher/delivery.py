@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Delivery mixin: per-chat serialization of watch notifications.
 
-:class:`DeliveryMixin` turns a fired subscription into a notification
-message pair (an assistant message carrying a copy of the watch tool
-call with a fresh call_id, then the ``tool``-role result) appended to
-the target chat, followed by a resume turn request. When the chat has
-a turn in flight the pair waits in a per-chat pending queue and is
-delivered when the turn completes (``TurnBusyError`` becomes a queue
-instead of a rejection). Every append publishes a ``message`` event
-(the same event the turn engine emits), so an open chat view renders
-the result live; the degrade rollback un-appends silently. The
-queued-delivery drain machinery lives in the sibling
-:mod:`~ralphman.watch_dispatcher.delivery_drain` module and the
-delivery replay in :mod:`~ralphman.watch_dispatcher.replay`.
+:class:`DeliveryMixin` turns a fired subscription into a ``tool``-role
+result appended against the parked watch call's original call_id, then
+resumes the chat. The resume is BATCH-SCOPED (the settle check in
+:mod:`ralphman.chat_engine.batch_settle`): a single assistant message
+may announce several parkable calls (watches or subagents); the chat
+resumes exactly once, only after every announced call in that message
+has a tool result — a fired member of a still-open batch appends its
+result and waits for its siblings. When the chat has a turn in flight
+the result waits in a per-chat pending queue and is delivered when the
+turn completes (``TurnBusyError`` becomes a queue instead of a
+rejection). Every append publishes a ``message`` event (the same event
+the turn engine emits), so an open chat view renders the result live;
+the degrade rollback un-appends silently. The queued-delivery drain
+machinery lives in the sibling :mod:`~ralphman.watch_dispatcher.delivery_drain`
+module and the delivery replay in
+:mod:`~ralphman.watch_dispatcher.replay`.
 """
 
 from __future__ import annotations
@@ -28,8 +32,10 @@ from ._common import turn_manager_module
 from . import message_text
 
 try:
+    from ralphman.chat_engine.batch_settle import is_settled
     from ralphman.chat_engine.park import dangling_parkable_calls
 except ImportError:  # running with ralphman/ itself on sys.path (server)
+    from chat_engine.batch_settle import is_settled
     from chat_engine.park import dangling_parkable_calls
 
 logger = logging.getLogger("ralphman.watch-dispatcher")
@@ -51,10 +57,12 @@ class DeliveryMixin:
         """Deliver one fired subscription's notification to its chat.
 
         The notification is the real ``tool``-role result appended
-        against the parked turn's original watch call_id, followed by
-        a resume turn request. When the chat has a turn in flight the
-        result is queued and delivered when the turn completes
-        (``TurnBusyError`` becomes a queue).
+        against the parked turn's original watch call_id; the resume
+        turn is batch-scoped (:meth:`_start_delivery`): it starts only
+        when every call the firing call announced is answered. When
+        the chat has a turn in flight the result is queued and
+        delivered when the turn completes (``TurnBusyError`` becomes a
+        queue).
         """
         try:
             self.chat_store.get_chat(sub["chat_id"])
@@ -116,22 +124,44 @@ class DeliveryMixin:
         return thread is not None and thread.is_alive()
 
     def _start_delivery(self, sub: dict, target: dict) -> None:
-        """Append the real tool result and start the resume turn.
+        """Append the real tool result; resume when the batch settles.
 
         The result is appended first: the resume turn runs from the
         persisted history, so the result must be stored before the
-        engine reads it. A :class:`TurnBusyError` from the start (a
-        turn slipped in between the check and the start) degrades to a
-        queue: the result is removed again so it is re-appended at the
-        queued delivery (the result must never be stored twice).
+        engine reads it. The resume then goes through the batch settle
+        check (:func:`_settle_check`): when the firing call's assistant
+        message announced several parkable calls, the chat resumes only
+        once every announced call has a result — a fired member of a
+        still-open batch stores its result and returns (a later sibling
+        delivery, the cancel path, or the replay starts the one resume).
+
+        A :class:`TurnBusyError` from the start (a turn slipped in
+        between the check and the start) degrades to a queue: the
+        result is removed again so it is re-appended at the queued
+        delivery (the result must never be stored twice).
         """
-        self._append_notification(sub, target)
+        # The call id is resolved ONCE, before the append: the settle
+        # check must inspect the SAME batch the result was appended
+        # against. Re-resolving after the append would misattribute a
+        # legacy NULL-call_id subscription — the append just answered
+        # the first dangling call, so a re-scan would pick the next
+        # sibling's id and inspect the wrong batch.
+        call_id = self._find_dangling_call_id(sub["chat_id"], sub)
+        message = self._append_notification(sub, target, call_id)
+        if not self._settle_check(sub, call_id):
+            # The batch is still open: the result is stored, no resume
+            # starts. The sibling delivery that answers the batch (or
+            # the cancel path) runs the same settle check and starts
+            # the one resume. The delivery marker stays unset: the
+            # replay's call_id scan recognises this stored result and
+            # never re-delivers it.
+            return
         if not self._can_start(sub["chat_id"]):
             # A turn slipped in between the check and the start (or a
             # drain is in progress): degrade to a queue. The result is
             # removed again so it is re-appended at the queued
             # delivery (the result must never be stored twice).
-            self._remove_notification(sub)
+            self._remove_notification(message)
             self._enqueue(sub["chat_id"], sub, target)
             return
         # The completion hook is registered *before* the start: the
@@ -143,7 +173,7 @@ class DeliveryMixin:
             self.turn_manager.start_turn(
                 sub["chat_id"], self._resume_worker(sub["chat_id"]))
         except turn_manager_module.TurnBusyError:
-            self._remove_notification(sub)
+            self._remove_notification(message)
             self._enqueue(sub["chat_id"], sub, target)
             return
         # The delivery is recorded only on the success path: the
@@ -201,34 +231,55 @@ class DeliveryMixin:
                          "for subscription #%s", sub["id"],
                          exc_info=True)
 
-    def _remove_notification(self, sub: dict) -> None:
+    def _settle_check(self, sub: dict, call_id: str | None) -> bool:
+        """Whether the firing subscription's batch is settled.
+
+        ``call_id`` is the id resolved in :meth:`_start_delivery`
+        before the append — the settle check inspects the SAME batch
+        the result was appended against. True means "start the resume";
+        False means "the result is stored, the batch is still open" — a
+        sibling parkable call of the same assistant message has no
+        result yet, and that sibling's own delivery (or the cancel
+        path) will run the settle check and start the one resume. The
+        message table is the single source of truth for settlement
+        (see :mod:`ralphman.chat_engine.batch_settle`).
+
+        Degradations all answer True (resume exactly as before batch
+        settlement existed — a delivery must never wedge): the
+        delivered result was appended standalone (no call id could be
+        resolved, so no batch can be identified), the call's assistant
+        message cannot be located, or the history read failed (the
+        settle helper answers False on a failed read — here that is
+        retried by starting the resume, which runs from the stored
+        history regardless).
+        """
+        if call_id is None:
+            return True
+        return is_settled(self.chat_store, sub["chat_id"], call_id)
+
+    def _remove_notification(self, message: dict) -> None:
         """Remove the tool result appended by a failed delivery.
 
-        The result is the chat's last message (a ``tool`` result whose
-        ``tool_call_id`` matches a watch call in the preceding
-        assistant message); removing it keeps the stored history
-        consistent when the delivery degrades to a queue (the result
-        is re-appended at delivery). No ``message`` event is published
-        here: the append already published one, and the rollback
-        un-appends — a second event would render a phantom message;
-        the queued re-delivery publishes its own event at drain time.
+        ``message`` is the stored row :meth:`_append_notification`
+        returned; its ``seq`` identifies exactly the row to delete,
+        keeping the stored history consistent when the delivery
+        degrades to a queue (the result is re-appended at delivery).
+        No ``message`` event is published here: the append already
+        published one, and the rollback un-appends — a second event
+        would render a phantom message; the queued re-delivery
+        publishes its own event at drain time.
         """
-        try:
-            messages = self.chat_store.list_messages(sub["chat_id"])
-        except Exception:  # noqa: BLE001 - best-effort cleanup
-            return
-        if not messages:
-            return
-        last = messages[-1]
-        if last.get("role") != "tool":
+        seq = (message or {}).get("seq")
+        if seq is None:
             return
         try:
             with self.chat_store._catalogue() as conn:  # noqa: SLF001
                 conn.execute(
                     "DELETE FROM messages WHERE chat_id = ? AND seq = ?",
-                    (sub["chat_id"], last["seq"]))
+                    (message.get("chat_id"), seq))
         except Exception:  # noqa: BLE001 - best-effort cleanup
-            pass
+            logger.debug("watch dispatcher: rollback delete of message "
+                         "seq %s failed", seq, exc_info=True)
 
     def _resume_worker(self, chat_id: str):
         """The ``run(turn)`` body of a notification resume turn.
@@ -318,7 +369,8 @@ class DeliveryMixin:
         """
         return message_text.fmt_ts(value)
 
-    def _append_notification(self, sub: dict, target: dict) -> None:
+    def _append_notification(self, sub: dict, target: dict,
+                             call_id: str | None) -> dict:
         """Append the real tool result against the original watch call.
 
         Watch parking: the parked turn left the watch call dangling in the
@@ -333,11 +385,15 @@ class DeliveryMixin:
         unexpected history shape — e.g. the call was already answered),
         the result is appended as a standalone tool message so the
         notification is never silently lost.
+
+        ``call_id`` is resolved by the caller (:meth:`_start_delivery`)
+        BEFORE the append, so the settle check inspects the same batch
+        the result answers.
         """
         result = self._format_result(sub, target)
-        call_id = self._find_dangling_call_id(sub["chat_id"], sub)
         message = self.chat_store.add_message(
             sub["chat_id"], "tool", result, tool_call_id=call_id)
+        message = dict(message, chat_id=sub["chat_id"])
         # The append is client-visible: publish the same ``message``
         # event the turn engine emits for its own appends so an open
         # chat view renders the result live — the parked chat is idle,
@@ -345,6 +401,7 @@ class DeliveryMixin:
         # Best-effort: a failed publish never breaks the delivery
         # (the open/reconnect refetch remains the fallback).
         self._emit_message(sub["chat_id"], message)
+        return message
 
     def _emit_message(self, chat_id: str, message: dict) -> None:
         """Publish the stored message as a ``message`` event (best-effort).

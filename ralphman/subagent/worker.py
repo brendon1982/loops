@@ -110,8 +110,9 @@ class SubagentWorker(ThreadedService):
     through :class:`threading.Event`), so a whole-worker cancel still
     reaches every run. ``on_run_finished`` (run_id) fires after every
     job ends (terminal status OR raise — the hook re-reads the durable
-    status) — the parked-batch delivery hook: the chat resumes once
-    the LAST run of a parked batch ends.
+    status) — the parked-batch delivery hook: delivery and the resume
+    are batch-scoped (the hook's run's assistant message fully
+    answered; see :mod:`ralphman.subagent.parking`).
     """
 
     def __init__(self, store, event_log=None, run_fn=None,
@@ -203,12 +204,13 @@ class SubagentWorker(ThreadedService):
     def _fire_run_finished(self, run_id: str) -> None:
         """Post-run hook: delivery callback + cancellation unregister.
 
-        A parked chat waits on its LAST run finishing, so every
-        terminal (or raising) job hands the run id to
-        ``on_run_finished`` — the callback decides whether a parked
-        batch may deliver. The run's cancel event is dropped either
-        way; a delivery-callback failure never fails the job (the run
-        already reached its terminal status durably).
+        Every terminal (or raising) job hands the run id to
+        ``on_run_finished`` — the callback decides whether the run's
+        parked batch is settled and may deliver (batch-scoped settle
+        check; see :mod:`ralphman.subagent.parking`). The run's cancel
+        event is dropped either way; a delivery-callback failure never
+        fails the job (the run already reached its terminal status
+        durably).
         """
         if self._on_run_finished is not None:
             try:

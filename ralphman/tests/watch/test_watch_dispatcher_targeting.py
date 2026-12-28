@@ -9,7 +9,9 @@ call's subscription row records the originating watch call's id in its
 subscription's OWN stored call_id — not the first dangling parkable
 call in the history — so a batch that parked two watches and had one
 fire ends with exactly one result, correctly attributed, and the
-other call still dangling.
+other call still dangling. The resume is batch-scoped: the first
+fired member of the batch appends its result and waits; the one
+resume starts only when the last sibling delivers.
 
 The legacy fallback: rows whose ``call_id`` is NULL (registered
 before the column was recorded) keep the old dangling-scan
@@ -82,6 +84,9 @@ class WatchDispatcherTargetingTest(WatchDispatcherFixtureMixin, unittest.TestCas
         # (each row recording its own call_id). Goal B fires; the tool
         # result must attach against B's call — NOT against the first
         # dangling call in the history (A's) — and A stays dangling.
+        # Batch-scoped resume: B's fire appends the result but starts
+        # NO resume (the batch is open); when A fires, exactly ONE
+        # resume starts.
         chat_id = self.make_chat()
         card_a = self.make_card("A")
         card_b = self.make_card("B")
@@ -103,10 +108,14 @@ class WatchDispatcherTargetingTest(WatchDispatcherFixtureMixin, unittest.TestCas
         events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
                                       {"cardId": card_b["id"]})
         self.assertEqual(self.consume(), 1)
-        self.assertTrue(self.wait_for(lambda: self.resume_calls))
-        self.assertTrue(self.wait_for_turn_end(chat_id))
+        # B fired: the result is appended, but the batch is still
+        # open (A is dangling) — NO resume may start mid-batch.
+        self.assertTrue(self.wait_for(
+            lambda: [m for m in self.chat_store.list_messages(chat_id)
+                     if m["role"] == "tool"]))
+        self.assertEqual(self.resume_calls, [])
 
-        # Exactly one result, against sub_b's OWN call_id.
+        # Exactly one result so far, against sub_b's OWN call_id.
         messages = self.chat_store.list_messages(chat_id)
         results = [m for m in messages if m["role"] == "tool"]
         self.assertEqual(len(results), 1)
@@ -121,6 +130,24 @@ class WatchDispatcherTargetingTest(WatchDispatcherFixtureMixin, unittest.TestCas
                          "fired")
         self.assertEqual(self.subscription(sub_a)["status"],
                          "pending")
+
+        # Now goal A fires: the batch settles and exactly ONE resume
+        # starts, with the second result attributed to A's call.
+        self.store.move_card(card_a["id"], "done", reason="scheduler")
+        events_log.publish_transition(events_log.GOAL_TRANSITION_TOPIC,
+                                      {"cardId": card_a["id"]})
+        self.assertEqual(self.consume(), 1)
+        self.assertTrue(self.wait_for(lambda: self.resume_calls))
+        self.assertTrue(self.wait_for_turn_end(chat_id))
+        self.assertEqual(len(self.resume_calls), 1)
+
+        messages = self.chat_store.list_messages(chat_id)
+        results = [m for m in messages if m["role"] == "tool"]
+        self.assertEqual(len(results), 2)
+        self.assertEqual({m["tool_call_id"] for m in results},
+                         {call_a, call_b})
+        # Nothing dangles after the batch settled.
+        self.assertEqual(dangling_parkable_calls(messages), [])
 
     def test_legacy_row_with_null_call_id_falls_back_to_dangling_scan(self):
         # A legacy subscription row (NULL call_id — registered before

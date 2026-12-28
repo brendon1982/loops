@@ -15,6 +15,10 @@ from chat_support import turns as turn_manager_module
 
 logger = logging.getLogger("ralphman.chat-api")
 
+#: The cancel path's resume seam (injectable for tests): resolved
+#: lazily to the engine's resume entry point on first use.
+_resume_fn = None
+
 
 def cancel_watch(chat_id: str) -> dict:
     """Cancel the chat's pending wait: the escape hatch while parked.
@@ -41,6 +45,14 @@ def cancel_watch(chat_id: str) -> dict:
       legitimate: the call exists, the wait is over, the history must
       close), and the chat-level stop flag is cleared (the user has
       acted; the loop is theirs to restart).
+
+    Closing every dangling call also feeds the batch settle check
+    (:mod:`ralphman.chat_engine.batch_settle`): when a cancelled call
+    was the last unanswered member of its assistant-message batch,
+    the cancel resumes the chat once — the same batch-scoped resume
+    the delivery systems perform. A busy chat (a turn slipped in) is
+    logged and left to the user's next interaction; the history is
+    closed either way.
 
     Raises :class:`ChatNotFoundError` for an unknown chat and
     :class:`ValueError` when nothing is pending (the route maps it to
@@ -74,6 +86,10 @@ def cancel_watch(chat_id: str) -> dict:
                           tool_call_id=call.get("id"))
     # The user has acted: clear the chat-level stop flag.
     turn_manager_module.manager.clear_stop(chat_id)
+    # The synthetic closes feed the batch settle check: a closed call
+    # that was the last unanswered member of its batch resumes the
+    # chat once (best-effort; the history is closed either way).
+    _resume_settled_batch(store, chat_id, dangling)
     # Return the decorated record (messages + watchPending/turnRunning/
     # stopFlagged) so the UI can reconcile the waiting indicator
     # immediately, exactly like GET /api/chats/<id>.
@@ -81,6 +97,37 @@ def cancel_watch(chat_id: str) -> dict:
     chat["messages"] = store.list_messages(chat_id)
     _decorate_chat_state(chat_id, chat)
     return chat
+
+
+def _resume_settled_batch(store, chat_id: str, dangling: list) -> None:
+    """Resume the chat once when the cancelled batch settles.
+
+    The cancel closes EVERY dangling call with a synthetic result, so
+    every batch that held one is now fully answered: the shared settle
+    check over the message table confirms it and the resume entry
+    point starts the (single) resume turn. One attempt is enough —
+    every affected batch settles by construction. A resume failure
+    (a busy chat) is logged inside the settle helper and left to the
+    user's next interaction — the history is closed either way.
+    """
+    from chat_engine import batch_settle
+
+    global _resume_fn
+    if _resume_fn is None:
+        try:
+            from chat_api import resume_chat_turn
+            _resume_fn = resume_chat_turn
+        except ImportError:
+            logger.debug("cancel-watch: no chat engine in this process; "
+                         "chat %s is not resumed", chat_id)
+            return
+    for call in dangling:
+        call_id = call.get("id")
+        if call_id is None:
+            continue
+        if batch_settle.resume_if_settled(_resume_fn, store, chat_id,
+                                          call_id):
+            return  # one resume per cancel; the settle check confirmed it
 
 
 def _cancel_result_text(name: str) -> str:

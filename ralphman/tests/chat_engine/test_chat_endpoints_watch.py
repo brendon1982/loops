@@ -258,6 +258,37 @@ class ChatWatchEndpointsTest(ChatEndpointsTest):
         self.assertEqual(messages[-1]["role"], "tool")
         self.assertEqual(messages[-1].get("tool_call_id"), "sub_done")
 
+    def test_cancel_watch_closes_the_whole_batch_and_resumes_once(self):
+        # One assistant message with TWO dangling watch calls (one
+        # batch): the cancel closes EVERY dangling call with a
+        # synthetic result and feeds the batch settle check — the
+        # batch is then fully answered, so exactly ONE resume turn
+        # starts (the fake resume entry point records it).
+        chat_id = self._make_chat()
+        store = paths.get_chat_store()
+        store.add_message(chat_id, "assistant", "",
+                          tool_calls=[_watch_call("watch_b1"),
+                                      _watch_call("watch_b2")])
+        resumes = []
+        original_resume = chat_api.resume_chat_turn
+        self.addCleanup(lambda: setattr(chat_api,
+                                        "resume_chat_turn", original_resume))
+        import chat_api.watch as watch_module
+        watch_module._resume_fn = lambda cid: resumes.append(cid)
+        self.addCleanup(lambda: setattr(watch_module, "_resume_fn", None))
+
+        status, body = _request(
+            self.base + "/api/chats/%s/cancel-watch" % chat_id, "POST", {})
+        self.assertEqual(status, 200)
+        # Both calls of the batch are closed, one synthetic result each.
+        results = [m for m in store.list_messages(chat_id)
+                   if m["role"] == "tool"]
+        self.assertEqual(sorted(m.get("tool_call_id") for m in results),
+                         ["watch_b1", "watch_b2"])
+        # The batch settled: exactly one resume was started.
+        self.assertEqual(resumes, [chat_id])
+        self.assertFalse(body["watchPending"])
+
     def test_cancel_watch_mixed_batch_closes_both_families(self):
         # One dangling watch call + one dangling subagent call: both
         # are closed (watch subscription cancelled, subagent run
