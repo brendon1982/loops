@@ -119,6 +119,22 @@ class SettingsStoreTest(unittest.TestCase):
             self.assertNotIn(key, saved)
         self.assertEqual(store.load(), saved)
 
+    def test_file_without_thinking_keys_loads_with_defaults(self):
+        """A pre-thinking settings file loads with the new keys at
+        their defaults (missing keys fall back through validation)."""
+        thinking_keys = (
+            "loopThinkingLevel", "chatThinkingLevel", "subagentThinkingLevel",
+            "anthropicThinkingBudgetLow", "anthropicThinkingBudgetMedium",
+            "anthropicThinkingBudgetHigh")
+        store = loop_settings.SettingsStore(path=self.path)
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"maxSteps": 9}, fh)
+        loaded = store.load()
+        self.assertEqual(loaded["maxSteps"], 9)
+        defaults = loop_settings.default_settings()
+        for key in thinking_keys:
+            self.assertEqual(loaded[key], defaults[key])
+
     def test_save_writes_valid_json(self):
         store = loop_settings.SettingsStore(path=self.path)
         store.save({"maxSteps": 7})

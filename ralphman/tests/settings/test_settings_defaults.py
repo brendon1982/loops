@@ -113,6 +113,28 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["dateFormat"], "")
 
+    def test_thinking_level_defaults(self):
+        """The three thinking-level keys default to "auto" (unset)."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["loopThinkingLevel"], "auto")
+        self.assertEqual(defaults["chatThinkingLevel"], "auto")
+        self.assertEqual(defaults["subagentThinkingLevel"], "auto")
+
+    def test_anthropic_thinking_budget_defaults_mirror_the_module(self):
+        """The budget defaults are the fallback values in
+        ``shared/reasoning.ANTHROPIC_BUDGETS`` (low/medium/high)."""
+        from shared import reasoning as shared_reasoning
+        defaults = loop_settings.default_settings()
+        self.assertEqual(
+            defaults["anthropicThinkingBudgetLow"],
+            shared_reasoning.ANTHROPIC_BUDGETS["low"])
+        self.assertEqual(
+            defaults["anthropicThinkingBudgetMedium"],
+            shared_reasoning.ANTHROPIC_BUDGETS["medium"])
+        self.assertEqual(
+            defaults["anthropicThinkingBudgetHigh"],
+            shared_reasoning.ANTHROPIC_BUDGETS["high"])
+
     def test_board_limit_defaults(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["boardQueryLimit"], 100)
@@ -168,6 +190,7 @@ class DefaultSettingsTest(unittest.TestCase):
                 {"compactSummaryMaxChars": good})
             self.assertEqual(result["compactSummaryMaxChars"], good)
 
+
     def test_search_setting_defaults(self):
         """The search knobs default to the tool constants."""
         defaults = loop_settings.default_settings()
@@ -176,6 +199,26 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["searchContextLines"], 5)
         self.assertEqual(defaults["searchMaxMatches"], 20)
         self.assertEqual(defaults["searchLineMaxChars"], 500)
+
+    def test_resolve_effort_maps_the_stored_setting(self):
+        """``resolve_effort``: the three consumers' shared conversion.
+
+        "auto"/None/missing -> unset (``None``: no reasoning field on
+        the wire); every enumeration level passes through verbatim,
+        including the explicit disable spelling "none"; unknown values
+        are drift bugs and raise.
+        """
+        from shared.reasoning import (
+            REASONING_EFFORTS,
+            UnknownReasoningEffortError,
+            resolve_effort,
+        )
+        self.assertIsNone(resolve_effort("auto"))
+        self.assertIsNone(resolve_effort(None))
+        for level in REASONING_EFFORTS:
+            self.assertEqual(resolve_effort(level), level)
+        with self.assertRaises(UnknownReasoningEffortError):
+            resolve_effort("ultra")
 
     def test_defaults_copies_are_independent(self):
         a = loop_settings.default_settings()

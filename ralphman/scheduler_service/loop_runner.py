@@ -73,6 +73,7 @@ def _build_loop_settings() -> _loop_settings.Settings:
     ``RALPH_API_KEY`` or ``OPENAI_API_KEY`` from the environment.
     """
     from ralphman.loop.settings import Settings
+    from shared.reasoning import default_anthropic_budgets, resolve_effort
 
     import chat_api
     data = chat_api.get_settings()
@@ -82,6 +83,13 @@ def _build_loop_settings() -> _loop_settings.Settings:
                  or os.environ.get("OPENAI_API_KEY", "")),
         model=data["model"],
         provider=data.get("provider", "openai-compatible"),
+        # The user-configured Anthropic thinking budgets, resolved
+        # from the settings keys (per-level fallback to the module
+        # defaults inside the resolver).
+        anthropic_thinking_budgets=default_anthropic_budgets(data),
+        # "auto" (the stored default) converts to None — no reasoning
+        # field on the wire; an explicit level passes through.
+        thinking_level=resolve_effort(data.get("loopThinkingLevel")),
         max_iterations=data["maxIterations"],
         max_steps=data["maxSteps"],
         progress_steps=data["progressSteps"],

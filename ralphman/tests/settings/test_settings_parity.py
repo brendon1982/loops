@@ -97,6 +97,13 @@ class ChannelParityTest(unittest.TestCase):
             "codeEditNodeMaxReplacements",
             "--code-edit-node-max-replacements",
             "RALPH_CODE_EDIT_NODE_MAX_REPLACEMENTS"),
+        # The Anthropic thinking budgets are a resolved per-level map
+        # (three settings keys collapsed into one field); the low key
+        # stands in as the DEFAULTS key this channel asserts on — the
+        # three-way mirror is covered by the settings-defaults tests.
+        "anthropic_thinking_budgets": ("anthropicThinkingBudgetLow",
+                                       None, None),
+        "thinking_level": ("loopThinkingLevel", None, None),
         "interval": ("interval", "--interval", "RALPH_INTERVAL"),
         "skills": ("skills", None, None),
         "skills_dir": ("skillsDir", None, None),

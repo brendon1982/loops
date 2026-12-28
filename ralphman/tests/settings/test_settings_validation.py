@@ -164,6 +164,63 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings({"maxSteps": 5})
         self.assertEqual(result["provider"], "openai-compatible")
 
+    # -- thinking level / Anthropic thinking budgets ------------------
+
+    def test_thinking_levels_default_to_auto(self):
+        result = loop_settings.validate_settings({"maxSteps": 5})
+        self.assertEqual(result["loopThinkingLevel"], "auto")
+        self.assertEqual(result["chatThinkingLevel"], "auto")
+        self.assertEqual(result["subagentThinkingLevel"], "auto")
+
+    def test_thinking_levels_accept_every_choice(self):
+        for field in ("loopThinkingLevel", "chatThinkingLevel",
+                      "subagentThinkingLevel"):
+            for good in ("auto", "none", "low", "medium", "high"):
+                result = loop_settings.validate_settings({field: good})
+                self.assertEqual(result[field], good)
+
+    def test_thinking_levels_are_trimmed(self):
+        result = loop_settings.validate_settings(
+            {"chatThinkingLevel": "  high  "})
+        self.assertEqual(result["chatThinkingLevel"], "high")
+
+    def test_thinking_levels_reject_unknown_values(self):
+        for field in ("loopThinkingLevel", "chatThinkingLevel",
+                      "subagentThinkingLevel"):
+            for bad in ("", " ", "AUTO", "minimal", 5, True, None, ["low"]):
+                with self.subTest(field=field, bad=bad):
+                    with self.assertRaises(ValueError) as ctx:
+                        loop_settings.validate_settings({field: bad})
+                    self.assertIn(
+                        "Thinking level must be one of: auto, none, low, "
+                        "medium, high.", str(ctx.exception))
+
+    def test_thinking_budget_defaults(self):
+        result = loop_settings.validate_settings({"maxSteps": 5})
+        self.assertEqual(result["anthropicThinkingBudgetLow"], 2048)
+        self.assertEqual(result["anthropicThinkingBudgetMedium"], 8192)
+        self.assertEqual(result["anthropicThinkingBudgetHigh"], 16384)
+
+    def test_thinking_budgets_must_be_integers(self):
+        for field in ("anthropicThinkingBudgetLow",
+                      "anthropicThinkingBudgetMedium",
+                      "anthropicThinkingBudgetHigh"):
+            for bad in ("2048", True, 1.5):
+                with self.subTest(field=field, bad=bad):
+                    with self.assertRaises(ValueError):
+                        loop_settings.validate_settings({field: bad})
+
+    def test_thinking_budgets_must_be_at_least_1(self):
+        for field in ("anthropicThinkingBudgetLow",
+                      "anthropicThinkingBudgetMedium",
+                      "anthropicThinkingBudgetHigh"):
+            with self.subTest(field=field):
+                with self.assertRaises(ValueError) as ctx:
+                    loop_settings.validate_settings({field: 0})
+                self.assertIn("Anthropic thinking budget", str(ctx.exception))
+                ok = loop_settings.validate_settings({field: 1})
+                self.assertEqual(ok[field], 1)
+
     def test_date_format_defaults_to_empty(self):
         result = loop_settings.validate_settings({"maxSteps": 5})
         self.assertEqual(result["dateFormat"], "")

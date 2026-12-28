@@ -78,11 +78,15 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     the openai-compatible client receives ``[]`` (its ``tools``
     parameter is required), the other two clients treat ``None`` as
     "no tools". All remaining keyword arguments (``max_tokens``, ``temperature``,
-    ``tool_choice``, ``reasoning_effort``) pass through to the selected
-    client unchanged. ``reasoning_effort`` is an effort level from
-    :data:`shared.reasoning.REASONING_EFFORTS` (or ``None`` — unset,
-    no reasoning field on the wire); each client translates it via
-    the shared mapping module.
+    ``tool_choice``, ``reasoning_effort``, ``anthropic_thinking_budgets``)
+    pass through to the selected client unchanged. ``reasoning_effort``
+    is an effort level from :data:`shared.reasoning.REASONING_EFFORTS`
+    (or ``None`` — unset, no reasoning field on the wire); each client
+    translates it via the shared mapping module.
+    ``anthropic_thinking_budgets`` is the user-configured Anthropic
+    budget map (see :func:`shared.reasoning.default_anthropic_budgets`);
+    only the anthropic client accepts it, so call sites send it only
+    when it differs from the module default (``None``).
 
     The result always carries ``finish_reason`` (see the module
     docstring for the naming decision), and — when

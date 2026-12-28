@@ -141,6 +141,42 @@ class AnthropicReasoningPayloadTests(unittest.TestCase):
                     clock=self.clock)
         urlopen.assert_not_called()
 
+    def test_injected_budgets_reach_the_wire(self):
+        override = {"low": 1111, "medium": 2222, "high": 3333}
+        for level, budget in override.items():
+            with self.subTest(level=level):
+                self.call_chat(reasoning_effort=level,
+                               anthropic_thinking_budgets=override)
+                self.assertEqual(
+                    self.captured["body"]["thinking"],
+                    {"type": "enabled", "budget_tokens": budget})
+
+    def test_overridden_budget_not_below_max_tokens_raises(self):
+        # The constraint fires against the injected value, not the
+        # module default: the default max_tokens (16384) equals the
+        # default high budget and would fail, but a max_tokens of
+        # 20000 passes the defaults while the override's medium 25000
+        # does not.
+        with mock.patch.object(
+                anthropic_client.urllib.request, "urlopen"
+        ) as urlopen:
+            with self.assertRaises(ValueError):
+                anthropic_client.chat(
+                    "http://fake/v1", "key", "model-x",
+                    [{"role": "user", "content": "hello"}],
+                    max_tokens=20000,
+                    reasoning_effort="medium",
+                    anthropic_thinking_budgets={
+                        "low": 1, "medium": 25000, "high": 1},
+                    clock=self.clock)
+            urlopen.assert_not_called()
+        # Sanity: the same request with the defaults succeeds.
+        self.call_chat(max_tokens=20000, reasoning_effort="medium")
+        self.assertEqual(self.captured["body"]["thinking"],
+                         {"type": "enabled",
+                          "budget_tokens": reasoning.ANTHROPIC_BUDGETS[
+                              "medium"]})
+
     def test_temperature_dropped_when_reasoning_enabled(self):
         # Anthropic's extended thinking requires temperature 1: the
         # field is omitted whenever reasoning is enabled, even when

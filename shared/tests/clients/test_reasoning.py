@@ -87,6 +87,82 @@ class AnthropicTranslationTests(unittest.TestCase):
             reasoning.anthropic_reasoning_fields("ultra", self.max_tokens)
 
 
+class AnthropicBudgetOverrideTests(unittest.TestCase):
+    """The injected ``budgets`` mapping: overrides reach the wire and
+    the budget<max_tokens constraint fires against the override."""
+
+    OVERRIDE = {"low": 1111, "medium": 2222, "high": 3333}
+
+    def test_overridden_budgets_reach_the_wire(self):
+        for level, budget in self.OVERRIDE.items():
+            with self.subTest(level=level):
+                self.assertEqual(
+                    reasoning.anthropic_reasoning_fields(
+                        level, 32000, budgets=self.OVERRIDE),
+                    {"thinking": {"type": "enabled",
+                                  "budget_tokens": budget}})
+
+    def test_default_argument_matches_the_module_constant(self):
+        # No budgets argument == the module defaults, byte-identical
+        # to the pre-override behaviour.
+        self.assertEqual(
+            reasoning.anthropic_reasoning_fields("high", 32000),
+            reasoning.anthropic_reasoning_fields(
+                "high", 32000, budgets=reasoning.ANTHROPIC_BUDGETS))
+
+    def test_overridden_budget_at_max_tokens_raises(self):
+        with self.assertRaises(ValueError) as ctx:
+            reasoning.anthropic_reasoning_fields(
+                "medium", self.OVERRIDE["medium"],
+                budgets=self.OVERRIDE)
+        self.assertIn(str(self.OVERRIDE["medium"]), str(ctx.exception))
+
+    def test_overridden_budget_above_max_tokens_raises(self):
+        with self.assertRaises(ValueError):
+            reasoning.anthropic_reasoning_fields(
+                "high", self.OVERRIDE["high"] - 1,
+                budgets=self.OVERRIDE)
+
+    def test_none_level_ignores_the_override(self):
+        self.assertEqual(
+            reasoning.anthropic_reasoning_fields(
+                "none", 32000, budgets=self.OVERRIDE),
+            {"thinking": {"type": "disabled"}})
+
+
+class BudgetResolverTests(unittest.TestCase):
+    """``default_anthropic_budgets``: settings keys -> budget map."""
+
+    def test_settings_values_become_the_map(self):
+        self.assertEqual(
+            reasoning.default_anthropic_budgets(
+                {"anthropicThinkingBudgetLow": 10,
+                 "anthropicThinkingBudgetMedium": 20,
+                 "anthropicThinkingBudgetHigh": 30}),
+            {"low": 10, "medium": 20, "high": 30})
+
+    def test_missing_keys_fall_back_per_level(self):
+        self.assertEqual(
+            reasoning.default_anthropic_budgets(
+                {"anthropicThinkingBudgetLow": 10}),
+            {"low": 10,
+             "medium": reasoning.ANTHROPIC_BUDGETS["medium"],
+             "high": reasoning.ANTHROPIC_BUDGETS["high"]})
+
+    def test_uncoercible_values_fall_back_per_level(self):
+        self.assertEqual(
+            reasoning.default_anthropic_budgets(
+                {"anthropicThinkingBudgetLow": "not-a-number",
+                 "anthropicThinkingBudgetMedium": None}),
+            {"low": reasoning.ANTHROPIC_BUDGETS["low"],
+             "medium": reasoning.ANTHROPIC_BUDGETS["medium"],
+             "high": reasoning.ANTHROPIC_BUDGETS["high"]})
+
+    def test_none_settings_is_the_full_default_map(self):
+        self.assertEqual(reasoning.default_anthropic_budgets(None),
+                         dict(reasoning.ANTHROPIC_BUDGETS))
+
+
 class TemperatureResolutionTests(unittest.TestCase):
     def test_unset_reasoning_passes_temperature_through(self):
         self.assertIsNone(reasoning.resolve_temperature(None, None))

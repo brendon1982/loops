@@ -296,13 +296,25 @@ def _make_default_chat(settings: SubagentSettings):
     def default_chat(messages: list[dict]) -> dict:
         # The context-stats spec needs no per-call interpolation (no
         # parameters): a plain append, dispatched by the runner's
-        # ``_execute_calls`` context-stats branch.
+        # ``_execute_calls`` context-stats branch. The user's
+        # Anthropic budget overrides ride through when set; ``None``
+        # (no override) omits the kwarg so an injected fake chat never
+        # sees an unexpected keyword.
+        kwargs = {}
+        if settings.anthropic_thinking_budgets is not None:
+            kwargs["anthropic_thinking_budgets"] = (
+                settings.anthropic_thinking_budgets)
+        # Same omission rule for the thinking level: ``None`` (unset —
+        # the factory converts the stored "auto") omits the kwarg so
+        # an injected fake chat never sees an unexpected keyword.
+        if settings.thinking_level is not None:
+            kwargs["reasoning_effort"] = settings.thinking_level
         return api_chat(settings.base_url, settings.api_key, settings.model,
                         messages,
                         tools=(tools_for(provider_caps) + [compact_spec,
                                        CONTEXT_WINDOW_STATS_TOOL_SPEC]),
                         max_tokens=settings.max_tokens,
-                        provider=settings.provider)
+                        provider=settings.provider, **kwargs)
 
     return default_chat
 

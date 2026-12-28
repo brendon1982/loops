@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from shared.constants import DEFAULT_BASE_URL
+from shared.reasoning import default_anthropic_budgets, resolve_effort
 from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.file_tools.run_command import (
@@ -45,6 +46,19 @@ class SubagentSettings:
     model: str = ""
     provider: str = "openai-compatible"
     max_tokens: int = 16384
+    #: The user-configured Anthropic thinking budget map
+    #: (``{"low", "medium", "high"}`` -> ``budget_tokens``), resolved
+    #: from the ``anthropicThinkingBudget*`` settings keys by
+    #: :func:`shared.reasoning.default_anthropic_budgets`. ``None``
+    #: (no override) keeps the Anthropic client's module defaults.
+    anthropic_thinking_budgets: dict | None = None
+    #: The subagent's thinking level (``subagentThinkingLevel``): one
+    #: of :data:`shared.reasoning.REASONING_EFFORTS`, already
+    #: converted from the stored setting (``"auto"`` -> ``None``) by
+    #: :func:`shared.reasoning.resolve_effort` in
+    #: :meth:`from_user_settings`. ``None`` (unset) omits every
+    #: reasoning field from the wire.
+    thinking_level: str | None = None
     #: Deliberately very high: the users manage run duration via cancel,
     #: so there is no advertised iteration cap. The guard exists only
     #: as a pathological-loop backstop and may be configured later —
@@ -138,6 +152,14 @@ class SubagentSettings:
             model=str(settings.get("model") or ""),
             provider=str(settings.get("provider") or "openai-compatible"),
             max_tokens=int(settings.get("maxTokens", 16384)),
+            # The user-configured Anthropic thinking budgets, resolved
+            # from the settings keys (per-level fallback to the module
+            # defaults inside the resolver).
+            anthropic_thinking_budgets=default_anthropic_budgets(settings),
+            # "auto" (the stored default) converts to None — no
+            # reasoning field on the wire; an explicit level passes
+            # through verbatim ("none" included).
+            thinking_level=resolve_effort(settings.get("subagentThinkingLevel")),
             command_timeout=float(settings.get("commandTimeout", 120.0)),
             max_output=int(settings.get("maxOutput", 8000)),
             poll_interval=float(settings.get("pollInterval",

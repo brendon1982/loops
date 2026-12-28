@@ -248,6 +248,53 @@ describe("Settings view: validation", () => {
       "Compact mode must be one of: strip, placeholder, truncate.");
   });
 
+  it("rejects an unknown thinking level on each surface", async () => {
+    // The dropdown only offers the known choices, but a hand-sent
+    // payload must still be caught client-side (mirror of the server
+    // rule). "" is the unset label and coerces to "auto" — accepted.
+    for (const [fieldKey, settingsKey] of [
+      ["settingLoopThinkingLevel", "loopThinkingLevel"],
+      ["settingChatThinkingLevel", "chatThinkingLevel"],
+      ["settingSubagentThinkingLevel", "subagentThinkingLevel"],
+    ]) {
+      setup();
+      await mod.refresh();
+      el[fieldKey].value = "xhigh";
+      const ok = await mod.save();
+      expect(ok).toBe(false);
+      expect(el.settingsMessage.textContent)
+        .toContain("Thinking level must be one of: auto, none, low, "
+          + "medium, high.");
+      const saveCall = fetchMock.calls.find((c) => c.method === "POST");
+      expect(saveCall).toBeFalsy();
+      expect(el[fieldKey].error)
+        .toBe("Thinking level must be one of: auto, none, low, "
+          + "medium, high.");
+    }
+  });
+
+  it("accepts every thinking level on each surface", async () => {
+    setup([
+      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
+      { method: "POST", url: "/api/settings", body: () => ({ ok: true, settings: SETTINGS }) },
+    ]);
+    await mod.refresh();
+    for (const level of ["none", "low", "medium", "high", "auto"]) {
+      el.settingLoopThinkingLevel.value = level;
+      expect(await mod.save()).toBe(true);
+      expect(fetchMock.lastBody.loopThinkingLevel).toBe(level);
+    }
+  });
+
+  it("rejects a non-integer or sub-1 Anthropic thinking budget", async () => {
+    await expectRejected("settingAnthropicThinkingBudgetLow", "0",
+      "Anthropic thinking budget low must be at least 1.");
+    await expectRejected("settingAnthropicThinkingBudgetMedium", "abc",
+      "Anthropic thinking budget medium must be at least 1.");
+    await expectRejected("settingAnthropicThinkingBudgetHigh", "2.5",
+      "Anthropic thinking budget high must be at least 1.");
+  });
+
   it("accepts every compact mode", async () => {
     setup([
       { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },

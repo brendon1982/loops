@@ -52,6 +52,17 @@ PROVIDER_CHOICES = ("openai-compatible", "anthropic", "openai-responses")
 #:      fixture/el entries in ``ralphman/tests/settings-test-helpers.js``.
 COMPACT_MODE_CHOICES = ("strip", "placeholder", "truncate")
 
+#: Allowed values for the three thinking-level settings
+#: (``loopThinkingLevel`` / ``chatThinkingLevel`` /
+#: ``subagentThinkingLevel``). ``auto`` stays first: it is the default
+#: and means unset — the consumer binds no reasoning field and the
+#: clients omit every reasoning field from the wire payload entirely.
+#: ``none`` is distinct: it maps to the reasoning module's explicit
+#: disable spelling (the wire-level members live in
+#: ``shared/reasoning.REASONING_EFFORTS``, which has no ``auto``).
+#: Mirrored client-side in ``static/js/settings-validation.js``.
+THINKING_LEVELS = ("auto", "none", "low", "medium", "high")
+
 #: Allowed values for the ``dateFormat`` setting (how the UI renders
 #: dates/times). ``""`` stays first: it is the default and keeps the
 #: browser-locale rendering (``Date.toLocaleDateString()`` +
@@ -73,7 +84,15 @@ _INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
                "compactSummaryMaxChars", "promptFileLimit",
                "codeToolsMaxFileSize", "codeOutlineMaxEntries",
                "codeSearchDefMaxResults", "codeSearchDefMaxBytes",
-               "codeSearchNodeMaxResults", "codeEditNodeMaxReplacements")
+               "codeSearchNodeMaxResults", "codeEditNodeMaxReplacements",
+               # The three Anthropic thinking token budgets are plain
+               # integers; the minimum stays 1 (a budget is a token
+               # count with no documented lower floor — the existing
+               # numeric precedent of floor-at-1024-style knobs is
+               # deliberately not copied; the Anthropic client only
+               # requires budget < max_tokens, enforced downstream).
+               "anthropicThinkingBudgetLow", "anthropicThinkingBudgetMedium",
+               "anthropicThinkingBudgetHigh")
 _FLOAT_FIELDS = ("commandTimeout", "interval", "pollInterval",
                  "killGraceTimeout", "taskkillTimeout")
 
@@ -112,6 +131,9 @@ _MIN_FIELD_LIMITS = (
     ("codeSearchDefMaxBytes", 500, False),
     ("codeSearchNodeMaxResults", 1, False),
     ("codeEditNodeMaxReplacements", 1, False),
+    ("anthropicThinkingBudgetLow", 1, False),
+    ("anthropicThinkingBudgetMedium", 1, False),
+    ("anthropicThinkingBudgetHigh", 1, False),
 )
 
 #: Human-facing label per min-limit field, used in the rejection message.
@@ -144,6 +166,9 @@ _MIN_FIELD_LABELS = {
     "codeSearchDefMaxBytes": "Code find-def max bytes",
     "codeSearchNodeMaxResults": "Code find-node max results",
     "codeEditNodeMaxReplacements": "Code edit-node max replacements",
+    "anthropicThinkingBudgetLow": "Anthropic thinking budget low",
+    "anthropicThinkingBudgetMedium": "Anthropic thinking budget medium",
+    "anthropicThinkingBudgetHigh": "Anthropic thinking budget high",
 }
 
 
@@ -261,6 +286,15 @@ def validate_settings(data) -> dict:
         raise ValueError("Provider must be one of: %s."
                          % ", ".join(PROVIDER_CHOICES))
     result["provider"] = provider.strip()
+
+    for field in ("loopThinkingLevel", "chatThinkingLevel",
+                  "subagentThinkingLevel"):
+        value = data.get(field, result[field])
+        if (not isinstance(value, str)
+                or value.strip() not in THINKING_LEVELS):
+            raise ValueError("Thinking level must be one of: %s."
+                             % ", ".join(THINKING_LEVELS))
+        result[field] = value.strip()
 
     compact_mode = data.get("compactMode", result["compactMode"])
     if (not isinstance(compact_mode, str)

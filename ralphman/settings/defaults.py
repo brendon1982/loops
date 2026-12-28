@@ -91,6 +91,28 @@ DEFAULTS = {
     # Responses API (``POST /v1/responses`` on the same ``baseUrl``).
     # Global setting: it selects the endpoint for all surfaces.
     "provider": "openai-compatible",
+    # Thinking (reasoning) level per consumer surface: one of
+    # "auto"/"none"/"low"/"medium"/"high" (see
+    # ``shared/reasoning.REASONING_EFFORTS`` plus the "auto" member).
+    # ``"auto"`` (the default) means unset: the consumer binds no
+    # reasoning field and the clients omit it from the wire payload
+    # entirely (today's wire shape); ``"none"`` is distinct — it maps
+    # to the reasoning module's explicit disable spelling. The stored
+    # string round-trips verbatim; the "auto" -> unset conversion
+    # happens at the consumer call sites, never in validation.
+    "loopThinkingLevel": "auto",
+    "chatThinkingLevel": "auto",
+    "subagentThinkingLevel": "auto",
+    # Anthropic thinking token budgets (``budget_tokens``) per level:
+    # user-configurable, resolved into the budget map by
+    # ``shared.reasoning.default_anthropic_budgets`` and threaded to
+    # the Anthropic client. The defaults mirror
+    # ``shared/reasoning.ANTHROPIC_BUDGETS`` (low/medium/high), which
+    # is the client's fallback when no override is injected; a
+    # settings test keeps the two in step.
+    "anthropicThinkingBudgetLow": 2048,
+    "anthropicThinkingBudgetMedium": 8192,
+    "anthropicThinkingBudgetHigh": 16384,
     "maxIterations": 100,
     "maxSteps": 250,
     "progressSteps": 5,

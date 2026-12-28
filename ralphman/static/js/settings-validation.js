@@ -27,6 +27,15 @@ const COMPACT_MODES = ["strip", "placeholder", "truncate"];
 // HH:MM:SS". Membership check only.
 const DATE_FORMATS = ["", "iso"];
 
+// The thinking-level choices the client accepts (mirror of
+// ``THINKING_LEVELS`` in ralphman/settings/validation.py): "auto" is
+// the default (no reasoning request at all), "none" explicitly
+// disables reasoning, low/medium/high request that level. "" (the
+// unset label, first dropdown option) is accepted and coerced to
+// "auto" before the check — it is the field's representation of the
+// default. Membership check only.
+const THINKING_LEVELS = ["auto", "none", "low", "medium", "high"];
+
 // The rule table: [settings key, check] in rule order. The key names the
 // field a failure marks ("" = no single field: the status line and toast
 // are the only channels); the check returns the problem message or "".
@@ -39,6 +48,15 @@ const SETTINGS_RULES = [
   ["baseUrl", (data) => !data.baseUrl ? "Base URL must not be empty." : ""],
   ["baseUrl", (data) =>
     !/^https?:\/\/.+/.test(data.baseUrl) ? "Base URL must be an http(s) URL." : ""],
+  ["loopThinkingLevel", (data) =>
+    THINKING_LEVELS.indexOf(data.loopThinkingLevel || "auto") === -1
+      ? "Thinking level must be one of: auto, none, low, medium, high." : ""],
+  ["chatThinkingLevel", (data) =>
+    THINKING_LEVELS.indexOf(data.chatThinkingLevel || "auto") === -1
+      ? "Thinking level must be one of: auto, none, low, medium, high." : ""],
+  ["subagentThinkingLevel", (data) =>
+    THINKING_LEVELS.indexOf(data.subagentThinkingLevel || "auto") === -1
+      ? "Thinking level must be one of: auto, none, low, medium, high." : ""],
   ["maxIterations", (data) =>
     !Number.isInteger(data.maxIterations) || data.maxIterations < 1
       ? "Max iterations must be at least 1." : ""],
@@ -151,6 +169,18 @@ const SETTINGS_RULES = [
     !Number.isInteger(data.codeEditNodeMaxReplacements)
       || data.codeEditNodeMaxReplacements < 1
       ? "Code edit-node max replacements must be at least 1." : ""],
+  ["anthropicThinkingBudgetLow", (data) =>
+    !Number.isInteger(data.anthropicThinkingBudgetLow)
+      || data.anthropicThinkingBudgetLow < 1
+      ? "Anthropic thinking budget low must be at least 1." : ""],
+  ["anthropicThinkingBudgetMedium", (data) =>
+    !Number.isInteger(data.anthropicThinkingBudgetMedium)
+      || data.anthropicThinkingBudgetMedium < 1
+      ? "Anthropic thinking budget medium must be at least 1." : ""],
+  ["anthropicThinkingBudgetHigh", (data) =>
+    !Number.isInteger(data.anthropicThinkingBudgetHigh)
+      || data.anthropicThinkingBudgetHigh < 1
+      ? "Anthropic thinking budget high must be at least 1." : ""],
   ["interval", (data) =>
     !Number.isFinite(data.interval) || data.interval < 0
       ? "Interval must be at least 0." : ""],

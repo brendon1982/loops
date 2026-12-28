@@ -70,6 +70,31 @@ from subagent_runner_helpers import (  # noqa: E402
 )
 
 
+class SubagentThinkingLevelTest(unittest.TestCase):
+    """``SubagentSettings.from_user_settings`` maps the thinking level.
+
+    The factory is the drift guard for the subagent surface: the
+    stored ``subagentThinkingLevel`` string reaches the settings field
+    through the shared ``resolve_effort`` conversion — "auto" (the
+    stored default) -> ``None``, an explicit level verbatim.
+    """
+
+    def test_auto_maps_to_none(self):
+        settings = SubagentSettings.from_user_settings(
+            {"subagentThinkingLevel": "auto"})
+        self.assertIsNone(settings.thinking_level)
+
+    def test_missing_key_maps_to_none(self):
+        settings = SubagentSettings.from_user_settings({})
+        self.assertIsNone(settings.thinking_level)
+
+    def test_explicit_level_passes_through(self):
+        for level in ("none", "low", "medium", "high"):
+            settings = SubagentSettings.from_user_settings(
+                {"subagentThinkingLevel": level})
+            self.assertEqual(settings.thinking_level, level)
+
+
 class SubagentRunnerTest(SubagentRunnerTemplateMixin, unittest.TestCase):
     """End-to-end runner behaviour against a fake model client."""
 
