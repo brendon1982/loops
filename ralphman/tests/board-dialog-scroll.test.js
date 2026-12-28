@@ -1,16 +1,21 @@
 "use strict";
 
-// Top pinning for the board dialogs' non-events scroll areas: every
-// scroll area that is NOT the goal dialog's events thread starts
-// scrolled to the TOP when its panel becomes visible.
+// Scroll behavior of the board dialogs' non-events scroll areas:
+//   - Within one dialog open, switching tabs away and back restores
+//     each panel's recorded position (the per-tab scroll memory in
+//     board-dialog-scroll.js); the first entry of a panel pins to the
+//     top, and every OPEN lands on the top-pinned opening tab.
+//   - The memory is discarded at close: reopening (the same or a
+//     different card) starts fresh at the top.
 //   - Goal dialog: #goal-detail (Goal tab) and #goal-history
-//     (History tab) pin to the top on tab entry and at open. The
-//     events thread's bottom pin is the sibling contract covered by
-//     board-goal-events-scroll.test.js.
-//   - Feature dialog: #feature-description (always visible),
-//     #feature-goals and #feature-history (the tab panels) pin to the
-//     top; the dialog also always opens on the goals tab — even when
-//     a previous open left the tab state on history.
+//     (History tab) participate in the memory; the events thread's
+//     bottom pin is the sibling contract covered by
+//     board-goal-events-scroll.test.js (its tab is exempt).
+//   - Feature dialog: #feature-goals and #feature-history
+//     participate; #feature-description is always visible (never
+//     hidden by tabs) — no memory, only the open-time top-pin. The
+//     dialog also always opens on the goals tab — even when a
+//     previous open left the tab state on history.
 //
 // Geometry model (modelScrollable): the fake DOM performs no layout,
 // so the test models a scrollable area the way a real browser's does
@@ -66,7 +71,7 @@ const CARD_G1_TALL = Object.assign({}, FEATURES.features[0].cards[0], {
   goal: { title: "Backlog goal", body: "Do the thing." },
 });
 
-describe("board dialogs: top pin on open and feature goals tab", () => {
+describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
   let dom, board;
 
   // -- goal dialog ------------------------------------------------------------
@@ -102,9 +107,9 @@ describe("board dialogs: top pin on open and feature goals tab", () => {
     expect(detail.scrollTop).toBe(0);
   });
 
-  it("entering the History tab pins its scroll area to the top", async () => {
+  it("the History tab restores its scroll position on re-entry within one open", async () => {
     // The History tab's rows arrive from the history route; give the
-    // area real rows so the stale position is a real scroll offset.
+    // area real rows so the recorded position is a real scroll offset.
     goalHelpers.setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
       { method: "GET", url: "/api/board/cards/g1", body: CARD_G1_TALL },
@@ -139,8 +144,103 @@ describe("board dialogs: top pin on open and feature goals tab", () => {
     history.scrollTop = 999; // the user scrolls down to read old rows.
     // The setter clamps to the model's real bottom (240 - 20).
     expect(history.scrollTop).toBe(220);
-    // Leave and re-enter: the re-entry must pin back to the top.
+    // Leave and re-enter WITHIN the same open: the recorded position
+    // is restored (clamped to the extent), not pinned.
     dom.getElementById("goal-tab-goal").click();
+    dom.getElementById("goal-tab-history").click();
+    expect(history.scrollTop).toBe(220);
+  });
+
+  it("the Goal tab restores its scroll position on re-entry within one open", async () => {
+    setupGoalDialog(CARD_G1_TALL);
+    const detail = dom.getElementById("goal-detail");
+    modelScrollable(detail, 20);
+    detail.scrollHeight = 200;
+    await board.refresh();
+    await board.openGoal("g1");
+    // The user scrolls the Goal tab down, visits History, and comes
+    // back: the position is restored (clamped to 200 - 20).
+    detail.scrollTop = 150;
+    expect(detail.scrollTop).toBe(150);
+    dom.getElementById("goal-tab-history").click();
+    await flush();
+    dom.getElementById("goal-tab-goal").click();
+    expect(detail.scrollTop).toBe(150);
+  });
+
+  it("closing and reopening starts the tabs at the top", async () => {
+    goalHelpers.setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/cards\/[^/]+$/,
+        body: CARD_G1_TALL },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+        body: goalHelpers.pagedEvents(0, 0) },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/iterations/,
+        body: { iterations: [] } },
+      { method: "GET", url: /\/api\/board\/cards\/[^/]+\/history/,
+        body: { history: [] } },
+    ]);
+    ({ dom, board } = goalHelpers);
+    const history = dom.getElementById("goal-history");
+    const detail = dom.getElementById("goal-detail");
+    modelScrollable(history, 20);
+    modelScrollable(detail, 20);
+    history.scrollHeight = 240;
+    detail.scrollHeight = 200;
+    await board.refresh();
+    await board.openGoal("g1");
+    // Scroll both tabs within the open...
+    dom.getElementById("goal-tab-history").click();
+    history.scrollTop = 200;
+    expect(history.scrollTop).toBe(200);
+    dom.getElementById("goal-tab-goal").click();
+    detail.scrollTop = 100;
+    expect(detail.scrollTop).toBe(100);
+    // ...close, then reopen a DIFFERENT card: nothing survives into
+    // the new open. (close() clears the selection and sync()'s reset
+    // path runs there; open()'s own reset covers a reopen that skips
+    // close — same invariant, both paths covered here and below.)
+    board.closeGoal();
+    await board.openGoal("g2");
+    await flush();
+    expect(detail.hidden).toBeFalsy();
+    expect(detail.scrollTop).toBe(0);
+    // History has never been entered in the fresh open: its first
+    // entry pins to the top, never to the previous open's offset.
+    dom.getElementById("goal-tab-history").click();
+    expect(history.scrollTop).toBe(0);
+  });
+
+  it("a reopen that never closed still starts at the top", async () => {
+    // Direct open() over an open dialog: the close path never ran, so
+    // open()'s own memory reset is the only defense.
+    goalHelpers.setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/cards\/[^/]+$/,
+        body: CARD_G1_TALL },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+        body: goalHelpers.pagedEvents(0, 0) },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/iterations/,
+        body: { iterations: [] } },
+      { method: "GET", url: /\/api\/board\/cards\/[^/]+\/history/,
+        body: { history: [] } },
+    ]);
+    ({ dom, board } = goalHelpers);
+    const history = dom.getElementById("goal-history");
+    const detail = dom.getElementById("goal-detail");
+    modelScrollable(history, 20);
+    modelScrollable(detail, 20);
+    history.scrollHeight = 240;
+    detail.scrollHeight = 200;
+    await board.refresh();
+    await board.openGoal("g1");
+    dom.getElementById("goal-tab-history").click();
+    history.scrollTop = 150;
+    expect(history.scrollTop).toBe(150);
+    // Reopen WITHOUT closing: the fresh open discards the memory.
+    await board.openGoal("g2");
+    await flush();
+    expect(detail.scrollTop).toBe(0);
     dom.getElementById("goal-tab-history").click();
     expect(history.scrollTop).toBe(0);
   });
@@ -179,7 +279,7 @@ describe("board dialogs: top pin on open and feature goals tab", () => {
     expect(goals.scrollTop).toBe(0);
   });
 
-  it("entering the History tab pins its scroll area to the top", async () => {
+  it("the History tab restores its scroll position on re-entry within one open", async () => {
     setupFeatureDialog();
     const history = dom.getElementById("feature-history");
     // Model the overflow explicitly: the panel rendered while the
@@ -195,8 +295,65 @@ describe("board dialogs: top pin on open and feature goals tab", () => {
     history.scrollTop = 999;
     // The setter clamps to the model's real bottom (120 - 20).
     expect(history.scrollTop).toBe(100);
-    // Leave and re-enter: the pin must land at the top again.
+    // Leave and re-enter WITHIN the same open: the recorded position
+    // is restored, not pinned.
     dom.getElementById("feature-tab-goals").click();
+    dom.getElementById("feature-tab-history").click();
+    expect(history.scrollTop).toBe(100);
+  });
+
+  it("the Goals tab restores its scroll position on re-entry", async () => {
+    setupFeatureDialog();
+    const goals = dom.getElementById("feature-goals");
+    modelScrollable(goals, 20);
+    // The panel rendered before the model existed: fix the extent
+    // (2 fixture rows x 60px).
+    goals.scrollHeight = 120;
+    await board.refresh();
+    await board.openFeature("f1");
+    // Scroll the Goals tab down, visit History, and come back.
+    goals.scrollTop = 80;
+    expect(goals.scrollTop).toBe(80);
+    dom.getElementById("feature-tab-history").click();
+    await flush();
+    dom.getElementById("feature-tab-goals").click();
+    expect(goals.scrollTop).toBe(80);
+  });
+
+  it("closing and reopening a feature starts its tabs at the top", async () => {
+    featureHelpers.setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: /\/api\/board\/features\/[^/]+$/,
+        body: (url) => {
+          const id = /features\/([^/?]+)/.exec(String(url))[1];
+          const base = id === "f1" ? FEATURES.features[0]
+            : FEATURES.features[1];
+          return Object.assign({}, base,
+            { description: "A long description.\n".repeat(10) });
+        } },
+      { method: "GET", url: /\/api\/board\/features\/[^/]+\/history/,
+        body: { history: FEATURE_HISTORY } },
+    ]);
+    ({ dom, board } = featureHelpers);
+    const goals = dom.getElementById("feature-goals");
+    const history = dom.getElementById("feature-history");
+    modelScrollable(goals, 20);
+    modelScrollable(history, 20);
+    goals.scrollHeight = 120;
+    history.scrollHeight = 120;
+    await board.refresh();
+    await board.openFeature("f1");
+    // Scroll the Goals tab within the open, then close...
+    goals.scrollTop = 90;
+    expect(goals.scrollTop).toBe(90);
+    board.closeFeature();
+    // ...and reopen a DIFFERENT feature: the Goals tab is the opening
+    // tab and must land at the top — the memory never survives.
+    await board.openFeature("f2");
+    await flush();
+    expect(goals.hidden).toBeFalsy();
+    expect(goals.scrollTop).toBe(0);
+    // History was never entered in the fresh open: first entry pins.
     dom.getElementById("feature-tab-history").click();
     expect(history.scrollTop).toBe(0);
   });
