@@ -122,6 +122,11 @@ def _make_default_chat(settings: Settings):
         if settings.anthropic_thinking_budgets is not None:
             kwargs["anthropic_thinking_budgets"] = (
                 settings.anthropic_thinking_budgets)
+        # Same omission rule for the thinking level: ``None`` (unset —
+        # the builder converts the stored "auto") omits the kwarg so
+        # an injected fake chat never sees an unexpected keyword.
+        if settings.thinking_level is not None:
+            kwargs["reasoning_effort"] = settings.thinking_level
         return chat(settings.base_url, settings.api_key, settings.model,
                     messages, tools=loop_tools, max_tokens=settings.max_tokens,
                     provider=settings.provider, **kwargs)

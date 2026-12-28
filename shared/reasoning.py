@@ -14,12 +14,14 @@ on the wire.
 Enumeration
 -----------
 ``REASONING_EFFORTS`` is ``"none" | "low" | "medium" | "high"``. This
-is parameter-level only: there is no user-facing setting, UI, or
-settings validation for reasoning today, and the surface decision is
-deferred. ``None`` means "unset": clients omit every reasoning field
-from the wire payload entirely (today's behaviour), distinct from
+is parameter-level only. ``None`` means "unset": clients omit every
+reasoning field from the wire payload entirely, distinct from
 ``"none"``, which explicitly asks the dialect for its disable
-spelling.
+spelling. The user-facing thinking-level settings keys
+(``loopThinkingLevel`` / ``chatThinkingLevel`` /
+``subagentThinkingLevel``) store their level as a string (``"auto"``
+by default) and are converted at the consumer call sites via
+:func:`resolve_effort`.
 
 Wire shapes
 -----------
@@ -108,6 +110,29 @@ def _check_effort(effort: str) -> str:
     if effort not in REASONING_EFFORTS:
         raise UnknownReasoningEffortError(effort)
     return effort
+
+
+#: The settings-level spelling that means "no preference": the stored
+#: value of the ``loopThinkingLevel`` / ``chatThinkingLevel`` /
+#: ``subagentThinkingLevel`` keys when the user has not chosen a level.
+AUTO_EFFORT = "auto"
+
+
+def resolve_effort(setting_value: object) -> str | None:
+    """Convert a stored thinking-level setting into a wire effort value.
+
+    ``"auto"``, ``None``, or any missing value returns ``None``
+    (unset: every consumer omits the reasoning field from the wire
+    payload entirely). Any other value passes through verbatim —
+    including ``"none"``, the reasoning module's explicit disable
+    spelling (distinct from unset). Unknown levels raise
+    :class:`UnknownReasoningEffortError`: the settings validation
+    channel rejects them before storage, so an unknown value here is
+    a drift bug, not a user input to tolerate.
+    """
+    if setting_value is None or setting_value == AUTO_EFFORT:
+        return None
+    return _check_effort(setting_value)
 
 
 def openai_reasoning_fields(effort: str) -> dict:

@@ -52,6 +52,12 @@ class Settings:
     #: (the production default when no resolver ran) keeps the
     #: Anthropic client's module defaults.
     anthropic_thinking_budgets: dict | None = None
+    #: The loop's thinking level (``loopThinkingLevel``): one of
+    #: :data:`shared.reasoning.REASONING_EFFORTS`, already converted
+    #: from the stored setting (``"auto"`` -> ``None``) by
+    #: :func:`shared.reasoning.resolve_effort` at the builder.
+    #: ``None`` (unset) omits every reasoning field from the wire.
+    thinking_level: str | None = None
     max_iterations: int = 10
     max_steps: int = 25
     progress_steps: int = DEFAULT_PROGRESS_STEPS

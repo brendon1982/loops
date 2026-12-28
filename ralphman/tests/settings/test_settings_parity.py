@@ -103,6 +103,7 @@ class ChannelParityTest(unittest.TestCase):
         # three-way mirror is covered by the settings-defaults tests.
         "anthropic_thinking_budgets": ("anthropicThinkingBudgetLow",
                                        None, None),
+        "thinking_level": ("loopThinkingLevel", None, None),
         "interval": ("interval", "--interval", "RALPH_INTERVAL"),
         "skills": ("skills", None, None),
         "skills_dir": ("skillsDir", None, None),

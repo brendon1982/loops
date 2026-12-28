@@ -210,7 +210,9 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
             # Provider-aware dispatch; the test seam keeps precedence.
             # The user-configured Anthropic budgets ride along (only
             # the Anthropic path reads them; other dialects ignore the
-            # keyword).
+            # keyword). Deliberate decision: the classifier gets no
+            # thinking level — it stays on the provider/baseUrl/model
+            # settings only (a one-shot title rename needs no effort).
             chat_fn = _test_chat_fn or partial(
                 api_router.chat, provider=settings.get("provider"),
                 anthropic_thinking_budgets=default_anthropic_budgets(
