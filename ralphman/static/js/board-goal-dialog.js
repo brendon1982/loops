@@ -125,6 +125,12 @@ function createGoalDialogModule(deps) {
     },
     onSelect: (tab) => {
       state.goalTab = tab;
+      // Entering the Events tab pins the thread to the bottom. The
+      // pin must run here, not in open(): wireTabs unhides the panel
+      // synchronously BEFORE onSelect, and a bottom-pin written to a
+      // still-hidden container (display: none) is a silent no-op the
+      // browser discards — the tab would land at the top.
+      if (tab === "events") scrollBottom(el.goalEvents);
       if (tab === "history" && shared.getSelectedGoal()) {
         detail.loadHistory(shared.getSelectedGoal());
       }
