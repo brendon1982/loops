@@ -200,10 +200,10 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             chat_fn=chat_fn,
         )
         self.assertEqual(calls["messages"][0]["role"], "system")
-        # The configured prompt leads; the chat context line
-        # is appended after it.
+        # The configured prompt leads (inside the base section's tags);
+        # the chat context line is appended after it.
         self.assertTrue(calls["messages"][0]["content"].startswith(
-            "You are a pirate."))
+            "<base>\nYou are a pirate."))
         self.assertIn('Current chat: "Engine"', calls["messages"][0]["content"])
 
     def test_blank_system_prompt_setting_falls_back_to_default(self):
@@ -238,7 +238,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])
         self._turn(chat_fn, settings=settings)
         system = calls["messages"][0]["content"]
-        self.assertTrue(system.startswith("You are a pirate."))
+        self.assertTrue(system.startswith("<base>\nYou are a pirate."))
         self.assertIn("compact tool", system)
         self.assertIn(chat_engine.COMPACT_TOOL_NOTE, system)
 
@@ -260,10 +260,10 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             max_output=102400,
             chat_fn=chat_fn,
         )
-        # The configured prompt leads; the chat context line
-        # is appended after it.
+        # The configured prompt leads (inside the base section's tags);
+        # the chat context line is appended after it.
         self.assertTrue(calls["messages"][0]["content"].startswith(
-            "Answer in French."))
+            "<base>\nAnswer in French."))
         self.assertIn('Current chat: "Fresh"', calls["messages"][0]["content"])
 
     def test_chat_system_prompt_helper(self):

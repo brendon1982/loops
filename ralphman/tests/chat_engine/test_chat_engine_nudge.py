@@ -59,7 +59,9 @@ class BuildChatMessagesNudgeTest(unittest.TestCase):
         built = chat_engine.build_chat_messages([], settings=settings,
                                                 tool_specs=CHAT_TOOL_SPECS)
         system = built[0]["content"]
-        self.assertTrue(system.startswith("You are a pirate."))
+        # The configured prompt still leads, inside the base section's
+        # tags.
+        self.assertTrue(system.startswith("<base>\nYou are a pirate."))
         self.assertIn("Tool precedence", system)
 
     def test_no_tool_specs_means_no_nudge(self):

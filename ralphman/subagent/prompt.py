@@ -11,8 +11,10 @@ standing instructions.
 
 The prompt is accumulated as a list of named sections through
 :class:`shared.prompt_composer.PromptComposer` (the same seam the chat
-and loop builders use); joining every section's text with ``"\\n\\n"``
-reproduces the composed prompt byte-identically.
+and loop builders use); the render wraps every section in its ``<name>``
+tags and joins those with ``"\\n\\n"``, so wrapping each recipe
+section's text the same way reproduces the composed prompt
+byte-identically.
 """
 
 from __future__ import annotations

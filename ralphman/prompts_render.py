@@ -7,8 +7,9 @@ the loop engine's
 :func:`~ralphman.loop.context.build_system_prompt`,
 :func:`~ralphman.subagent.prompt.build_subagent_prompt`, and the
 classifier's message builder — through their ``collect_sections``
-recipes, so joining the section texts with ``"\\n\\n"`` reproduces
-each composed prompt byte-identically. Nothing is re-implemented here.
+recipes, so wrapping each section's text in its ``<name>`` tags and
+joining those with the joiner reproduces each composed prompt
+byte-identically. Nothing is re-implemented here.
 
 Two variants per kind (``current`` / ``default``):
 
@@ -40,8 +41,8 @@ from pathlib import Path
 
 logger = logging.getLogger("ralphman.prompts_render")
 
-#: The joiner every composer uses; joining the section texts with it
-#: reproduces the composed prompt (the recipe contract).
+#: The joiner every composer uses: joining the tag-wrapped section
+#: texts with it reproduces the composed prompt (the recipe contract).
 JOINER = "\n\n"
 
 #: The inventory renders against the server's workspace directory.
@@ -331,7 +332,7 @@ def _system_message_views(text: str, sections) -> list[dict]:
         "role": "system", "name": "system_prompt",
         "text": text,
         "provenance": "composed by the builder's section recipe "
-                      "(joined with %r)" % JOINER,
+                      "(tag-wrapped sections joined with %r)" % JOINER,
         "condition": "always",
         "included": True,
         "sections": [_section_view(section) for section in sections],

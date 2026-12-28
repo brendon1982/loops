@@ -207,7 +207,9 @@ class ChatTurnSubagentNoteTest(ChatEngineTestCase):
         chat_fn, calls = fake_chat_fn([{"content": "ok"}])
         self._turn(chat_fn, settings=settings)
         system = calls["messages"][0]["content"]
-        self.assertTrue(system.startswith("You are a pirate."))
+        # The configured prompt still leads, inside the base section's
+        # tags.
+        self.assertTrue(system.startswith("<base>\nYou are a pirate."))
         self.assertIn(chat_engine.SUBAGENT_NOTE, system)
 
 

@@ -140,9 +140,10 @@ def build_system_prompt(
     note, skills listing, guidance section, run-context block, user
     comments - each conditional on the run's configuration). With
     ``collect_sections`` True the return value is ``(prompt, sections)``
-    instead of just the prompt string; joining every section's text
-    with ``"\n\n"`` reproduces the composed prompt byte-identically.
-    Existing callers keep the plain string return.
+    instead of just the prompt string; wrapping every section's text in
+    its ``<name>`` tags and joining those with ``"\n\n"`` reproduces
+    the composed prompt byte-identically. Existing callers keep the
+    plain string return.
     """
     base = (instructions or "").strip() or DEFAULT_PROMPT
     goal = goal_override if goal_override is not None else read_text(goal_path)

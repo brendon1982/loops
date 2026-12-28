@@ -88,9 +88,10 @@ def build_chat_messages(history: list[dict], settings: dict = None,
     guidance section, chat-context line - each conditional on the
     caller's tool specs / settings / workspace). With
     ``collect_sections`` True the return value is ``(messages,
-    sections)`` instead of just ``messages``; joining every section's
-    text with ``"\\n\\n"`` reproduces the system message content
-    byte-identically. Existing callers keep the plain list return.
+    sections)`` instead of just ``messages``; wrapping every section's
+    text in its ``<name>`` tags and joining those with ``"\\n\\n"``
+    reproduces the system message content byte-identically. Existing
+    callers keep the plain list return.
 
     The prompt base comes from the ``chatSystemPrompt`` setting (via
     :func:`chat_system_prompt`), so every new turn - including the first

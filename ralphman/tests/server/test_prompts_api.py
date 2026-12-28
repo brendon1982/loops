@@ -6,8 +6,8 @@ Covers the two read-only endpoints:
 * ``GET /api/prompts`` — the catalog lists all four kinds, each with
   its section structure and per-kind base info.
 * ``GET /api/prompts/<kind>?variant=current|default`` — the full
-  renders, proving the section-join recipe contract (joined sections
-  == the composed prompt) for both variants, the default/current
+  renders, proving the section-recipe contract (tag-wrapped sections
+  joined == the composed prompt) for both variants, the default/current
   divergence under customized settings, the stale-prompt flag, and the
   setting-vs-default base resolution.
 
@@ -50,8 +50,15 @@ from paths_snapshot import (  # noqa: E402
     snapshot_paths,
 )
 from db_template import PathsTemplateMixin  # noqa: E402
+from shared.prompt_composer import wrap_section  # noqa: E402
 
 ALL_KINDS = ("chat", "loop", "subagent", "classifier")
+
+
+def wrapped_join(sections) -> str:
+    """The render the composer produces from a list of section views."""
+    return "\n\n".join(wrap_section(section["name"], section["text"])
+                       for section in sections)
 
 
 class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
@@ -169,7 +176,7 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(body["kind"], "chat")
         self.assertEqual(body["variant"], "current")
 
-    # -- join contract (sections == composed prompt) -------------------------
+    # -- recipe contract (tag-wrapped sections == composed prompt) -----------
 
     def test_joined_sections_reproduce_the_composed_prompt(self):
         for kind in ALL_KINDS:
@@ -179,11 +186,26 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
                 sections = message.get("sections")
                 if sections is None:
                     continue
-                joined = "\n\n".join(section["text"] for section in
-                                     sections)
+                joined = wrapped_join(sections)
                 self.assertEqual(joined, message["text"],
                                  "%s sections must join to the "
                                  "composed text" % kind)
+
+    def test_sections_render_inside_their_tags(self):
+        # The composed text carries one XML-style tag pair per captured
+        # section, named after the section; the section views themselves
+        # keep the raw (untagged) text.
+        for kind in ALL_KINDS:
+            body = self._get("/api/prompts/%s?variant=current" % kind)
+            for message in body["messages"]:
+                sections = message.get("sections")
+                if sections is None:
+                    continue
+                for section in sections:
+                    self.assertIn("<%s>\n" % section["name"],
+                                  message["text"], kind)
+                    self.assertNotIn("<%s>" % section["name"],
+                                     section["text"], kind)
 
     def test_default_variant_also_satisfies_the_join_contract(self):
         for kind in ("chat", "loop", "subagent", "classifier"):
@@ -192,8 +214,7 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
                 sections = message.get("sections")
                 if sections is None:
                     continue
-                joined = "\n\n".join(section["text"] for section in
-                                     sections)
+                joined = wrapped_join(sections)
                 self.assertEqual(joined, message["text"],
                                  "%s default sections must join" % kind)
 
@@ -277,8 +298,8 @@ class PromptsApiTest(PathsTemplateMixin, unittest.TestCase):
                 self.assertIn("Custom loop prompt for the test.",
                               current_text)
                 from shared.prompts import DEFAULT_PROMPT
-                self.assertTrue(default_text.startswith(
-                    DEFAULT_PROMPT.strip()[:60]))
+                self.assertTrue(default_text.startswith("<base>\n"
+                                                        + DEFAULT_PROMPT.strip()[:60]))
 
     # -- stale flag -----------------------------------------------------------
 

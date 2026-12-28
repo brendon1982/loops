@@ -2,10 +2,12 @@
 """The loop system prompt's section recipe.
 
 ``build_system_prompt`` accumulates its prompt as a list of named
-sections (``PromptComposer``); joining every section's text with
-``"\\n\\n"`` must reproduce the composed prompt byte-identically. These
-tests pin that contract with defaults and with the conditional sections
-(worktree clause, guidance, comments) in play.
+sections (``PromptComposer``); the render wraps every section's text in
+its ``<name>`` tags and joins those with ``"\\n\\n"``, which must
+reproduce the composed prompt byte-identically. These tests pin that
+contract with defaults and with the conditional sections (worktree
+clause, guidance, comments) in play, and that injected file content
+lands verbatim inside its section's tags.
 
 Run with:  python -m unittest ralphman.loop.tests.test_context_sections -v
 """
@@ -39,6 +41,13 @@ from ralphman.loop.context import build_system_prompt  # noqa: E402
 GOAL = "Goal: do the thing."
 
 
+def wrapped(sections) -> str:
+    """The recipe reconstructed the way the composer renders it."""
+    from shared.prompt_composer import wrap_section
+    return "\n\n".join(wrap_section(section.name, section.text)
+                       for section in sections)
+
+
 class LoopSectionRecipeTest(unittest.TestCase):
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-loop-sections-")
@@ -63,9 +72,37 @@ class LoopSectionRecipeTest(unittest.TestCase):
 
     def test_defaults_join_byte_identically(self):
         prompt, sections = self.build(collect_sections=True)
-        joined = "\n\n".join(section.text for section in sections)
+        joined = wrapped(sections)
         self.assertEqual(joined, prompt)
         self.assertEqual(self.build(), prompt)
+
+    def test_every_section_renders_inside_its_tags(self):
+        prompt, sections = self.build(collect_sections=True)
+        for section in sections:
+            self.assertIn("<%s>\n" % section.name, prompt)
+            self.assertIn("\n</%s>" % section.name, prompt)
+
+    def test_guidance_file_content_sits_inside_the_guidance_tags(self):
+        # The injected file body keeps its own ``#`` headings verbatim,
+        # but the tag boundary tells the model where our structure ends
+        # and the file's content begins.
+        (self.workspace / "AGENTS.md").write_text(
+            "# Conventions\n\nAGENTS SENTINEL BODY\n",
+            encoding="utf-8")
+        prompt, sections = self.build(
+            collect_sections=True, prompt_files=["AGENTS.md"])
+        guidance = next(s for s in sections
+                        if s.name == "project_guidance")
+        self.assertEqual(
+            wrapped([guidance]),
+            "<project_guidance>\n%s\n</project_guidance>" % guidance.text)
+        self.assertIn("<project_guidance>\n## Project guidance", prompt)
+        self.assertIn("AGENTS SENTINEL BODY\n</project_guidance>", prompt)
+        self.assertIn("# Conventions", prompt)
+        # The run-context block is structural, not file content: it
+        # follows the guidance section instead of hiding inside it.
+        self.assertLess(prompt.index("</project_guidance>"),
+                        prompt.index("# Run context"))
 
     def test_section_names_and_conditions_in_append_order(self):
         prompt, sections = self.build(collect_sections=True)
@@ -94,7 +131,7 @@ class LoopSectionRecipeTest(unittest.TestCase):
             ["base", "workspace_note", "worktree_note",
              "tool_precedence_nudge", "compact_tool_note",
              "project_guidance", "run_context", "user_comments"])
-        joined = "\n\n".join(section.text for section in sections)
+        joined = wrapped(sections)
         self.assertEqual(joined, prompt)
         self.assertIn("GUIDANCE SENTINEL TEXT", joined)
         self.assertIn("steer here", joined)

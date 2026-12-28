@@ -3,10 +3,11 @@
 
 ``build_subagent_prompt`` accumulates its prompt as a list of named
 sections (``PromptComposer`` — the same seam the chat and loop builders
-use); joining every section's text with ``"\\n\\n"`` must reproduce the
-composed prompt byte-identically. These tests pin that contract with
-defaults and with the conditional sections (brief context, guidance,
-skills listing) in play.
+use); the render wraps every section's text in its ``<name>`` tags and
+joins those with ``"\\n\\n"``, which must reproduce the composed prompt
+byte-identically. These tests pin that contract with defaults and with
+the conditional sections (brief context, guidance, skills listing) in
+play, and that injected file content lands verbatim inside its tags.
 
 Run with:  python -m unittest ralphman.tests.subagent.test_subagent_prompt_sections -v
 """
@@ -38,9 +39,16 @@ from ralphman.subagent.prompt import (  # noqa: E402
     build_subagent_prompt,
 )
 from ralphman.subagent.settings import SubagentSettings  # noqa: E402
+from shared.prompt_composer import wrap_section  # noqa: E402
 
 BRIEF = ("STANDINGS MARKER: keep the board tidy.\n\n"
          "## Task\n\nDo the actual thing.\n")
+
+
+def wrapped(sections) -> str:
+    """The recipe reconstructed the way the composer renders it."""
+    return "\n\n".join(wrap_section(section.name, section.text)
+                       for section in sections)
 
 
 class SubagentSectionRecipeTest(unittest.TestCase):
@@ -60,10 +68,17 @@ class SubagentSectionRecipeTest(unittest.TestCase):
             names, ["subagent_intro", "compact_guidance_note"])
         self.assertTrue(all(section.condition for section in sections))
         self.assertTrue(all(section.provenance for section in sections))
-        joined = "\n\n".join(section.text for section in sections)
+        joined = wrapped(sections)
         self.assertEqual(joined, prompt)
         self.assertEqual(build_subagent_prompt("## Task\n\nDo the thing."),
                          prompt)
+
+    def test_every_section_renders_inside_its_tags(self):
+        prompt, sections = build_subagent_prompt(
+            "## Task\n\nDo the thing.", collect_sections=True)
+        for section in sections:
+            self.assertIn("<%s>\n" % section.name, prompt)
+            self.assertIn("\n</%s>" % section.name, prompt)
 
     def test_prompt_never_mentions_the_iteration_count(self):
         # The iteration line is gone: a subagent does not know (or
@@ -93,11 +108,22 @@ class SubagentSectionRecipeTest(unittest.TestCase):
             ["subagent_intro", "compact_guidance_note",
              "project_guidance_hint",
              "guidance:AGENTS.md", "skills_listing", "brief_context"])
-        joined = "\n\n".join(section.text for section in sections)
+        joined = wrapped(sections)
         self.assertEqual(joined, prompt)
         self.assertIn("GUIDANCE SENTINEL TEXT", joined)
         self.assertIn("STANDINGS MARKER", joined)
         self.assertNotIn("Current iteration", prompt)
+        # The guidance file's body passes through verbatim between its
+        # own tags (the tag name is the section name, with the file's
+        # name embedded in it).
+        by_name = {section.name: section.text for section in sections}
+        self.assertIn("GUIDANCE SENTINEL TEXT",
+                      by_name["guidance:AGENTS.md"])
+        self.assertIn("<guidance:AGENTS.md>\n", prompt)
+        self.assertIn("</guidance:AGENTS.md>", prompt)
+        # The per-run brief context trails the workspace content.
+        self.assertLess(prompt.index("</guidance:AGENTS.md>"),
+                        prompt.index("<brief_context>"))
 
     def test_guidance_without_hint_skips_the_hint_section(self):
         Path(self.tmpdir, "AGENTS.md").write_text(
@@ -113,7 +139,7 @@ class SubagentSectionRecipeTest(unittest.TestCase):
             names,
             ["subagent_intro", "compact_guidance_note",
              "guidance:AGENTS.md", "brief_context"])
-        joined = "\n\n".join(section.text for section in sections)
+        joined = wrapped(sections)
         self.assertEqual(joined, prompt)
 
     def test_plain_return_unchanged_with_collect_sections_off(self):

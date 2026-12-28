@@ -5,8 +5,10 @@ Extracted from :mod:`ralphman.chat_engine.context` so the system-prompt
 assembly and the message builder are separate, cohesive modules.
 :func:`compose_system_prompt` accumulates the prompt's named sections
 through :class:`shared.prompt_composer.PromptComposer` (the ordering
-contract lives in one place); joining every section's text with
-``"\\n\\n"`` reproduces the composed prompt byte-identically.
+contract lives in one place); the render wraps every section in its
+``<name>`` tags and joins those with ``"\\n\\n"``, so wrapping each
+recipe section's text the same way reproduces the composed prompt
+byte-identically.
 
 Re-exported through :mod:`ralphman.chat_engine.context` (and thus
 :mod:`ralphman.chat_engine`) so every existing
