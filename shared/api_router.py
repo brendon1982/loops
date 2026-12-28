@@ -16,11 +16,12 @@ they pass the provider value through and never learn which dialect
 answered.
 
 The resolver is deliberately thin — no HTTP, no translation, no
-retry logic of its own; it only picks the client and fills in the API
-key for the anthropic path (``ANTHROPIC_API_KEY`` first, via
-:func:`shared.anthropic_client.api_key_from_env`). The clients are
-referenced through their module objects so tests that patch the
-clients' ``chat`` keep working.
+retry logic of its own; it only picks the client. Every surface
+resolves the API key from the same environment variable
+(``RALPH_API_KEY``), so the fill helper
+(:func:`shared.anthropic_client.api_key_from_env`) resolves identically
+to the callers' lookup. The clients are referenced through their module
+objects so tests that patch the clients' ``chat`` keep working.
 
 Unknown or missing provider values fall back to the openai-compatible
 client: the historical default must keep working even if a settings
@@ -68,8 +69,10 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     """One non-streaming chat turn, dispatched by ``provider``.
 
     ``provider == "anthropic"`` routes to
-    :func:`shared.anthropic_client.chat` (the API key is resolved
-    ``ANTHROPIC_API_KEY``-first when the caller's key is empty);
+    :func:`shared.anthropic_client.chat` (the API key is resolved via
+    :func:`shared.anthropic_client.api_key_from_env` — the same
+    ``RALPH_API_KEY`` lookup as every caller — when the caller's key
+    is empty);
     ``provider == "openai-responses"`` routes to
     :func:`shared.responses_client.chat` (the caller's key is sent
     unchanged — the Responses engines in the wild may or may not

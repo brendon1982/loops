@@ -68,6 +68,23 @@ class LoopSettingsBuilderTests(PathsSnapshotMixin, unittest.TestCase):
         settings = self._build()
         self.assertEqual(settings.compact_summary_max_chars, 12000)
 
+    def test_api_key_reads_only_ralph_api_key(self):
+        """Only ``RALPH_API_KEY`` is read; empty when unset."""
+        from unittest import mock
+        self._write_settings()
+        with mock.patch.dict(os.environ, {"RALPH_API_KEY": "env-key"},
+                             clear=True):
+            self.assertEqual(self._build().api_key, "env-key")
+        with mock.patch.dict(os.environ, clear=True):
+            self.assertEqual(self._build().api_key, "")
+        # Provider-specific key vars set in the environment are
+        # ignored: the old fallbacks are gone.
+        with mock.patch.dict(os.environ,
+                             {"OPENAI_API_KEY": "openai-key",
+                              "ANTHROPIC_API_KEY": "anthropic-key"},
+                             clear=True):
+            self.assertEqual(self._build().api_key, "")
+
 
 if __name__ == "__main__":
     unittest.main()

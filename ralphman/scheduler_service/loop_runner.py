@@ -69,8 +69,9 @@ if TYPE_CHECKING:  # pragma: no cover - import for type checkers only
 def _build_loop_settings() -> _loop_settings.Settings:
     """Build a ralphman.loop Settings from the current settings store.
 
-    The API key follows the same convention as ``ralph/main.py``:
-    ``RALPH_API_KEY`` or ``OPENAI_API_KEY`` from the environment.
+    The API key follows the same convention as every other surface:
+    ``RALPH_API_KEY`` from the environment — the standardized key
+    variable on every provider.
     """
     from ralphman.loop.settings import Settings
     from shared.reasoning import default_anthropic_budgets, resolve_effort
@@ -79,8 +80,7 @@ def _build_loop_settings() -> _loop_settings.Settings:
     data = chat_api.get_settings()
     return Settings(
         base_url=data["baseUrl"],
-        api_key=(os.environ.get("RALPH_API_KEY")
-                 or os.environ.get("OPENAI_API_KEY", "")),
+        api_key=os.environ.get("RALPH_API_KEY", ""),
         model=data["model"],
         provider=data.get("provider", "openai-compatible"),
         # The user-configured Anthropic thinking budgets, resolved

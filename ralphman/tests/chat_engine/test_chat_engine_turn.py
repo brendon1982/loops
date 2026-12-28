@@ -328,6 +328,29 @@ class ChatEngineTurnTest(ChatEngineTestCase):
         self.assertEqual(modes, ["thinking", "executing", "thinking"])
 
     def test_api_key_defaults_to_environment(self):
+        """Only ``RALPH_API_KEY`` is read; empty when unset."""
+        from chat_engine.context import api_key_from_env
+        os.environ["RALPH_API_KEY"] = "env-key"
+        try:
+            self.assertEqual(api_key_from_env(), "env-key")
+            # Provider-specific key vars set in the environment are
+            # ignored: the old fallbacks are gone.
+            os.environ["OPENAI_API_KEY"] = "openai-key"
+            os.environ["ANTHROPIC_API_KEY"] = "anthropic-key"
+            self.assertEqual(api_key_from_env(), "env-key")
+            del os.environ["OPENAI_API_KEY"]
+            del os.environ["ANTHROPIC_API_KEY"]
+        finally:
+            del os.environ["RALPH_API_KEY"]
+        # Unset -> empty string, even with the other key vars set.
+        os.environ["OPENAI_API_KEY"] = "openai-key"
+        os.environ["ANTHROPIC_API_KEY"] = "anthropic-key"
+        try:
+            self.assertEqual(api_key_from_env(), "")
+        finally:
+            del os.environ["OPENAI_API_KEY"]
+            del os.environ["ANTHROPIC_API_KEY"]
+        # The turn itself passes the resolved env key through.
         os.environ["RALPH_API_KEY"] = "env-key"
         try:
             seen = {}

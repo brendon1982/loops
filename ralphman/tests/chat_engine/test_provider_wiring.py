@@ -8,8 +8,8 @@ with fakes (no HTTP — the shared network guard is installed on top)
 and assert:
 
 * ``provider="anthropic"`` in the surface's settings reaches
-  ``shared.anthropic_client.chat`` (with the ANTHROPIC_API_KEY-first
-  key resolution);
+  ``shared.anthropic_client.chat`` (with the resolver's
+  ``RALPH_API_KEY`` env fill when the caller's key is empty);
 * the default (openai-compatible) settings reach
   ``shared.api_client.chat``;
 * an injected fake (``chat_fn`` / ``chat`` parameter, or the

@@ -22,7 +22,7 @@
                  options='[[&quot;openai-compatible&quot;, &quot;OpenAI-compatible (Chat Completions)&quot;], [&quot;anthropic&quot;, &quot;Anthropic&quot;], [&quot;openai-responses&quot;, &quot;OpenAI (Responses API)&quot;]]'
                  hint="API dialect used by every surface (chat, loops, classifier)."></stylized-field>
                 <stylized-field id="setting-base-url" label="Base URL" placeholder="http://127.0.0.1:8080/v1"
-                 hint="OpenAI-compatible API endpoint the loop talks to."></stylized-field>
+                 hint="Chat API endpoint the loop and chat talk to. The API key is read from the RALPH_API_KEY environment variable (empty when unset), on every provider."></stylized-field>
                 <stylized-field id="setting-max-tokens" label="Max tokens" kind="number" min="1"
                  hint="Maximum tokens the model may generate per response."></stylized-field>
                 <stylized-field id="setting-context-window" label="Context window" kind="number" min="1"
