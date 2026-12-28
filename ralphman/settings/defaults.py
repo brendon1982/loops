@@ -103,12 +103,13 @@ DEFAULTS = {
     "loopThinkingLevel": "auto",
     "chatThinkingLevel": "auto",
     "subagentThinkingLevel": "auto",
-    # Anthropic thinking token budgets (``budget_tokens``) per level.
-    # The defaults mirror the placeholders in
+    # Anthropic thinking token budgets (``budget_tokens``) per level:
+    # user-configurable, resolved into the budget map by
+    # ``shared.reasoning.default_anthropic_budgets`` and threaded to
+    # the Anthropic client. The defaults mirror
     # ``shared/reasoning.ANTHROPIC_BUDGETS`` (low/medium/high), which
-    # become user-configurable through these keys; the consumer wiring
-    # makes ``shared/reasoning`` read them instead of the module
-    # constants.
+    # is the client's fallback when no override is injected; a
+    # settings test keeps the two in step.
     "anthropicThinkingBudgetLow": 2048,
     "anthropicThinkingBudgetMedium": 8192,
     "anthropicThinkingBudgetHigh": 16384,

@@ -28,9 +28,13 @@ Responses: ``reasoning: {"effort": <effort>}``. The Responses dialect
 keeps every enumeration level as-is, including ``"none"`` (the local
 engine's disable spelling); no effort-level filtering happens here.
 Anthropic: ``thinking: {"type": "enabled", "budget_tokens": N}`` with
-a per-effort budget map. The Anthropic budget values below are
-PLACEHOLDERS (see ``ANTHROPIC_BUDGETS``) — real values are to be
-decided when the reasoning setting is surfaced to users.
+a per-effort budget map. The budgets are user-configurable through the
+``anthropicThinkingBudgetLow/Medium/High`` settings keys; callers
+inject the resolved mapping via the ``budgets`` parameter (see
+:func:`default_anthropic_budgets`). ``ANTHROPIC_BUDGETS`` holds the
+defaults (low=2048, medium=8192, high=16384) used when no override is
+supplied — identical to what the settings defaults carry, so an
+unchanged settings file produces the same wire payload.
 
 Constraints resolved here (documented decisions, not client policy)
 -------------------------------------------------------------------
@@ -50,15 +54,23 @@ concern and is not handled here.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Mapping
+
+#: Logger for the best-effort budget-resolution fallback
+#: (:func:`default_anthropic_budgets`).
+logger = logging.getLogger(__name__)
+
 #: The internal reasoning-effort enumeration. ``None`` (not a member)
 #: is the unset sentinel: every reasoning field is omitted from the
 #: wire payload.
 REASONING_EFFORTS = ("none", "low", "medium", "high")
 
-#: PLACEHOLDER Anthropic thinking budgets (``budget_tokens`` per
-#: effort level). These exact numbers are placeholders, not tuned
-#: values — the real budgets are to be decided when the reasoning
-#: setting is surfaced to users.
+#: Default Anthropic thinking budgets (``budget_tokens`` per effort
+#: level), used when no user-configured mapping is injected. These
+#: are the values of the ``anthropicThinkingBudgetLow/Medium/High``
+#: settings defaults (``ralphman/settings/defaults.py`` keeps the two
+#: mirrored, verified by a settings test).
 ANTHROPIC_BUDGETS = {"low": 2048, "medium": 8192, "high": 16384}
 
 #: Anthropic's disable spelling for extended thinking: an explicit
@@ -121,13 +133,16 @@ def responses_reasoning_fields(effort: str) -> dict:
     return {"reasoning": {"effort": effort}}
 
 
-def anthropic_reasoning_fields(effort: str, max_tokens: int) -> dict:
+def anthropic_reasoning_fields(effort: str, max_tokens: int, *,
+                               budgets: Mapping[str, int] | None = None) -> dict:
     """Translate an effort level into the Anthropic ``thinking`` block.
 
     Returns ``{"thinking": {"type": "enabled", "budget_tokens": N}}``
-    with the per-effort budget from :data:`ANTHROPIC_BUDGETS`
-    (placeholders), or ``{"thinking": ANTHROPIC_DISABLE}`` for
-    ``"none"``.
+    with the per-effort budget from ``budgets`` (the user-configured
+    mapping — see :func:`default_anthropic_budgets`), or
+    ``{"thinking": ANTHROPIC_DISABLE}`` for ``"none"``. ``budgets``
+    ``None`` (the production default when no user override exists)
+    falls back to :data:`ANTHROPIC_BUDGETS`.
 
     Raises ``ValueError`` when the effort's ``budget_tokens`` is not
     strictly less than ``max_tokens`` — Anthropic rejects such
@@ -137,13 +152,41 @@ def anthropic_reasoning_fields(effort: str, max_tokens: int) -> dict:
     effort = _check_effort(effort)
     if effort == "none":
         return {"thinking": dict(ANTHROPIC_DISABLE)}
-    budget = ANTHROPIC_BUDGETS[effort]
+    budget = (ANTHROPIC_BUDGETS if budgets is None else budgets)[effort]
     if budget >= max_tokens:
         raise ValueError(
             f"reasoning effort {effort!r} needs budget_tokens={budget} "
             f"below max_tokens (got {max_tokens}); raise max_tokens or "
             "lower the effort level")
     return {"thinking": {"type": "enabled", "budget_tokens": budget}}
+
+
+def default_anthropic_budgets(settings: Mapping[str, object] | None) -> dict:
+    """Resolve the Anthropic budget map from a user settings dict.
+
+    Reads the ``anthropicThinkingBudgetLow/Medium/High`` settings keys
+    (validated integers, minimum 1) into the ``{"low", "medium",
+    "high"}`` mapping :func:`anthropic_reasoning_fields` expects.
+
+    Defensive by design: a missing or un-coercible value for one level
+    falls back to that level's :data:`ANTHROPIC_BUDGETS` default
+    (debug-logged — the fallback never breaks the caller's turn). The
+    result always covers every enabled effort level.
+    """
+    budget = {}
+    for level, key in (("low", "anthropicThinkingBudgetLow"),
+                       ("medium", "anthropicThinkingBudgetMedium"),
+                       ("high", "anthropicThinkingBudgetHigh")):
+        value = (settings or {}).get(key)
+        try:
+            budget[level] = int(value)
+        except (TypeError, ValueError):
+            logger.debug("settings key %r is not a usable thinking budget "
+                         "(%r); using the default %d",
+                         key, value, ANTHROPIC_BUDGETS[level],
+                         exc_info=True)
+            budget[level] = ANTHROPIC_BUDGETS[level]
+    return budget
 
 
 def resolve_temperature(temperature: float | None,

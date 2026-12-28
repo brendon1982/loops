@@ -157,6 +157,13 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     from functools import partial
 
     from shared import api_router
+    from shared.reasoning import default_anthropic_budgets
+    # The user-configured Anthropic thinking budgets, resolved once
+    # per turn from the settings dict (per-level fallback to the
+    # module defaults inside the resolver). Budget plumbing only: the
+    # thinking *level* wiring is a separate concern and is never set
+    # here.
+    thinking_budgets = default_anthropic_budgets(settings)
     # The turn's effective workspace: the chat's ``scoped_root`` when
     # set and still existing, else the caller-passed server default
     # (re-read every turn, see ``_resolve_turn_workspace``). Everything
@@ -203,7 +210,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         # client (openai-compatible or anthropic); missing/unknown values
         # fall back to the openai-compatible client.
         chat_fn = partial(api_router.chat,
-                          provider=settings.get("provider"))
+                          provider=settings.get("provider"),
+                          anthropic_thinking_budgets=thinking_budgets)
 
     # Whether this provider's dialect accepts images in tool results;
     # when off, image payloads are dropped from the API view and the
@@ -362,4 +370,5 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
         run_batch=run_batch, rebind_api_view=_rebind_api_view,
         settings=settings, max_tokens=max_tokens, chat_fn=chat_fn,
         api_key=api_key, model=model, base_url=base_url,
-        chat_tools=chat_tools, emit=emit, set_mode=set_mode)
+        chat_tools=chat_tools, emit=emit, set_mode=set_mode,
+        anthropic_thinking_budgets=thinking_budgets)

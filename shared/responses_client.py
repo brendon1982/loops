@@ -290,7 +290,8 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          temperature: float | None = None,
          tool_choice: str = DEFAULT_TOOL_CHOICE,
          reasoning_effort: str | None = None,
-         clock: Clock | None = None) -> dict:
+         clock: Clock | None = None,
+         *, anthropic_thinking_budgets=None) -> dict:
     """One non-streaming Responses API turn, OpenAI-shaped in and out.
 
     ``messages`` uses the OpenAI chat shape (system/user/assistant/tool
@@ -306,6 +307,9 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     field is omitted; ``None`` (unset) leaves both off the wire shape.
     ``clock`` drives the retry backoff sleep (``None`` — the production
     default — keeps ``RealClock``).
+    ``anthropic_thinking_budgets`` is accepted-and-ignored: the router
+    passes caller kwargs uniformly across dialects, and this dialect
+    has no Anthropic-style budget concept.
     """
     # ``api_spec`` (pure internal-key stripping) is imported lazily so
     # the module imports cleanly even where ``tools/`` is unavailable.

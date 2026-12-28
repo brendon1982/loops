@@ -204,7 +204,11 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          temperature: float | None = None,
          tool_choice: str = DEFAULT_TOOL_CHOICE,
          reasoning_effort: str | None = None,
-         clock=None) -> dict:
+         clock=None,
+         *, anthropic_thinking_budgets=None) -> dict:
+    # ``anthropic_thinking_budgets`` is accepted-and-ignored: the
+    # router passes caller kwargs uniformly across dialects, and this
+    # dialect has no Anthropic-style budget concept.
     if not model:
         # No model configured: resolve the endpoint's first model (once
         # per base_url, cached) so every caller gets the fallback.

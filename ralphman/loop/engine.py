@@ -114,9 +114,17 @@ def _make_default_chat(settings: Settings):
             loop_tools = shell_aware_specs(
                 loop_tools, state.shell, state.shell_kind,
                 state.shell_label)
+        # The user's Anthropic budget overrides ride through when set
+        # on the settings object; ``None`` (no override) omits the
+        # kwarg so an injected fake chat never sees an unexpected
+        # keyword.
+        kwargs = {}
+        if settings.anthropic_thinking_budgets is not None:
+            kwargs["anthropic_thinking_budgets"] = (
+                settings.anthropic_thinking_budgets)
         return chat(settings.base_url, settings.api_key, settings.model,
                     messages, tools=loop_tools, max_tokens=settings.max_tokens,
-                    provider=settings.provider)
+                    provider=settings.provider, **kwargs)
 
     default_chat.attach_shell_state = {}
     return default_chat

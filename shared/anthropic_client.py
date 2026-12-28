@@ -370,7 +370,8 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
          temperature: float | None = None,
          tool_choice: str = "auto",
          reasoning_effort: str | None = None,
-         clock: Clock | None = None) -> dict:
+         clock: Clock | None = None,
+         *, anthropic_thinking_budgets: dict | None = None) -> dict:
     """One non-streaming Messages API turn, OpenAI-shaped in and out.
 
     ``messages`` uses the OpenAI chat shape (system/user/assistant/tool
@@ -388,6 +389,11 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     (unset) leaves both off today's wire shape.
     ``clock`` drives the retry backoff sleep (``None`` — the production
     default — keeps ``RealClock``).
+    ``anthropic_thinking_budgets`` is the user-configured budget map
+    (per-effort ``budget_tokens``, see
+    :func:`shared.reasoning.default_anthropic_budgets`); ``None`` (the
+    production default when no override exists) falls back to
+    :data:`shared.reasoning.ANTHROPIC_BUDGETS`.
     """
     if not model:
         # No model configured: resolve the endpoint's first model (once
@@ -408,9 +414,10 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
             payload["tool_choice"] = {"type": tool_choice}
     # Reasoning is sent only when an effort level is set; ``None``
     # (unset) leaves no thinking field on the wire. The mapping module
-    # owns the budget placeholder, the budget<max_tokens constraint
-    # (a violation raises ValueError), and the temperature resolution
-    # (the temperature field is omitted when reasoning is enabled —
+    # owns the budget resolution (the caller-injected overrides, or the
+    # module defaults), the budget<max_tokens constraint (a violation
+    # raises ValueError), and the temperature resolution (the
+    # temperature field is omitted when reasoning is enabled —
     # Anthropic's extended thinking requires temperature 1).
     resolved_temperature = reasoning.resolve_temperature(
         temperature, reasoning_effort)
@@ -420,7 +427,8 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
         payload["temperature"] = resolved_temperature
     if reasoning_effort is not None:
         payload.update(reasoning.anthropic_reasoning_fields(
-            reasoning_effort, max_tokens))
+            reasoning_effort, max_tokens,
+            budgets=anthropic_thinking_budgets))
 
     response = _request(base_url, "/messages", api_key, payload,
                         clock=clock)

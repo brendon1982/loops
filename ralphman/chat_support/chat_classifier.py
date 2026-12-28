@@ -204,11 +204,17 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
         from functools import partial
 
         from shared import api_router
+        from shared.reasoning import default_anthropic_budgets
 
         if chat_fn is None:
             # Provider-aware dispatch; the test seam keeps precedence.
+            # The user-configured Anthropic budgets ride along (only
+            # the Anthropic path reads them; other dialects ignore the
+            # keyword).
             chat_fn = _test_chat_fn or partial(
-                api_router.chat, provider=settings.get("provider"))
+                api_router.chat, provider=settings.get("provider"),
+                anthropic_thinking_budgets=default_anthropic_budgets(
+                    settings))
         if api_key is None:
             api_key = chat_engine.api_key_from_env()
         base_url = str(settings.get("baseUrl", "")).rstrip("/")

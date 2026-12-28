@@ -39,7 +39,7 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
                         nudge_decision, overflow_guard, run_batch,
                         rebind_api_view, settings, max_tokens, chat_fn,
                         api_key, model, base_url, chat_tools, emit,
-                        set_mode=None):
+                        set_mode=None, anthropic_thinking_budgets=None):
     """Drive one turn's model rounds; return the completion payload
     (``{"reply": ...}`` or ``{"reply": ..., "parked": True}``).
 
@@ -53,6 +53,10 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
     in-function loop did. ``set_mode(mode)`` (optional) mirrors each
     ``turn_status`` phase into the caller's own state right next to
     the event (default None: events only).
+    ``anthropic_thinking_budgets`` (optional) rides into every model
+    call as the user-configured Anthropic budget map; ``None`` omits
+    the kwarg entirely (the client's own default applies, and an
+    injected test-fake ``chat_fn`` never sees an unexpected keyword).
     """
     reply = ""
     compactions = state_box["compactions"]
@@ -96,6 +100,9 @@ def run_turn_model_loop(*, chat_id, store, should_cancel, drain_queued,
         chat_kwargs = {}
         if max_tokens is not None:
             chat_kwargs["max_tokens"] = max_tokens
+        if anthropic_thinking_budgets is not None:
+            chat_kwargs["anthropic_thinking_budgets"] = (
+                anthropic_thinking_budgets)
         # The placeholder's "thinking" phase event (the two-mode
         # in-flight contract is documented on ``run_chat_turn``), just
         # before every model call. The mode is mirrored into the

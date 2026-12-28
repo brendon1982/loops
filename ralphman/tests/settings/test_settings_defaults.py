@@ -121,7 +121,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["subagentThinkingLevel"], "auto")
 
     def test_anthropic_thinking_budget_defaults_mirror_the_module(self):
-        """The budget defaults are the placeholders in
+        """The budget defaults are the fallback values in
         ``shared/reasoning.ANTHROPIC_BUDGETS`` (low/medium/high)."""
         from shared import reasoning as shared_reasoning
         defaults = loop_settings.default_settings()
