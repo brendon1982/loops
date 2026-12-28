@@ -26,9 +26,9 @@
 //             module.
 //
 // The shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
-// wireTabs) live in board-helpers.js and are read as shared globals,
-// like textNode, clear and renderList from dom.js. The dialog's own
-// messages go to its status line (#feature-message).
+// wireTabs) live in board-helpers.js, the scroll helpers
+// (createTabScroll, scrollTopTop) in board-dialog-scroll.js; textNode,
+// clear and renderList come from dom.js. Messages go to #feature-message.
 
 function createFeatureDialogModule(deps) {
   const { api, el, shared } = deps;
@@ -37,9 +37,7 @@ function createFeatureDialogModule(deps) {
   // written here.
   const dialogMessage = (text, severity) =>
     setDialogMessage("feature-message", text, severity);
-
   // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
-  // Used to label the history rows.
   const COLUMN_LABELS = {
     draft: "Draft", running: "Running",
     complete: "Complete", attention: "Attention",
@@ -49,6 +47,14 @@ function createFeatureDialogModule(deps) {
   // (board.js owns the registry; the key is shared by both dialogs'
   // edit forms — only one dialog is open at a time).
   const EDIT_POPOVER_KEY = "edit";
+
+  // Per-tab scroll memory (board-dialog-scroll.js): tab switches
+  // restore each panel's position within one open; reset at close and
+  // open. #feature-description is not a tab panel — no memory.
+  const tabScroll = createTabScroll({
+    goals: el.featureGoals,
+    history: el.featureHistory,
+  });
 
   // Dialog-local state: the edit-form flag and the selected tab
   // (goals / history). `selectedFeature` stays shared with board.js
@@ -70,8 +76,20 @@ function createFeatureDialogModule(deps) {
       const feature = await api.getFeature(featureId);
       shared.setSelectedFeature(featureId);
       state.editingFeature = false;
+      // The dialog ALWAYS opens on the goals tab: reset the tab
+      // state before rendering so no stale remembered tab (from a
+      // previous open's switch) can reach render()'s setFeatureTab
+      // call — the invariant lives in open(), not in the ordering of
+      // open()'s two statements. The scroll-memory reset is likewise
+      // idempotent with close()'s, but open() owns the invariant.
+      state.featureTab = "goals";
+      tabScroll.reset();
       render(feature);
+      // The goals tab is the opening tab; its top-pin lands through
+      // the memory's memory-empty branch in setFeatureTab. The
+      // description is not a tab panel — open-time pin only.
       setFeatureTab("goals");
+      scrollTopTop(el.featureDescription);
       dialogMessage("");
       // The per-feature channel follows the feature dialog (the server
       // multiplexes the board base layer onto it, so lifecycle events
@@ -88,6 +106,13 @@ function createFeatureDialogModule(deps) {
     if (el.featureDialog) setHidden(el.featureDialog, true);
     shared.setSelectedFeature(null);
     state.editingFeature = false;
+    // The dialog always opens on the goals tab: reset the remembered
+    // tab so a close can never leave a stale "history" behind. (open()
+    // resets it before rendering too; close() covers the paths that
+    // hide the dialog without reopening.)
+    state.featureTab = "goals";
+    // Discard this open's scroll memory; the next open top-pins.
+    tabScroll.reset();
     dialogMessage("");
     // The Edit button's label belongs to the editing state: reset it
     // with the flag so a reopened dialog never shows a stale "Cancel".
@@ -261,17 +286,29 @@ function createFeatureDialogModule(deps) {
 
   // The tab switcher: wireTabs toggles the buttons and panels; the
   // side effect (recording the tab in the dialog state) runs in
-  // onSelect.
+  // onSelect; the per-tab scroll memory (created above) restores the
+  // entering panel's position.
   const applyFeatureTab = wireTabs({
     tabs: {
       goals: { button: el.featureTabGoals, panel: el.featureGoals },
       history: { button: el.featureTabHistory, panel: el.featureHistory },
     },
-    onSelect: (tab) => { state.featureTab = tab; },
+    onSelect: (tab) => {
+      state.featureTab = tab;
+      // Restore the entering tab's position (clamped to the panel's
+      // current extent); a first entry pins to the top. Runs after
+      // wireTabs unhid the panel — a scrollTop write to a display:
+      // none container is a silent no-op.
+      tabScroll.onTabEnter(tab);
+    },
   });
 
   function setFeatureTab(tab) {
-    applyFeatureTab(tab === "history" ? "history" : "goals");
+    const next = tab === "history" ? "history" : "goals";
+    // Record the outgoing tab before the switch hides it: a hidden
+    // panel cannot report its scrollTop.
+    if (next !== state.featureTab) tabScroll.onTabLeave(state.featureTab);
+    applyFeatureTab(next);
   }
 
   // The full description under the title (the board card truncates it;
