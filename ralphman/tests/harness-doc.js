@@ -143,6 +143,12 @@ function buildDom(html) {
     addEventListener(type, handler) {
       (this.listeners[type] = this.listeners[type] || []).push(handler);
     },
+    removeEventListener(type, handler) {
+      const list = this.listeners[type];
+      if (!list) return;
+      const index = list.indexOf(handler);
+      if (index !== -1) list.splice(index, 1);
+    },
     createElement: (tag) => {
       const node = createElementRef(tag);
       node._ownerDocument = doc;

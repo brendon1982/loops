@@ -41,7 +41,15 @@ function setup(routes) {
   dom = buildDom(INDEX_HTML);
   ctx = loadClientModules();
   ctx.document = dom;
-  fetchMock = installFetch(routes || []);
+  // The image route the read_image "View image" affordance opens
+  // (log-image.js): a successful stub so wiring tests never fall
+  // through to the default 404. Tests that assert on the route's
+  // calls find them in fetchMock.calls; installFetch matches the
+  // FIRST matching route, so a test-specific answer must be passed
+  // here, not pushed after boot.
+  const imageRoute = { method: "GET", url: /^\/api\/chat-image\?path=/,
+    body: {} };
+  fetchMock = installFetch((routes || []).concat([imageRoute]));
   const el = {
     runList: dom.getElementById("run-list"),
     runDetail: dom.getElementById("run-detail"),

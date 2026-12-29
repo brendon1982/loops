@@ -313,9 +313,38 @@
   cursor: pointer;
 }
 
-.chat-message-menu-item:hover {
-  background: var(--panel);
-  border-color: var(--border);
+/* A group option's label row (chat-message-menu.js): the uppercase
+   micro-heading idiom over the group's item rows. Non-interactive.
+   Sized to the type scale's micro-heading territory. */
+.chat-message-menu-label {
+  padding: 4px 10px 2px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* The ephemeral command-explanation readout (chat-message-explanation.js):
+   a regular bubble on the assistant side carrying the label-over-body
+   stack. The label rides the micro-heading idiom (shared with the menu
+   group label above); the body renders the model's Markdown.
+   Ephemeral: DOM only, gone on chat re-open. */
+.chat-message-explanation {
+  align-self: flex-start;
+}
+
+.chat-message-explanation-label {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.chat-message-explanation-body {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  word-break: break-word;
 }
 
 .chat-composer {

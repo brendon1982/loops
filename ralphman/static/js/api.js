@@ -19,6 +19,21 @@ const api = {
   // Instance identity (workspace directory, data dir, instance, port):
   // the header indicator reads it once at boot.
   status() { return api.request("GET", "/api/status"); },
+  // One-shot command explanation (the per-message menu's "Explain"
+  // action on a run_command tool-call bubble): resolves the call plus
+  // its tool result server-side and returns {"explanation": "<text>"}.
+  // Synchronous request/response — no persistence, no SSE event.
+  explainCommand(id, toolCallId) {
+    return api.request("POST",
+      "/api/chats/" + encodeURIComponent(id) + "/explain-command",
+      { tool_call_id: toolCallId });
+  },
+  // The generic sibling: the literal {command, result?} shape for the
+  // loop log surfaces (runs view, subagents dialog), whose events
+  // carry the text directly instead of a resolvable chat tool_call_id.
+  explainCommandNow(payload) {
+    return api.request("POST", "/api/explain-command", payload);
+  },
   // Control plane's workspace registry + instance supervision (the
   // switcher view's endpoints; absent on a workspace server, where the
   // registry routes still answer but the switcher is not part of the UI).

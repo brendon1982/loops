@@ -25,6 +25,8 @@ from chats import ChatNotFoundError, QueueFullError
 # inside the route bodies (the ``chat_api.<fn>`` call sites below) to
 # avoid a circular import; the two siblings imported at module level
 # do not participate in that cycle.
+from . import explain_command as chat_api_explain_command
+from . import image_file as chat_api_image_file
 from . import status as chat_api_status
 from . import subagents as chat_api_subagents
 
@@ -319,6 +321,10 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
+    if path.startswith("/api/chats/") and path.endswith("/explain-command"):
+        return _handle_explain_command(handler, path)
+    if path == "/api/explain-command":
+        return handle_explain_command_generic(handler)
     if path.startswith("/api/chats/") and path.endswith("/messages"):
         chat_id = unquote(path[len("/api/chats/"):-len("/messages")])
         try:
@@ -380,6 +386,50 @@ def handle_chats_post(handler, path: str, parsed) -> None:
             return handler._send_error_json(str(exc), 404)
         except ValueError as exc:
             return handler._send_error_json(str(exc), 400)
+
+
+def _handle_explain_command(handler, path: str) -> None:
+    """Serve POST /api/chats/<id>/explain-command with ``{"tool_call_id": "<id>"}``.
+
+    Delegates to the route-group helper (``chat_api.explain_command``);
+    the error mapping lives there: unknown chat -> 404, unknown or
+    non-``run_command`` tool call -> 400, provider failure -> 502 with
+    the model's error message. The synchronous model call runs on this
+    request thread (see the module docstring in ``explain_command``).
+    """
+    chat_id = unquote(path[len("/api/chats/"):-len("/explain-command")])
+    try:
+        body = json.loads(handler._read_body() or b"{}")
+        tool_call_id = body.get("tool_call_id")
+        if not isinstance(tool_call_id, str) or not tool_call_id.strip():
+            raise ValueError("tool_call_id must be a non-empty string.")
+        return handler._send_json(chat_api_explain_command.explain_command(
+            chat_id, tool_call_id.strip()))
+    except chat_api_explain_command.CommandExplanationError as exc:
+        return handler._send_error_json(str(exc), exc.status_code)
+    except ChatNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except ValueError as exc:
+        return handler._send_error_json(str(exc), 400)
+
+
+def handle_explain_command_generic(handler) -> None:
+    """Serve POST /api/explain-command with ``{"command", "result"?}``.
+
+    The generic sibling of the chat-scoped explain route, for the loop
+    log surfaces (runs view, subagents dialog) whose events carry the
+    command and result text directly. Same one-shot helper, prompt, and
+    error conventions: missing/empty command -> 400, provider failure
+    -> 502 with the model's error message.
+    """
+    try:
+        body = json.loads(handler._read_body() or b"{}")
+        return handler._send_json(
+            chat_api_explain_command.explain_command_generic(body))
+    except chat_api_explain_command.CommandExplanationError as exc:
+        return handler._send_error_json(str(exc), exc.status_code)
+    except ValueError as exc:
+        return handler._send_error_json(str(exc), 400)
 
 
 def _handle_queued_delete(handler, path: str) -> None:

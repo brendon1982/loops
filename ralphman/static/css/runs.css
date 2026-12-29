@@ -237,6 +237,51 @@
 
 .log-event-summary:hover { color: var(--text); }
 
+/* The run_command Explain action button on a tool-call collapsible's
+   label line (log-renderer.js deps.onExplain; log-explain.js runs
+   the request). Small uppercase pill in the muted micro-heading idiom,
+   flush right when no token readout competes for the space; disabled
+   while its request is in flight (the pending marker). */
+.log-event-explain,
+.log-event-view-image {
+  margin-left: auto;
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.log-event-explain:hover:not(:disabled),
+.log-event-view-image:hover:not(:disabled) { color: var(--text); }
+
+.log-event-explain:disabled,
+.log-event-view-image:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The ephemeral explanation readout under an explained event
+   (log-explain.js): the chat view's label-over-body card in the
+   log-event family's box language. Body text is Markdown, not the
+   monospace body idiom. */
+.log-event-explanation .log-event-explanation-label {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.log-event-explanation .log-event-explanation-body {
+  font-family: inherit;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
 .log-event-detail {
   max-height: 300px;
   overflow: auto;
@@ -252,4 +297,26 @@
   background: transparent;
   border-style: dashed;
   color: var(--muted);
+}
+
+/* Full-pane image overlay for the log views' read_image "View image"
+   action (log-image.js): body-mounted, fixed, so it escapes the
+   transcript's overflow. Same idiom as the chat lightbox — click
+   anywhere (or Escape) closes it. */
+.log-image-viewer {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.7);
+  z-index: 40;
+  cursor: pointer;
+}
+
+.log-image-viewer-img {
+  max-width: 90vw;
+  max-height: 90vh;
+  object-fit: contain;
+  border-radius: 6px;
 }

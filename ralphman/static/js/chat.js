@@ -98,8 +98,18 @@ function createChatModule(deps) {
   // here, but the branch flow's open/renderList seams dispatch to the
   // actions module constructed further down (the same deferral pattern
   // as scheduleScroll below).
+  // The ephemeral explanation readouts (chat-message-explanation.js):
+  // the per-message menu's "Explain" action renders its answer through
+  // this seam. DOM-only — nothing persists, gone on chat re-open.
+  const explanations = createChatMessageExplanationModule({ el });
   const messageMenu = createChatMessageMenuModule({
     el, state, api,
+    openLightbox: (attachment) => attachments.openLightbox(attachment),
+    // The read_image path fallback: the guarded image route opens in
+    // the same lightbox (chat-attachments.js openLightboxUrl).
+    openLightboxUrl: (url, name) => attachments.openLightboxUrl(url, name),
+    renderExplanation: (message, wrapper, toolCallId, text) =>
+      explanations.renderExplanation(message, wrapper, toolCallId, text),
     callbacks: {
       renderList: () => renderList(),
       openChat: (chatId) => actions.open(chatId),
@@ -111,9 +121,11 @@ function createChatModule(deps) {
     thinking,
     // The per-message menu's seam: open it anchored to the clicked
     // dots icon, or at the right-click cursor point (a {x, y} object;
-    // the menu seats points at the cursor, nodes below-left).
-    onMessageMenu: (anchor, message) =>
-      messageMenu.open(anchor, message),
+    // the menu seats points at the cursor, nodes below-left). The
+    // message's bubble wrapper rides along (third argument) so the
+    // menu's per-tool action registry can read its annotations.
+    onMessageMenu: (anchor, message, wrapper) =>
+      messageMenu.open(anchor, message, wrapper),
     // Lazy seam: `panels` (chat-panels.js, constructed further down)
     // owns the deferral; the wrapper keeps this construction safe
     // before its initialization.

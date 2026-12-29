@@ -55,6 +55,11 @@ const EVENTS_R1 = {
 
 function subagentRoutes(runsBody, eventRoutes) {
   return [
+    // The image route the read_image "View image" affordance opens
+    // (log-image.js): a successful stub so wiring tests never fall
+    // through to the default 404. installFetch matches the FIRST
+    // matching route, so a test-specific answer belongs here.
+    { method: "GET", url: /^\/api\/chat-image\?path=/, body: {} },
     { method: "GET", url: "/api/chats", body: { chats: chatsFixture() } },
     { method: "GET", url: "/api/chats/c1", body: CHAT_C1 },
     { method: "GET", url: "/api/chats/c1/subagent-runs", body: runsBody },
@@ -99,6 +104,7 @@ module.exports = {
   openChat1,
   countRunFetches,
   get dom() { return acc.dom; },
+  get ctx() { return acc.ctx; },
   get chat() { return acc.chat; },
   get fetchMock() { return acc.fetchMock; },
   get streamStub() { return acc.streamStub; },
