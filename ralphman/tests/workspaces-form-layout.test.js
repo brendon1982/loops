@@ -94,6 +94,29 @@ describe("Workspaces form screen layout", () => {
     }
   });
 
+  it("every settings-section carries a heading", () => {
+    // Each section grid is introduced by its h3 (the settings idiom):
+    // Identity, Advanced locations (the optional worktree/dist fields),
+    // Storage and Server. A heading-less section reads as stray fields.
+    setup();
+    mod.openAddForm();
+    // Advanced mode: the worktree/dist section is revealed, so all
+    // four sections are on the form at once.
+    mod.setAddMode("full");
+    const form = dom.getElementById("workspace-form");
+    // querySelectorAll, not form.children: the Storage and Server
+    // sections are nested inside the #workspace-full-controls wrapper.
+    const sections = [...form.querySelectorAll(".settings-section")];
+    expect(sections.length).toBe(4);
+    const headings = sections.map((section) => {
+      const h3 = section.querySelector("h3");
+      expect(h3).toBeTruthy();
+      return h3.textContent;
+    });
+    expect(headings).toEqual(
+      ["Identity", "Advanced locations", "Storage", "Server"]);
+  });
+
   it("marks the scroll region as scrolled from its scroll position", () => {
     // The top-edge fade (css/forms.css) only paints in the scrolled
     // state: workspaces.js syncs data-scrolled on the form's scroll
