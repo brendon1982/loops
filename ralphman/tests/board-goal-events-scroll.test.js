@@ -22,11 +22,31 @@ const { describe, it, expect, flush, run } = require("./harness.js");
 const { FEATURES, eventsPage } = require("./board-fixtures.js");
 const helpers = require("./board-goal-dialog-test-helpers.js");
 
+// One settle: the entry-pin is deferred past the browser's
+// post-unhide scroll restoration (scrollBottomDeferred in
+// board-dialog-scroll.js; the shim models the restoration on its own
+// deferred turn), so it lands on timers, not on flush()'s
+// setImmediate turn. The deferral is TWO rAF turns (the shim's rAF is
+// a setTimeout stand-in), so one settle helper drains three ticks:
+// the restore pass, the first deferral frame, the second.
+function tick() {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+    .then(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    .then(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
 describe("Goal dialog Events tab: bottom pin on entry and selection", () => {
   let dom, board;
 
   function setup(routes) {
     ({ dom, board } = helpers.setup(routes));
+    // The real app runs nav.show("board") before a dialog can open,
+    // so #board-view is visible whenever the dialog toggles; the
+    // markup ships it hidden and bootBoard's nav stub only records
+    // show() calls. Lift the attribute so the restoration model's
+    // ancestor chain matches the browser's (the model skips
+    // scrollables under hidden ancestors).
+    dom.getElementById("board-view").toggleAttribute("hidden", false);
   }
 
   // Make #goal-events behave like a browser scroll container whose
@@ -55,6 +75,12 @@ describe("Goal dialog Events tab: bottom pin on entry and selection", () => {
       get() { return wrap._hidden ? 0 : 100; },
       set() { /* the viewport is fixed by the model */ },
     });
+    // The restoration-model seam (harness-scroll-restore.js): the
+    // shim's save-on-hide/restore-on-unhide model recognizes marked
+    // elements and restores their saved position on a deferred turn
+    // (clamped by this setter) — the browser's async post-unhide
+    // layout pass, which the entry-pin's deferral must beat.
+    area._scrollModel = true;
   }
 
   // A dialog on g3 with `count` plain model_message rows and no
@@ -88,9 +114,12 @@ describe("Goal dialog Events tab: bottom pin on entry and selection", () => {
     // hidden and any render-time pin was discarded.
     expect(wrap.hidden).toBeTruthy();
     expect(area.scrollHeight).toBe(240);
-    // Enter the tab: the pin must land after the unhide, regardless
-    // of the scroll state the discarded pre-entry writes left.
+    // Enter the tab: the pin must land after the unhide — and after
+    // the browser's async scroll restoration the unhide schedules,
+    // which the shim replays on a deferred turn (the pin is deferred
+    // past it too — scrollBottomDeferred).
     dom.getElementById("goal-tab-events").click();
+    await tick();
     // The panel is visible and the thread has real geometry: four
     // 60px rows in a 100px viewport.
     expect(wrap.hidden).toBeFalsy();
@@ -123,6 +152,7 @@ describe("Goal dialog Events tab: bottom pin on entry and selection", () => {
     // The rail loads in parallel with the event replay.
     await flush();
     dom.getElementById("goal-tab-events").click();
+    await tick(); // the deferred entry-pin lands.
     // Selecting "All" (four rows across every run) re-renders the
     // thread: the fresh render must land pinned at the bottom.
     helpers.railEntries()[0].click();

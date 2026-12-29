@@ -37,8 +37,10 @@
 // board-helpers.js and the shared log-event renderer
 // (buildLogEventNode) in log-renderer.js; the generic helpers
 // (createSeqTracker, loadGuarded) live in dom.js, all read as shared
-// globals. The scroll helpers (createTabScroll, scrollTopTop) live in
-// board-dialog-scroll.js; the duration formatter in format.js.
+// globals. The scroll helpers (createTabScroll, scrollBottomDeferred)
+// live in board-dialog-scroll.js — they defer past the browser's
+// async scroll restoration (see that file's header); the duration
+// formatter in format.js.
 
 function createGoalDialogModule(deps) {
   const { api, el, shared } = deps;
@@ -139,13 +141,17 @@ function createGoalDialogModule(deps) {
     onSelect: (tab) => {
       state.goalTab = tab;
       // Entering the Events tab pins the thread to the bottom — the
-      // exempt case, outside the memory. The other tabs go through
-      // the memory: a recorded position is restored (clamped to the
+      // exempt case, outside the memory. The pin is deferred past
+      // the browser's async scroll restoration (the wrap was hidden
+      // while another tab showed, so the unhide schedules a restore
+      // that would clobber a synchronous pin — see
+      // board-dialog-scroll.js). The other tabs go through the
+      // memory: a recorded position is restored (clamped to the
       // new extent); the first entry of a panel (memory empty) pins
       // to the top. The memory lives only in this open: open() and
       // the sync() reset path discard it (see board-dialog-scroll.js
       // for the composition with the open-time top-pin).
-      if (tab === "events") scrollBottom(el.goalEvents);
+      if (tab === "events") scrollBottomDeferred(el.goalEvents);
       else tabScroll.onTabEnter(tab);
       if (tab === "history" && shared.getSelectedGoal()) {
         detail.loadHistory(shared.getSelectedGoal());
@@ -206,13 +212,14 @@ function createGoalDialogModule(deps) {
       clear(el.goalEventsRail);
       clear(el.goalEvents);
       clear(el.goalHistory);
-      // Discard this open's per-tab scroll memory and pin what the
-      // reset can pin, so no position survives into a later open.
-      // The panels' content was just cleared: hidden panels collapse
-      // to zero scrollHeight (a browser resets their recorded scroll
-      // state with it) and cannot take the pin anyway; the first
-      // visible entry pins them (the memory-empty top-pin branch in
-      // onSelect — see board-dialog-scroll.js).
+      // Discard this open's per-tab scroll memory and defer the
+      // top-pins past the browser's post-unhide restoration, so no
+      // position survives into a later open (see
+      // board-dialog-scroll.js). The panels' content was just
+      // cleared: hidden panels collapse to zero scrollHeight (a
+      // browser resets their recorded scroll state with it) and
+      // cannot take the pin anyway; the first visible entry pins
+      // them (the memory-empty top-pin branch in onSelect).
       tabScroll.reset();
       dialogMessage("");
       shared.setRunning(false);
@@ -254,9 +261,11 @@ function createGoalDialogModule(deps) {
       // Every open starts from a clean slate: discard any scroll
       // memory left by a previous open (the close-path reset
       // already cleared it, but the reset is idempotent and open()
-      // owns the invariant). The opening tab's top-pin lands when
-      // setGoalTab("goal") below runs, after sync() makes the
-      // dialog visible.
+      // owns the invariant). The reset's top-pins are deferred past
+      // the browser's post-unhide scroll restoration (the dialog
+      // overlay was hidden while the previous open left the panels
+      // scrolled — see board-dialog-scroll.js); they land after
+      // sync() below makes the dialog visible.
       tabScroll.reset();
       // Page through the whole event history: the server caps each
       // page, so a single fetch would silently drop every event past
