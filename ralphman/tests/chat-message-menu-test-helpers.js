@@ -107,6 +107,25 @@ function toolBubbleOf(wrapper) {
   return wrapper.querySelector("tool-bubble") || null;
 }
 
+// The collapsible call-bubble divs (the chat-message-collapsible
+// children) of one assistant-with-tool-calls wrapper, in call order.
+// `children` is an HTMLCollection in a browser, so the search goes
+// through an explicit array copy.
+function callBubbleDivs(wrapper) {
+  return Array.from(wrapper.children)
+    .filter((c) => c.hasClass("chat-message-collapsible"));
+}
+
+// The dots affordance of one element (null when it carries none):
+// a direct-child scan — the dots span is always the first child of
+// the bubble/wrapper it decorates.
+function dotsIn(el) {
+  for (const child of Array.from(el.children)) {
+    if (child.hasClass("chat-message-dots")) return child;
+  }
+  return null;
+}
+
 module.exports = {
   acc,
   SHAPES_CHAT,
@@ -118,4 +137,6 @@ module.exports = {
   docClick,
   contextmenuAt,
   toolBubbleOf,
+  callBubbleDivs,
+  dotsIn,
 };

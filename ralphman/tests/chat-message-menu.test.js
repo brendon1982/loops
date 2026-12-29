@@ -16,8 +16,8 @@ const H = require("./chat-message-menu-test-helpers.js");
 
 describe("Chat message overflow menu: dots affordance + seating", () => {
   const acc = H.acc;
-  const { openShapes, messageDivs, dotsOf, openMenu, menuLabels, docClick }
-    = H;
+  const { openShapes, messageDivs, dotsOf, openMenu, menuLabels, docClick,
+    callBubbleDivs } = H;
 
   // -- the affordance -------------------------------------------------------
 
@@ -29,11 +29,24 @@ describe("Chat message overflow menu: dots affordance + seating", () => {
       expect(wrapper.hasClass("chat-message")).toBeTruthy();
       const dots = dotsOf(wrapper);
       expect(dots).toBeTruthy();
-      // Exactly one dots per wrapper: the nested tool bubbles inside
-      // the assistant-with-tool-calls wrapper share its seq and must
-      // not carry their own.
-      expect(wrapper.querySelectorAll(".chat-message-dots")).toHaveLength(1);
     }
+    // Exactly one dots per NON-tool-calling wrapper. The assistant-
+    // with-tool-calls wrapper (index 2) is the exception: its run_command
+    // call bubble is decorated with a registry action, so the wrapper
+    // carries its own dots PLUS the per-call bubble's dots (two
+    // surfaces: the message menu and the per-call tool menu).
+    const plainShapes = [0, 1, 3];
+    for (const index of plainShapes) {
+      expect(messages[index].querySelectorAll(".chat-message-dots"))
+        .toHaveLength(1);
+    }
+    const wrapper = messages[2];
+    expect(wrapper.querySelectorAll(".chat-message-dots")).toHaveLength(2);
+    // The second dots belongs to the decorated run_command call bubble,
+    // leading its children (the per-call seat).
+    const callBubble = callBubbleDivs(wrapper)[0];
+    expect(callBubble.firstChild.hasClass("chat-message-dots")).toBeTruthy();
+    expect(callBubble.firstChild.title).toBe("Tool actions");
     // The tool result's wrapper is collapsible and still carries one.
     expect(messages[3].hasClass("chat-message-collapsible")).toBeTruthy();
     expect(dotsOf(messages[3])).toBeTruthy();
