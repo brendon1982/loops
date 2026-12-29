@@ -3,11 +3,14 @@
 // The workspace switcher flyout in the page header: when this server
 // was launched through the control plane AND has at least one peer
 // workspace, a chevron button appears next to the header title;
-// clicking it opens a popover listing the peers (name + a stopped
-// marker when the peer is not running), and selecting one navigates
-// this tab to the peer's own page. The list stays live through the
-// control plane's peers SSE stream: every frame is a full snapshot and
-// replaces the rendered rows wholesale.
+// clicking it opens a popover led by a "Back to control plane" row
+// (navigating to the control plane's UI, port included), a separator,
+// then the peer rows (name + a stopped marker when the peer is not
+// running). Selecting a running peer navigates this tab to its own
+// page; a stopped peer's row is disabled (aria-disabled, muted, no
+// navigation). The list stays live through the control plane's peers
+// SSE stream: every frame is a full snapshot and replaces the rendered
+// rows wholesale.
 //
 // Every failure path is expected behavior, not a bug: a standalone
 // launch (no control-plane URL in /api/status), a failed peers fetch,
@@ -27,6 +30,11 @@ function createWorkspaceSwitcherModule(deps) {
     // The scheme://host of the control plane (from the entry URL),
     // used as the navigation base for peer rows.
     host: null,
+    // The control plane origin WITH its port (from the entry URL) —
+    // the destination of the "Back to control plane" row, which leads
+    // to the control plane's own UI shell. Unlike peer rows, the port
+    // must be kept.
+    controlPlaneOrigin: null,
     // The open popover panel node, or null when closed.
     panel: null,
     // The peers flyout's peers list container (lives in the panel).
@@ -71,8 +79,13 @@ function createWorkspaceSwitcherModule(deps) {
     }
     // A solo workspace gets no affordance — no button, no stream.
     if (!Array.isArray(peers) || !peers.length) return;
+    // The control-plane row's destination: the entry URL's origin with
+    // its port intact (peer rows strip the port; this row must not).
+    const marker = "/api/workspaces/";
+    const controlPlaneOrigin = entryUrl.slice(0, entryUrl.indexOf(marker));
     state.entryUrl = entryUrl;
     state.host = host;
+    state.controlPlaneOrigin = controlPlaneOrigin;
     renderTrigger(peers);
     openStream();
   }
@@ -134,27 +147,55 @@ function createWorkspaceSwitcherModule(deps) {
   // -- rows ------------------------------------------------------------------
 
   // Replace the rendered rows wholesale with a full snapshot (boot and
-  // every stream frame share this path).
+  // every stream frame share this path): the control-plane row first,
+  // a separator, then one row per peer.
   function renderRows(peers) {
     if (!state.list) return;
     state.peers = Array.isArray(peers) ? peers : [];
     clear(state.list);
+    state.list.appendChild(buildControlPlaneRow());
+    state.list.appendChild(h("li", { class: "workspace-switcher-separator" }));
     for (const peer of state.peers) {
       state.list.appendChild(buildRow(peer));
     }
   }
 
-  // One peer row: the name, a discreet stopped marker when the peer is
-  // not running, and the whole row navigates the tab to the peer.
-  function buildRow(peer) {
+  // The "Back to control plane" row: navigates the tab to the control
+  // plane's UI shell at its origin with the port kept.
+  function buildControlPlaneRow() {
     const row = h("li", { class: "workspace-switcher-row" });
+    row.appendChild(h("span", {
+      class: "workspace-switcher-name",
+      text: "Back to control plane",
+    }));
+    row.addEventListener("click", () => {
+      window.location.assign(state.controlPlaneOrigin + "/");
+    });
+    return row;
+  }
+
+  // One peer row: the name, a discreet stopped marker when the peer is
+  // not running. Running rows navigate the tab to the peer; stopped
+  // rows are disabled — the accessible disabled state (aria-disabled;
+  // <li> cannot carry the native disabled attribute) plus a click
+  // guard, no navigation. Rows re-render wholesale on every snapshot,
+  // so no manual enable/disable bookkeeping is needed.
+  function buildRow(peer) {
+    const running = !!peer.running;
+    const row = h("li", { class: "workspace-switcher-row" });
+    if (!running) {
+      row.setAttribute("aria-disabled", "true");
+      row.classList.add("disabled");
+    }
     row.appendChild(h("span", { class: "workspace-switcher-name", text: peer.name }));
-    if (!peer.running) {
+    if (!running) {
       row.appendChild(h("span", { class: "workspace-switcher-stopped", text: "stopped" }));
     }
-    row.addEventListener("click", () => {
-      window.location.assign(state.host + ":" + peer.port + "/");
-    });
+    if (running) {
+      row.addEventListener("click", () => {
+        window.location.assign(state.host + ":" + peer.port + "/");
+      });
+    }
     return row;
   }
 

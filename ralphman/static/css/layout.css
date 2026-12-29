@@ -73,6 +73,28 @@ header {
   gap: 0.5rem;
 }
 
+/* The separator between the control-plane row and the peer rows:
+   a 1px border with vertical breathing room (tokens own the colour;
+   the list's own padding already supplies the horizontal inset). */
+.workspace-switcher-separator {
+  list-style: none;
+  margin: 0.35rem 0;
+  padding: 0;
+  height: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A stopped peer row: muted and non-interactive (the disabled idiom
+   of .skill-row.disabled / button:disabled). The accessible disabled
+   state is aria-disabled; <li> cannot carry the native disabled
+   attribute. */
+.workspace-switcher-row.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.workspace-switcher-row.disabled:hover { background: none; }
+
 .workspace-switcher-name {
   overflow: hidden;
   text-overflow: ellipsis;
