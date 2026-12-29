@@ -52,13 +52,27 @@ function toolNameOfWrapper(div) {
 // stamps each call's bubble with its call id in build order, so the
 // first annotated bubble is the first call. The id lives in the
 // dataset because the bubbles are plain nodes, never elements with
-// attributes.
+// attributes. The walk is a plain loop over `children` (not a DOM
+// query or an array method on `children`): `children` is an
+// HTMLCollection in a real browser, so array methods and attribute-
+// selector queries are not portable across the browser and the test
+// harness, and the annotated bubble sits below the wrapper's direct
+// children (inside the collapsible bubble), so the search descends.
 function callIdOfToolCallWrapper(div) {
-  if (!div || typeof div.find !== "function") return null;
-  const bubble = div.find((node) => node.dataset
-    && String(node.tagName).toLowerCase() === "tool-bubble"
-    && node.dataset.toolCallId !== undefined);
-  return bubble ? bubble.dataset.toolCallId : null;
+  if (!div || !div.children) return null;
+  const queue = Array.from(div.children);
+  while (queue.length) {
+    const node = queue.shift();
+    if (node.dataset
+        && String(node.tagName).toLowerCase() === "tool-bubble"
+        && node.dataset.toolCallId !== undefined) {
+      return node.dataset.toolCallId;
+    }
+    if (node.children && node.children.length) {
+      queue.push.apply(queue, Array.from(node.children));
+    }
+  }
+  return null;
 }
 
 // The per-tool action builders, keyed by tool name. A builder returns
