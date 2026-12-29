@@ -37,21 +37,19 @@ describe("Settings view: thinking settings rendering", () => {
     setup();
     await mod.refresh();
     // The three thinking-level dropdowns (loop/chat/subagent) each
-    // offer the settled option list; "" (unset) and "auto" share the
-    // "Auto (default)" label, then none/low/medium/high.
+    // offer the settled five-option list: auto first, then
+    // none/low/medium/high.
     for (const field of [el.settingLoopThinkingLevel,
                          el.settingChatThinkingLevel,
                          el.settingSubagentThinkingLevel]) {
       const options = Array.from(field.control.children);
-      expect(options).toHaveLength(6);
-      expect(options[0].attributes.value).toBe("");
+      expect(options).toHaveLength(5);
+      expect(options[0].attributes.value).toBe("auto");
       expect(options[0].textContent).toBe("Auto (default)");
-      expect(options[1].attributes.value).toBe("auto");
-      expect(options[1].textContent).toBe("Auto (default)");
-      expect(options[2].attributes.value).toBe("none");
-      expect(options[3].attributes.value).toBe("low");
-      expect(options[4].attributes.value).toBe("medium");
-      expect(options[5].attributes.value).toBe("high");
+      expect(options[1].attributes.value).toBe("none");
+      expect(options[2].attributes.value).toBe("low");
+      expect(options[3].attributes.value).toBe("medium");
+      expect(options[4].attributes.value).toBe("high");
     }
   });
 
@@ -103,12 +101,6 @@ describe("Settings view: thinking settings rendering", () => {
     expect(fetchMock.lastBody.loopThinkingLevel).toBe("high");
     expect(fetchMock.lastBody.chatThinkingLevel).toBe("none");
     expect(fetchMock.lastBody.subagentThinkingLevel).toBe("low");
-    // The "" (unset) option stores as "auto": the server's
-    // THINKING_LEVELS has no "" member.
-    el.settingLoopThinkingLevel.value = "";
-    const ok2 = await mod.save();
-    expect(ok2).toBe(true);
-    expect(fetchMock.lastBody.loopThinkingLevel).toBe("auto");
   });
 
   it("populates the Anthropic thinking budgets and sends them on save", async () => {

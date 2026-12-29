@@ -251,7 +251,7 @@ describe("Settings view: validation", () => {
   it("rejects an unknown thinking level on each surface", async () => {
     // The dropdown only offers the known choices, but a hand-sent
     // payload must still be caught client-side (mirror of the server
-    // rule). "" is the unset label and coerces to "auto" — accepted.
+    // rule). A missing value is treated as the "auto" default — accepted.
     for (const [fieldKey, settingsKey] of [
       ["settingLoopThinkingLevel", "loopThinkingLevel"],
       ["settingChatThinkingLevel", "chatThinkingLevel"],

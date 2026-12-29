@@ -52,8 +52,8 @@
                 <stylized-field id="setting-progress-prompt-limit" label="Progress prompt limit (chars)" kind="number" min="1000"
                  hint="Character cap on the progress record injected into the prompt."></stylized-field>
                 <stylized-field id="setting-loop-thinking-level" label="Default thinking level" kind="select"
-                 options='[[&quot;&quot;, &quot;Auto (default)&quot;], [&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
-                 hint="Thinking level requested by the loop: Auto sends no reasoning request at all (today's behaviour), None explicitly disables reasoning, Low/Medium/High request that thinking level."></stylized-field>
+                 options='[[&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
+                 hint="Thinking detail used for the loop. Auto uses the model's default."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Chat</h3>
@@ -63,14 +63,14 @@
                 <stylized-field id="setting-chat-image-max-size-mb" label="Chat image max size (MB)" kind="number" min="1"
                  hint="Maximum decoded size of a single image attachment sent in chat."></stylized-field>
                 <stylized-field id="setting-chat-thinking-level" label="Default thinking level" kind="select"
-                 options='[[&quot;&quot;, &quot;Auto (default)&quot;], [&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
-                 hint="Thinking level requested by chat turns: Auto sends no reasoning request at all (today's behaviour), None explicitly disables reasoning, Low/Medium/High request that thinking level."></stylized-field>
+                 options='[[&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
+                 hint="Thinking detail used for chat turns. Auto uses the model's default."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Agent</h3>
                 <stylized-field id="setting-subagent-thinking-level" label="Default thinking level" kind="select"
-                 options='[[&quot;&quot;, &quot;Auto (default)&quot;], [&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
-                 hint="Thinking level requested by the sub-agent: Auto sends no reasoning request at all (today's behaviour), None explicitly disables reasoning, Low/Medium/High request that thinking level."></stylized-field>
+                 options='[[&quot;auto&quot;, &quot;Auto (default)&quot;], [&quot;none&quot;, &quot;None&quot;], [&quot;low&quot;, &quot;Low&quot;], [&quot;medium&quot;, &quot;Medium&quot;], [&quot;high&quot;, &quot;High&quot;]]'
+                 hint="Thinking detail used for sub-agent runs. Auto uses the model's default."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Prompt injection</h3>

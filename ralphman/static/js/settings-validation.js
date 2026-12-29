@@ -29,11 +29,9 @@ const DATE_FORMATS = ["", "iso"];
 
 // The thinking-level choices the client accepts (mirror of
 // ``THINKING_LEVELS`` in ralphman/settings/validation.py): "auto" is
-// the default (no reasoning request at all), "none" explicitly
-// disables reasoning, low/medium/high request that level. "" (the
-// unset label, first dropdown option) is accepted and coerced to
-// "auto" before the check — it is the field's representation of the
-// default. Membership check only.
+// the default, "none" explicitly disables reasoning, low/medium/high
+// request that level. A missing value is treated as the "auto"
+// default before the check. Membership check only.
 const THINKING_LEVELS = ["auto", "none", "low", "medium", "high"];
 
 // The rule table: [settings key, check] in rule order. The key names the
