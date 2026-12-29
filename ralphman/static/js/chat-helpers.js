@@ -12,6 +12,8 @@
 //     the module's state.chats, passed in rather than closed over.
 //   renderContextMeter(meterEl, usage) — the header meter element
 //     (el.chatContextMeter), passed in rather than closed over.
+//   resolveToolName(messages, toolCallId) — the retained transcript
+//     (state.allMessages), passed in rather than closed over.
 
 // truncate and formatTokens live in format.js; parseUsage lives in
 // tool-bubble.js; h and setHidden live in dom.js (all loaded before
@@ -97,6 +99,27 @@ function buildUsageReadout(usage) {
   // Exact raw numbers on hover for debugging individual tool calls.
   readout.title = usageTooltip(parsed);
   return readout;
+}
+
+// Resolve the tool NAME of a tool-call id from the retained
+// transcript: the assistant message carrying tool_calls whose entry
+// id matches. Tool rows never carry the name themselves, so this is the
+// only place the name can come from; null when no matching call is
+// found (a result whose call was never retained) or the shape is odd.
+// chat-messages.js stamps the resolved name on the tool-result
+// wrapper for the per-message menu's type-specific actions.
+function resolveToolName(messages, toolCallId) {
+  if (toolCallId === undefined || !Array.isArray(messages)) return null;
+  for (const message of messages) {
+    if (!message || message.role !== "assistant"
+        || !Array.isArray(message.tool_calls)) continue;
+    for (const call of message.tool_calls) {
+      if (call && call.id === toolCallId) {
+        return normalizeToolCall(call).name;
+      }
+    }
+  }
+  return null;
 }
 
 // Build the role-label line: the label on the left, and — when the

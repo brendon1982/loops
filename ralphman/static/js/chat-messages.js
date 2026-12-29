@@ -28,11 +28,11 @@
 // chat-window module, which reuses buildMessageNode below so a prepended
 // message renders identically to an appended one.
 //
-// buildRoleLine / buildUsageReadout / toolResultSummary live in
-// chat-helpers.js; toolCallSummary / toolCallDetail live in
-// tool-bubble.js; renderMarkdown lives in markdown.js; h, clear,
-// textNode, isAtBottom and scrollBottom live in dom.js (all loaded
-// before this file).
+// buildRoleLine / buildUsageReadout / toolResultSummary /
+// resolveToolName live in chat-helpers.js; toolCallSummary /
+// toolCallDetail live in tool-bubble.js; renderMarkdown lives in
+// markdown.js; h, clear, textNode, isAtBottom and scrollBottom live
+// in dom.js (all loaded before this file).
 
 function createChatMessagesModule(deps) {
   const { el, state, window: windowModule, openLightbox } = deps;
@@ -165,8 +165,18 @@ function createChatMessagesModule(deps) {
         div.appendChild(buildMessageBody(message));
       }
       for (const call of message.tool_calls) {
-        div.appendChild(buildCollapsibleBubble(
-          message, null, toolCallSummary(call), toolCallDetail(call)));
+        const bubbleDiv = buildCollapsibleBubble(
+          message, null, toolCallSummary(call), toolCallDetail(call));
+        div.appendChild(bubbleDiv);
+        // The wrapper carries the call's id on the bubble's own
+        // dataset so the per-message menu's "Explain" action
+        // (chat-message-tool-actions.js) can resolve the call id from
+        // the wrapper without re-walking the message. A call without
+        // an id is skipped — the menu then offers no Explain row.
+        if (call && call.id !== undefined && call.id !== null
+            && bubbleDiv.children[0] && bubbleDiv.children[0].dataset) {
+          bubbleDiv.children[0].dataset.toolCallId = String(call.id);
+        }
       }
       div.insertBefore(buildRoleLine(message, message.role),
         div.children[0]);
@@ -178,6 +188,15 @@ function createChatMessagesModule(deps) {
       // compaction_recorded handler can find this bubble in place.
       if (message.tool_call_id !== undefined) {
         div.dataset.toolCallId = message.tool_call_id;
+      }
+      // The wrapper also carries the tool NAME when the retained
+      // transcript resolves the matching assistant tool_calls entry
+      // (the tool row never carries the name itself): the per-message
+      // menu's type-specific actions (chat-message-tool-actions.js)
+      // detect the tool from it.
+      const toolName = resolveToolName(state.allMessages, message.tool_call_id);
+      if (toolName) {
+        div.dataset.toolName = toolName;
       }
     } else {
       div = h("div", { class: "chat-message chat-message-" + message.role },
@@ -216,7 +235,7 @@ function createChatMessagesModule(deps) {
                      && typeof event.clientY === "number")
         ? { x: event.clientX, y: event.clientY } : null;
       if (deps.onMessageMenu) {
-        deps.onMessageMenu(point || div, message);
+        deps.onMessageMenu(point || div, message, div);
       }
     });
     // The wrapper carries the seq so the compaction_recorded handler
@@ -225,6 +244,11 @@ function createChatMessagesModule(deps) {
     if (message.seq !== undefined) {
       div.dataset.messageSeq = message.seq;
     }
+    // The wrapper keeps a direct reference to its message object so
+    // the per-message menu's action registry (chat-message-tool-actions.js)
+    // can read fields the wrapper's attributes do not carry (the tool
+    // calls, the attachments). Never rendered; DOM-only.
+    div.__message = message;
     // The server's authoritative ``compacted`` flag (set on every row
     // the API view stripped — tool results, fully-dropped assistant
     // bubbles, image-stripped user messages, truncate-mode pre-cutoff
@@ -247,7 +271,14 @@ function createChatMessagesModule(deps) {
       html: dotsMenuIcon,
       on: { click: (event) => {
         if (event && event.stopPropagation) event.stopPropagation();
-        if (deps.onMessageMenu) deps.onMessageMenu(dots, message);
+        // The wrapper rides along so the menu's per-tool action
+        // registry (chat-message-tool-actions.js) can read the
+        // wrapper's annotations (the dots node is the anchor, not the
+        // wrapper).
+        if (deps.onMessageMenu) {
+          const wrapper = dots.parentNode || null;
+          deps.onMessageMenu(dots, message, wrapper);
+        }
       } },
     });
     // h()'s plain-property path cannot set aria-label (the hyphenated

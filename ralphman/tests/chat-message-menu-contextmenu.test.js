@@ -57,7 +57,9 @@ describe("Chat message menu: right-click path + branch flow", () => {
     expect(roleLine).toBeTruthy();
     const event = contextmenuAt(roleLine, 120, 80);
     expect(event.defaultPrevented).toBe(true);
-    expect(menuLabels()).toEqual(["Branch from here"]);
+    // The wrapper carries a run_command call, so the menu also offers
+    // the per-tool "Explain" action (chat-message-tool-actions.js).
+    expect(menuLabels()).toEqual(["Branch from here", "Explain"]);
   });
 
   it("right-clicking a tool bubble or the tool result keeps the native menu", async () => {
