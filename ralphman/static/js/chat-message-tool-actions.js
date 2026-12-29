@@ -68,24 +68,71 @@ function callIdOfToolCallWrapper(div) {
 // read_image results: "View image" as a group header over one row per
 // attachment — the shared thumbnail-strip pattern (chat-messages.js
 // user bubbles) compressed into the menu, each row opening the shared
-// lightbox (chat-attachments.js) on that attachment. Null when the
-// wrapper carries no attachments or none are usable.
+// lightbox (chat-attachments.js) on that attachment. Snapshot-first:
+// the persisted attachments win whenever there are usable ones.
+// Path fallback: when the result carries no attachments (the provider
+// dropped the images — chat_engine/tool_batch.py's deliberate drop)
+// but the matching assistant call's arguments carry a path, one row
+// opens the guarded image route for that path (deps.openLightboxUrl).
+// Null when neither source yields anything.
 function readImageMenuAction(deps, message) {
   if (toolNameOfWrapper(message.__menuWrapper) !== MESSAGE_TOOL_ACTION_NAMES.readImage) {
     return null;
   }
   const attachments = message.attachments;
-  if (!Array.isArray(attachments) || !attachments.length) return null;
-  const items = [];
-  for (const attachment of attachments) {
-    if (!attachment || typeof attachment !== "object") continue;
-    items.push({
-      label: attachment.name || "image",
-      run: () => deps.openLightbox(attachment),
-    });
+  if (Array.isArray(attachments) && attachments.length) {
+    const items = [];
+    for (const attachment of attachments) {
+      if (!attachment || typeof attachment !== "object") continue;
+      items.push({
+        label: attachment.name || "image",
+        run: () => deps.openLightbox(attachment),
+      });
+    }
+    if (items.length) return { label: "View image", items };
   }
-  if (!items.length) return null;
-  return { label: "View image", items };
+  // No usable snapshot: fall back to the call's path argument.
+  const path = readImagePathOfResult(deps, message);
+  if (!path || typeof deps.openLightboxUrl !== "function") return null;
+  return {
+    label: "View image",
+    items: [{
+      label: path.split("/").pop() || "image",
+      run: () => deps.openLightboxUrl(
+        "/api/chat-image?path=" + encodeURIComponent(path), path),
+    }],
+  };
+}
+
+// The path argument of the assistant read_image call a tool-result
+// message answers (the wrapper's ``data-tool-call-id`` dataset, set by
+// chat-messages.js buildMessageNode): the retained transcript
+// (deps.state.allMessages, the same source resolveToolName reads) is
+// searched for the assistant message whose tool_calls carry that id
+// with name read_image, and its arguments' path is returned. Null
+// when no matching call exists or carries no usable path — the menu
+// row then stays hidden (the best-effort contract).
+function readImagePathOfResult(deps, message) {
+  const wrapper = message && message.__menuWrapper;
+  const toolCallId = wrapper && wrapper.dataset
+    ? wrapper.dataset.toolCallId : null;
+  if (!toolCallId) return null;
+  const messages = (deps.state && deps.state.allMessages) || [];
+  for (const entry of messages) {
+    if (!entry || entry.role !== "assistant") continue;
+    for (const call of entry.tool_calls || []) {
+      const normalized = normalizeToolCall(call);
+      if (normalized.name !== MESSAGE_TOOL_ACTION_NAMES.readImage) continue;
+      if (String(call.id || (call.function && call.function.id) || "")
+          !== String(toolCallId)) continue;
+      const args = normalized.args;
+      if (args && typeof args === "object"
+          && typeof args.path === "string" && args.path.trim()) {
+        return args.path;
+      }
+    }
+  }
+  return null;
 }
 
 // run_command calls: "Explain" — POSTs the call's tool_call_id to the

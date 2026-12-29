@@ -53,6 +53,31 @@ function createChatSubagentsModule(deps) {
   const runHeaderModule = createSubagentRunHeaderModule();
   const resultModule = createSubagentResultModule();
 
+  // The run_command Explain affordance (log-explain.js): the
+  // projected rows are the same canonical events the shared renderer
+  // consumes, so the generic one-shot explain hook applies unchanged.
+  // The dialog appends its rows incrementally (seed + live), so the
+  // tool_result correlation feed (command -> result, shared with the
+  // explain module) is fed on every append instead of from a list
+  // walk.
+  const pendingResults = [];
+  const logExplain = createLogExplainModule({ api, pendingResults });
+
+  // The read_image "View image" affordance (log-image.js): the
+  // projected rows carry the call's path argument (loop events never
+  // persist image bytes), so the hook opens the guarded
+  // workspace-agnostic image route in a body-mounted overlay.
+  const logImage = createLogImageModule();
+  function feedPendingResult(event) {
+    const p = (event && event.payload) || {};
+    if (!event || event.kind !== "tool_result" || !p.command) return;
+    const exit = p.exit_code !== undefined && p.exit_code !== null
+      ? "exit " + p.exit_code : "";
+    pendingResults.unshift({ command: p.command, result: p.result || "",
+      exit });
+    if (pendingResults.length > 100) pendingResults.pop();
+  }
+
   // The dialog's own elements (resolved once; the partial is static).
   const el = {
     button: byId("btn-subagents-chat"),
@@ -120,39 +145,12 @@ function createChatSubagentsModule(deps) {
 
   // The button's visibility mirrors the run list of the chat the
   // caller last checked (mod.buttonChatId): visible only when that
-  // chat has at least one run. checkRuns(chatId) refetches and
-  // updates; refreshRuns() (below) is the same check for the dialog's
-  // own chat. A failed fetch hides the button (a best-effort
-  // affordance).
+  // chat has at least one run. The refetch itself (checkRuns / the
+  // closed-dialog refresh) lives in the live module
+  // (chat-subagents-live.js, below).
   function updateButton() {
     if (!el.button) return;
     setHidden(el.button, mod.runs.length === 0);
-  }
-
-  // Refetch the given chat's run list just for the button check
-  // (the dialog is closed; nothing else consumes the list). A null
-  // chatId hides the button without a fetch (no selection = no runs).
-  async function checkRuns(chatId) {
-    if (!el.button) return;
-    if (!chatId) {
-      mod.runs = [];
-      updateButton();
-      return;
-    }
-    mod.buttonChatId = chatId;
-    let data;
-    try {
-      data = await api.subagentRuns(chatId);
-    } catch (err) {
-      logClientError("subagents run-list check", err);
-      mod.runs = [];
-      updateButton();
-      return;
-    }
-    // A later chat switch may have already superseded this check.
-    if (chatId !== mod.buttonChatId) return;
-    mod.runs = (data && data.runs) || [];
-    updateButton();
   }
 
   // -- open / close ---------------------------------------------------------
@@ -218,10 +216,10 @@ function createChatSubagentsModule(deps) {
     mod.seqTracker.reset();
     mod.expandedSeqs.clear();
     setHidden(el.dialog, true);
-    // checkRuns refetches and updates the button from the fresh list
-    // (a null selection hides it without a fetch; a failed fetch
-    // hides it — the best-effort contract).
-    checkRuns(buttonChatId);
+    // live().checkRuns refetches and updates the button from the
+    // fresh list (a null selection hides it without a fetch; a failed
+    // fetch hides it — the best-effort contract).
+    live().checkRuns(buttonChatId);
   }
 
   // -- the run rail ----------------------------------------------------------
@@ -359,8 +357,15 @@ function createChatSubagentsModule(deps) {
   // on an unexpected payload shape: skip (and log) rather than throw
   // a DOMException mid-render (the goal dialog's guard).
   function appendEventNode(event, stick) {
+    // Feed the explain correlation list before the append: the
+    // run_command call's result is read from the most recent
+    // tool_result with the same command — the two events share no id
+    // the renderer could use.
+    feedPendingResult(event);
     const div = buildLogEventNode(event,
-      Object.assign({ group: mod.groupCell }, expandDeps));
+      Object.assign({ group: mod.groupCell,
+        onExplain: logExplain.explainLogRunCommand,
+        onViewImage: logImage.viewLogImage }, expandDeps));
     if (!div) return;
     if (!isNode(div)) {
       logClientError("subagents dialog event append", new Error(
@@ -374,96 +379,33 @@ function createChatSubagentsModule(deps) {
 
   // -- live streaming --------------------------------------------------------
 
-  // One `subagent_message` payload ({chatId, runId, event}). Returns
-  // true when the dialog handled the live append (the selected tab's
-  // row was patched in place, or the duplicate was dropped), false
-  // when the caller should refresh the run list instead.
-  function appendLiveEvent(payload) {
-    const chatId = payload && payload.chatId;
-    const runId = payload && payload.runId;
-    const event = payload && payload.event;
-    if (!event || !chatId || !runId) return false;
-    // The chat switched away from the dialog's chat: the run list is
-    // stale — let the caller refresh (the selection guard in
-    // chat-stream.js already dropped other chats' events).
-    if (chatId !== mod.chatId) return false;
-    if (runById(runId)) {
-      // A known run of the open dialog: the dialog consumed this
-      // event (no run-list refresh — the live discipline is
-      // patch-in-place, refetch only on reconnect). Dedupe through
-      // the seq tracker (a row the open tab's paged render already
-      // covered, or that was just patched in, is dropped) and keep
-      // the cached transcript in sync when the tab is not the open
-      // one, so a later tab switch renders from cache.
-      if (!mod.seqTracker.shouldProcess(event)) return true;
-      const cached = mod.eventsByRun[runId];
-      if (cached) cached.push(event);
-    } else if (!mod.open) {
-      // The dialog is closed: the event only refreshes the button's
-      // run list (the caller does it on `false`).
-      return false;
+  // The live-event dispatch and the run-list refresh live in the
+  // sibling live module (chat-subagents-live.js, declared after this
+  // file but constructed lazily: every consumer — chat.js's button
+  // wiring, chat-stream.js's event handling — runs after the foot
+  // partial finished loading, so the declaration exists by the first
+  // call). The dialog owns the state and the render seams; the
+  // module owns the async flow.
+  let liveModule = null;
+  function live() {
+    if (!liveModule) {
+      liveModule = createSubagentsLiveModule({
+        api,
+        state: mod,
+        eventsNode: el.events,
+        buttonEl: el.button,
+        isCurrent,
+        runById,
+        renderTabs,
+        renderTab,
+        runHeaderModule,
+        resultModule,
+        appendEventNode,
+        close,
+        updateButton,
+      });
     }
-    // The open tab of the dialog: patch in place (no refetch).
-    if (runId === mod.selectedRunId) {
-      appendEventNode(event, isAtBottom(el.events));
-    }
-    return true;
-  }
-
-  // Re-fetch the run list of the open chat (a `subagent_message`
-  // event for a run the dialog is not showing means the run's
-  // status/report may have changed). Refreshes the tab labels, the
-  // open tab's header block, and the button visibility. A failed
-  // fetch keeps the previous list (the next event retries).
-  async function refreshRuns() {
-    if (!mod.open || !mod.chatId) {
-      // Dialog closed: refresh the button's visibility for the chat
-      // the button check last ran against (a run's creation/terminal
-      // transition can happen while the dialog is closed).
-      if (el.button) await checkRuns(mod.buttonChatId);
-      return;
-    }
-    const gen = mod.openGen;
-    const chatId = mod.chatId;
-    let data;
-    try {
-      data = await api.subagentRuns(chatId);
-    } catch (err) {
-      logClientError("subagents runs refresh", err);
-      return;
-    }
-    if (!isCurrent(gen) || mod.chatId !== chatId) return;
-    const knownIds = new Set(mod.runs.map((r) => r.id));
-    mod.runs = (data && data.runs) || [];
-    const selected = runById(mod.selectedRunId);
-    if (!selected) {
-      if (!mod.runs.length) {
-        // The chat lost its runs: close rather than show an empty tab
-        // strip (the open path's empty-list guard).
-        close();
-        return;
-      }
-      // No selection (or the selected run vanished): select the latest
-      // run so the dialog always shows one run's transcript.
-      const latest = mod.runs[mod.runs.length - 1];
-      mod.selectedRunId = latest.id;
-      renderTabs();
-      runHeaderModule.renderRunHeader(latest);
-      resultModule.renderResult(latest);
-      renderTab(latest.id, gen);
-      updateButton();
-      return;
-    }
-    renderTabs();
-    runHeaderModule.renderRunHeader(selected);
-    resultModule.renderResult(selected);
-    // A run that joined the list after the dialog opened: render its
-    // tab's transcript so the thread matches the (new) selection.
-    if (!knownIds.has(selected.id)
-        && mod.eventsByRun[selected.id] === undefined) {
-      renderTab(selected.id, gen);
-    }
-    updateButton();
+    return liveModule;
   }
 
   function wire() {
@@ -492,6 +434,9 @@ function createChatSubagentsModule(deps) {
 
   function isOpen() { return mod.open; }
 
-  return { open, close, isOpen, refreshRuns, checkRuns,
-           appendLiveEvent, updateButton };
+  return { open, close, isOpen,
+           refreshRuns: () => live().refreshRuns(),
+           checkRuns: (chatId) => live().checkRuns(chatId),
+           appendLiveEvent: (payload) => live().appendLiveEvent(payload),
+           updateButton };
 }

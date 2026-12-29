@@ -45,6 +45,16 @@ const METHODS = {
     };
     let node = this;
     while (node) {
+      // A handler assigned as the `onclick` property (h()'s
+      // plain-property path) fires like a registered listener would,
+      // with the same shared event object.
+      if (typeof node.onclick === "function") {
+        try {
+          node.onclick(event);
+        } catch (err) {
+          console.error("click handler failed", err);
+        }
+      }
       for (const handler of node.listeners.click || []) {
         // Real DOM event listeners never propagate exceptions to the
         // dispatcher: the browser reports them as uncaught errors and

@@ -309,6 +309,16 @@ class RalphManHandler(BaseHTTPRequestHandler):
         # /api/workspaces* is deliberately absent: the registry and
         # supervision routes belong to the control plane (control_plane.py);
         # a workspace server answers them with the 404 below.
+        if path == "/api/chat-image" or (
+                len(path.split("/")) == 5 and path.endswith("/image")):
+            # Guarded image bytes by path (the read_image fallback for
+            # the chat view and the loop log surfaces). The chat-scoped
+            # shape is exactly /api/chats/<id>/image (five segments —
+            # a chat literally named "image" still routes here and its
+            # id 404s inside the handler like any unknown id); the
+            # handler answers.
+            from chat_api import image_file as chat_api_image_file
+            return chat_api_image_file.handle_image_get(self, path, parsed)
         if path == "/api/chats" or path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_get(self, path, parsed)
         if path == "/api/runs" or path.startswith("/api/runs/"):
@@ -399,6 +409,11 @@ class RalphManHandler(BaseHTTPRequestHandler):
             ok, message = scheduler_service.system_start()
             return self._send_json({"ok": ok, "message": message},
                                    200 if ok else 409)
+        if parsed.path == "/api/explain-command":
+            # Generic one-shot command explanation (the loop log
+            # surfaces' Explain affordance); sibling of the chat-scoped
+            # route below.
+            return chat_api_routes.handle_explain_command_generic(self)
         if parsed.path == "/api/chats" \
                 or parsed.path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_post(self, parsed.path, parsed)

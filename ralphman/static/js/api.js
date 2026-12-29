@@ -28,6 +28,12 @@ const api = {
       "/api/chats/" + encodeURIComponent(id) + "/explain-command",
       { tool_call_id: toolCallId });
   },
+  // The generic sibling: the literal {command, result?} shape for the
+  // loop log surfaces (runs view, subagents dialog), whose events
+  // carry the text directly instead of a resolvable chat tool_call_id.
+  explainCommandNow(payload) {
+    return api.request("POST", "/api/explain-command", payload);
+  },
   // Control plane's workspace registry + instance supervision (the
   // switcher view's endpoints; absent on a workspace server, where the
   // registry routes still answer but the switcher is not part of the UI).

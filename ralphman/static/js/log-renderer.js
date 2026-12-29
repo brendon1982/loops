@@ -155,11 +155,45 @@ function logEventClasses(event, severity) {
     + " log-event-" + severity;
 }
 
+// True when one tool-call entry is a run_command call with a command
+// to explain (the log surfaces' Explain affordance). The command
+// rides either the flat `command` field or the arguments JSON.
+function logCallIsRunCommand(call) {
+  const normalized = normalizeToolCall(call);
+  if (normalized.name !== "run_command") return false;
+  return Boolean(normalized.command
+    || (normalized.args && typeof normalized.args.command === "string"
+        && normalized.args.command));
+}
+
+// True when one tool-call entry is a read_image call with a usable
+// path argument (the log surfaces' "View image" affordance). Loop
+// events never persist image bytes, so the path is the only source —
+// the affordance opens the guarded image route for it
+// (log-image.js viewLogImage).
+function logCallIsReadImage(call) {
+  return Boolean(logImageCallPath(call));
+}
+
 // A collapsed bubble: label line plus a summary button revealing the
 // full body. Expansion state is tracked per event seq through deps so
 // a full re-render (reconnect refetch) restores what the user had
 // open. The board's collapsible pattern, shared by every viewer.
-function buildLogCollapsible(event, deps, summaryText, detailText) {
+// `onExplain` (optional, run_command calls only): the caller-supplied
+// async hook `onExplain(event, call, { node })` the Explain action
+// button runs, where `node` is the collapsible the call sits in — the
+// hook seats its readout relative to it. The renderer stays
+// shape-agnostic — it never knows what the hook sends. The button
+// disables itself while the request is in flight (the pending marker).
+// `onViewImage` is the parallel hook for read_image calls (same
+// contract; the overlay is body-mounted, so the node is passed for
+// symmetry only).
+function buildLogCollapsible(event, deps, summaryText, detailText,
+                             onExplain, onViewImage, call, selfNode) {
+  // The collapsible this call's hooks are told about. Set right after
+  // the node is built; every click path reads it at click time (never
+  // mid-build), so the binding is always live by then.
+  const self = () => selfNode && selfNode.value || null;
   const props = {
     class: logEventClasses(event, "tool") + " log-event-collapsible",
   };
@@ -172,14 +206,54 @@ function buildLogCollapsible(event, deps, summaryText, detailText) {
     text: summaryText,
   });
   const body = textNode("log-event-body log-event-detail", detailText);
-  props.on = { click: (e) => { if (e.target !== toggle) expand(); } };
-  const li = h("div", props,
-      h("div", { class: "log-event-label", text: logEventLabel(event) }),
-      toggle, body);
+  const labelLine = h("div", { class: "log-event-label" },
+    logEventLabel(event));
+  if (onExplain) {
+    const explainBtn = h("button", {
+      type: "button",
+      class: "log-event-explain",
+      text: "Explain",
+      title: "Explain this command with a one-shot model call",
+      onclick: async () => {
+        if (explainBtn.disabled) return;
+        explainBtn.disabled = true;
+        try {
+          await onExplain(event, call, { node: self() });
+        } finally {
+          explainBtn.disabled = false;
+        }
+      },
+    });
+    labelLine.appendChild(explainBtn);
+  }
+  if (onViewImage) {
+    const viewBtn = h("button", {
+      type: "button",
+      class: "log-event-view-image",
+      text: "View image",
+      title: "Open this image through the guarded image route",
+      onclick: async () => {
+        if (viewBtn.disabled) return;
+        viewBtn.disabled = true;
+        try {
+          await onViewImage(event, call, { node: self() });
+        } finally {
+          viewBtn.disabled = false;
+        }
+      },
+    });
+    labelLine.appendChild(viewBtn);
+  }
   const expand = makeToggle(toggle, body, {
     expanded,
     onExpand: () => deps.rememberExpanded(event.seq),
   });
+  // Registered BEFORE the node is built: makeToggle's setup touches
+  // the handler's state, and a click landing mid-build must not see a
+  // half-wired node.
+  props.on = { click: (e) => { if (e.target !== toggle) expand(); } };
+  const li = h("div", props, labelLine, toggle, body);
+  if (selfNode) selfNode.value = li;
   return li;
 }
 
@@ -222,12 +296,20 @@ function applyLogEventGroup(node, groupDep) {
 
 // Render one canonical event as a single node, or null when the kind
 // has nothing to show inline. deps: { isExpanded(seq),
-// rememberExpanded(seq), group: { value } } — isExpanded/rememberExpanded
-// are optional; the no-op default makes every collapsible start
-// collapsed and forget expansion (the Logs view's fresh-render
-// pattern). `group` is a one-cell tracking object shared across
-// consecutive build calls for the same container (applyLogEventGroup);
-// without it every node renders unwrapped.
+// rememberExpanded(seq), group: { value }, onExplain(event, call),
+// onViewImage(event, call) } —
+// isExpanded/rememberExpanded are optional; the no-op default makes
+// every collapsible start collapsed and forget expansion (the Logs
+// view's fresh-render pattern). `group` is a one-cell tracking object
+// shared across consecutive build calls for the same container
+// (applyLogEventGroup); without it every node renders unwrapped.
+// `onExplain(event, call, { node })` (optional) is the caller's
+// explain hook: when provided, run_command tool-call bubbles carry an
+// Explain action button whose click runs it with the call's event,
+// entry, and its own collapsible node (the caller renders the answer —
+// see log-explain.js). `onViewImage(event, call, { node })` is the
+// parallel read_image hook (log-image.js): read_image bubbles with a
+// usable path argument carry a "View image" button.
 function buildLogEventNode(event, deps) {
   const d = deps || {};
   const isExpanded = d.isExpanded || (() => false);
@@ -254,8 +336,17 @@ function buildLogEventNode(event, deps) {
         li.appendChild(textNode("log-event-body", payload.content));
       }
       for (const call of payload.tool_calls || []) {
+        // Each collapsible reports itself back through a one-cell box
+        // so the button handlers can hand the node to the caller's
+        // hook at click time (the node does not exist mid-build).
+        const selfNode = { value: null };
+        const onExplain = d.onExplain && logCallIsRunCommand(call)
+          ? (ev, entry, opts) => d.onExplain(ev, entry, opts) : undefined;
+        const onViewImage = d.onViewImage && logCallIsReadImage(call)
+          ? (ev, entry, opts) => d.onViewImage(ev, entry, opts) : undefined;
         li.appendChild(buildLogCollapsible(event, deps2,
-          toolCallSummary(call), toolCallDetail(call)));
+          toolCallSummary(call), toolCallDetail(call), onExplain,
+          onViewImage, call, selfNode));
       }
       return wrapped(li);
     }

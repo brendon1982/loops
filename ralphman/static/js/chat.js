@@ -105,6 +105,9 @@ function createChatModule(deps) {
   const messageMenu = createChatMessageMenuModule({
     el, state, api,
     openLightbox: (attachment) => attachments.openLightbox(attachment),
+    // The read_image path fallback: the guarded image route opens in
+    // the same lightbox (chat-attachments.js openLightboxUrl).
+    openLightboxUrl: (url, name) => attachments.openLightboxUrl(url, name),
     renderExplanation: (message, wrapper, toolCallId, text) =>
       explanations.renderExplanation(message, wrapper, toolCallId, text),
     callbacks: {

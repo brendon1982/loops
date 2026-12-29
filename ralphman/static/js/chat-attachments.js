@@ -58,10 +58,33 @@ function createChatAttachmentsModule(deps) {
     setHidden(att.lightbox, false);
   }
 
+  // The URL-backed sibling: the read_image path fallback opens the
+  // guarded image route (the bytes were never persisted, so there is
+  // no data URL to build). A failed load (the file was deleted after
+  // the event was recorded — the best-effort case) closes the
+  // lightbox and toasts the unavailable message instead of leaving a
+  // broken image on screen.
+  function openLightboxUrl(url, name) {
+    if (!att.lightbox || !att.lightboxImg) return;
+    att.lightboxImg.onerror = () => {
+      att.lightboxImg.onerror = null;
+      closeLightbox();
+      logClientError("chat view-image", new Error(
+        "image route refused " + url));
+      toast("File no longer available.", "error");
+    };
+    att.lightboxImg.src = url;
+    att.lightboxImg.alt = name || "attachment";
+    setHidden(att.lightbox, false);
+  }
+
   function closeLightbox() {
     if (!att.lightbox) return;
     setHidden(att.lightbox, true);
-    if (att.lightboxImg) att.lightboxImg.src = "";
+    if (att.lightboxImg) {
+      att.lightboxImg.onerror = null;
+      att.lightboxImg.src = "";
+    }
   }
 
   // -- tray ----------------------------------------------------------------
@@ -271,5 +294,5 @@ function createChatAttachmentsModule(deps) {
 
   return { wire, addFiles, addFile, removeAttachment, clearAttachments,
            getAttachments, hasAttachments, renderTray, openLightbox,
-           closeLightbox, pendingAttachments };
+           openLightboxUrl, closeLightbox, pendingAttachments };
 }

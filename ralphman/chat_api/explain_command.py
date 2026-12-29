@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """One-shot "explain command" inference for a ``run_command`` call.
 
-The route resolves the assistant ``tool_calls`` entry with the given
+Two routes share the one-shot helper here. The chat-scoped route
+resolves the assistant ``tool_calls`` entry with the given
 ``tool_call_id`` (must be a ``run_command`` call) plus its tool result
-message from the chat transcript, runs ONE model call (no tools) that
-explains what the command and its output mean, and returns the text.
-Synchronous request/response only: no durable queue, no consumer, no
-transcript write, no SSE event — the explanation is disposable.
+message from the chat transcript; the generic route
+(``POST /api/explain-command``) accepts the literal
+``{"command": ..., "result": ...}`` pair straight from the request
+body (the loop log surfaces carry the command and result in the event
+payload — there is no chat id to resolve). Both run ONE model call (no
+tools) that explains what the command and its output mean, and return
+the text. Synchronous request/response only: no durable queue, no
+consumer, no transcript write, no SSE event — the explanation is
+disposable.
 
 Model-call conventions mirror
 :func:`chat_support.chat_classifier.classify_chat`: provider-aware
@@ -150,23 +156,17 @@ def build_explain_messages(command: str, output: str | None) -> list[dict]:
     return [{"role": "user", "content": prompt}]
 
 
-def explain_command(chat_id: str, tool_call_id: str,
-                    chat_fn=None) -> dict:
-    """Run the one-shot explanation for a ``run_command`` call.
+def _run_explain_one_shot(command: str, output: str | None,
+                          context: str, chat_fn=None) -> dict:
+    """Run the one-shot provider call and return ``{"explanation": ...}``.
 
-    Returns ``{"explanation": "<text>"}``. Raises
-    :class:`~chats.ChatNotFoundError` for an unknown chat (route ->
-    404) and :class:`CommandExplanationError` for a validation
-    (400) or provider (502) failure; the route maps the status.
+    Shared by both explain routes: builds the prompt via
+    :func:`build_explain_messages`, dispatches through the provider
+    (the ``_test_chat_fn`` seam keeps precedence), and maps failures to
+    :class:`CommandExplanationError`. ``context`` names the caller in
+    the failure logs (chat + tool call id, or the generic route's
+    request identity).
     """
-    import paths
-
-    store = paths.get_chat_store()
-    # Validate the chat exists first; a deleted chat 404s even when
-    # the tool call id is equally unknown.
-    store.get_chat(chat_id)
-    messages = store.list_messages(chat_id)
-    command, output = resolve_command_call(messages, tool_call_id)
     prompt_messages = build_explain_messages(command, output)
 
     import chat_engine
@@ -195,11 +195,10 @@ def explain_command(chat_id: str, tool_call_id: str,
                          tools=[], max_tokens=EXPLAIN_MAX_TOKENS)
     except Exception as exc:  # noqa: BLE001 - surfaced to the client
         # Logging discipline: the full traceback (with the identifying
-        # chat id and tool call id) reaches the log, and the client
-        # gets the provider's error message through the 502.
+        # context) reaches the log, and the client gets the provider's
+        # error message through the 502.
         logger.error(
-            "explain-command failed for chat %s tool call %s",
-            chat_id, tool_call_id, exc_info=True)
+            "explain-command failed (%s)", context, exc_info=True)
         raise CommandExplanationError(
             str(exc) or "The model call failed.") from exc
     explanation = (result.get("content") or "").strip()
@@ -207,8 +206,55 @@ def explain_command(chat_id: str, tool_call_id: str,
         # An empty reply is a provider failure, not a silent success:
         # log it and surface the same 502 as a call exception.
         logger.warning(
-            "explain-command: chat %s tool call %s: model returned an "
-            "empty explanation", chat_id, tool_call_id)
+            "explain-command (%s): model returned an empty explanation",
+            context)
         raise CommandExplanationError(
             "The model returned an empty explanation.")
     return {"explanation": explanation}
+
+
+def explain_command(chat_id: str, tool_call_id: str,
+                    chat_fn=None) -> dict:
+    """Run the one-shot explanation for a ``run_command`` call.
+
+    Returns ``{"explanation": "<text>"}``. Raises
+    :class:`~chats.ChatNotFoundError` for an unknown chat (route ->
+    404) and :class:`CommandExplanationError` for a validation
+    (400) or provider (502) failure; the route maps the status.
+    """
+    import paths
+
+    store = paths.get_chat_store()
+    # Validate the chat exists first; a deleted chat 404s even when
+    # the tool call id is equally unknown.
+    store.get_chat(chat_id)
+    messages = store.list_messages(chat_id)
+    command, output = resolve_command_call(messages, tool_call_id)
+    return _run_explain_one_shot(
+        command, output,
+        "chat %s tool call %s" % (chat_id, tool_call_id),
+        chat_fn=chat_fn)
+
+
+def explain_command_generic(body: dict, chat_fn=None) -> dict:
+    """One-shot explanation for a literal ``{"command", "result"}`` body.
+
+    The generic route's shape (``POST /api/explain-command``): the
+    caller carries the command and (optionally) its result text in the
+    request body — the loop log surfaces have no chat id and no tool
+    call id to resolve. Missing or empty ``command`` raises
+    :class:`ValueError` (route -> 400); provider failure raises
+    :class:`CommandExplanationError` (502), same conventions as the
+    chat-scoped route.
+    """
+    if not isinstance(body, dict):
+        raise ValueError("Body must be a JSON object.")
+    command = body.get("command")
+    if not isinstance(command, str) or not command.strip():
+        raise ValueError("command must be a non-empty string.")
+    result = body.get("result")
+    if result is not None and not isinstance(result, str):
+        raise ValueError("result must be a string when present.")
+    output = result.strip() if result else None
+    return _run_explain_one_shot(
+        command.strip(), output, "generic request", chat_fn=chat_fn)

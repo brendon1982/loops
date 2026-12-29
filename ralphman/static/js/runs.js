@@ -62,6 +62,19 @@ function createRunsModule(deps) {
     openRun: (id) => openRun(id),
   });
 
+  // The run_command Explain affordance (log-explain.js): the module
+  // builds the shared renderer's onExplain hook over a command->result
+  // correlation feed (fed per event in renderIterationEvents below);
+  // the readout renders under the explained call's node.
+  const pendingResults = [];
+  const logExplain = createLogExplainModule({ api, pendingResults });
+
+  // The read_image "View image" affordance (log-image.js): loop
+  // events never persist image bytes, so the call's path argument is
+  // the only source — the hook opens the guarded workspace-agnostic
+  // image route in a body-mounted overlay.
+  const logImage = createLogImageModule();
+
   // -- windowed run list ---------------------------------------------------
   // The shared windowing logic (window-list.js, append mode) over the
   // run list: the scroll handler arms when the viewport nears the
@@ -346,11 +359,24 @@ function createRunsModule(deps) {
     // reach the renderer, so surviving rows of one step stay grouped
     // even when the list shows them interleaved with other steps.
     const groupCell = { value: undefined };
+    const eventDeps = {
+      group: groupCell,
+      onExplain: logExplain.explainLogRunCommand,
+      onViewImage: logImage.viewLogImage,
+    };
     for (const event of events) {
+      // Feed the explain correlation list from every event row (not
+      // only shown ones): the run_command call's result is read from
+      // the most recent tool_result with the same command — the two
+      // events share no id the renderer could use.
+      feedPendingResult(event);
       if (!eventMatchesFilter(event, needle)) continue;
-      const node = buildLogEventNode(event, { group: groupCell });
+      const node = buildLogEventNode(event, eventDeps);
       if (!node) continue;
       shown++;
+      // Every node the renderer returns is appended through the
+      // explain module's host seam, so an ephemeral readout lands in
+      // the same container as its event.
       el.iterationEvents.appendChild(node);
     }
     if (shown === 0) {
@@ -358,6 +384,21 @@ function createRunsModule(deps) {
         "No events match \"" + needle + "\".");
     }
     updateEventFilterCount(events.length, shown);
+  }
+
+  // One canonical tool_result row -> one correlation entry for the
+  // explain hook (command -> result text, plus the exit-status line).
+  function feedPendingResult(event) {
+    const p = (event && event.payload) || {};
+    if (!event || event.kind !== "tool_result" || !p.command) return;
+    const exit = p.exit_code !== undefined && p.exit_code !== null
+      ? "exit " + p.exit_code : "";
+    pendingResults.unshift({
+      command: p.command,
+      result: p.result || "",
+      exit,
+    });
+    if (pendingResults.length > 100) pendingResults.pop();
   }
 
   function updateEventFilterCount(total, shown) {

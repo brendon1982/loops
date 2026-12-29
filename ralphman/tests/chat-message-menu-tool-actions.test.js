@@ -111,10 +111,35 @@ describe("Chat message menu: type-specific tool actions", () => {
     expect(header.textContent).toBe("View image");
   });
 
-  it("a read_image result without attachments gets no View image", async () => {
+  it("a read_image result without attachments falls back to the call's path", async () => {
     await openTools();
+    // The provider dropped the images (deliberate drop in
+    // chat_engine/tool_batch.py): the snapshot branch has nothing to
+    // offer, but the matching assistant call's path argument yields
+    // one row — the guarded image route for that path.
     H.dotsOf(wrapperAt(4)).click();
-    expect(H.menuLabels()).toEqual(["Branch from here"]);
+    expect(H.menuLabels()).toEqual(["Branch from here", "a.png"]);
+    const menu = H.openMenu();
+    const labels = menu.querySelectorAll(".chat-message-menu-label")
+      .map((el) => el.textContent);
+    expect(labels).toEqual(["View image"]);
+  });
+
+  it("the path-fallback row opens the guarded image route in the lightbox", async () => {
+    await openTools();
+    const lightbox = acc.dom.getElementById("chat-lightbox");
+    const lightboxImg = acc.dom.getElementById("chat-lightbox-img");
+    H.dotsOf(wrapperAt(4)).click();
+    const items = H.openMenu().querySelectorAll(".chat-message-menu-item");
+    items[1].click();
+    // The menu closed on activation; the lightbox shows the route
+    // URL (the row hands the URL to the shared lightbox — no fetch,
+    // the img element loads it).
+    expect(H.openMenu()).toBeFalsy();
+    expect(lightbox.hidden).toBe(false);
+    expect(lightboxImg.src).toBe(
+      "/api/chat-image?path=" + encodeURIComponent("a.png"));
+    expect(lightboxImg.alt).toBe("a.png");
   });
 
   it("a read_file result gets no type-specific action", async () => {

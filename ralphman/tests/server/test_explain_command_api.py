@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Endpoint tests for ``POST /api/chats/<id>/explain-command``.
+"""Endpoint tests for the explain-command routes over real HTTP.
 
-Covers the one-shot explanation route over real HTTP: the 200 shape,
+Covers ``POST /api/chats/<id>/explain-command``: the 200 shape,
 run_command resolution (the command text reaches the model prompt), the
 400/404/502 error mapping, the empty-explanation 502, and the output
-truncation bound. Follows the ``test_tool_icons_api.py`` harness: a
+truncation bound — plus the generic sibling ``POST /api/explain-command``
+(the loop log surfaces' literal ``{"command", "result"?}`` body): the
+200 shape, the prompt contents, the 400 mapping, the 502 + log record,
+and the empty-explanation 502. Follows the ``test_tool_icons_api.py`` harness: a
 real ``ThreadingHTTPServer`` over ``RalphManHandler`` with a sandboxed
 data dir; the fake model call rides the route module's
 ``_test_chat_fn`` seam, so no network is touched.
@@ -258,6 +261,170 @@ class ExplainCommandApiTest(PathsTemplateMixin, unittest.TestCase):
         self._seed_transcript()
         explain_command_module._test_chat_fn = FakeModelCall(content="  ")
         status, payload = self._post(self.chat_id, "call-1")
+        self.assertEqual(status, 502)
+        self.assertTrue(payload["error"])
+
+
+class ExplainCommandGenericApiTest(PathsTemplateMixin, unittest.TestCase):
+    """``POST /api/explain-command`` over real HTTP.
+
+    The loop log surfaces (runs view, subagents dialog) have no chat id
+    and no tool call id to resolve, so the generic route takes the
+    literal ``{"command": ..., "result": ...}`` pair and resolves to the
+    same one-shot helper as the chat-scoped route.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._saved = snapshot_paths()
+        cls.tmpdir = tempfile.mkdtemp()
+        # Sandbox through the shared template helper before the server
+        # boots, exactly like ExplainCommandApiTest.
+        cls._configured_by = ExplainCommandGenericApiTest()
+        cls._configured_by._board_copy_dir = tempfile.mkdtemp(
+            prefix="test-", dir=cls._template_tmpdir)
+        cls._configured_by._board_copy_path = os.path.join(
+            cls._configured_by._board_copy_dir, "board.db")
+        shutil.copyfile(cls._template_path,
+                        cls._configured_by._board_copy_path)
+        cls._configured_by.configure_paths(
+            paths,
+            root=cls.tmpdir,
+            instance="alpha",
+            data_dir=os.path.join(cls.tmpdir, "data"))
+        cls.httpd = server.RalphManServer(
+            ("127.0.0.1", 0), server.RalphManHandler)
+        cls.httpd.bound_host, cls.httpd.bound_port = \
+            cls.httpd.server_address
+        cls.thread = threading.Thread(
+            target=cls.httpd.serve_forever,
+            kwargs={"poll_interval": TEST_POLL_INTERVAL},
+            daemon=True)
+        cls.thread.start()
+        cls.base = "http://127.0.0.1:%d" % cls.httpd.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+        cls.thread.join(timeout=5)
+        if paths.chat_store is not None:
+            paths.chat_store.close()
+        restore_paths(cls._saved)
+        shutil.rmtree(cls._configured_by._board_copy_dir,
+                      ignore_errors=True)
+        shutil.rmtree(cls.tmpdir, ignore_errors=True)
+
+    def setUp(self):
+        super().setUp()
+        self._orig_seam = explain_command_module._test_chat_fn
+        explain_command_module._test_chat_fn = None
+
+    def tearDown(self):
+        explain_command_module._test_chat_fn = self._orig_seam
+        super().tearDown()
+
+    def _post(self, body):
+        request = urllib.request.Request(
+            self.base + "/api/explain-command",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST")
+        try:
+            with urllib.request.urlopen(request) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            # Read the body inside a with-block so the error response
+            # (a file object) is closed; unclosed HTTPError objects leak
+            # a tempfile (ResourceWarning).
+            with exc:
+                return exc.code, json.loads(exc.read().decode("utf-8"))
+
+    def test_generic_shape_and_prompt_contents(self):
+        fake = FakeModelCall()
+        explain_command_module._test_chat_fn = fake
+        status, payload = self._post(
+            {"command": "ls -la", "result": "file-a\nfile-b\n"})
+        self.assertEqual(status, 200)
+        self.assertEqual(set(payload), {"explanation"})
+        self.assertEqual(payload["explanation"],
+                         "It lists the directory contents.")
+        # The command text and the result reach the prompt.
+        self.assertEqual(len(fake.calls), 1)
+        prompt = fake.calls[0]["messages"][0]["content"]
+        self.assertIn("ls -la", prompt)
+        self.assertIn("file-a\nfile-b", prompt)
+        # One-shot call conventions: no tools, bounded max_tokens.
+        self.assertEqual(fake.calls[0]["tools"], [])
+        self.assertEqual(
+            fake.calls[0]["kwargs"]["max_tokens"],
+            explain_command_module.EXPLAIN_MAX_TOKENS)
+
+    def test_missing_result_explains_command_alone(self):
+        fake = FakeModelCall()
+        explain_command_module._test_chat_fn = fake
+        status, payload = self._post({"command": "git status"})
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["explanation"])
+        prompt = fake.calls[0]["messages"][0]["content"]
+        self.assertIn("git status", prompt)
+        self.assertIn("unavailable", prompt)
+
+    def test_result_truncated_to_bound(self):
+        fake = FakeModelCall()
+        explain_command_module._test_chat_fn = fake
+        status, payload = self._post(
+            {"command": "ls", "result": "x" * 10000})
+        self.assertEqual(status, 200)
+        prompt = fake.calls[0]["messages"][0]["content"]
+        self.assertIn("x" * explain_command_module.MAX_OUTPUT_CHARS, prompt)
+        self.assertNotIn("x" * (explain_command_module.MAX_OUTPUT_CHARS + 1),
+                         prompt)
+        self.assertIn("[truncated]", prompt)
+
+    def test_missing_command_is_400(self):
+        for body in ({}, {"command": ""}, {"command": "  "},
+                     {"command": 5}, {"result": "x"}):
+            status, payload = self._post(body)
+            self.assertEqual(status, 400, body)
+            self.assertIn("command", payload["error"])
+
+    def test_non_string_result_is_400(self):
+        status, payload = self._post(
+            {"command": "ls", "result": 42})
+        self.assertEqual(status, 400)
+        self.assertIn("result", payload["error"])
+
+    def test_provider_failure_is_502_with_log_record(self):
+        def failing_chat_fn(*args, **kwargs):
+            raise RuntimeError("provider exploded")
+
+        explain_command_module._test_chat_fn = failing_chat_fn
+        records = []
+
+        class _Collector(logging.Handler):
+            def emit(self, record):
+                records.append(record)
+
+        logger_obj = logging.getLogger("ralphman.chat-api")
+        collector = _Collector()
+        logger_obj.addHandler(collector)
+        try:
+            status, payload = self._post(
+                {"command": "ls", "result": "out"})
+        finally:
+            logger_obj.removeHandler(collector)
+        self.assertEqual(status, 502)
+        self.assertIn("provider exploded", payload["error"])
+        self.assertTrue(any("explain-command failed" in r.getMessage()
+                            for r in records),
+                        "expected a failure log for the generic route")
+
+    def test_empty_model_reply_is_502(self):
+        explain_command_module._test_chat_fn = FakeModelCall(content="  ")
+        status, payload = self._post({"command": "ls"})
         self.assertEqual(status, 502)
         self.assertTrue(payload["error"])
 

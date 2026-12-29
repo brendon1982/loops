@@ -102,6 +102,47 @@ it("shows assistant tool call details", async () => {
   expect(row.fullText).toContain('"command": "ls -la"');
 });
 
+it("offers View image on a read_image call through the image route", async () => {
+  // The wiring contract: runs.js feeds buildLogEventNode the onViewImage
+  // hook (log-image.js), so a read_image tool call with a usable path
+  // renders the action button, and clicking it fetches the guarded
+  // image route with the call's path.
+  const iteration = Object.assign({}, SAMPLE_ITERATION, {
+    events: [
+      { seq: null, iteration: 1, kind: "model_message", step: 1,
+        payload: { content: "", tool_calls: [
+          { name: "read_image", arguments: '{"path": "shots/a.png"}' }] },
+        created: null },
+    ],
+  });
+  setup([
+    { method: "GET", url: "/api/runs", body: { runs: [SAMPLE_RUN] } },
+    { method: "GET", url: "/api/runs/20261207-181619-848154", body: SAMPLE_RUN },
+    { method: "GET", url: "/api/runs/20261207-181619-848154/iterations/1",
+      body: iteration },
+  ]);
+  await runs.refresh();
+  dom.getElementById("run-list").children[0].children[0].click();
+  await flush();
+  const row = dom.getElementById("iteration-events").children[0]
+    .children[0];
+  const btn = row.querySelector(".log-event-view-image");
+  expect(btn).toBeTruthy();
+  expect(btn.text()).toBe("View image");
+  // The blob hand-off seam: the vm context has no URL global, so the
+  // click path needs the stub the module's own suite installs (the
+  // affordance and the route call are what this test pins).
+  ctx.URL = { createObjectURL: () => "blob:stub-image",
+    revokeObjectURL: () => {} };
+  btn.click();
+  await flush();
+  const calls = fetchMock.calls
+    .filter((c) => c.url.indexOf("/api/chat-image?path=") === 0);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].url).toBe(
+    "/api/chat-image?path=" + encodeURIComponent("shots/a.png"));
+});
+
 it("renders tool bubbles collapsed by default", async () => {
   // The shared renderer marks collapsible bubbles with the
   // log-event-collapsible class and hides the detail body.

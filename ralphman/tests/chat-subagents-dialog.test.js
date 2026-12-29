@@ -14,7 +14,7 @@
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const acc = require("./chat-subagents-test-helpers.js");
-const { CHAT_C1, chatsFixture, runFixture, setup, openChat1,
+const { CHAT_C1, chatsFixture, runFixture, eventFixture, setup, openChat1,
         countRunFetches, subagentRoutes } = acc;
 
 describe("Chat subagents: dialog tabs, views, live transcript", () => {
@@ -323,6 +323,42 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
     tabs.children[0].click();
     await flush();
     expect(prompt.textContent).toBe("Investigate the flaky test");
+  });
+
+  it("the Log view offers View image on a read_image call", async () => {
+    // The wiring contract: the dialog's Log view feeds buildLogEventNode
+    // the onViewImage hook (log-image.js), so a read_image tool call
+    // with a usable path renders the action button in the transcript.
+    await setup(subagentRoutes({ runs: [runFixture({})] }, {
+      r1: { runId: "r1", chatId: "c1", afterSeq: 0, lastSeq: 1,
+        events: [eventFixture({ kind: "model_message", step: 1,
+          payload: { content: "", tool_calls: [
+            { name: "read_image", arguments: '{"path": "shots/a.png"}' }] } })],
+      },
+    }));
+    await openChat1();
+    acc.dom.getElementById("btn-subagents-chat").click();
+    await flush();
+    const events = acc.dom.getElementById("subagent-events");
+    // One step-group wrapper around the model_message node; the read_image
+    // bubble hangs inside it.
+    expect(events.children).toHaveLength(1);
+    const btn = events.children[0].children[0]
+      .querySelector(".log-event-view-image");
+    expect(btn).toBeTruthy();
+    expect(btn.text()).toBe("View image");
+    // The blob hand-off seam: the vm context has no URL global, so the
+    // click path needs the stub the module's own suite installs (the
+    // affordance is what this test pins).
+    acc.ctx.URL = { createObjectURL: () => "blob:stub-image",
+      revokeObjectURL: () => {} };
+    btn.click();
+    await flush();
+    const calls = acc.fetchMock.calls
+      .filter((c) => c.url.indexOf("/api/chat-image?path=") === 0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(
+      "/api/chat-image?path=" + encodeURIComponent("shots/a.png"));
   });
 });
 
