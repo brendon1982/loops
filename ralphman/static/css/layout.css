@@ -81,15 +81,22 @@ header {
 }
 
 /* The separator between the control-plane row and the peer rows:
-   a 1px border with vertical breathing room (tokens own the colour;
-   the list's own padding already supplies the horizontal inset). */
-.workspace-switcher-separator {
+   a thin 1px line with vertical breathing room (tokens own the
+   colour). The .item-list li selector out-specifies the shared
+   row rule (lists.css) for padding/radius/hover, so the separator
+   stays a line instead of inheriting row chrome (padding, rounded
+   corners, hover background). */
+.item-list li.workspace-switcher-separator {
   list-style: none;
   margin: 0.35rem 0;
   padding: 0;
   height: 0;
+  border-radius: 0;
+  cursor: default;
   border-top: 1px solid var(--border);
 }
+
+.item-list li.workspace-switcher-separator:hover { background: none; }
 
 /* A stopped peer row: muted and non-interactive (the disabled idiom
    of .skill-row.disabled / button:disabled). The accessible disabled
