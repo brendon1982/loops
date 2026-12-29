@@ -1,12 +1,14 @@
 "use strict";
 
-// Tests for the per-message menu's type-specific actions
-// (static/js/chat-message-tool-actions.js + the wrapper annotations in
-// chat-messages.js buildMessageNode + the ephemeral readout in
-// chat-message-explanation.js): "View image" on a read_image tool
-// result carrying attachments, "Explain" on a run_command tool-call
-// wrapper. Shares the boot fixture and helpers with the chat-message-
-// menu split files (chat-message-menu-test-helpers.js).
+// Tests for the per-call tool actions (static/js/chat-messages-call-
+// bubbles.js decorateCallBubble + static/js/chat-message-tool-actions.js
+// + the ephemeral readout in chat-message-explanation.js): the
+// run_command call bubble's own dots + right-click menu carrying ONLY
+// "Explain", a mixed multi-call message pairing the right call id with
+// the action, and the unchanged tool-RESULT wrapper menu ("View image"
+// per attachment + the path fallback). Shares the boot fixture and
+// helpers with the chat-message-menu split files
+// (chat-message-menu-test-helpers.js).
 
 const { describe, it, expect, run, flush } = require("./harness.js");
 const H = require("./chat-message-menu-test-helpers.js");
@@ -15,8 +17,10 @@ const { chatsFixture } = require("./chat-test-helpers.js");
 
 // A transcript exercising every tool shape the registry reacts to: a
 // run_command call + result, a read_image call + result WITH
-// attachments, a read_image result WITHOUT attachments, and a plain
-// read_file call (no action for it yet).
+// attachments, a read_image result WITHOUT attachments, a plain
+// read_file call (no action for it), and a MULTI-CALL message (a
+// read_file call BEFORE a run_command call — the wrong-target
+// regression shape: Explain must pair with the SECOND call's id).
 const TOOLS_CHAT = {
   id: "c1", title: "First", created: 100, updated: 200,
   messages: [
@@ -49,6 +53,17 @@ const TOOLS_CHAT = {
           arguments: JSON.stringify({ path: "notes.txt" }),
         } },
       ] },
+    { seq: 7, role: "assistant", content: "",
+      tool_calls: [
+        { id: "call_file2", function: {
+          name: "read_file",
+          arguments: JSON.stringify({ path: "other.txt" }),
+        } },
+        { id: "call_run2", function: {
+          name: "run_command",
+          arguments: JSON.stringify({ command: "pwd" }),
+        } },
+      ] },
   ],
 };
 
@@ -74,66 +89,54 @@ function wrapperAt(index) {
   return acc.dom.getElementById("chat-messages").children[index];
 }
 
-// Drive the per-message menu on one wrapper the way production does
-// (dots click through deps.onMessageMenu): the wrapper's `.find` is
-// shadowed to undefined first, so the menu machinery must never lean
-// on the harness's element-level `.find` dialect.
-function menuViaDots(wrapper) {
-  // The harness's dotsOf leans on wrapper.find, so the dots node is
-  // located with a plain children scan (the wrapper's dots span is a
-  // direct child) before .find is shadowed off.
-  let dots = null;
-  for (const child of Array.from(wrapper.children)) {
-    if (child.hasClass("chat-message-dots")) { dots = child; break; }
-  }
-  if (!dots) throw new Error("no dots affordance on the wrapper");
-  wrapper.find = undefined;
+// Drive a per-call surface the way production does: the call bubble's
+// dots click (through deps.onMessageMenu with the call context).
+function callMenuViaDots(bubbleDiv) {
+  const dots = H.dotsIn(bubbleDiv);
+  if (!dots) throw new Error("no dots affordance on the call bubble");
   dots.click();
 }
 
-// The first menu item button of the open menu.
-function firstItem() {
-  const menu = H.openMenu();
-  return menu && menu.querySelectorAll(".chat-message-menu-item")[0];
+// Right-click one element (the harness's dispatchEvent bubbles and
+// retargets event.target to the source node — the real-browser shape
+// the per-call handler's stopPropagation depends on).
+function contextmenuOn(el, x, y) {
+  const event = { type: "contextmenu", defaultPrevented: false };
+  if (x !== undefined) event.clientX = x;
+  if (y !== undefined) event.clientY = y;
+  event.preventDefault = () => { event.defaultPrevented = true; };
+  el.dispatchEvent(event);
+  return event;
 }
 
-describe("Chat message menu: type-specific tool actions", () => {
-  // -- the wrappers carry the annotations ------------------------------------
+describe("Chat message menu: per-call tool actions", () => {
+  // -- the per-call affordances ---------------------------------------------
 
-  it("the tool result wrapper carries the resolved tool name", async () => {
+  it("the run_command call bubble carries dots, the call id and the tool name", async () => {
     await openTools();
-    expect(wrapperAt(1).dataset.toolName).toBe("run_command");
-    expect(wrapperAt(3).dataset.toolName).toBe("read_image");
-  });
-
-  it("the tool-call bubble carries its call id", async () => {
-    await openTools();
-    const wrapper = wrapperAt(0);
-    const bubble = wrapper.find((c) => c.tagName === "TOOL-BUBBLE");
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+    expect(bubbleDiv.dataset.toolName).toBe("run_command");
+    expect(bubbleDiv.dataset.toolCallId).toBeUndefined();
+    const bubble = H.toolBubbleOf(bubbleDiv);
     expect(bubble.dataset.toolCallId).toBe("call_run");
+    const dots = H.dotsIn(bubbleDiv);
+    expect(dots).toBeTruthy();
+    expect(dots.getAttribute("aria-label")).toBe("Tool actions");
   });
 
-  it("the Explain builder resolves the call id on wrappers without .find", async () => {
-    // Regression guard for a shim-vs-browser divergence: the builder
-    // once probed the wrapper with `typeof div.find === "function"`
-    // and searched with `div.find(...)`. A real message wrapper is an
-    // HTMLDivElement, which has no `.find` at all (Array.prototype
-    // methods are not on DOM nodes), so the guard returned null and
-    // the Explain row vanished silently in a real browser. The test
-    // harness's fake elements DO speak that wrong dialect, so the
-    // wrapper is rebuilt here with `.find` shadowed to undefined —
-    // the browser-faithful shape (it lives on FakeElement's
-    // prototype, so delete cannot remove it) — before the menu is
-    // driven on it.
+  it("the run_command bubble's menu shows ONLY Explain (no Branch)", async () => {
     await openTools();
-    const wrapper = wrapperAt(0);
-    expect(typeof wrapper.find).toBe("function"); // harness dialect
-    menuViaDots(wrapper);
-    expect(typeof wrapper.find).toBe("undefined"); // browser shape
-    const items = H.openMenu().querySelectorAll(".chat-message-menu-item");
-    expect(items.map((el) => el.textContent))
-      .toEqual(["Branch from here", "Explain"]);
-    items[1].click();
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+    callMenuViaDots(bubbleDiv);
+    expect(H.menuLabels()).toEqual(["Explain"]);
+  });
+
+  it("clicking Explain POSTs the correct tool_call_id", async () => {
+    await openTools();
+    acc.fetchMock.calls.length = 0;
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+    callMenuViaDots(bubbleDiv);
+    H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
     await flush();
     const post = acc.fetchMock.calls
       .filter((c) => c.url === "/api/chats/c1/explain-command");
@@ -141,13 +144,96 @@ describe("Chat message menu: type-specific tool actions", () => {
     expect(JSON.parse(post[0].options.body)).toEqual({
       tool_call_id: "call_run",
     });
-    // The readout landed under the wrapper the menu was built for.
-    const readout = wrapper.nextSibling;
-    expect(readout.hasClass("chat-message-explanation")).toBeTruthy();
-    expect(readout.dataset.explanationOf).toBe("call_run");
   });
 
-  // -- View image ------------------------------------------------------------
+  it("the readout lands under the explained call's bubble", async () => {
+    await openTools();
+    const wrapper = wrapperAt(0);
+    const bubbleDiv = H.callBubbleDivs(wrapper)[0];
+    callMenuViaDots(bubbleDiv);
+    H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
+    await flush();
+    // The readout is a transcript-level sibling seated right after
+    // the call's bubble wrapper — under the RIGHT bubble, not under
+    // the assistant wrapper.
+    const readout = bubbleDiv.nextSibling;
+    expect(readout.hasClass("chat-message-explanation")).toBeTruthy();
+    expect(readout.dataset.explanationOf).toBe("call_run");
+    expect(readout.querySelector(".chat-message-explanation-label").textContent)
+      .toBe("Explaining ls -la");
+    expect(readout.querySelector(".chat-message-explanation-body").innerHTML)
+      .toContain("Lists the directory contents.");
+  });
+
+  it("a read_file call bubble gets NO dots and its right-click stays native", async () => {
+    await openTools();
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(5))[0];
+    expect(bubbleDiv.dataset.toolName).toBe("read_file");
+    expect(H.dotsIn(bubbleDiv)).toBeFalsy();
+    const event = contextmenuOn(bubbleDiv, 150, 150);
+    // The wrapper's handler drops the event (isToolBubbleEvent), so
+    // neither the menu opens nor the default is prevented.
+    expect(event.defaultPrevented).toBe(false);
+    expect(H.openMenu()).toBeFalsy();
+  });
+
+  it("the read_image call bubble gets NO dots (no call-side action)", async () => {
+    await openTools();
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(2))[0];
+    expect(H.dotsIn(bubbleDiv)).toBeFalsy();
+  });
+
+  it("right-clicking a decorated call bubble opens its per-call menu at the cursor", async () => {
+    await openTools();
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+    const event = contextmenuOn(bubbleDiv, 200, 120);
+    expect(event.defaultPrevented).toBe(true);
+    expect(H.menuLabels()).toEqual(["Explain"]);
+  });
+
+  it("the wrapper menu on a tool-carrying assistant message shows ONLY Branch", async () => {
+    await openTools();
+    // The wrapper's own dots (right-click on its role-line area is
+    // covered in the contextmenu split file): the type actions moved
+    // to the call bubbles.
+    const wrapper = wrapperAt(0);
+    H.dotsOf(wrapper).click();
+    expect(H.menuLabels()).toEqual(["Branch from here"]);
+  });
+
+  // -- the multi-call regression (wrong-target id pairing, pinned dead) ------
+
+  it("a mixed message offers Explain only on the run_command bubble, with that call's id", async () => {
+    await openTools();
+    const wrapper = wrapperAt(6);
+    const bubbles = H.callBubbleDivs(wrapper);
+    expect(bubbles).toHaveLength(2);
+    // The read_file bubble (first) has no affordance...
+    expect(H.dotsIn(bubbles[0])).toBeFalsy();
+    // ...the run_command bubble (second) carries Explain.
+    callMenuViaDots(bubbles[1]);
+    expect(H.menuLabels()).toEqual(["Explain"]);
+    acc.fetchMock.calls.length = 0;
+    H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
+    await flush();
+    // The POST carried the SECOND call's id — the action is built
+    // from the call object, so the first call's id can never pair
+    // with Explain.
+    const post = acc.fetchMock.calls
+      .filter((c) => c.url === "/api/chats/c1/explain-command");
+    expect(post).toHaveLength(1);
+    expect(JSON.parse(post[0].options.body)).toEqual({
+      tool_call_id: "call_run2",
+    });
+    // The readout landed under the second bubble.
+    const readout = bubbles[1].nextSibling;
+    expect(readout.hasClass("chat-message-explanation")).toBeTruthy();
+    expect(readout.dataset.explanationOf).toBe("call_run2");
+    expect(readout.querySelector(".chat-message-explanation-label").textContent)
+      .toBe("Explaining pwd");
+  });
+
+  // -- the tool-RESULT wrapper path (unchanged) ------------------------------
 
   it("a read_image result with attachments offers View image per attachment", async () => {
     await openTools();
@@ -193,11 +279,11 @@ describe("Chat message menu: type-specific tool actions", () => {
     expect(lightboxImg.alt).toBe("a.png");
   });
 
-  it("a read_file result gets no type-specific action", async () => {
+  it("a run_command result wrapper offers Branch only (no Explain on results)", async () => {
     await openTools();
-    H.dotsOf(wrapperAt(1)).click();
     // Index 1 is the run_command RESULT: no attachments, no Explain
-    // (Explain lives on the call wrapper) — branch only.
+    // (Explain lives on the call bubble) — branch only.
+    H.dotsOf(wrapperAt(1)).click();
     expect(H.menuLabels()).toEqual(["Branch from here"]);
   });
 
@@ -215,49 +301,7 @@ describe("Chat message menu: type-specific tool actions", () => {
     expect(lightboxImg.src).toContain("data:image/png;base64,AAA");
   });
 
-  // -- Explain ---------------------------------------------------------------
-
-  it("a run_command call wrapper offers Explain; other tools do not", async () => {
-    await openTools();
-    // The run_command call wrapper (index 0) carries Explain.
-    H.dotsOf(wrapperAt(0)).click();
-    expect(H.menuLabels()).toEqual(["Branch from here", "Explain"]);
-    // The read_image call wrapper (index 2) carries none yet.
-    H.dotsOf(wrapperAt(2)).click();
-    expect(H.menuLabels()).toEqual(["Branch from here"]);
-    // The read_file call wrapper (index 5) carries none.
-    H.dotsOf(wrapperAt(5)).click();
-    expect(H.menuLabels()).toEqual(["Branch from here"]);
-  });
-
-  it("Explain posts the call id and renders the explanation readout", async () => {
-    // The explain route is registered up front: installFetch matches
-    // the FIRST matching route, so a route pushed after boot would sit
-    // behind the default 404 fallthrough.
-    await openTools();
-    acc.fetchMock.calls.length = 0;
-    H.dotsOf(wrapperAt(0)).click();
-    const items = H.openMenu().querySelectorAll(".chat-message-menu-item");
-    items[1].click();
-    await flush();
-    // The POST carried the call's tool_call_id.
-    const post = acc.fetchMock.calls
-      .filter((c) => c.url === "/api/chats/c1/explain-command");
-    expect(post).toHaveLength(1);
-    expect(JSON.parse(post[0].options.body)).toEqual({
-      tool_call_id: "call_run",
-    });
-    // The readout landed under the call wrapper: label with the
-    // command's context, body rendered as Markdown.
-    const wrapper = wrapperAt(0);
-    const readout = wrapper.nextSibling;
-    expect(readout.hasClass("chat-message-explanation")).toBeTruthy();
-    expect(readout.dataset.explanationOf).toBe("call_run");
-    expect(readout.querySelector(".chat-message-explanation-label").textContent)
-      .toBe("Explaining ls -la");
-    expect(readout.querySelector(".chat-message-explanation-body").innerHTML)
-      .toContain("Lists the directory contents.");
-  });
+  // -- Explain failure + ephemerality ----------------------------------------
 
   it("a failed explain toasts the server's message and renders nothing", async () => {
     // A failing explain route (502 + the model's error message): the
@@ -272,15 +316,15 @@ describe("Chat message menu: type-specific tool actions", () => {
     acc.dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
     acc.fetchMock.calls.length = 0;
-    H.dotsOf(wrapperAt(0)).click();
-    const items = H.openMenu().querySelectorAll(".chat-message-menu-item");
-    items[1].click();
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+    callMenuViaDots(bubbleDiv);
+    H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
     await flush();
-    // No readout rendered: the transcript holds the six message
-    // wrappers only (a readout would be a seventh child; the closed
+    // No readout rendered: the transcript holds the seven message
+    // wrappers only (a readout would be an eighth child; the closed
     // menu is detached, so it never shows in the live children).
     expect(Array.from(acc.dom.getElementById("chat-messages").children))
-      .toHaveLength(6);
+      .toHaveLength(7);
     expect(acc.toastTexts).toContain("model is down");
     const errorCard = Array.from(acc.toastCards)
       .find((c) => c.hasClass("error"));
@@ -289,17 +333,24 @@ describe("Chat message menu: type-specific tool actions", () => {
 
   it("the explanation is ephemeral: gone on chat re-open", async () => {
     await openTools();
-    H.dotsOf(wrapperAt(0)).click();
-    H.openMenu().querySelectorAll(".chat-message-menu-item")[1].click();
+    const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+    callMenuViaDots(bubbleDiv);
+    H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
     await flush();
-    expect(wrapperAt(0).nextSibling.hasClass("chat-message-explanation"))
+    expect(bubbleDiv.nextSibling.hasClass("chat-message-explanation"))
       .toBeTruthy();
     // A full re-render rebuilds the thread from the stored messages:
     // the readout is DOM only, so it does not survive.
     await acc.chat.refresh();
     acc.dom.getElementById("chat-list").children[0].children[0].click();
     await flush();
-    expect(wrapperAt(0).nextSibling.hasClass("chat-message-explanation"))
+    const fresh = H.callBubbleDivs(wrapperAt(0))[0];
+    // A re-render that rebuilt the transcript may leave the fresh
+    // bubble as its parent's LAST child — then nextSibling is null,
+    // which is the same "no readout" outcome. Only a sibling that is
+    // present AND an explanation card would be a failure.
+    const freshSibling = fresh.nextSibling;
+    expect(freshSibling && freshSibling.hasClass("chat-message-explanation"))
       .toBeFalsy();
   });
 });

@@ -175,25 +175,46 @@ function logCallIsReadImage(call) {
   return Boolean(logImageCallPath(call));
 }
 
+// The type-action rows for ONE tool-call entry, built from the
+// caller-supplied hooks: "Explain" for a run_command call carrying a
+// command (deps.onExplain), "View image" for a read_image call with a
+// usable path argument (deps.onViewImage). Each row closes through
+// the surface's hook with the event, the call entry, and an options
+// object carrying the collapsible node (read at click time — the
+// node does not exist mid-build); a row stays enabled while its
+// request is in flight (the menu already closed on activation, so a
+// second click is impossible). An empty list means the call has no
+// type actions: the caller renders no affordance at all.
+function logCallActionRows(event, call, d, selfNode) {
+  const rows = [];
+  const self = () => selfNode && selfNode.value || null;
+  if (d.onExplain && logCallIsRunCommand(call)) {
+    rows.push({ label: "Explain", run: () =>
+      d.onExplain(event, call, { node: self() }) });
+  }
+  if (d.onViewImage && logCallIsReadImage(call)) {
+    rows.push({ label: "View image", run: () =>
+      d.onViewImage(event, call, { node: self() }) });
+  }
+  return rows;
+}
+
 // A collapsed bubble: label line plus a summary button revealing the
 // full body. Expansion state is tracked per event seq through deps so
 // a full re-render (reconnect refetch) restores what the user had
 // open. The board's collapsible pattern, shared by every viewer.
-// `onExplain` (optional, run_command calls only): the caller-supplied
-// async hook `onExplain(event, call, { node })` the Explain action
-// button runs, where `node` is the collapsible the call sits in — the
-// hook seats its readout relative to it. The renderer stays
-// shape-agnostic — it never knows what the hook sends. The button
-// disables itself while the request is in flight (the pending marker).
-// `onViewImage` is the parallel hook for read_image calls (same
-// contract; the overlay is body-mounted, so the node is passed for
-// symmetry only).
+// `callActions` (optional): the call's type-action rows
+// ([{label, run}], from logCallActionRows) with the caller's menu
+// seam `openCallMenu(anchor, actions)`. When present the bubble
+// carries the shared per-call affordance: a three-dots icon leading
+// the children (opens the menu anchored to itself) and a right-click
+// handler opening the same menu at the cursor — both stop propagation
+// so the click never toggles expansion and the native context menu
+// never surfaces. A bubble with no action rows (or no menu seam) gets
+// no dots and no handler: the native right-click stays and no dead
+// affordance renders.
 function buildLogCollapsible(event, deps, summaryText, detailText,
-                             onExplain, onViewImage, call, selfNode) {
-  // The collapsible this call's hooks are told about. Set right after
-  // the node is built; every click path reads it at click time (never
-  // mid-build), so the binding is always live by then.
-  const self = () => selfNode && selfNode.value || null;
+                             callActions, openCallMenu, selfNode) {
   const props = {
     class: logEventClasses(event, "tool") + " log-event-collapsible",
   };
@@ -208,42 +229,6 @@ function buildLogCollapsible(event, deps, summaryText, detailText,
   const body = textNode("log-event-body log-event-detail", detailText);
   const labelLine = h("div", { class: "log-event-label" },
     logEventLabel(event));
-  if (onExplain) {
-    const explainBtn = h("button", {
-      type: "button",
-      class: "log-event-explain",
-      text: "Explain",
-      title: "Explain this command with a one-shot model call",
-      onclick: async () => {
-        if (explainBtn.disabled) return;
-        explainBtn.disabled = true;
-        try {
-          await onExplain(event, call, { node: self() });
-        } finally {
-          explainBtn.disabled = false;
-        }
-      },
-    });
-    labelLine.appendChild(explainBtn);
-  }
-  if (onViewImage) {
-    const viewBtn = h("button", {
-      type: "button",
-      class: "log-event-view-image",
-      text: "View image",
-      title: "Open this image through the guarded image route",
-      onclick: async () => {
-        if (viewBtn.disabled) return;
-        viewBtn.disabled = true;
-        try {
-          await onViewImage(event, call, { node: self() });
-        } finally {
-          viewBtn.disabled = false;
-        }
-      },
-    });
-    labelLine.appendChild(viewBtn);
-  }
   const expand = makeToggle(toggle, body, {
     expanded,
     onExpand: () => deps.rememberExpanded(event.seq),
@@ -252,8 +237,43 @@ function buildLogCollapsible(event, deps, summaryText, detailText,
   // the handler's state, and a click landing mid-build must not see a
   // half-wired node.
   props.on = { click: (e) => { if (e.target !== toggle) expand(); } };
+  const hasActions = Array.isArray(callActions)
+    && callActions.length > 0 && typeof openCallMenu === "function";
+  if (hasActions) props.class += " has-call-actions";
   const li = h("div", props, labelLine, toggle, body);
+  // The one-cell box the caller's action rows read at click time:
+  // the node does not exist mid-build, so buildLogEventNode passes a
+  // box in and this fills it before any handler can run.
   if (selfNode) selfNode.value = li;
+  if (!hasActions) return li;
+  // The affordance: the dots icon leads the children (CSS places it
+  // at the bubble's top-right; the padding reservation on
+  // .has-call-actions keeps the label line clear of it). Its click
+  // stops at the icon — it must not toggle expansion nor reach the
+  // document-level menu dismissal.
+  const dots = h("span", {
+    class: "log-call-dots",
+    title: "Tool actions",
+    html: icon("ellipsis-vertical"),
+    on: { click: (e) => {
+      if (e && e.stopPropagation) e.stopPropagation();
+      openCallMenu(dots, callActions);
+    } },
+  });
+  dots.setAttribute("aria-label", "Tool actions");
+  li.insertBefore(dots, li.children[0]);
+  // Right-click on the bubble opens the SAME menu at the cursor, with
+  // the native menu suppressed. An action-less bubble never reaches
+  // this handler (hasActions gated the wiring), so the decorated
+  // bubble never falls back to the native menu.
+  li.addEventListener("contextmenu", (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (e && e.stopPropagation) e.stopPropagation();
+    const point = (typeof e.clientX === "number"
+                   && typeof e.clientY === "number")
+      ? { x: e.clientX, y: e.clientY } : null;
+    openCallMenu(point || dots, callActions);
+  });
   return li;
 }
 
@@ -296,20 +316,23 @@ function applyLogEventGroup(node, groupDep) {
 
 // Render one canonical event as a single node, or null when the kind
 // has nothing to show inline. deps: { isExpanded(seq),
-// rememberExpanded(seq), group: { value }, onExplain(event, call),
-// onViewImage(event, call) } —
-// isExpanded/rememberExpanded are optional; the no-op default makes
-// every collapsible start collapsed and forget expansion (the Logs
-// view's fresh-render pattern). `group` is a one-cell tracking object
-// shared across consecutive build calls for the same container
-// (applyLogEventGroup); without it every node renders unwrapped.
-// `onExplain(event, call, { node })` (optional) is the caller's
-// explain hook: when provided, run_command tool-call bubbles carry an
-// Explain action button whose click runs it with the call's event,
-// entry, and its own collapsible node (the caller renders the answer —
-// see log-explain.js). `onViewImage(event, call, { node })` is the
-// parallel read_image hook (log-image.js): read_image bubbles with a
-// usable path argument carry a "View image" button.
+// rememberExpanded(seq), group: { value }, onExplain(event, call,
+// {node}), onViewImage(event, call, {node}), openCallMenu(anchor,
+// actions) } — isExpanded/rememberExpanded are optional; the no-op
+// default makes every collapsible start collapsed and forget
+// expansion (the Logs view's fresh-render pattern). `group` is a
+// one-cell tracking object shared across consecutive build calls for
+// the same container (applyLogEventGroup); without it every node
+// renders unwrapped.
+// `onExplain(event, call, { node })` is the caller's explain hook
+// (log-explain.js): a run_command tool-call bubble with the hook
+// available carries an "Explain" type action. `onViewImage(event,
+// call, { node })` is the parallel read_image hook (log-image.js).
+// `openCallMenu(anchor, actions)` (log-call-menu.js's open) is the
+// surface's per-call menu seam: with it, the action rows render
+// through the bubble's dots / right-click affordance instead of the
+// label line; without it the actions have no surface and no
+// affordance renders.
 function buildLogEventNode(event, deps) {
   const d = deps || {};
   const isExpanded = d.isExpanded || (() => false);
@@ -337,16 +360,13 @@ function buildLogEventNode(event, deps) {
       }
       for (const call of payload.tool_calls || []) {
         // Each collapsible reports itself back through a one-cell box
-        // so the button handlers can hand the node to the caller's
+        // so the action handlers can hand the node to the caller's
         // hook at click time (the node does not exist mid-build).
         const selfNode = { value: null };
-        const onExplain = d.onExplain && logCallIsRunCommand(call)
-          ? (ev, entry, opts) => d.onExplain(ev, entry, opts) : undefined;
-        const onViewImage = d.onViewImage && logCallIsReadImage(call)
-          ? (ev, entry, opts) => d.onViewImage(ev, entry, opts) : undefined;
+        const callActions = logCallActionRows(event, call, d, selfNode);
         li.appendChild(buildLogCollapsible(event, deps2,
-          toolCallSummary(call), toolCallDetail(call), onExplain,
-          onViewImage, call, selfNode));
+          toolCallSummary(call), toolCallDetail(call),
+          callActions, d.openCallMenu, selfNode));
       }
       return wrapped(li);
     }
@@ -360,7 +380,8 @@ function buildLogEventNode(event, deps) {
       return null;
     case "tool_result":
       return wrapped(buildLogCollapsible(event, deps2,
-        logToolResultSummary(payload), logToolResultBody(payload)));
+        logToolResultSummary(payload), logToolResultBody(payload),
+        null, null));
     case "complete":
       return note("ok", "Complete. " + (payload.content || ""));
     case "blocked":

@@ -75,6 +75,11 @@ function createRunsModule(deps) {
   // image route in a body-mounted overlay.
   const logImage = createLogImageModule();
 
+  // The per-call actions menu (log-call-menu.js): one instance over
+  // the event container seats every explained/inspected call's menu
+  // where the user sees it.
+  const callMenu = createLogCallMenuModule({ host: el.iterationEvents });
+
   // -- windowed run list ---------------------------------------------------
   // The shared windowing logic (window-list.js, append mode) over the
   // run list: the scroll handler arms when the viewport nears the
@@ -365,6 +370,7 @@ function createRunsModule(deps) {
       group: groupCell,
       onExplain: logExplain.explainLogRunCommand,
       onViewImage: logImage.viewLogImage,
+      openCallMenu: (anchor, actions) => callMenu.open(anchor, actions),
     };
     for (const event of events) {
       // Feed the explain correlation list from every event row (not
@@ -436,6 +442,7 @@ function createRunsModule(deps) {
 
   function wire() {
     paintButtonIcons();
+    callMenu.wire();
     byId("btn-refresh-runs").addEventListener("click", () => refresh(false));
     byId("btn-close-run").addEventListener("click", closeRun);
     if (el.eventFilter) {

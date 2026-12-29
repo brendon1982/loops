@@ -1,11 +1,15 @@
 "use strict";
 
-// The per-message overflow menu: the "Branch from here" action, opened
-// by the floating three-dots affordance (chat-messages.js) at every
-// bubble's top-right corner or by right-clicking the bubble itself at
-// the cursor. One menu is open at a time; opening a second affordance
-// closes the first, and the menu closes on any outside click or Escape
-// (chat-status.js's row-flyout discipline).
+// The per-message overflow menu, opened by the floating three-dots
+// affordance (chat-messages.js) at every bubble's top-right corner or
+// by right-clicking the bubble itself at the cursor. Two content
+// paths share the open/close/seating machinery: the message-level menu
+// ("Branch from here" plus, on tool-result wrappers, the registry
+// actions that match them) and the per-call menu (ONLY the registry
+// actions for one tool call — no Branch entry). One menu is open at a
+// time; opening a second affordance closes the first, and the menu
+// closes on any outside click or Escape (chat-status.js's row-flyout
+// discipline).
 //
 // Plain browser script (no modules): loaded after chat-messages.js in
 // foot.html / tests/load.js; chat.js constructs it once.
@@ -32,12 +36,15 @@
 //               "Explain" action renders its answer through it.
 //
 // The menu is a list of option builders: buildMenu() iterates the
-// fixed entries first, then the per-tool action registry
-// (chat-message-tool-actions.js), so type-specific actions drop in
-// without touching this module's open/close machinery. The registry
-// consults deps (openLightbox, renderExplanation) and the message's
-// wrapper annotations (chat-messages.js buildMessageNode); the wrapper
-// rides the message as ``__message`` while the menu is being built.
+// fixed entries and the per-tool action registry
+// (chat-message-tool-actions.js — callToolActions per call,
+// messageToolActions on the result-wrapper path), so type-specific
+// actions drop in without touching this module's open/close
+// machinery. The registry consults deps (openLightbox,
+// renderExplanation) and the seat's annotations (chat-messages.js
+// buildMessageNode); the wrapper rides the message as
+// ``__menuWrapper`` and the per-call context rides the call as
+// ``__menuContext`` while the menu is being built.
 
 function createChatMessageMenuModule(deps) {
   const { el, state, api, callbacks } = deps;
@@ -63,11 +70,26 @@ function createChatMessageMenuModule(deps) {
     if (node.parentNode) node.parentNode.removeChild(node);
   }
 
-  // The menu's option list: the fixed entries first, then the
-  // per-tool action descriptors (an empty list for any message the
-  // registry does not match). Room for future per-message actions
-  // lives in the registry, not here.
-  function menuOptions(message, wrapper) {
+  // The menu's option list, in three modes:
+  //   per-call (toolCallContext given) — ONLY the registry actions for
+  //   that ONE call (chat-message-tool-actions.js callToolActions);
+  //   no wrapper (a wrapper-less open) — the fixed entries only;
+  //   wrapper — the fixed entries first, then the registry actions
+  //   that match the wrapper's annotations (the tool-result path).
+  // The call context rides the call as ``__menuContext`` so the
+  // per-call actions can reach their bubble div (the readout anchor)
+  // without the menu module knowing tool specifics.
+  function menuOptions(message, wrapper, toolCallContext) {
+    if (toolCallContext) {
+      toolCallContext.call.__menuContext = toolCallContext;
+      const options = [];
+      for (const action of callToolActions(deps, message,
+          toolCallContext.call)) {
+        options.push({ label: action.label, header: true,
+                       action: action.run });
+      }
+      return options;
+    }
     const options = [
       { label: "Branch from here", action: () => branchFrom(message) },
     ];
@@ -84,8 +106,7 @@ function createChatMessageMenuModule(deps) {
 
   // One option row: the shared click discipline — stop the bubble
   // (the click must not reach the document-level outside-click
-  // listener), close the menu, run the action. A group option renders
-  // its label as a non-interactive header row over one row per item.
+  // listener), close the menu, run the action.
   function buildOptionRow(option) {
     return h("button", {
       type: "button",
@@ -100,9 +121,9 @@ function createChatMessageMenuModule(deps) {
     });
   }
 
-  function buildMenu(message, wrapper) {
+  function buildMenu(message, wrapper, toolCallContext) {
     const menu = h("div", { class: "chat-message-menu popover" });
-    for (const option of menuOptions(message, wrapper)) {
+    for (const option of menuOptions(message, wrapper, toolCallContext)) {
       if (Array.isArray(option.items)) {
         menu.appendChild(h("div", {
           class: "chat-message-menu-label",
@@ -152,11 +173,15 @@ function createChatMessageMenuModule(deps) {
   // the wrapper's annotations to decide which tool-specific actions
   // the menu carries. A wrapper-less open (the seam absent) simply
   // carries the fixed options.
-  function open(anchor, message, wrapper) {
+  function open(anchor, message, wrapper, toolCallContext) {
     const already = menuAnchor === anchorKeyOf(anchor);
     close();
     if (already) return;
-    const menu = buildMenu(message, wrapper);
+    const menu = buildMenu(message, wrapper, toolCallContext);
+    // An open the option list came up empty (a per-call seat whose
+    // action vanished between render and click) opens nothing: the
+    // menu was never appended, so there is nothing to detach.
+    if (!menu.children.length) return false;
     menuPanel = menu;
     menuAnchor = anchor;
     el.chatMessages.appendChild(menu);
@@ -175,6 +200,7 @@ function createChatMessageMenuModule(deps) {
         gap: 4,
       });
     }
+    return true;
   }
 
   // The branch flow: POST the cut point (the message's seq), then open

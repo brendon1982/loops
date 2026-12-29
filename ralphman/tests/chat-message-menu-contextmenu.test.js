@@ -16,7 +16,7 @@ const H = require("./chat-message-menu-test-helpers.js");
 describe("Chat message menu: right-click path + branch flow", () => {
   const acc = H.acc;
   const { openShapes, messageDivs, dotsOf, openMenu,
-    menuLabels, contextmenuAt, toolBubbleOf } = H;
+    menuLabels, contextmenuAt, toolBubbleOf, callBubbleDivs, docClick } = H;
   const baseSetup = acc.setup;
   let dom, chat, fetchMock;
   const _setup = baseSetup;
@@ -45,7 +45,7 @@ describe("Chat message menu: right-click path + branch flow", () => {
     }
   });
 
-  it("right-clicking the role line area of a tool-calling wrapper opens the menu", async () => {
+  it("right-clicking the role line area of a tool-calling wrapper opens the message menu", async () => {
     await openShapes();
     // The assistant-with-tool-calls wrapper (index 2) carries its role
     // line, prose area and nested tool bubbles under ONE wrapper: the
@@ -57,22 +57,32 @@ describe("Chat message menu: right-click path + branch flow", () => {
     expect(roleLine).toBeTruthy();
     const event = contextmenuAt(roleLine, 120, 80);
     expect(event.defaultPrevented).toBe(true);
-    // The wrapper carries a run_command call, so the menu also offers
-    // the per-tool "Explain" action (chat-message-tool-actions.js).
-    expect(menuLabels()).toEqual(["Branch from here", "Explain"]);
+    // The wrapper-level menu is MESSAGE-scoped: "Branch from here"
+    // only. The wrapper carries a run_command call, but its Explain
+    // action lives on the decorated call bubble (see the sibling
+    // tool-actions test file), not on this menu.
+    expect(menuLabels()).toEqual(["Branch from here"]);
   });
 
-  it("right-clicking a tool bubble or the tool result keeps the native menu", async () => {
+  it("the decorated run_command bubble opens its per-call menu; the tool result keeps the native one", async () => {
     await openShapes();
     const messages = messageDivs();
-    // A tool-call bubble inside the assistant-with-tool-calls wrapper:
-    // nothing opens and the native context menu is NOT suppressed (the
-    // tool-bubble context menu is reserved for future work).
-    const toolCall = toolBubbleOf(messages[2]);
-    let event = contextmenuAt(toolCall, 150, 150);
-    expect(event.defaultPrevented).toBe(false);
+    // The run_command call bubble inside the assistant-with-tool-calls
+    // wrapper is DECORATED (the registry yields Explain for it): the
+    // right-click opens the per-call menu — the native menu is NOT
+    // suppressed and the wrapper's handler never sees the event (the
+    // bubble's own handler stops propagation).
+    const callBubble = callBubbleDivs(messages[2])[0];
+    let event = contextmenuAt(callBubble, 150, 150);
+    expect(event.defaultPrevented).toBe(true);
+    expect(menuLabels()).toEqual(["Explain"]);
+    // Close the menu (an outside click is the document-level dismissal)
+    // before the next assertion, so it cannot masquerade as a second
+    // open menu.
+    docClick(messages[2]);
     expect(openMenu()).toBeFalsy();
-    // The tool-result wrapper (index 3) IS its bubble: same exclusion.
+    // The tool-result wrapper (index 3) IS its bubble: no menu of its
+    // own — the native context menu stands.
     expect(messages[3].hasClass("chat-message-collapsible")).toBeTruthy();
     event = contextmenuAt(messages[3], 150, 250);
     expect(event.defaultPrevented).toBe(false);

@@ -80,6 +80,10 @@
   padding: 0;
   flex: 1;
   min-height: 0;
+  /* The per-call actions menu's seating host (log-call-menu.js):
+     the menu is absolutely positioned against this scrolled
+     container. */
+  position: relative;
   overflow-y: auto;
   /* The shared log-event family's data-group rhythm (runs.css)
      drives the spacing between rows; a small flex gap keeps the
@@ -211,10 +215,66 @@
 .log-event-model { border-left: 3px solid var(--assistant-accent); }
 
 .log-event-collapsible {
+  position: relative;
   background: var(--tool-bg);
   max-width: 100%;
   padding: 5px 9px;
   margin: 3px 0 0;
+}
+
+/* A call carrying type actions reserves room for its dots affordance
+   (log-renderer.js): the label line stops short of the icon so the
+   summary text never runs under it. */
+.log-event-collapsible.has-call-actions {
+  padding-right: 28px;
+}
+
+/* The per-call three-dots affordance on a call carrying type actions
+   (log-renderer.js; the menu is log-call-menu.js): a plain span, never
+   a button — a clickable icon, not an action itself. Muted at rest,
+   lit on hover (the chat message's dots idiom, chat.css). */
+.log-call-dots {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.log-event-collapsible:hover .log-call-dots { color: var(--text); }
+
+/* The open per-call actions menu (log-call-menu.js): seated by the
+   shared positioning helper (popover-position.js) with inline offsets
+   against the event container (the fallback seat's ancestor); the CSS
+   position seats it near the container's top-right when no layout
+   engine measures. width: max-content is REQUIRED, not cosmetic: a
+   shrink-to-fit panel sizes against the available width, so the
+   explicit width is what keeps the placed width the natural content
+   width. */
+.log-call-menu {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 10;
+  width: max-content;
+  min-width: 140px;
+  padding: 4px;
+}
+
+.log-call-menu-item {
+  display: block;
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
 }
 
 .log-event-summary {
@@ -236,32 +296,6 @@
 }
 
 .log-event-summary:hover { color: var(--text); }
-
-/* The run_command Explain action button on a tool-call collapsible's
-   label line (log-renderer.js deps.onExplain; log-explain.js runs
-   the request). Small uppercase pill in the muted micro-heading idiom,
-   flush right when no token readout competes for the space; disabled
-   while its request is in flight (the pending marker). */
-.log-event-explain,
-.log-event-view-image {
-  margin-left: auto;
-  padding: 0 4px;
-  border: none;
-  background: none;
-  color: var(--muted);
-  font-size: 0.68rem;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-}
-
-.log-event-explain:hover:not(:disabled),
-.log-event-view-image:hover:not(:disabled) { color: var(--text); }
-
-.log-event-explain:disabled,
-.log-event-view-image:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
 /* The ephemeral explanation readout under an explained event
    (log-explain.js): the chat view's label-over-body card in the

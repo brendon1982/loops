@@ -1,11 +1,21 @@
 "use strict";
 
 // The chat message menu's per-tool action registry: the tool-name ->
-// actions layer the per-message overflow menu (chat-message-menu.js)
-// consults between its fixed options and the type-specific ones. Kept
-// separate from the menu module so the menu's open/close machinery
-// never touches tool specifics, and so future tools drop in here as
-// new registry entries without touching the menu or the builder.
+// actions layer the overflow menus (chat-message-menu.js) consult —
+// the per-CALL menus (the dots/right-click on one tool-call bubble
+// inside an assistant wrapper) carry ONLY these rows, and the
+// tool-RESULT wrapper's message-level menu interleaves them with its
+// fixed entries. Kept separate from the menu module so the menu's
+// open/close machinery never touches tool specifics, and so future
+// tools drop in here as new registry entries without touching the
+// menu or the builder.
+//
+// Two entry points:
+//   callToolActions(deps, message, call)    per-call rows — the call
+//     object IS the context, so no wrapper walk and no wrong-call id
+//     pairing is possible
+//   messageToolActions(deps, message)       the result-wrapper path:
+//     the registry builders match the wrapper's annotations
 //
 // An action builder receives the menu's deps (the same object the
 // menu module was constructed with) and the message whose menu is
@@ -13,7 +23,8 @@
 // for this message"):
 //
 //   { label, run }               a menu row; clicking it closes the
-//                                menu and runs ``run``
+//                                menu and runs ``run`` (the per-call
+//                                Explain is one)
 //   { label, items: [...] }      a labelled group; each item is
 //                                { label, run } and renders as its own
 //                                row under the label
@@ -22,10 +33,20 @@
 // (normalizeToolCall) and before chat-message-menu.js in
 // foot.html / tests/load.js. Top-level pure helpers only.
 
-// The tool names this registry knows actions for. Both entries are
-// also consumed by chat-messages.js's wrapper annotations, so a tool
-// added here grows its detection there too.
+// The tool names this registry knows actions for (run_command also
+// drives chat-messages.js's per-call affordance detection via
+// callToolActions).
 const MESSAGE_TOOL_ACTION_NAMES = { runCommand: "run_command", readImage: "read_image" };
+
+// The tool_call_id of one tool-call entry: the OpenAI-shape id or the
+// board shape's nested function.id (the two shapes normalizeToolCall
+// merges). Null when the entry carries neither.
+function toolCallIdOf(call) {
+  if (!call || typeof call !== "object") return null;
+  const id = call.id !== undefined && call.id !== null ? call.id
+    : (call.function && call.function.id);
+  return id === undefined || id === null ? null : String(id);
+}
 
 // The tool name a tool-result message's call made: the wrapper carries
 // the resolved name as its ``data-tool-name`` attribute (set by
@@ -42,37 +63,6 @@ function toolNameOfWrapper(div) {
   if (div.dataset && div.dataset.toolName) return div.dataset.toolName;
   if (typeof div.getAttribute === "function") {
     return div.getAttribute("data-tool-name") || null;
-  }
-  return null;
-}
-
-// The call id of a tool-CALL message's bubble wrapper (an assistant
-// wrapper carrying tool_calls): the dataset id of the wrapper's first
-// annotated <tool-bubble> descendant. chat-messages.js buildMessageNode
-// stamps each call's bubble with its call id in build order, so the
-// first annotated bubble is the first call. The id lives in the
-// dataset because the bubbles are plain nodes, never elements with
-// attributes. The walk descends the subtree (the annotated bubble
-// sits below the wrapper's direct children, inside the collapsible
-// bubble), but each level is copied with an explicit index loop:
-// `children` is an HTMLCollection in a real browser — no array
-// methods, no Symbol.iterator — so neither array methods on it nor
-// Array.from()/spread of it are portable across the browser and the
-// test shim.
-function callIdOfToolCallWrapper(div) {
-  if (!div || !div.children) return null;
-  const queue = [];
-  for (let i = 0; i < div.children.length; i++) queue.push(div.children[i]);
-  while (queue.length) {
-    const node = queue.shift();
-    if (node.dataset
-        && String(node.tagName).toLowerCase() === "tool-bubble"
-        && node.dataset.toolCallId !== undefined) {
-      return node.dataset.toolCallId;
-    }
-    if (node.children && node.children.length) {
-      queue.push.apply(queue, Array.from(node.children));
-    }
   }
   return null;
 }
@@ -151,29 +141,33 @@ function readImagePathOfResult(deps, message) {
   return null;
 }
 
+// The per-call action descriptors for ONE tool-call entry: the
+// context is the call object itself, so the action is built for
+// exactly the call whose bubble opened the menu — a wrong-target id
+// pairing is structurally impossible. (Today only run_command has a
+// call-side action; the read_image result action lives on the
+// result-wrapper path in readImageMenuAction.)
+function callToolActions(deps, message, call) {
+  const actions = [];
+  const { name } = normalizeToolCall(call);
+  if (name === MESSAGE_TOOL_ACTION_NAMES.runCommand) {
+    const action = explainCallAction(deps, call);
+    if (action) actions.push(action);
+  }
+  return actions;
+}
+
 // run_command calls: "Explain" — POSTs the call's tool_call_id to the
 // server's one-shot explain endpoint (api.explainCommand) and renders
-// the returned explanation as an ephemeral readout under the call's
+// the returned explanation as an ephemeral readout under that call's
 // bubble. While the request is in flight the row is disabled (the menu
 // closes on activation, so a second click is impossible; the disabled
 // state is the pending marker). Success renders
 // chat-message-explanation.js's readout; failure surfaces the
 // server's message through the error toast.
-function explainCommandAction(deps, message) {
-  const div = message.__menuWrapper;
-  if (div && String(div.className || "").indexOf("chat-message-assistant") === -1) {
-    return null;
-  }
-  const toolCallId = callIdOfToolCallWrapper(div);
+function explainCallAction(deps, call) {
+  const toolCallId = toolCallIdOf(call);
   if (toolCallId === null) return null;
-  let hasRunCommand = false;
-  for (const call of message.tool_calls || []) {
-    if (normalizeToolCall(call).name === MESSAGE_TOOL_ACTION_NAMES.runCommand) {
-      hasRunCommand = true;
-      break;
-    }
-  }
-  if (!hasRunCommand) return null;
   const chatId = deps.state.selected;
   if (!chatId) return null;
   return {
@@ -182,7 +176,8 @@ function explainCommandAction(deps, message) {
       try {
         const data = await deps.api.explainCommand(chatId, toolCallId);
         if (data && typeof data.explanation === "string") {
-          deps.renderExplanation(message, div, toolCallId, data.explanation);
+          deps.renderExplanation(call, call.__menuContext.bubbleDiv,
+            data.explanation);
         }
       } catch (err) {
         logClientError("chat explain-command", err);
@@ -192,17 +187,11 @@ function explainCommandAction(deps, message) {
   };
 }
 
-// The registry in menu order. A future tool adds its name here plus a
-// builder; nothing else needs to change.
-const MESSAGE_TOOL_ACTIONS = [
-  readImageMenuAction,
-  explainCommandAction,
-];
-
-// The per-tool action descriptors for one message (empty when no
-// registered builder matches). ``message.__menuWrapper`` is the
-// wrapper node the menu is building for (set by the menu module
-// before consulting the registry; never rendered).
+// The per-tool action descriptors for one tool-RESULT wrapper's menu
+// (empty when no registered builder matches the wrapper's
+// annotations). ``message.__menuWrapper`` is the wrapper node the menu
+// is building for (set by the menu module before consulting the
+// registry; never rendered).
 function messageToolActions(deps, message) {
   const actions = [];
   for (const build of MESSAGE_TOOL_ACTIONS) {
@@ -212,15 +201,8 @@ function messageToolActions(deps, message) {
   return actions;
 }
 
-// The context line of one explanation readout: the explained command
-// for a run_command call, else a generic label. Kept dumb (string in,
-// string out) so the readout module stays render-only.
-function explanationContextText(message) {
-  for (const call of (message && message.tool_calls) || []) {
-    const { name, args, command } = normalizeToolCall(call);
-    if (name === MESSAGE_TOOL_ACTION_NAMES.runCommand) {
-      return command || (args && args.command) || "";
-    }
-  }
-  return "";
-}
+// The result-wrapper registry in menu order. A future tool adds its
+// name here plus a builder; nothing else needs to change.
+const MESSAGE_TOOL_ACTIONS = [
+  readImageMenuAction,
+];

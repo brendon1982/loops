@@ -32,23 +32,12 @@
 // resolveToolName live in chat-helpers.js; toolCallSummary /
 // toolCallDetail live in tool-bubble.js; renderMarkdown lives in
 // markdown.js; h, clear, textNode, isAtBottom and scrollBottom live
-// in dom.js (all loaded before this file).
+// in dom.js; the bubble-chrome builders (buildCollapsibleBubble,
+// markCompacted, buildDotsAffordance, buildAttachmentThumbs) live in
+// chat-messages-bubble-parts.js (all loaded before this file).
 
 function createChatMessagesModule(deps) {
-  const { el, state, window: windowModule, openLightbox } = deps;
-
-  // The per-message overflow affordance: a floating three-vertical-dots
-  // icon at every bubble's top-right corner (chat.css .chat-message-dots:
-  // absolute, top-right, vertically centred in the first content row;
-  // full-opacity muted at rest — matching the sidebar row trigger —
-  // lit on bubble hover). The icon markup is a trusted
-  // constant string shared by every bubble, rendered via the html: prop
-  // (the icon() contract — never a direct h() child). It opens the
-  // per-message menu (chat-message-menu.js) via the deps.onMessageMenu
-  // seam — the same menu right-clicking the bubble opens at the cursor;
-  // the click stops at the icon so it never participates in the
-  // document-level menu dismissal.
-  const dotsMenuIcon = icon("ellipsis-vertical");
+  const { el, state, window: windowModule } = deps;
 
   // -- tool-call / tool-result bubbles ------------------------------------
   // Tool activity stays visible but collapsed by default: each bubble is
@@ -56,59 +45,8 @@ function createChatMessagesModule(deps) {
   // one-line summary with a toggle to reveal the full payload. The
   // shared formatting helpers (toolCallSummary, toolCallDetail) live in
   // tool-bubble.js; the chat-specific result summary (toolResultSummary)
-  // lives in chat-helpers.js.
-
-  // Build a collapsed bubble: a <tool-bubble> element inside a wrapper
-  // div that carries the view's bubble chrome. roleLabel is optional:
-  // pass null to omit the role label (used for tool-call bubbles nested
-  // inside an assistant wrapper that already carries the role label).
-  function buildCollapsibleBubble(message, roleLabel, summaryText, detailText) {
-    const div = document.createElement("div");
-    div.className = "chat-message chat-message-" + message.role
-      + " chat-message-collapsible chat-message-collapsible-"
-      + message.role;
-    if (roleLabel) {
-      // Tool messages never carry usage, so the readout is a no-op
-      // here; buildRoleLine keeps the role line consistent anyway.
-      div.appendChild(buildRoleLine(message, roleLabel));
-    }
-    // Append first, then configure via the appendChild return value: the
-    // browser upgrades the element on insertion, and the returned node is
-    // the upgraded one, so the property writes land on the live element.
-    const bubble = div.appendChild(document.createElement("tool-bubble"));
-    bubble.summary = summaryText;
-    bubble.detail = detailText;
-    // Restore the user's expansion state for this message (if any) so a
-    // full re-render (e.g. the reconnect refetch) does not collapse
-    // bubbles the user had opened.
-    if (message.seq !== undefined && state.expandedSeqs.has(message.seq)) {
-      bubble.expanded = true;
-    }
-    // Track the expansion per message seq so a full re-render can
-    // restore it. The element dispatches "toggle" on every change;
-    // messages without a seq cannot be tracked.
-    if (message.seq !== undefined) {
-      bubble.addEventListener("toggle", () => {
-        if (bubble.expanded) state.expandedSeqs.add(message.seq);
-        else state.expandedSeqs.delete(message.seq);
-      });
-    }
-    return div;
-  }
-
-  // Apply the compacted treatment to one tool-result bubble: the
-  // marker class plus a one-line "compacted" label (the result
-  // was stripped from the API view, the model sees a summary instead;
-  // the transcript stays whole). Idempotent: a repeated
-  // delivery never adds a second marker.
-  function markCompacted(div) {
-    if (div.classList.contains("chat-message-compacted")) return;
-    div.classList.add("chat-message-compacted");
-    const marker = document.createElement("div");
-    marker.className = "chat-message-compacted-marker";
-    marker.textContent = "compacted";
-    div.appendChild(marker);
-  }
+  // lives in chat-helpers.js; the collapsed-bubble builder itself
+  // (buildCollapsibleBubble) lives in chat-messages-bubble-parts.js.
 
   // Build the message body element. Assistant prose is rendered as
   // Markdown: renderMarkdown() (markdown.js) parses with marked and
@@ -127,20 +65,33 @@ function createChatMessagesModule(deps) {
     return textNode("chat-message-body", message.content || "");
   }
 
-  // True when a right-click event originated on a tool-call or
-  // tool-result bubble: that area keeps the native context menu (the
-  // tool-bubble context menu is reserved for future work).
-  // <tool-bubble> attaches an OPEN shadow root, so the event reaches
-  // this wrapper with its target retargeted to the host element —
-  // checking for the host tag in the ancestor chain is the workable
-  // test; the inner summary button is never visible to the wrapper.
-  // The walk (no closest()) keeps the check testable against the fake
-  // DOM, which has no closest(); tagName is compared case-insensitively
-  // (the harness uppercases it).
+  // True when a right-click event originated inside one of the
+  // message's nested collapsible tool bubbles (a call bubble inside
+  // an assistant wrapper, or the tool-result wrapper) — the areas
+  // whose right-click keeps the native menu. Only consulted for the
+  // assistant-with-tool-calls wrapper: its DECORATED call bubbles
+  // (the ones with registry actions) carry their own contextmenu
+  // handler that stops propagation, so what reaches this guard is an
+  // event on an UNDECORATED call bubble (a tool with no registry
+  // action) or on a <tool-bubble> host.
+  //
+  // Two event shapes are covered. The fake DOM's dispatchEvent keeps
+  // event.target at the source node; a real browser retargets a
+  // shadow-root event to the <tool-bubble> host. Either way the
+  // collapsible child that contains the target (or, under retargeting,
+  // the host's own collapsible parent) identifies the origin — a plain
+  // containment walk covers both (the fake DOM has no closest()).
   function isToolBubbleEvent(event) {
-    for (let node = event && event.target; node; node = node.parentNode) {
-      if (node.tagName
-          && String(node.tagName).toLowerCase() === "tool-bubble") {
+    const target = event && event.target;
+    if (!target) return false;
+    // The walk covers the target itself: a right-click that lands
+    // directly ON a collapsible call bubble (the shim dispatches with
+    // the source node as target) is an event inside that bubble — a
+    // real browser retargets a shadow-root event to the <tool-bubble>
+    // host, whose collapsible parent the same walk catches.
+    for (let node = target; node; node = node.parentNode) {
+      if (String(node.className || "")
+          .indexOf("chat-message-collapsible") !== -1) {
         return true;
       }
     }
@@ -166,23 +117,15 @@ function createChatMessagesModule(deps) {
       }
       for (const call of message.tool_calls) {
         const bubbleDiv = buildCollapsibleBubble(
-          message, null, toolCallSummary(call), toolCallDetail(call));
+          state, message, null, toolCallSummary(call), toolCallDetail(call));
         div.appendChild(bubbleDiv);
-        // The wrapper carries the call's id on the bubble's own
-        // dataset so the per-message menu's "Explain" action
-        // (chat-message-tool-actions.js) can resolve the call id from
-        // the wrapper without re-walking the message. A call without
-        // an id is skipped — the menu then offers no Explain row.
-        if (call && call.id !== undefined && call.id !== null
-            && bubbleDiv.children[0] && bubbleDiv.children[0].dataset) {
-          bubbleDiv.children[0].dataset.toolCallId = String(call.id);
-        }
+        decorateCallBubble(deps, message, call, bubbleDiv);
       }
       div.insertBefore(buildRoleLine(message, message.role),
         div.children[0]);
     } else if (message.role === "tool") {
       div = buildCollapsibleBubble(
-        message, "tool result", toolResultSummary(message.content),
+        state, message, "tool result", toolResultSummary(message.content),
         message.content || "");
       // The wrapper carries the tool_call_id so the
       // compaction_recorded handler can find this bubble in place.
@@ -207,29 +150,43 @@ function createChatMessagesModule(deps) {
       // lightbox (chat-attachments.js). No download button in v1.
       if (message.role === "user" && Array.isArray(message.attachments)
           && message.attachments.length > 0) {
-        div.appendChild(buildAttachmentThumbs(message.attachments));
+        div.appendChild(buildAttachmentThumbs(deps, message.attachments));
       }
     }
-    // Every bubble shape gets the overflow affordance. It leads the
-    // children so its absolute placement (top-right of the wrapper)
-    // reads against the first content row. Tool-call bubbles nested
-    // inside an assistant wrapper do NOT get their own: they share the
-    // message's seq, and buildCollapsibleBubble is also that wrapper's
-    // nested builder — only the message-level wrappers reach here.
-    div.insertBefore(buildDotsAffordance(message), div.children[0]);
+    // Message-level bubbles (every shape EXCEPT the per-call tool
+    // bubbles nested inside an assistant wrapper — those are decorated
+    // by chat-messages-call-bubbles.js) get the overflow affordance. It
+    // leads the children so its absolute placement (top-right of the
+    // wrapper) reads against the first content row.
+    div.insertBefore(buildDotsAffordance(deps, message), div.children[0]);
     // Right-click anywhere on the bubble opens the SAME per-message menu
     // the dots open, anchored at the cursor (the chat-list row idiom:
-    // the native context menu is suppressed). Tool-call and tool-result
-    // bubbles keep the native menu (reserved for a future tool-bubble
-    // context menu): the guard is on the wrapper so one handler covers
-    // every shape. A tool-result wrapper IS its bubble (message.role
-    // "tool"); an assistant-with-tool-calls wrapper nests its tool
-    // bubbles as children, so isToolBubbleEvent checks the ancestor
-    // chain from the event target and leaves the prose/role-line area
-    // of that wrapper on the menu path. Without cursor coordinates (the
-    // shim/test case) the menu falls back to the wrapper-node anchor.
+    // the native context menu is suppressed). Per-call tool bubbles
+    // inside an assistant wrapper carry their OWN contextmenu handler
+    // (decorateCallBubble) that stops propagation at the bubble, so an
+    // event on a decorated call bubble never reaches this handler and
+    // the wrapper's menu keeps its message-level actions only. A call
+    // bubble whose tool has no registry action keeps the native menu:
+    // it is never decorated (no handler), the event falls through to
+    // this guard, and the native menu stands. The tool-result wrapper
+    // (message.role "tool") also keeps the native menu; the wrapper's
+    // prose/role-line area stays on the menu path. Without cursor
+    // coordinates (the shim/test case) the menu falls back to the
+    // wrapper-node anchor.
     div.addEventListener("contextmenu", (event) => {
-      if (message.role === "tool" || isToolBubbleEvent(event)) return;
+      if (message.role === "tool") return;
+      // A right-click that originated inside a nested tool bubble
+      // keeps the native menu. <tool-bubble> attaches an OPEN shadow
+      // root, so the event reaches the wrapper with its target
+      // retargeted to the host element; checking for the host tag in
+      // the ancestor chain is the workable test (the walk — no
+      // closest() — keeps it testable against the fake DOM, which has
+      // none; tagName is compared case-insensitively, the harness
+      // uppercases it). Decorated call bubbles stop propagation, so
+      // only UNDECORATED call bubbles (a tool with no registry
+      // action) reach this guard.
+      if (message.tool_calls && Array.isArray(message.tool_calls)
+          && isToolBubbleEvent(event)) return;
       if (event.preventDefault) event.preventDefault();
       const point = (typeof event.clientX === "number"
                      && typeof event.clientY === "number")
@@ -257,53 +214,6 @@ function createChatMessagesModule(deps) {
       markCompacted(div);
     }
     return div;
-  }
-
-  // Build the dots affordance for one bubble wrapper: an icon-only
-  // span (aria-label + title; the svg is aria-hidden) that opens the
-  // per-message menu. The click stops at the icon: it must not toggle
-  // a collapsible bubble or reach the document-level menu dismissal
-  // handler (the menu's own outside-click listener is what closes it).
-  function buildDotsAffordance(message) {
-    const dots = h("span", {
-      class: "chat-message-dots",
-      title: "Message actions",
-      html: dotsMenuIcon,
-      on: { click: (event) => {
-        if (event && event.stopPropagation) event.stopPropagation();
-        // The wrapper rides along so the menu's per-tool action
-        // registry (chat-message-tool-actions.js) can read the
-        // wrapper's annotations (the dots node is the anchor, not the
-        // wrapper).
-        if (deps.onMessageMenu) {
-          const wrapper = dots.parentNode || null;
-          deps.onMessageMenu(dots, message, wrapper);
-        }
-      } },
-    });
-    // h()'s plain-property path cannot set aria-label (the hyphenated
-    // key would land as an own property, not an attribute); set it the
-    // way the partial does.
-    dots.setAttribute("aria-label", "Message actions");
-    return dots;
-  }
-
-  // Build the thumbnail strip for one user message's attachments: one
-  // clickable <img> per attachment (data URL from mime + base64 data),
-  // each opening the shared lightbox. The strip is omitted when the
-  // message carries no attachments.
-  function buildAttachmentThumbs(attachments) {
-    const strip = h("div", { class: "chat-message-attachments" });
-    for (const attachment of attachments) {
-      strip.appendChild(h("img", {
-        class: "chat-message-attachment-thumb",
-        src: "data:" + (attachment.mime || "") + ";base64," + (attachment.data || ""),
-        alt: attachment.name || "attachment",
-        title: attachment.name || "attachment",
-        on: { click: () => openLightbox(attachment) },
-      }));
-    }
-    return strip;
   }
 
   // Append one message to the thread, skipping seqs already rendered.

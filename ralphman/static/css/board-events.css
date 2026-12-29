@@ -33,6 +33,11 @@
 .board-events {
   flex: 1;
   min-height: 0;
+  /* The per-call actions menu's seating host (log-call-menu.js): the
+     goal dialog's Events thread and the subagents dialog's Log view
+     both render here, and the menu is absolutely positioned against
+     this scrolled container. */
+  position: relative;
   overflow-y: auto;
   display: flex;
   flex-direction: column;

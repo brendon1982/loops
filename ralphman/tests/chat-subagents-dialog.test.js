@@ -327,8 +327,10 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
 
   it("the Log view offers View image on a read_image call", async () => {
     // The wiring contract: the dialog's Log view feeds buildLogEventNode
-    // the onViewImage hook (log-image.js), so a read_image tool call
-    // with a usable path renders the action button in the transcript.
+    // the onViewImage hook (log-image.js) and the per-call menu seam
+    // (log-call-menu.js), so a read_image tool call with a usable path
+    // renders the dots affordance in the transcript, and its menu's
+    // "View image" row opens the guarded image route.
     await setup(subagentRoutes({ runs: [runFixture({})] }, {
       r1: { runId: "r1", chatId: "c1", afterSeq: 0, lastSeq: 1,
         events: [eventFixture({ kind: "model_message", step: 1,
@@ -343,16 +345,23 @@ describe("Chat subagents: dialog tabs, views, live transcript", () => {
     // One step-group wrapper around the model_message node; the read_image
     // bubble hangs inside it.
     expect(events.children).toHaveLength(1);
-    const btn = events.children[0].children[0]
-      .querySelector(".log-event-view-image");
-    expect(btn).toBeTruthy();
-    expect(btn.text()).toBe("View image");
+    const bubble = events.children[0].children[0]
+      .querySelector(".log-event-collapsible");
+    const dots = bubble.querySelector(".log-call-dots");
+    expect(dots).toBeTruthy();
+    // The dots open the dialog's per-call menu inside the event list;
+    // its only row is the call's type action.
+    dots.click();
+    const items = events.querySelector(".log-call-menu")
+      .querySelectorAll(".log-call-menu-item");
+    expect(items).toHaveLength(1);
+    expect(items[0].text()).toBe("View image");
     // The blob hand-off seam: the vm context has no URL global, so the
     // click path needs the stub the module's own suite installs (the
     // affordance is what this test pins).
     acc.ctx.URL = { createObjectURL: () => "blob:stub-image",
       revokeObjectURL: () => {} };
-    btn.click();
+    items[0].click();
     await flush();
     const calls = acc.fetchMock.calls
       .filter((c) => c.url.indexOf("/api/chat-image?path=") === 0);
