@@ -41,6 +41,10 @@ const PEERS = { peers: [
 describe("workspace switcher", () => {
   let dom, ctx, fetchMock, sources;
 
+  function reset() {
+    ctx.window.location.assigned.length = 0;
+  }
+
   // Minimal EventSource stand-in: records construction (url) and lets
   // tests fire SSE frames at the module's listeners.
   function FakeEventSource() {
@@ -94,6 +98,12 @@ describe("workspace switcher", () => {
   function rows() {
     const panel = flyout();
     return panel ? panel.querySelectorAll(".workspace-switcher-row") : [];
+  }
+
+  // The peer rows only (index 0 = first peer): the control-plane row
+  // also carries .workspace-switcher-row, so it is excluded here.
+  function peerRows() {
+    return rows().slice(1);
   }
 
   it("adds no button when control_plane is null (standalone launch)", async () => {
@@ -161,7 +171,7 @@ describe("workspace switcher", () => {
     expect(dom.getElementById("instance-indicator")).toBeTruthy();
   });
 
-  it("toggles a hidden flyout listing the peers on trigger click", async () => {
+  it("toggles a hidden flyout listing the control-plane row, the separator, and the peers", async () => {
     setup();
     await boot();
     await flush();
@@ -171,13 +181,30 @@ describe("workspace switcher", () => {
     expect(panel.hidden).toBe(true);
     triggerButton().click();
     expect(panel.hidden).toBe(false);
-    // One row per peer, in payload order, each showing its name.
-    const list = rows();
-    expect(list).toHaveLength(2);
-    expect(list[0].querySelector(".workspace-switcher-name").textContent).toBe("beta");
-    expect(list[1].querySelector(".workspace-switcher-name").textContent).toBe("gamma");
+    // The control-plane row first, then the separator, then one row
+    // per peer in payload order (each showing its name).
+    const list = panel.querySelectorAll("li");
+    expect(list).toHaveLength(4);
+    expect(list[0].hasClass("workspace-switcher-row")).toBe(true);
+    expect(list[0].querySelector(".workspace-switcher-name").textContent)
+      .toBe("Back to control plane");
+    expect(list[1].hasClass("workspace-switcher-separator")).toBe(true);
+    expect(list[2].querySelector(".workspace-switcher-name").textContent).toBe("beta");
+    expect(list[3].querySelector(".workspace-switcher-name").textContent).toBe("gamma");
     triggerButton().click();
     expect(panel.hidden).toBe(true);
+  });
+
+  it("navigates the tab to the control plane origin with its port on the control-plane row", async () => {
+    setup();
+    await boot();
+    await flush();
+    reset();
+    rows()[0].click(); // the control-plane row
+    // Unlike peer rows (which strip the port), the control-plane row
+    // leads to the entry URL's origin WITH its port: the control
+    // plane serves its UI shell there.
+    expect(ctx.window.location.assigned).toEqual([CP_BASE + "/"]);
   });
 
   it("shows the stopped marker only for peers that are not running", async () => {
@@ -185,22 +212,40 @@ describe("workspace switcher", () => {
     await boot();
     await flush();
     const list = rows();
-    expect(list[0].querySelector(".workspace-switcher-stopped")).toBeFalsy();
-    const marker = list[1].querySelector(".workspace-switcher-stopped");
+    expect(list[1].querySelector(".workspace-switcher-stopped")).toBeFalsy();
+    const marker = list[2].querySelector(".workspace-switcher-stopped");
     expect(marker).toBeTruthy();
     expect(marker.textContent).toBe("stopped");
   });
 
-  it("navigates the tab to the peer's URL when a row is selected", async () => {
+  it("navigates the tab to the peer's URL when a running row is selected", async () => {
     setup();
     await boot();
     await flush();
-    const assigned = ctx.window.location.assigned;
-    expect(assigned).toHaveLength(0);
-    rows()[1].click(); // gamma, port 8003
+    reset();
+    peerRows()[0].click(); // beta, port 8002
     // The peer listens on its own host (this server's bound host), not
     // the control plane's; the navigation base is status.host.
-    expect(assigned).toEqual(["http://127.0.0.1:8003/"]);
+    expect(ctx.window.location.assigned).toEqual(["http://127.0.0.1:8002/"]);
+  });
+
+  it("disables a stopped peer row (aria-disabled) and does not navigate on click", async () => {
+    setup();
+    await boot();
+    await flush();
+    const stopped = rows()[2]; // gamma, not running
+    expect(stopped.getAttribute("aria-disabled")).toBe("true");
+    expect(stopped.hasClass("disabled")).toBe(true);
+    reset();
+    stopped.click();
+    // The click is guarded: no navigation, and the stopped marker
+    // stays visible on the disabled row.
+    expect(ctx.window.location.assigned).toHaveLength(0);
+    expect(stopped.querySelector(".workspace-switcher-stopped")).toBeTruthy();
+    // A running peer's row carries no disabled state.
+    const running = rows()[1]; // beta
+    expect(running.getAttribute("aria-disabled")).toBe(null);
+    expect(running.hasClass("disabled")).toBe(false);
   });
 
   it("opens the peers stream and replaces the rows on peers_updated", async () => {
@@ -215,10 +260,35 @@ describe("workspace switcher", () => {
       { id: "peer-b", name: "beta", port: 8002, running: false },
     ] });
     // Full-snapshot semantics: the previous rows are gone wholesale.
-    const list = rows();
+    const list = peerRows();
     expect(list).toHaveLength(2);
     expect(list[0].querySelector(".workspace-switcher-name").textContent).toBe("delta");
     expect(list[1].querySelector(".workspace-switcher-stopped")).toBeTruthy();
+  });
+
+  it("re-renders a peer as disabled when a stream frame reports it stopped", async () => {
+    setup();
+    await boot();
+    await flush();
+    // beta starts running; a later frame reports the same peer stopped.
+    sources[0].fire("peers_updated", { peers: [
+      { id: "peer-b", name: "beta", port: 8002, running: true },
+    ] });
+    let row = peerRows()[0];
+    expect(row.getAttribute("aria-disabled")).toBe(null);
+    reset();
+    row.click();
+    expect(ctx.window.location.assigned).toEqual(["http://127.0.0.1:8002/"]);
+    sources[0].fire("peers_updated", { peers: [
+      { id: "peer-b", name: "beta", port: 8002, running: false },
+    ] });
+    row = peerRows()[0];
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(row.hasClass("disabled")).toBe(true);
+    expect(row.querySelector(".workspace-switcher-stopped")).toBeTruthy();
+    reset();
+    row.click();
+    expect(ctx.window.location.assigned).toHaveLength(0);
   });
 
   it("leaves the rendered rows standing on a malformed stream frame", async () => {
@@ -229,7 +299,7 @@ describe("workspace switcher", () => {
     const before = rows().length;
     source.listeners.peers_updated[0]({ data: "not json" });
     expect(rows()).toHaveLength(before);
-    expect(rows()[0].querySelector(".workspace-switcher-name").textContent).toBe("beta");
+    expect(peerRows()[0].querySelector(".workspace-switcher-name").textContent).toBe("beta");
   });
 
   it("leaves the header static when the status fetch fails", async () => {
