@@ -43,6 +43,13 @@ header {
   cursor: pointer;
 }
 
+/* The title text doubles as a switcher trigger (the click is wired
+   in js/workspace-switcher.js when the flyout exists), so it gets the
+   pointer cursor. */
+.workspace-switcher-title {
+  cursor: pointer;
+}
+
 .workspace-switcher-trigger:hover {
   color: var(--text);
   /* Chrome-less icon contract (docs/css-components.md): the muted

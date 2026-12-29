@@ -3,7 +3,8 @@
 // The workspace switcher flyout in the page header: when this server
 // was launched through the control plane AND has at least one peer
 // workspace, a chevron button appears next to the header title;
-// clicking it opens a popover led by a "Back to control plane" row
+// clicking it (or the title text itself) opens a popover led by a
+// "Back to control plane" row
 // (navigating to the control plane's UI, port included), a separator,
 // then the peer rows (name + a stopped marker when the peer is not
 // running). Selecting a running peer navigates this tab to its own
@@ -115,7 +116,9 @@ function createWorkspaceSwitcherModule(deps) {
 
   // The chevron trigger next to the title: a plain clickable icon (the
   // chat three-dots idiom — a span carrying the icon via the html: prop,
-  // muted at rest and lit on hover), not an icon button. The flyout
+  // muted at rest and lit on hover), not an icon button. The title
+  // itself toggles the flyout too (the user-testing ask: clicking the
+  // heading text should work like clicking the chevron). The flyout
   // panel is built once, hidden, and toggled from here; it is appended
   // to the header so its absolute position resolves against it. The
   // boot snapshot seeds the rows.
@@ -131,6 +134,10 @@ function createWorkspaceSwitcherModule(deps) {
     // child of the header (positioned against it), not of the trigger.
     const header = el.title.parentNode;
     header.insertBefore(trigger, el.title.nextSibling);
+    // The heading text is a second trigger: same toggle, and the
+    // pointer cursor arrives via the modifier class (layout.css).
+    el.title.addEventListener("click", togglePanel);
+    el.title.classList.add("workspace-switcher-title");
 
     state.panel = h("div", { class: "workspace-switcher-flyout popover", hidden: true });
     state.list = h("ul", { class: "workspace-switcher-list item-list" });

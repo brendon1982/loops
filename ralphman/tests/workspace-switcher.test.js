@@ -130,6 +130,11 @@ describe("workspace switcher", () => {
     expect(triggerButton()).toBeFalsy();
     // A solo workspace gets no stream either.
     expect(sources).toHaveLength(0);
+    // The title stays untouched: no trigger wiring, no modifier class.
+    const title = dom.getElementById("app-title");
+    expect(title.hasClass("workspace-switcher-title")).toBe(false);
+    title.click();
+    expect(flyout()).toBeFalsy();
   });
 
   it("leaves the header static when the peers fetch fails", async () => {
@@ -192,6 +197,21 @@ describe("workspace switcher", () => {
     expect(list[2].querySelector(".workspace-switcher-name").textContent).toBe("beta");
     expect(list[3].querySelector(".workspace-switcher-name").textContent).toBe("gamma");
     triggerButton().click();
+    expect(panel.hidden).toBe(true);
+  });
+
+  it("toggles the flyout from the title text as well as the chevron", async () => {
+    setup();
+    await boot();
+    await flush();
+    const panel = flyout();
+    const title = dom.getElementById("app-title");
+    // The title doubles as a trigger (pointer cursor via the modifier
+    // class) once the flyout exists.
+    expect(title.hasClass("workspace-switcher-title")).toBe(true);
+    title.click();
+    expect(panel.hidden).toBe(false);
+    title.click();
     expect(panel.hidden).toBe(true);
   });
 
