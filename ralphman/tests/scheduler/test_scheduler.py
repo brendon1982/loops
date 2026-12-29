@@ -234,6 +234,47 @@ class LifecycleTest(SchedulerTestBase):
             sorted([done_card["id"], stopped_card["id"], failed_card["id"]]
                    * 2))
 
+    def test_loop_start_and_finish_publish_scheduler_status(self):
+        # Two cards, each with one terminal outcome: every card must
+        # publish a scheduler_status board event on loop start (after
+        # the pick, carrying the picked card id) and on loop finish
+        # (after the terminal move and the in-flight marker clear,
+        # carrying a cleared currentCardId) so a browser on the board
+        # updates its system-status header without a page revisit.
+        first = self.make_todo("first", position=1.0)
+        second = self.make_todo("second", position=2.0)
+        queue_ = self.subscribe_board()
+        runner = FakeRunner([FakeResult("complete"), FakeResult("stopped")])
+        scheduler = Scheduler(self.store, runner, poll_interval=0.01)
+        scheduler.start()
+        try:
+            self.assertTrue(self.wait_for(
+                lambda: self.store.get_card(second["id"])["column"]
+                == "failed"))
+        finally:
+            scheduler.stop()
+        # Four loop lifecycle transitions -> four scheduler_status
+        # publishes (start + finish per card).
+        events = self.collect_board_events(queue_, expected=4)
+        statuses = [e for e in events if e["type"] == "scheduler_status"]
+        self.assertEqual(len(statuses), 4)
+        payloads = [e["payload"] for e in statuses]
+        # One start publish per card, each naming the picked card.
+        starts = [p for p in payloads
+                  if p["currentCardId"] in (first["id"], second["id"])]
+        self.assertEqual(sorted(p["currentCardId"] for p in starts),
+                         sorted([first["id"], second["id"]]))
+        # One finish publish per card, each with the in-flight marker
+        # cleared.
+        finishes = [p for p in payloads if p["currentCardId"] is None]
+        self.assertEqual(len(finishes), 2)
+        # Every payload carries the fields the board header reads.
+        for p in payloads:
+            self.assertIn("running", p)
+            self.assertIn("halted", p)
+            self.assertIn("coordinator", p)
+            self.assertFalse(p["coordinator"]["running"])
+
     def test_runner_exception_is_reported_as_failure(self):
         card = self.make_todo("explodes")
 

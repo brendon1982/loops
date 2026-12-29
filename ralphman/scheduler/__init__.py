@@ -78,7 +78,7 @@ from .pick import (  # noqa: F401
     next_todo_card as _next_todo_card_fn,
     order_key as _order_key_fn,
 )
-from .publish import publish_card_moved  # noqa: F401
+from .publish import publish_card_moved, publish_scheduler_status  # noqa: F401
 from .health import (  # noqa: F401
     publish_scheduler_heartbeat,
     scheduler_health_data,
@@ -350,6 +350,9 @@ class Scheduler:
             self._cancel_event = cancel_event
             self._force_progress_event = force_progress_event
             self._current_card_id = card_id
+        # The loop is in flight: push the status so the board header
+        # shows the picked card immediately.
+        publish_scheduler_status(self)
         try:
             result = self._run_in_worker(card, cancel_event,
                                          force_progress_event)

@@ -35,7 +35,7 @@ import logging
 import threading
 import time
 
-from .publish import publish_card_moved
+from .publish import publish_card_moved, publish_scheduler_status
 
 logger = logging.getLogger("ralphman.scheduler")
 
@@ -120,6 +120,10 @@ def apply_result(scheduler, card_id: str, result) -> None:
         scheduler._notify_done(card_id)
         with scheduler._lock:
             scheduler._current_card_id = None
+        # Loop finished: push the status so the board header clears
+        # the finished card immediately (after the move and marker
+        # clear, so the payload reflects the terminal state).
+        publish_scheduler_status(scheduler)
     elif status == "stopped":
         scheduler._cards_failed += 1
         scheduler.store.move_card(card_id, "failed", reason="stop",
@@ -130,6 +134,9 @@ def apply_result(scheduler, card_id: str, result) -> None:
         scheduler._notify_failed(card_id)
         with scheduler._lock:
             scheduler._current_card_id = None
+        # Loop finished: push the status so the board header clears
+        # the finished card immediately.
+        publish_scheduler_status(scheduler)
     else:
         error = getattr(result, "error", "") or "loop failed"
         scheduler._cards_failed += 1
@@ -153,6 +160,9 @@ def apply_result(scheduler, card_id: str, result) -> None:
         scheduler._notify_failed(card_id)
         with scheduler._lock:
             scheduler._current_card_id = None
+        # Loop finished: push the status so the board header clears
+        # the finished card immediately.
+        publish_scheduler_status(scheduler)
 
 
 def run_in_worker(scheduler, card: dict, cancel_event: threading.Event,

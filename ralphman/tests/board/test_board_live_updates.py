@@ -189,10 +189,13 @@ class BoardLiveUpdateTest(BoardApiTestCase):
             self.assertTrue(self._wait_subscribed("board"))
             self._run_card("complete")
             # The todo->wip->done lifecycle publishes exactly two
-            # card_moved events; block on the board queue for both
-            # instead of polling the wfile's buffered bytes.
-            events = collect_events_until(queue_, timeout=10.0, expected=2)
-            self.assertEqual([e["type"] for e in events],
+            # card_moved events (plus a scheduler_status push per
+            # loop transition); block on the board queue for both
+            # card_moved events instead of polling the wfile's
+            # buffered bytes.
+            events = collect_events_until(queue_, timeout=10.0, expected=4)
+            self.assertEqual([e["type"] for e in events
+                              if e["type"] == "card_moved"],
                              ["card_moved", "card_moved"])
             self.assertTrue(wait_for_frames(
                 wfile, (b"event: card_moved", b"\"column\": \"wip\"",
@@ -218,9 +221,11 @@ class BoardLiveUpdateTest(BoardApiTestCase):
             self.assertTrue(self._wait_subscribed("board"))
             self._run_card("failed", error="boom")
             # The todo->wip->failed lifecycle publishes exactly two
-            # card_moved events; block on the board queue for both.
-            events = collect_events_until(queue_, timeout=10.0, expected=2)
-            self.assertEqual([e["type"] for e in events],
+            # card_moved events (plus a scheduler_status push per
+            # loop transition); block on the board queue for both.
+            events = collect_events_until(queue_, timeout=10.0, expected=4)
+            self.assertEqual([e["type"] for e in events
+                              if e["type"] == "card_moved"],
                              ["card_moved", "card_moved"])
             self.assertTrue(wait_for_frames(
                 wfile, (b"event: card_moved", b"\"column\": \"wip\"",
@@ -258,11 +263,13 @@ class BoardLiveUpdateTest(BoardApiTestCase):
             self.assertTrue(self._wait_subscribed("board"))
             self._run_card("complete")
             # The lifecycle publishes two board-channel card_moved
-            # events; block on the board queue (the base layer the
-            # card stream multiplexes) for both.
+            # events (plus a scheduler_status push per loop
+            # transition); block on the board queue (the base layer
+            # the card stream multiplexes) for both.
             events = collect_events_until(board_queue, timeout=10.0,
-                                          expected=2)
-            self.assertEqual([e["type"] for e in events],
+                                          expected=4)
+            self.assertEqual([e["type"] for e in events
+                              if e["type"] == "card_moved"],
                              ["card_moved", "card_moved"])
             self.assertTrue(wait_for_frames(
                 wfile, (b"event: card_moved", b"\"column\": \"wip\"",
