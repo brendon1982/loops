@@ -40,9 +40,12 @@ COMMAND_TOOL_NAME = "run_command"
 #: command log must not blow up the one-shot input.
 MAX_OUTPUT_CHARS = 4000
 
-#: Response token cap for the one-shot explanation. A paragraph is a
-#: few hundred tokens; the cap only bounds a misbehaving model.
-EXPLAIN_MAX_TOKENS = 300
+#: Response token cap for the one-shot explanation. The cap must
+#: comfortably fit the prompt's own contract — a 3-5-sentence paragraph
+#: plus notable output details — with headroom for real explanations
+#: (which were observed truncating at the old 300-token cap), while
+#: still bounding a misbehaving model.
+EXPLAIN_MAX_TOKENS = 600
 
 logger = logging.getLogger("ralphman.chat-api")
 
