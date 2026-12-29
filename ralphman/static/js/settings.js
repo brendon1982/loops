@@ -263,12 +263,9 @@ function createSettingsModule(deps) {
       codeSearchNodeMaxResults: Number(el.settingCodeSearchNodeMaxResults.value),
       codeEditNodeMaxReplacements: Number(
         el.settingCodeEditNodeMaxReplacements.value),
-      // The "" (unset) option stores as "auto": both spellings mean
-      // "no reasoning request", and the server's THINKING_LEVELS has
-      // no "" member.
-      loopThinkingLevel: el.settingLoopThinkingLevel.value || "auto",
-      chatThinkingLevel: el.settingChatThinkingLevel.value || "auto",
-      subagentThinkingLevel: el.settingSubagentThinkingLevel.value || "auto",
+      loopThinkingLevel: el.settingLoopThinkingLevel.value,
+      chatThinkingLevel: el.settingChatThinkingLevel.value,
+      subagentThinkingLevel: el.settingSubagentThinkingLevel.value,
       interval: Number(el.settingInterval.value),
       verbose: el.settingVerbose.value,
       chatSystemPrompt: el.settingChatSystemPrompt.value.trim(),
