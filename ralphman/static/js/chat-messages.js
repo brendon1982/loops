@@ -462,7 +462,9 @@ function createChatMessagesModule(deps) {
         message.compacted = true;
       }
     }
-    for (const child of el.chatMessages.children) {
+    // `children` is an HTMLCollection in a browser: not for-of-able,
+    // so copy it into an array first.
+    for (const child of [...el.chatMessages.children]) {
       if (!child.dataset) continue;
       if (child.dataset.toolCallId !== undefined
           && ids.has(child.dataset.toolCallId)) {

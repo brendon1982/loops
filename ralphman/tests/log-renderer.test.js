@@ -26,7 +26,14 @@ describe("Shared log-event renderer", () => {
   // list, text, hidden flag. Recurses children, stops at text leaves.
   function signature(node) {
     if (!node) return null;
-    const kids = Array.from(node.children || []).map(signature).filter(Boolean);
+    // `children` is an HTMLCollection in a browser: neither Array.from
+    // nor `|| []` on it is portable (Array.from of a non-iterable
+    // collection throws). Index into it directly.
+    const kids = [];
+    for (let i = 0; i < (node.children ? node.children.length : 0); i++) {
+      const sig = signature(node.children[i]);
+      if (sig) kids.push(sig);
+    }
     return {
       tag: node.tagName,
       cls: (node.classList ? Array.from(node.classList) : []).slice().sort(),

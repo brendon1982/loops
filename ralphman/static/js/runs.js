@@ -264,7 +264,9 @@ function createRunsModule(deps) {
   }
 
   function markSelectedIteration(iteration) {
-    for (const pill of el.iterationRail.children) {
+    // `children` is an HTMLCollection in a browser: not for-of-able,
+    // so copy it into an array first.
+    for (const pill of [...el.iterationRail.children]) {
       const selected = pill.dataset.iteration === String(iteration);
       pill.classList.toggle("selected", selected);
       pill.setAttribute("aria-pressed", selected ? "true" : "false");

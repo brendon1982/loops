@@ -52,15 +52,17 @@ function toolNameOfWrapper(div) {
 // stamps each call's bubble with its call id in build order, so the
 // first annotated bubble is the first call. The id lives in the
 // dataset because the bubbles are plain nodes, never elements with
-// attributes. The walk is a plain loop over `children` (not a DOM
-// query or an array method on `children`): `children` is an
-// HTMLCollection in a real browser, so array methods and attribute-
-// selector queries are not portable across the browser and the test
-// harness, and the annotated bubble sits below the wrapper's direct
-// children (inside the collapsible bubble), so the search descends.
+// attributes. The walk descends the subtree (the annotated bubble
+// sits below the wrapper's direct children, inside the collapsible
+// bubble), but each level is copied with an explicit index loop:
+// `children` is an HTMLCollection in a real browser — no array
+// methods, no Symbol.iterator — so neither array methods on it nor
+// Array.from()/spread of it are portable across the browser and the
+// test shim.
 function callIdOfToolCallWrapper(div) {
   if (!div || !div.children) return null;
-  const queue = Array.from(div.children);
+  const queue = [];
+  for (let i = 0; i < div.children.length; i++) queue.push(div.children[i]);
   while (queue.length) {
     const node = queue.shift();
     if (node.dataset

@@ -10,6 +10,8 @@
 // use time.
 function FakeElementRef() { return require("./harness-dom.js").FakeElement; }
 
+const { selectAll } = require("./harness-selectors.js");
+
 // Creates an element for the parser: <option> goes to the option
 // subclass (property/attribute value reflection, like a browser's
 // HTMLOptionElement); every other tag is a plain FakeElement.
@@ -178,42 +180,11 @@ function buildDom(html) {
     // so a class defined by one loaded confirm.js upgrades elements in
     // every test's fake DOM.
     customElements: sharedCustomElements(),
-    querySelectorAll: (selector) => {
-      // Supports simple descendant selectors like "nav.side-nav button"
-      // or a bare custom-element tag like "confirm-dialog": each part is
-      // "tag", "tag.class" or ".class"; parts must match nested elements
-      // in order.
-      const parts = selector.trim().split(/\s+/).map((part) => {
-        const m = /^([a-zA-Z][a-zA-Z0-9-]*)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
-        if (!m || (!m[1] && !m[2])) {
-          throw new Error("buildDom.querySelectorAll does not support: " + part);
-        }
-        return {
-          tag: m[1] ? m[1].toUpperCase() : null,
-          cls: m[2] || null,
-        };
-      });
-      const matches = (node, part) =>
-        (!part.tag || node.tagName === part.tag) &&
-        (!part.cls || node.hasClass(part.cls));
-      const out = [];
-      // ``depth`` is the index of the next part to match. Each child is
-      // checked against that part, and also against the same part again
-      // so a nested element can restart the match (e.g. "nav nav button").
-      const walk = (node, depth) => {
-        for (const child of node.children) {
-          if (matches(child, parts[depth])) {
-            if (depth === parts.length - 1) out.push(child);
-            else walk(child, depth + 1);
-          }
-          walk(child, depth);
-        }
-      };
-      walk(root, 0);
-      return out;
-    },
-    // Supports bare tag selectors (e.g. "confirm-dialog"); class and
-    // compound selectors are not needed by the app.
+    // Selector engine shared with element queries (harness-selectors.js):
+    // compound selectors (tag, "#id", ".class"), comma lists, and
+    // descendant combinators ("nav.side-nav button"). Unsupported syntax
+    // throws instead of silently matching nothing.
+    querySelectorAll: (selector) => selectAll(selector, root),
     querySelector: (selector) => doc.querySelectorAll(selector)[0] || null,
   };
   // Track which document each element belongs to so focus() can update

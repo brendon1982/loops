@@ -55,9 +55,12 @@ function messageDivs() {
   return acc.dom.getElementById("chat-messages").children;
 }
 
-// The dots affordance of one wrapper.
+// The dots affordance of one wrapper. `children` is an HTMLCollection
+// in a browser (no array methods), so the search goes through an
+// explicit array copy — the same code shape works in the browser.
 function dotsOf(wrapper) {
-  return wrapper.find((c) => c.hasClass("chat-message-dots"));
+  return Array.from(wrapper.children)
+    .find((c) => c.hasClass("chat-message-dots")) || null;
 }
 
 // The open menu panel (appended to the transcript container) and its
@@ -95,11 +98,13 @@ function contextmenuAt(el, x, y) {
 }
 
 // The <tool-bubble> host inside one wrapper (null when the shape has
-// none): custom elements are upgraded on insert in the harness, so
-// the node carries the TOOL-BUBBLE tag name the production guard
-// checks.
+// none). The bubble is nested one level deeper than the wrapper's
+// direct children (inside the collapsible container), so the search
+// goes through a recursive querySelector by tag name. Custom elements
+// are upgraded on insert in the harness, so the node carries the
+// TOOL-BUBBLE tag name the production guard checks.
 function toolBubbleOf(wrapper) {
-  return wrapper.find((c) => c.tagName === "TOOL-BUBBLE");
+  return wrapper.querySelector("tool-bubble") || null;
 }
 
 module.exports = {
