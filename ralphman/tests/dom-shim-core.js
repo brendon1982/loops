@@ -231,10 +231,33 @@ class ShimNode {
     t._ownerDocument = this._ownerDocument;
     this.insertAdjacentElement(position === "afterbegin" ? "beforeend" : position, t);
   }
-  querySelector(sel) { return null; }
-  querySelectorAll(sel) { return []; }
-  getElementsByTagName(name) { return []; }
-  getElementsByClassName(name) { return []; }
+  // Query methods are NOT silently stubbed on the base class: a class
+  // that does not implement them must fail loudly, not return null/[].
+  // ShimElement and ShimDocument implement the real versions; a text
+  // node or fragment reached by query-shaped code in a test throws here
+  // (a browser has no querySelector on those either).
+  querySelector(sel) {
+    throw new Error(
+      this.nodeName + " (nodeType " + this._nodeType +
+      ") has no querySelector in the DOM shim — implement it on the class " +
+      "or query from an element/document instead");
+  }
+  querySelectorAll(sel) {
+    throw new Error(
+      this.nodeName + " (nodeType " + this._nodeType +
+      ") has no querySelectorAll in the DOM shim — implement it on the " +
+      "class or query from an element/document instead");
+  }
+  getElementsByTagName(name) {
+    throw new Error(
+      this.nodeName + " (nodeType " + this._nodeType +
+      ") has no getElementsByTagName in the DOM shim");
+  }
+  getElementsByClassName(name) {
+    throw new Error(
+      this.nodeName + " (nodeType " + this._nodeType +
+      ") has no getElementsByClassName in the DOM shim");
+  }
   normalize() {}
   attachShadow(opts) { return null; }
   get assignedSlot() { return null; }

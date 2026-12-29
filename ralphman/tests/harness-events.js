@@ -6,6 +6,7 @@
 // which pulls this in for its side effect.
 
 const { FakeElement } = require("./harness-dom.js");
+const { compoundPredicate } = require("./harness-selectors.js");
 
 const METHODS = {
   // Fires a keydown event that bubbles from this element up through its
@@ -105,39 +106,48 @@ const METHODS = {
     }
     return null;
   },
-  // Minimal selector support for focus-trap style queries: comma-separated
-  // simple selectors ("tag", ".class", "[attr]"), matched against the
-  // element's descendants in document order.
+  // Selector support shared with the document (harness-selectors.js):
+  // tag, "#id", ".class" and their combinations, comma lists, plus an
+  // element-only ``[attr]`` / ``[attr="value"]`` extension (dataset
+  // fallback for data-*). Unsupported syntax throws — a silently
+  // non-matching selector would make tests pass vacuously.
   querySelectorAll(selector) {
-    const parts = selector.split(",").map((s) => s.trim()).filter(Boolean);
-    const matches = (node) => parts.some((part) => {
+    const parts = String(selector).split(",").map((s) => s.trim())
+      .filter(Boolean);
+    if (!parts.length) throw new Error("querySelector: empty selector");
+    const matchers = parts.map((part) => {
       if (part.startsWith("[")) {
         // ``[attr]`` and ``[attr="value"]`` (the value may be quoted).
-        const name = /^\[([a-zA-Z0-9-]+)(?:="([^']*)")?\]$/.exec(part);
-        if (!name) return false;
+        // Double- or single-quoted value (a real browser accepts both).
+        const name = /^\[([a-zA-Z0-9-]+)(?:=(?:"([^"]*)"|'([^']*)'))?\]$/.exec(part);
+        if (!name) throw new Error("querySelector does not support: " + part);
         const attr = name[1];
-        const value = name[2];
-        if (value === undefined) return node.getAttribute(attr) !== null;
-        if (node.getAttribute(attr) === value) return true;
-        // ``dataset.x = v`` sets a plain property, not an attribute; also
-        // consult the dataset (kebab attr name -> camelCase property) so
-        // ``[data-run-id="2"]`` matches ``dataset.runId === "2"``.
-        if (attr.startsWith("data-")) {
-          const prop = attr.slice(5)
-            .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-          if (node.dataset && node.dataset[prop] === value) return true;
+        const value = name[2] !== undefined ? name[2] : name[3];
+        if (value === undefined) {
+          return (node) => node.getAttribute(attr) !== null;
         }
-        return false;
+        return (node) => {
+          if (node.getAttribute(attr) === value) return true;
+          // ``dataset.x = v`` sets a plain property, not an attribute;
+          // also consult the dataset (kebab attr name -> camelCase
+          // property) so ``[data-run-id="2"]`` matches
+          // ``dataset.runId === "2"``.
+          if (attr.startsWith("data-")) {
+            const prop = attr.slice(5)
+              .replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+            if (node.dataset && node.dataset[prop] === value) return true;
+          }
+          return false;
+        };
       }
-      const m = /^([a-zA-Z][a-zA-Z0-9-]*)?(?:\.([a-zA-Z0-9_-]+))?$/.exec(part);
-      if (!m) throw new Error("FakeElement.querySelectorAll does not support: " + part);
-      return (!m[1] || node.tagName === m[1].toUpperCase()) &&
-             (!m[2] || node.hasClass(m[2]));
+      const m = compoundPredicate(part);
+      if (!m) throw new Error("querySelector does not support: " + part);
+      return m;
     });
     const out = [];
     const walk = (node) => {
       for (const child of node.children) {
-        if (matches(child)) out.push(child);
+        if (matchers.some((m) => m(child))) out.push(child);
         walk(child);
       }
     };

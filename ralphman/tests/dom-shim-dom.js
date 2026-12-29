@@ -1,10 +1,10 @@
 "use strict";
 
-// The DOM classes of the shim (elements, documents, iterators, observers
-// and the parser-facing factories) plus the window factory, extracted from
-// the dom-shim monolith. The leaf node classes live in dom-shim-nodes.js
-// and are re-exported here. dom-shim.js re-exports createShimWindow and
-// the original four public symbols; consumers keep requiring that file.
+// The element-side DOM classes of the shim plus the window factory,
+// extracted from the dom-shim monolith. The leaf node classes live in
+// dom-shim-nodes.js and ShimDocument in dom-shim-document.js; both are
+// re-exported here. dom-shim.js re-exports createShimWindow and the
+// original four public symbols; consumers keep requiring that file.
 
 const {
   NODE_TYPE, XHTML_NS,
@@ -19,18 +19,19 @@ const { escapeHTML, escapeAttr } = require("./dom-shim-parser.js");
 const {
   ShimText, ShimComment, ShimCDATASection, ShimProcessingInstruction, ShimAttr,
 } = require("./dom-shim-nodes.js");
-
-// Lazy seam for the HTML parser (see dom-shim-parser.js header): the
-// monolith's ShimDocument._parseHTML called parseHTML, which was defined
-// below it; by the time any document is parsed both modules are loaded.
-function _parser() { return require("./dom-shim-parser.js"); }
-
-
+const { makeHTMLCollection, makeNodeList } = require("./dom-shim-collections.js");
+const { compileSelector } = require("./dom-shim-selectors.js");
 
 // Lazy seam for the utility shims (see dom-shim-utils.js header):
-// ShimDocument constructs a ShimImplementation and createNodeIterator()
-// constructs a ShimNodeIterator at runtime, well after both modules load.
+// createShimWindow constructs a ShimDOMParser and ShimMutationObserver
+// at call time, well after both modules load.
 function _utils() { return require("./dom-shim-utils.js"); }
+
+// The document class lives in its sibling module (extracted when this
+// file grew past the per-file line budget); it lazily requires this one
+// back for the element classes, so it must be required here rather than
+// at the top of dom-shim-document.js.
+const { ShimDocument } = require("./dom-shim-document.js");
 // ---------------------------------------------------------------------------
 // Element node
 // ---------------------------------------------------------------------------
@@ -53,8 +54,15 @@ class ShimElement extends ShimNode {
   get style() { return this._style; }
   get dataset() { return this._dataset; }
 
+  // A browser's `children` is an HTMLCollection: length + indexed access
+  // + item()/namedItem(), but NO array methods. Cached per element; the
+  // view is live, so no staleness rebuild is needed (mirrors the
+  // harness's makeHTMLCollection).
   get children() {
-    return this._childNodes.filter(c => c._nodeType === NODE_TYPE.ELEMENT);
+    if (!this._childrenCollection) {
+      this._childrenCollection = makeHTMLCollection(this);
+    }
+    return this._childrenCollection;
   }
   get firstElementChild() {
     return this._childNodes.find(c => c._nodeType === NODE_TYPE.ELEMENT) || null;
@@ -156,19 +164,20 @@ class ShimElement extends ShimNode {
   }
 
   querySelectorAll(sel) {
-    // Minimal: support tag name selectors and comma-separated lists
-    const selectors = sel.split(",").map(s => s.trim().toLowerCase());
+    // Compiles through the shared selector engine, which THROWS on
+    // unsupported syntax rather than silently matching nothing.
+    const matches = compileSelector(sel);
     const results = [];
     const walk = (node) => {
       for (const child of node._childNodes) {
         if (child._nodeType === NODE_TYPE.ELEMENT) {
-          if (selectors.includes(child._localName)) results.push(child);
+          if (matches(child)) results.push(child);
           walk(child);
         }
       }
     };
     walk(this);
-    return results;
+    return makeNodeList(results);
   }
   querySelector(sel) {
     return this.querySelectorAll(sel)[0] || null;
@@ -185,7 +194,7 @@ class ShimElement extends ShimNode {
       }
     };
     walk(this);
-    return results;
+    return makeNodeList(results);
   }
   getElementsByClassName(name) {
     const results = [];
@@ -198,7 +207,7 @@ class ShimElement extends ShimNode {
       }
     };
     walk(this);
-    return results;
+    return makeNodeList(results);
   }
 }
 
@@ -275,166 +284,6 @@ class ShimTemplateElement extends ShimElement {
     this._content._ownerDocument = this._ownerDocument;
   }
   get content() { return this._content; }
-}
-
-// ---------------------------------------------------------------------------
-// Document
-// ---------------------------------------------------------------------------
-
-class ShimDocument extends ShimNode {
-  constructor() {
-    super(NODE_TYPE.DOCUMENT, "#document");
-    this._localName = "#document";
-    this._documentElement = null;
-    this._body = null;
-    this._head = null;
-    this._implementation = new (_utils().ShimImplementation)(this);
-    this._currentScript = null;
-  }
-
-  get documentElement() { return this._documentElement; }
-  get body() { return this._body; }
-  get head() { return this._head; }
-  get implementation() { return this._implementation; }
-  get currentScript() { return this._currentScript; }
-
-  createElement(tagName) {
-    if (tagName.toLowerCase() === "template") {
-      const el = new ShimTemplateElement();
-      el._ownerDocument = this;
-      return el;
-    }
-    const el = new ShimElement(tagName);
-    el._ownerDocument = this;
-    return el;
-  }
-  createElementNS(ns, tagName) {
-    const el = new ShimElement(tagName, ns);
-    el._ownerDocument = this;
-    return el;
-  }
-  createTextNode(data) {
-    const t = new ShimText(data);
-    t._ownerDocument = this;
-    return t;
-  }
-  createComment(data) {
-    const c = new ShimComment(data);
-    c._ownerDocument = this;
-    return c;
-  }
-  createDocumentFragment() {
-    const f = new ShimDocumentFragment();
-    f._ownerDocument = this;
-    return f;
-  }
-  createCDATASection(data) {
-    const c = new ShimCDATASection(data);
-    c._ownerDocument = this;
-    return c;
-  }
-  createProcessingInstruction(target, data) {
-    const p = new ShimProcessingInstruction(target, data);
-    p._ownerDocument = this;
-    return p;
-  }
-  createAttribute(name) {
-    const a = new ShimAttr(name.toLowerCase());
-    a._ownerDocument = this;
-    return a;
-  }
-  createAttributeNS(ns, name) {
-    const a = new ShimAttr(name.toLowerCase(), ns);
-    a._ownerDocument = this;
-    return a;
-  }
-  createEvent() { return { initEvent() {} }; }
-  createRange() {
-    return {
-      createContextualFragment() { return null; },
-      selectNode() {}, selectNodeContents() {},
-      setStart() {}, setEnd() {}, setStartBefore() {}, setEndBefore() {},
-      cloneRange() { return this; }, detach() {}, expand() {}, collapse() {},
-      collapseToPoint() {}, deleteContents() {}, extractContents() {},
-      insertNode() {}, surroundContents() {},
-      getBoundingClientRect() { return {}; }, getClientRects() { return []; },
-      getStartPosition() { return {}; }, getEndPosition() { return {}; },
-      isCollapsed() { return false; },
-      commonAncestorContainer: null, startContainer: null, endContainer: null,
-      startOffset: 0, endOffset: 0, cloneContents() { return null; },
-    };
-  }
-  createTreeWalker() {
-    return {
-      currentNode: null, filter: null, root: null, whatToShow: 0,
-      nextNode() { return null; }, previousNode() { return null; },
-      nextAncestorNode() { return null; }, previousAncestorNode() { return null; },
-      parentNode() { return null; }, firstChild() { return null; },
-      lastChild() { return null; }, previousSibling() { return null; },
-      nextSibling() { return null; },
-    };
-  }
-  createNodeIterator(root, whatToShow, filter) {
-    return new (_utils().ShimNodeIterator)(root, whatToShow, filter);
-  }
-  getElementById(id) { return null; }
-  getElementsByTagName(name) {
-    const results = [];
-    const walk = (node) => {
-      for (const child of node._childNodes) {
-        if (child._nodeType === NODE_TYPE.ELEMENT) {
-          if (name === "*" || child._localName === name.toLowerCase()) results.push(child);
-          walk(child);
-        }
-      }
-    };
-    walk(this);
-    return results;
-  }
-  getElementsByClassName(name) {
-    const results = [];
-    const walk = (node) => {
-      for (const child of node._childNodes) {
-        if (child._nodeType === NODE_TYPE.ELEMENT) {
-          if (child._classList.contains(name)) results.push(child);
-          walk(child);
-        }
-      }
-    };
-    walk(this);
-    return results;
-  }
-  getElementsByName(name) { return []; }
-  querySelector(sel) { return null; }
-  querySelectorAll(sel) { return []; }
-  normalize() {}
-  hasFocus() { return false; }
-  open() {}
-  close() {}
-  write() {}
-  writeln() {}
-  adoptNode(node) { return node; }
-  importNode(node, deep) { return node.cloneNode(deep); }
-  renameNode(node, ns, name) { return node; }
-  elementFromPoint() { return null; }
-  elementsFromPoint() { return []; }
-  caretPositionFromPoint() { return null; }
-  caretRangeFromPoint() { return null; }
-
-  // Internal: parse an HTML string into a DocumentFragment.
-  // This is a minimal HTML parser that handles the subset of HTML that
-  // DOMPurify needs to sanitize (tags, attributes, text, comments).
-  _parseHTML(html) {
-    const frag = new ShimDocumentFragment();
-    frag._ownerDocument = this;
-    _parser().parseHTML(html, frag, this);
-    return frag;
-  }
-
-  // Create a new document (for createHTMLDocument)
-  _createNewDocument() {
-    return new ShimDocument();
-  }
 }
 
 // ---------------------------------------------------------------------------

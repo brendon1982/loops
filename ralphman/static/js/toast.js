@@ -199,7 +199,10 @@ class ToastHostElement extends HTMLElement {
   // card is removed immediately (no fade) — see the constant's comment.
   _enforcePersistentCap() {
     const persistent = [];
-    for (const child of this._stack.children) {
+    // `children` is an HTMLCollection in a browser: iterable by
+    // explicit index but NOT by for-of (no Symbol.iterator), so copy
+    // it into an array first.
+    for (const child of [...this._stack.children]) {
       if (child.hasClass("warning") || child.hasClass("error")) {
         persistent.push(child);
       }

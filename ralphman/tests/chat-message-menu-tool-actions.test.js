@@ -74,6 +74,23 @@ function wrapperAt(index) {
   return acc.dom.getElementById("chat-messages").children[index];
 }
 
+// Drive the per-message menu on one wrapper the way production does
+// (dots click through deps.onMessageMenu): the wrapper's `.find` is
+// shadowed to undefined first, so the menu machinery must never lean
+// on the harness's element-level `.find` dialect.
+function menuViaDots(wrapper) {
+  // The harness's dotsOf leans on wrapper.find, so the dots node is
+  // located with a plain children scan (the wrapper's dots span is a
+  // direct child) before .find is shadowed off.
+  let dots = null;
+  for (const child of Array.from(wrapper.children)) {
+    if (child.hasClass("chat-message-dots")) { dots = child; break; }
+  }
+  if (!dots) throw new Error("no dots affordance on the wrapper");
+  wrapper.find = undefined;
+  dots.click();
+}
+
 // The first menu item button of the open menu.
 function firstItem() {
   const menu = H.openMenu();
@@ -94,6 +111,40 @@ describe("Chat message menu: type-specific tool actions", () => {
     const wrapper = wrapperAt(0);
     const bubble = wrapper.find((c) => c.tagName === "TOOL-BUBBLE");
     expect(bubble.dataset.toolCallId).toBe("call_run");
+  });
+
+  it("the Explain builder resolves the call id on wrappers without .find", async () => {
+    // Regression guard for a shim-vs-browser divergence: the builder
+    // once probed the wrapper with `typeof div.find === "function"`
+    // and searched with `div.find(...)`. A real message wrapper is an
+    // HTMLDivElement, which has no `.find` at all (Array.prototype
+    // methods are not on DOM nodes), so the guard returned null and
+    // the Explain row vanished silently in a real browser. The test
+    // harness's fake elements DO speak that wrong dialect, so the
+    // wrapper is rebuilt here with `.find` shadowed to undefined —
+    // the browser-faithful shape (it lives on FakeElement's
+    // prototype, so delete cannot remove it) — before the menu is
+    // driven on it.
+    await openTools();
+    const wrapper = wrapperAt(0);
+    expect(typeof wrapper.find).toBe("function"); // harness dialect
+    menuViaDots(wrapper);
+    expect(typeof wrapper.find).toBe("undefined"); // browser shape
+    const items = H.openMenu().querySelectorAll(".chat-message-menu-item");
+    expect(items.map((el) => el.textContent))
+      .toEqual(["Branch from here", "Explain"]);
+    items[1].click();
+    await flush();
+    const post = acc.fetchMock.calls
+      .filter((c) => c.url === "/api/chats/c1/explain-command");
+    expect(post).toHaveLength(1);
+    expect(JSON.parse(post[0].options.body)).toEqual({
+      tool_call_id: "call_run",
+    });
+    // The readout landed under the wrapper the menu was built for.
+    const readout = wrapper.nextSibling;
+    expect(readout.hasClass("chat-message-explanation")).toBeTruthy();
+    expect(readout.dataset.explanationOf).toBe("call_run");
   });
 
   // -- View image ------------------------------------------------------------
