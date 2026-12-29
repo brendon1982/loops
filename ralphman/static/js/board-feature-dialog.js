@@ -25,10 +25,10 @@
 //             (the edit-form flag, the tab state) is private to this
 //             module.
 //
-// The shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
-// wireTabs) live in board-helpers.js, the scroll helpers
-// (createTabScroll, scrollTopTop) in board-dialog-scroll.js; textNode,
-// clear and renderList come from dom.js. Messages go to #feature-message.
+// Shared builders (setDialogMessage, buildGoalRow, buildHistoryRow,
+// wireTabs) in board-helpers.js, scroll helpers (createTabScroll,
+// scrollTopTopDeferred) in board-dialog-scroll.js; textNode, clear,
+// renderList from dom.js. Messages: #feature-message.
 
 function createFeatureDialogModule(deps) {
   const { api, el, shared } = deps;
@@ -79,21 +79,22 @@ function createFeatureDialogModule(deps) {
       // The dialog ALWAYS opens on the goals tab: reset the tab
       // state before rendering so no stale remembered tab (from a
       // previous open's switch) can reach render()'s setFeatureTab
-      // call — the invariant lives in open(), not in the ordering of
-      // open()'s two statements. The scroll-memory reset is likewise
-      // idempotent with close()'s, but open() owns the invariant.
+      // call — the invariant lives in open(), not its statement
+      // order. The scroll-memory reset is likewise idempotent with
+      // close()'s, but open() owns it; its top-pins are deferred
+      // past the browser's post-unhide restoration (see scroll module).
       state.featureTab = "goals";
       tabScroll.reset();
       render(feature);
       // The goals tab is the opening tab; its top-pin lands through
-      // the memory's memory-empty branch in setFeatureTab. The
-      // description is not a tab panel — open-time pin only.
+      // the memory's memory-empty branch. The description is not a
+      // tab panel — open-time pin only, deferred the same way.
       setFeatureTab("goals");
-      scrollTopTop(el.featureDescription);
+      scrollTopTopDeferred(el.featureDescription);
       dialogMessage("");
-      // The per-feature channel follows the feature dialog (the server
+      // The per-feature channel follows the dialog (the server
       // multiplexes the board base layer onto it, so lifecycle events
-      // keep arriving while the dialog is open).
+      // keep arriving while it is open).
       shared.attachStreams();
     } catch (err) {
       logClientError("feature dialog render", err);

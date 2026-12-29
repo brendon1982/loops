@@ -493,3 +493,7 @@ module.exports = {
 // FakeElement already exported (two-way lazy require breaks the cycle).
 Object.assign(module.exports, require("./harness-dom-option.js"));
 require("./harness-events.js");
+// Attaches the hidden-attribute scroll save/restore model to
+// FakeElement.prototype (harness-scroll-restore.js); required after
+// module.exports because it pulls this module in at load time.
+require("./harness-scroll-restore.js");

@@ -27,6 +27,19 @@
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const { FEATURES, FEATURE_HISTORY } = require("./board-fixtures.js");
+
+// One timer tick: the deferred seam writes (the open-time top-pins,
+// the memory restores — board-dialog-scroll.js defers them past the
+// browser's post-unhide scroll restoration, which the shim models on
+// its own deferred turn) land on a timer, not on flush()'s
+// setImmediate turn. The deferral is TWO rAF turns (the shim's rAF is
+// a setTimeout stand-in), so one settle helper drains three ticks:
+// the restore pass, the first deferral frame, the second.
+function tick() {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+    .then(() => new Promise((resolve) => setTimeout(resolve, 0)))
+    .then(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
 const goalHelpers = require("./board-goal-dialog-test-helpers.js");
 const featureHelpers = require("./board-feature-dialog-test-helpers.js");
 
@@ -56,11 +69,12 @@ function modelScrollable(container, viewportHeight, hiddenFrom) {
       realScrollTop = Math.max(0, Math.min(v, Math.max(0, max)));
     },
   });
-  Object.defineProperty(container, "clientHeight", {
-    configurable: true,
-    get() { return hidden() ? 0 : viewport; },
-    set() { /* the viewport is fixed by the model */ },
-  });
+  // The restoration-model seam (harness-scroll-restore.js): the
+  // shim's save-on-hide/restore-on-unhide model recognizes marked
+  // elements and restores their saved position on a deferred turn,
+  // clamped by this setter — the browser's async post-unhide layout
+  // pass, faithfully raced by the production code's deferral.
+  container._scrollModel = true;
 }
 
 // The f1 card with a body and a long description, so the Goal tab's
@@ -76,6 +90,14 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
 
   // -- goal dialog ------------------------------------------------------------
 
+  // The real app runs nav.show("board") before a dialog can open,
+  // so #board-view is visible whenever the dialog toggles; the
+  // markup ships it hidden and bootBoard's nav stub only records
+  // show() calls. Lift the attribute here (the dialog is a child of
+  // #board-view, so a still-hidden ancestor would suppress the
+  // restoration model's save walk — the model skips scrollables
+  // under hidden ancestors) so the ancestor chain matches the
+  // browser's.
   function setupGoalDialog(card) {
     goalHelpers.setup([
       { method: "GET", url: "/api/board/features", body: FEATURES },
@@ -88,6 +110,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
         body: { history: [] } },
     ]);
     ({ dom, board } = goalHelpers);
+    dom.getElementById("board-view").toggleAttribute("hidden", false);
   }
 
   it("the goal tab's scroll area is at the top when the dialog opens", async () => {
@@ -101,9 +124,13 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     await board.refresh();
     await board.openGoal("g1");
     // The Goal tab is the opening tab: its scroll area is visible
-    // with overflowing content, and open() pins it to the top.
+    // with overflowing content, and open() pins it to the top. The
+    // pin is deferred past the browser's post-unhide scroll
+    // restoration (board-dialog-scroll.js), so it lands on the shim's
+    // deferred turn — one timer tick after the open settles.
     expect(detail.hidden).toBeFalsy();
     expect(detail.scrollHeight > detail.clientHeight).toBeTruthy();
+    await tick();
     expect(detail.scrollTop).toBe(0);
   });
 
@@ -131,6 +158,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
         ] } },
     ]);
     ({ dom, board } = goalHelpers);
+    dom.getElementById("board-view").toggleAttribute("hidden", false);
     const history = dom.getElementById("goal-history");
     modelScrollable(history, 20);
     // Give the panel a real scroll range: four 60px rows.
@@ -145,9 +173,11 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     // The setter clamps to the model's real bottom (240 - 20).
     expect(history.scrollTop).toBe(220);
     // Leave and re-enter WITHIN the same open: the recorded position
-    // is restored (clamped to the extent), not pinned.
+    // is restored (clamped to the extent), not pinned. The restore is
+    // deferred past the browser's restoration (board-dialog-scroll.js).
     dom.getElementById("goal-tab-goal").click();
     dom.getElementById("goal-tab-history").click();
+    await tick();
     expect(history.scrollTop).toBe(220);
   });
 
@@ -165,6 +195,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     dom.getElementById("goal-tab-history").click();
     await flush();
     dom.getElementById("goal-tab-goal").click();
+    await tick(); // the deferred memory restore lands.
     expect(detail.scrollTop).toBe(150);
   });
 
@@ -181,6 +212,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
         body: { history: [] } },
     ]);
     ({ dom, board } = goalHelpers);
+    dom.getElementById("board-view").toggleAttribute("hidden", false);
     const history = dom.getElementById("goal-history");
     const detail = dom.getElementById("goal-detail");
     modelScrollable(history, 20);
@@ -203,11 +235,13 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     board.closeGoal();
     await board.openGoal("g2");
     await flush();
+    await tick(); // the deferred open-time top-pins land.
     expect(detail.hidden).toBeFalsy();
     expect(detail.scrollTop).toBe(0);
     // History has never been entered in the fresh open: its first
     // entry pins to the top, never to the previous open's offset.
     dom.getElementById("goal-tab-history").click();
+    await tick(); // the deferred first-entry pin lands.
     expect(history.scrollTop).toBe(0);
   });
 
@@ -226,6 +260,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
         body: { history: [] } },
     ]);
     ({ dom, board } = goalHelpers);
+    dom.getElementById("board-view").toggleAttribute("hidden", false);
     const history = dom.getElementById("goal-history");
     const detail = dom.getElementById("goal-detail");
     modelScrollable(history, 20);
@@ -240,8 +275,10 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     // Reopen WITHOUT closing: the fresh open discards the memory.
     await board.openGoal("g2");
     await flush();
+    await tick(); // the deferred open-time top-pins land.
     expect(detail.scrollTop).toBe(0);
     dom.getElementById("goal-tab-history").click();
+    await tick(); // the deferred first-entry pin lands.
     expect(history.scrollTop).toBe(0);
   });
 
@@ -257,6 +294,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
         body: { history: FEATURE_HISTORY } },
     ]);
     ({ dom, board } = featureHelpers);
+    dom.getElementById("board-view").toggleAttribute("hidden", false);
   }
 
   it("the feature dialog opens with the description and goals tab at the top", async () => {
@@ -273,6 +311,10 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     expect(description.hidden).toBeFalsy();
     expect(description.scrollHeight > description.clientHeight)
       .toBeTruthy();
+    // The open-time pins are deferred past the browser's post-unhide
+    // scroll restoration (board-dialog-scroll.js): they land on the
+    // shim's deferred turn.
+    await tick();
     expect(description.scrollTop).toBe(0);
     // The goals tab is the opening tab, visible at the top.
     expect(goals.hidden).toBeFalsy();
@@ -296,9 +338,11 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     // The setter clamps to the model's real bottom (120 - 20).
     expect(history.scrollTop).toBe(100);
     // Leave and re-enter WITHIN the same open: the recorded position
-    // is restored, not pinned.
+    // is restored, not pinned. The restore is deferred past the
+    // browser's restoration (board-dialog-scroll.js).
     dom.getElementById("feature-tab-goals").click();
     dom.getElementById("feature-tab-history").click();
+    await tick();
     expect(history.scrollTop).toBe(100);
   });
 
@@ -317,6 +361,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     dom.getElementById("feature-tab-history").click();
     await flush();
     dom.getElementById("feature-tab-goals").click();
+    await tick(); // the deferred memory restore lands.
     expect(goals.scrollTop).toBe(80);
   });
 
@@ -335,6 +380,7 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
         body: { history: FEATURE_HISTORY } },
     ]);
     ({ dom, board } = featureHelpers);
+    dom.getElementById("board-view").toggleAttribute("hidden", false);
     const goals = dom.getElementById("feature-goals");
     const history = dom.getElementById("feature-history");
     modelScrollable(goals, 20);
@@ -351,10 +397,12 @@ describe("board dialogs: per-tab scroll memory and open-time top pin", () => {
     // tab and must land at the top — the memory never survives.
     await board.openFeature("f2");
     await flush();
+    await tick(); // the deferred open-time top-pins land.
     expect(goals.hidden).toBeFalsy();
     expect(goals.scrollTop).toBe(0);
     // History was never entered in the fresh open: first entry pins.
     dom.getElementById("feature-tab-history").click();
+    await tick(); // the deferred first-entry pin lands.
     expect(history.scrollTop).toBe(0);
   });
 
