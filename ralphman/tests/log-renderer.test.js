@@ -8,7 +8,7 @@
 // identical node structure — the consumer cannot tell (or care) which
 // storage an event came from.
 
-const { describe, it, expect, buildDom, flush, run } = require("./harness.js");
+const { describe, it, expect, buildDom, run } = require("./harness.js");
 const { loadClientModules, assembleIndexHtml } = require("./load.js");
 
 const INDEX_HTML = assembleIndexHtml();
@@ -292,85 +292,6 @@ describe("Shared log-event renderer", () => {
         { group: { value: undefined } });
       expect(noStep.classList.contains("log-event-group")).toBeFalsy();
     });
-
-  it("attaches Explain / View image only to their call types", async () => {
-    setup();
-    // Both hooks are deps-provided: the renderer decides WHICH call
-    // each hook belongs to (run_command -> Explain, read_image with a
-    // usable path -> View image) and passes the event, the call entry,
-    // and the collapsible node itself to the caller's hook.
-    const explainCalls = [];
-    const imageCalls = [];
-    const deps = {
-      onExplain: (...args) => { explainCalls.push(args); },
-      onViewImage: (...args) => { imageCalls.push(args); },
-    };
-    const event = { seq: 1, iteration: 1, kind: "model_message", step: 1,
-      payload: { content: "", tool_calls: [
-        { name: "run_command", arguments: '{"command": "ls"}' },
-        { name: "read_image", arguments: '{"path": "shots/a.png"}' },
-        { name: "read_file", arguments: '{"path": "a.py"}' }] },
-      created: 100 };
-    const node = ctx.buildLogEventNode(event, deps);
-    const bubbles = node.querySelectorAll(".log-event-collapsible");
-    expect(bubbles).toHaveLength(3);
-    // The run_command bubble: Explain yes, View image no.
-    expect(bubbles[0].querySelector(".log-event-explain")).toBeTruthy();
-    expect(bubbles[0].querySelector(".log-event-view-image")).toBeNull();
-    // The read_image bubble: View image yes, Explain no.
-    expect(bubbles[1].querySelector(".log-event-view-image")).toBeTruthy();
-    expect(bubbles[1].querySelector(".log-event-explain")).toBeNull();
-    // Neither tool's action on an unrelated tool.
-    expect(bubbles[2].querySelector(".log-event-explain")).toBeNull();
-    expect(bubbles[2].querySelector(".log-event-view-image")).toBeNull();
-    // A read_image call WITHOUT a usable path gets no View image: the
-    // route has nothing to open for it.
-    const noPath = ctx.buildLogEventNode({ seq: 2, iteration: 1,
-      kind: "model_message", step: 2,
-      payload: { content: "", tool_calls: [
-        { name: "read_image", arguments: "{}" }] },
-      created: 101 }, deps);
-    expect(noPath.querySelector(".log-event-view-image")).toBeNull();
-    // The hook contract: the click runs the deps hook with the event,
-    // the call entry, and an options object carrying the bubble node.
-    bubbles[0].querySelector(".log-event-explain").click();
-    expect(explainCalls).toHaveLength(1);
-    expect(explainCalls[0][0]).toBe(event);
-    expect(explainCalls[0][1].name).toBe("run_command");
-    expect(explainCalls[0][2].node).toBe(bubbles[0]);
-    bubbles[1].querySelector(".log-event-view-image").click();
-    expect(imageCalls).toHaveLength(1);
-    expect(imageCalls[0][2].node).toBe(bubbles[1]);
-  });
-
-  it("disables the action button while its hook promise is pending", async () => {
-    setup();
-    // The pending marker: the button is disabled for the hook's
-    // lifetime and a click while disabled never re-runs the hook.
-    let resolveHook;
-    const seen = [];
-    const deps = {
-      onExplain: (...args) => {
-        seen.push(args);
-        return new Promise((resolve) => { resolveHook = resolve; });
-      },
-    };
-    const node = ctx.buildLogEventNode({ seq: 1, iteration: 1,
-      kind: "model_message", step: 1,
-      payload: { content: "", tool_calls: [
-        { name: "run_command", arguments: '{"command": "ls"}' }] },
-      created: 100 }, deps);
-    const btn = node.querySelector(".log-event-explain");
-    btn.click();
-    expect(seen).toHaveLength(1);
-    expect(btn.disabled).toBeTruthy();
-    // A second click while pending: the guard drops it.
-    btn.click();
-    expect(seen).toHaveLength(1);
-    resolveHook();
-    await flush();
-    expect(btn.disabled).toBeFalsy();
-  });
 
   it("tracks expansion through deps, keyed by seq", async () => {
     setup();

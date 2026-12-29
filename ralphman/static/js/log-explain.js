@@ -15,8 +15,8 @@
 // the list without it. A repeated Explain on the same call replaces
 // the previous readout rather than stacking a second card.
 //
-// Plain browser script (no modules): loaded after api.js /
-// log-renderer.js in foot.html / tests/load.js. Factory style like
+// Plain browser script (no modules): loaded after api.js in
+// foot.html / tests/load.js. Factory style like
 // the other view modules: createLogExplainModule(deps) returns the
 // surface's onExplain hook (passed as buildLogEventNode's deps
 // .onExplain) plus the readout renderer. The readout is seated
@@ -102,10 +102,9 @@ function createLogExplainModule(deps) {
 
   // The surface's onExplain hook (buildLogEventNode deps): the
   // renderer passes the explained call's entry plus an options object
-  // carrying the collapsible node the call sits in; one click per
-  // affordance (the button disables while the request is in flight),
-  // success renders the ephemeral readout after that node, failure
-  // toasts the server's message like the chat view does.
+  // carrying the collapsible node the call sits in; success renders
+  // the ephemeral readout after that node, failure toasts the
+  // server's message like the chat view does.
   async function explainLogRunCommand(event, call, opts) {
     const payload = logRunCommandPayload(call);
     if (!payload) return null;

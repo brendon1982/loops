@@ -43,6 +43,31 @@ function createGoalEventsModule(deps) {
   // renderer group consecutive same-step events (spacing rhythm).
   let eventGroupCell = { value: undefined };
 
+  // The per-call type actions (log-explain.js / log-image.js / the
+  // per-call actions menu, log-call-menu.js): the goal events carry
+  // the same canonical shapes the runs view's thread does, so the
+  // explained/inspected call renders its action through the same
+  // affordance. The explain correlation feed is fed per event as it
+  // joins the cached list (appendEvent) and rebuilt on every replay
+  // (renderEvents), newest first — the call and its result share no id
+  // the renderer could use.
+  const pendingResults = [];
+  const logExplain = createLogExplainModule({ api, pendingResults });
+  const logImage = createLogImageModule();
+  const callMenu = createLogCallMenuModule({ host: el.goalEvents });
+
+  // One canonical tool_result row -> one correlation entry for the
+  // explain hook (command -> result text, plus the exit-status line).
+  function feedPendingResult(event) {
+    const p = (event && event.payload) || {};
+    if (!event || event.kind !== "tool_result" || !p.command) return;
+    const exit = p.exit_code !== undefined && p.exit_code !== null
+      ? "exit " + p.exit_code : "";
+    pendingResults.unshift({ command: p.command, result: p.result || "",
+      exit });
+    if (pendingResults.length > 100) pendingResults.pop();
+  }
+
   // Append one goal event to the dialog thread, skipping seqs already
   // seen (the SSE channel and the paged replay can overlap). The event
   // always joins the cached list; it is only added to the DOM when it
@@ -51,12 +76,21 @@ function createGoalEventsModule(deps) {
   function appendEvent(event) {
     if (!state.seqTracker.shouldProcess(event)) return;
     state.goalEvents.push(event);
+    // Feed the explain correlation list before the selection gate:
+    // the feed spans every event of the cached list, not only the
+    // rendered ones, so a filtered-out iteration's results still
+    // correlate after a selection switch.
+    feedPendingResult(event);
     if (!eventMatchesSelection(event)) return;
     // The shared one-cell group tracker carries the previous node's
     // step key, so consecutive events of one step join the same
     // log-event-group wrapper (spacing rhythm, runs.css).
-    const div = buildLogEventNode(event,
-      Object.assign({ group: eventGroupCell }, expandDeps));
+    const div = buildLogEventNode(event, Object.assign(
+      { group: eventGroupCell,
+        onExplain: logExplain.explainLogRunCommand,
+        onViewImage: logImage.viewLogImage,
+        openCallMenu: (anchor, actions) => callMenu.open(anchor, actions),
+      }, expandDeps));
     if (!div) return;
     // A builder that returned a non-node on an unexpected payload
     // shape must not throw a DOMException: log and skip this one
@@ -87,8 +121,13 @@ function createGoalEventsModule(deps) {
     // and the paged replay can overlap, and a replayed seq must not be
     // appended a second time when it arrives live.
     state.seqTracker.reset();
+    // Rebuild the explain correlation list from the replayed rows:
+    // a refetch replaces the thread, so entries correlated against
+    // the previous list must not survive it.
+    pendingResults.length = 0;
     for (const event of state.goalEvents) {
       state.seqTracker.shouldProcess(event);
+      feedPendingResult(event);
     }
     renderFilteredEvents();
   }
@@ -103,8 +142,12 @@ function createGoalEventsModule(deps) {
     for (const event of state.goalEvents) {
       if (!eventMatchesSelection(event)) continue;
       // Fresh tracker per render: each new thread restarts grouping.
-      const div = buildLogEventNode(event, Object.assign({ group: eventGroupCell },
-        expandDeps));
+      const div = buildLogEventNode(event, Object.assign(
+        { group: eventGroupCell,
+          onExplain: logExplain.explainLogRunCommand,
+          onViewImage: logImage.viewLogImage,
+          openCallMenu: (anchor, actions) => callMenu.open(anchor, actions),
+        }, expandDeps));
       if (!div) continue;
       // Same guard as appendEvent: skip (and log) a non-Node builder
       // result instead of throwing a DOMException mid-render.
@@ -269,8 +312,14 @@ function createGoalEventsModule(deps) {
     return false;
   }
 
+  // The per-call menu's dismissal seam: the dialog shell's wire()
+  // runs it once (outside click / Escape close the open menu).
+  function wire() {
+    callMenu.wire();
+  }
+
   return {
     appendEvent, renderEvents, renderFilteredEvents, loadGoalIterations,
-    selectGoalIteration, renderIterationRail,
+    selectGoalIteration, renderIterationRail, wire,
   };
 }

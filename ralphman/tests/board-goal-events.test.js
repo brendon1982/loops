@@ -1,10 +1,8 @@
 "use strict";
 
-const assert = require("assert");
 const { describe, it, expect, flush, run } = require("./harness.js");
-const { feature, goal, FEATURES, CARD_G1, EVENTS, ITERATIONS, HISTORY,
-  FEATURE_HISTORY, SYSTEM_STOPPED, SYSTEM_RUNNING, eventsPage, bootBoard } =
-  require("./board-fixtures.js");
+const { FEATURES, EVENTS, ITERATIONS, HISTORY,
+  eventsPage } = require("./board-fixtures.js");
 const helpers = require("./board-goal-dialog-test-helpers.js");
 
 describe("Board view: goal dialog", () => {
@@ -137,14 +135,15 @@ it("tool calls render as collapsed bubbles that expand on click", async () => {
   // The embedded call bubble lives inside the model_message node:
   // [label line, content body, collapsible bubble]. The thread's first
   // row is the step-group wrapper; the event node sits inside it.
+  // Class lookups, not child indices: the affordance-bearing bubble
+  // (the board wires onExplain) leads its children with the dots icon,
+  // shifting the positional indices.
   const wrapper = dom.getElementById("goal-events")
     .querySelector(".log-event-group").children[0];
-  const bubble = wrapper.children[2];
-  // The bubble is [label, toggle, detail]: the shared renderer
-  // prepends a stable iter/step label line.
-  const toggle = bubble.children[1];
-  const detail = bubble.children[2];
-  expect(toggle.hasClass("log-event-summary")).toBeTruthy();
+  const bubble = wrapper.querySelector(".log-event-collapsible");
+  const toggle = bubble.querySelector(".log-event-summary");
+  const detail = bubble.querySelector(".log-event-detail");
+  expect(toggle).toBeTruthy();
   expect(detail.hidden).toBe(true);
   toggle.click();
   expect(detail.hidden).toBe(false);
@@ -190,9 +189,12 @@ it("renders each tool call exactly once when embedded and standalone rows coexis
   expect(dom.getElementById("goal-events").children).toHaveLength(1);
   const bubbles = dom.getElementById("goal-events")
     .querySelectorAll(".log-event-collapsible");
-  expect(bubbles).toHaveLength(2);
-  expect(bubbles[0].children[1].textContent).toContain("run_command");
-  expect(bubbles[1].children[1].textContent).toContain("read_file");
+  // Summary text via class lookup: the affordance-bearing run_command
+  // bubble leads its children with the dots icon (index shifts).
+  expect(bubbles[0].querySelector(".log-event-summary").textContent)
+    .toContain("run_command");
+  expect(bubbles[1].querySelector(".log-event-summary").textContent)
+    .toContain("read_file");
 });
 it("model_message bubbles show a token usage readout when usage is present", async () => {
   setup([

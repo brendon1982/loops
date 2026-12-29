@@ -104,9 +104,10 @@ it("shows assistant tool call details", async () => {
 
 it("offers View image on a read_image call through the image route", async () => {
   // The wiring contract: runs.js feeds buildLogEventNode the onViewImage
-  // hook (log-image.js), so a read_image tool call with a usable path
-  // renders the action button, and clicking it fetches the guarded
-  // image route with the call's path.
+  // hook (log-image.js) and the per-call menu seam (log-call-menu.js),
+  // so a read_image tool call with a usable path renders the dots
+  // affordance, its menu carries "View image", and running that row
+  // fetches the guarded image route with the call's path.
   const iteration = Object.assign({}, SAMPLE_ITERATION, {
     events: [
       { seq: null, iteration: 1, kind: "model_message", step: 1,
@@ -126,15 +127,24 @@ it("offers View image on a read_image call through the image route", async () =>
   await flush();
   const row = dom.getElementById("iteration-events").children[0]
     .children[0];
-  const btn = row.querySelector(".log-event-view-image");
-  expect(btn).toBeTruthy();
-  expect(btn.text()).toBe("View image");
+  const bubble = row.querySelector(".log-event-collapsible");
+  const dots = bubble.querySelector(".log-call-dots");
+  expect(dots).toBeTruthy();
+  // The dots open the surface's per-call menu inside the event list;
+  // its only row is the call's type action.
+  dots.click();
+  const menu = dom.getElementById("iteration-events")
+    .querySelector(".log-call-menu");
+  expect(menu).toBeTruthy();
+  const items = menu.querySelectorAll(".log-call-menu-item");
+  expect(items).toHaveLength(1);
+  expect(items[0].text()).toBe("View image");
   // The blob hand-off seam: the vm context has no URL global, so the
   // click path needs the stub the module's own suite installs (the
   // affordance and the route call are what this test pins).
   ctx.URL = { createObjectURL: () => "blob:stub-image",
     revokeObjectURL: () => {} };
-  btn.click();
+  items[0].click();
   await flush();
   const calls = fetchMock.calls
     .filter((c) => c.url.indexOf("/api/chat-image?path=") === 0);

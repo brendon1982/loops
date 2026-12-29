@@ -68,6 +68,7 @@ function createChatSubagentsModule(deps) {
   // persist image bytes), so the hook opens the guarded
   // workspace-agnostic image route in a body-mounted overlay.
   const logImage = createLogImageModule();
+
   function feedPendingResult(event) {
     const p = (event && event.payload) || {};
     if (!event || event.kind !== "tool_result" || !p.command) return;
@@ -92,6 +93,11 @@ function createChatSubagentsModule(deps) {
     prompt: byId("subagent-prompt"),
     result: byId("subagent-result"),
   };
+
+  // The per-call actions menu (log-call-menu.js): one instance over
+  // the dialog's event list seats every explained/inspected call's
+  // menu where the user sees it (the list scrolls with the thread).
+  const callMenu = createLogCallMenuModule({ host: el.events });
 
   // Module state: the runs of the open chat (oldest start first, the
   // server's order), their cached transcript events (lazy, per run),
@@ -365,7 +371,9 @@ function createChatSubagentsModule(deps) {
     const div = buildLogEventNode(event,
       Object.assign({ group: mod.groupCell,
         onExplain: logExplain.explainLogRunCommand,
-        onViewImage: logImage.viewLogImage }, expandDeps));
+        onViewImage: logImage.viewLogImage,
+        openCallMenu: (anchor, actions) => callMenu.open(anchor, actions),
+      }, expandDeps));
     if (!div) return;
     if (!isNode(div)) {
       logClientError("subagents dialog event append", new Error(
@@ -409,6 +417,7 @@ function createChatSubagentsModule(deps) {
   }
 
   function wire() {
+    callMenu.wire();
     // The close button is icon-only (the partial owns its aria-label
     // + title): paint the x-mark glyph via the shared trusted-markup
     // innerHTML pattern (the .icon guard keeps a re-wire from

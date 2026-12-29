@@ -144,7 +144,7 @@ function loadClientModules(files) {
   // pass an explicit file list to mirror another page's script tags
   // (e.g. control_foot.html for the control plane's page).
   const MODULES = files || ["api.js", "dom.js", "stylized-field.js", "icons.js", "status-modes.js", "config.js", "format.js", "markdown.js", "registry.js", "window-list.js", "confirm.js", "toast.js",
-                      "tool-bubble.js", "log-renderer.js", "log-explain.js", "log-image.js", "nav.js", "events.js",
+                      "tool-bubble.js", "log-renderer.js", "log-explain.js", "log-image.js", "log-call-menu.js", "nav.js", "events.js",
                       "chat-helpers.js", "popover-position.js", "chat-status-list.js", "chat-status.js", "chat-list.js", "chat-stream.js", "chat-window.js", "chat-thinking.js", "chat-messages-bubble-parts.js", "chat-messages.js", "chat-messages-call-bubbles.js", "chat-message-tool-actions.js", "chat-message-menu.js", "chat-message-explanation.js", "chat-attachments.js", "chat-queue.js", "chat-panels.js", "chat-actions.js", "chat-subagents.js", "chat-subagents-live.js", "chat-subagents-header.js", "chat-subagents-result.js", "chat.js", "board-helpers.js", "board-dialog-scroll.js", "board-feature-history.js", "board-action-menu.js",
                       "board-action-wiring.js", "board-goal-dialog.js",
                       "board-goal-events.js", "board-goal-detail.js", "board-goal-edit.js",
@@ -179,6 +179,7 @@ function loadClientModules(files) {
     "buildLogEventNode", "logNoteText", "logEventLabel", "logEventBody",
     "createLogExplainModule",
     "createLogImageModule",
+    "createLogCallMenuModule",
     "logImageCallPath",
     "createNavModule", "createEventStream", "createChatModule", "createChatListModule", "createChatStreamModule", "createWindowListModule", "createChatWindowModule", "createChatMessagesModule", "createChatThinkingModule", "createChatAttachmentsModule", "createChatQueueModule",
     "createBoardModule", "createBoardActionMenuModule", "createBoardActionWiringModule", "createRunsModule", "createEventsViewModule", "createHealthViewModule", "createPromptsViewModule",
