@@ -200,6 +200,53 @@ describe("workspace switcher", () => {
     expect(panel.hidden).toBe(true);
   });
 
+  it("closes the flyout on an outside click", async () => {
+    setup();
+    await boot();
+    await flush();
+    const panel = flyout();
+    triggerButton().click();
+    expect(panel.hidden).toBe(false);
+    // A click anywhere outside the panel (here: the header itself,
+    // the panel's sibling region) dismisses it.
+    dom.querySelector("header").click();
+    expect(panel.hidden).toBe(true);
+  });
+
+  it("keeps the flyout open on clicks inside the panel", async () => {
+    setup();
+    await boot();
+    await flush();
+    const panel = flyout();
+    triggerButton().click();
+    expect(panel.hidden).toBe(false);
+    // The control-plane row's click navigates the tab away (no
+    // stopPropagation), but the panel is still open at that moment:
+    // the click landed INSIDE the panel, so the outside-dismissal
+    // listener must not close it.
+    reset();
+    rows()[0].click();
+    expect(ctx.window.location.assigned).toHaveLength(1);
+    expect(panel.hidden).toBe(false);
+    // A running peer's row stops its bubble at the row level (the
+    // row-flyout discipline): the panel stays open through it too.
+    reset();
+    rows()[1].click();
+    expect(ctx.window.location.assigned).toHaveLength(1);
+    expect(panel.hidden).toBe(false);
+  });
+
+  it("closes the flyout on Escape", async () => {
+    setup();
+    await boot();
+    await flush();
+    const panel = flyout();
+    triggerButton().click();
+    expect(panel.hidden).toBe(false);
+    dom.getElementById("app-title").keydown("Escape");
+    expect(panel.hidden).toBe(true);
+  });
+
   it("toggles the flyout from the title text as well as the chevron", async () => {
     setup();
     await boot();

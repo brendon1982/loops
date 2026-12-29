@@ -11,7 +11,8 @@
 // page; a stopped peer's row is disabled (aria-disabled, muted, no
 // navigation). The list stays live through the control plane's peers
 // SSE stream: every frame is a full snapshot and replaces the rendered
-// rows wholesale.
+// rows wholesale. Like the other flyouts, it dismisses on an outside
+// click or Escape (the document-level listener discipline).
 //
 // Every failure path is expected behavior, not a bug: a standalone
 // launch (no control-plane URL in /api/status), a failed peers fetch,
@@ -88,6 +89,7 @@ function createWorkspaceSwitcherModule(deps) {
     state.host = host;
     state.controlPlaneOrigin = controlPlaneOrigin;
     renderTrigger(peers);
+    wireOutside();
     openStream();
   }
 
@@ -118,16 +120,18 @@ function createWorkspaceSwitcherModule(deps) {
   // chat three-dots idiom — a span carrying the icon via the html: prop,
   // muted at rest and lit on hover), not an icon button. The title
   // itself toggles the flyout too (the user-testing ask: clicking the
-  // heading text should work like clicking the chevron). The flyout
-  // panel is built once, hidden, and toggled from here; it is appended
-  // to the header so its absolute position resolves against it. The
-  // boot snapshot seeds the rows.
+  // heading text should work like clicking the chevron). Both triggers
+  // stop propagation so their click cannot reach the document-level
+  // outside-dismissal listener (the row-flyout / message-menu
+  // discipline). The flyout panel is built once, hidden, and toggled
+  // from here; it is appended to the header so its absolute position
+  // resolves against it. The boot snapshot seeds the rows.
   function renderTrigger(peers) {
     const trigger = h("span", {
       class: "workspace-switcher-trigger",
       title: "Switch workspace",
       html: icon("chevron-down", { size: "sm" }),
-      on: { click: togglePanel },
+      on: { click: triggerClick },
     });
     trigger.setAttribute("aria-label", "Switch workspace");
     // The trigger lands directly after the title; the flyout is a
@@ -136,7 +140,7 @@ function createWorkspaceSwitcherModule(deps) {
     header.insertBefore(trigger, el.title.nextSibling);
     // The heading text is a second trigger: same toggle, and the
     // pointer cursor arrives via the modifier class (layout.css).
-    el.title.addEventListener("click", togglePanel);
+    el.title.addEventListener("click", triggerClick);
     el.title.classList.add("workspace-switcher-title");
 
     state.panel = h("div", { class: "workspace-switcher-flyout popover", hidden: true });
@@ -146,9 +150,42 @@ function createWorkspaceSwitcherModule(deps) {
     renderRows(peers);
   }
 
+  // A trigger click: stop the bubble (it must not reach the document
+  // outside-dismissal listener wired in wireOutside), then toggle.
+  function triggerClick(event) {
+    if (event && event.stopPropagation) event.stopPropagation();
+    togglePanel();
+  }
+
   function togglePanel() {
     if (!state.panel) return;
     state.panel.hidden = !state.panel.hidden;
+  }
+
+  // Close the flyout (hidden, not torn down) — the shared
+  // outside-dismissal idiom of the row flyout / message menu.
+  function closePanel() {
+    if (!state.panel) return;
+    state.panel.hidden = true;
+  }
+
+  // One document-level listener: outside clicks (anything outside the
+  // open panel — panel-internal clicks stop propagation at the row
+  // level, the triggers stop theirs in triggerClick) and Escape close
+  // the flyout. Wired once from boot.
+  function wireOutside() {
+    if (typeof document === "undefined" || !document.addEventListener) return;
+    document.addEventListener("click", (event) => {
+      if (!state.panel || state.panel.hidden) return;
+      if (event.target === state.panel
+          || (state.panel.contains && state.panel.contains(event.target))) {
+        return;
+      }
+      closePanel();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closePanel();
+    });
   }
 
   // -- rows ------------------------------------------------------------------
@@ -199,12 +236,19 @@ function createWorkspaceSwitcherModule(deps) {
       row.appendChild(h("span", { class: "workspace-switcher-stopped", text: "stopped" }));
     }
     if (running) {
-      row.addEventListener("click", () => {
+      row.addEventListener("click", (event) => {
+        // Stop the bubble: the click must not reach the document-level
+        // outside-dismissal listener (the row-flyout discipline).
+        if (event && event.stopPropagation) event.stopPropagation();
         window.location.assign(state.host + ":" + peer.port + "/");
       });
     }
     return row;
   }
+
+  // (The "Back to control plane" row navigates the tab away, so its
+  // click needs no stopPropagation — the dismissal listener only fires
+  // while the panel is open and the page is leaving anyway.)
 
   // -- stream ------------------------------------------------------------------
 

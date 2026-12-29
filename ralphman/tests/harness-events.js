@@ -70,6 +70,12 @@ const METHODS = {
       if (event._stopped) break;
       node = node.parentNode;
     }
+    // Real clicks also reach document-level listeners (the
+    // outside-dismissal discipline of the flyouts); the keydown path
+    // above already mirrors this.
+    if (!event._stopped && this._ownerDocument) {
+      for (const handler of this._ownerDocument.listeners.click || []) handler(event);
+    }
   },
   // Fires a custom event (e.g. the tool-bubble's "toggle") that bubbles
   // from this element up through its ancestors, like a real browser.
