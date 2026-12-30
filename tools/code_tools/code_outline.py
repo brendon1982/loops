@@ -38,7 +38,7 @@ from tools.code import (
     node_range,
     parse_errors,
 )
-from tools.code.defs import definition_name, qualified_name
+from tools.code.defs import definition_name, iter_definitions, qualified_name
 from tools.code.descriptions import supported_languages_text
 from tools.code.ts_adapter import MissingLanguagePackageError
 from tools.code.ts_languages import (
@@ -98,31 +98,6 @@ def _kind_label(node_type: str, spec):
     return None
 
 
-def _iter_definitions(root, definition_types):
-    """Yield every definition node in the tree, in source order.
-
-    Decorated definitions are unwrapped to their inner function/class
-    so the decorator line is not double-counted.
-    """
-    stack = [root]
-    while stack:
-        node = stack.pop()
-        if node.type == "decorated_definition":
-            inner = [
-                child
-                for child in node.children
-                if child.type in ("function_definition", "class_definition")
-            ]
-            if len(inner) == 1:
-                node = inner[0]
-            else:
-                stack.extend(node.children)
-                continue
-        if node.type in definition_types:
-            yield node
-        stack.extend(node.children)
-
-
 def _collect_entries(tree, spec):
     """Return the outline entries for a parsed tree.
 
@@ -132,7 +107,7 @@ def _collect_entries(tree, spec):
     """
     definition_types = spec.definition_types
     entries = []
-    for node in _iter_definitions(tree.root_node, definition_types):
+    for node in iter_definitions(tree.root_node, definition_types):
         name = definition_name(node)
         if name is None:
             continue
