@@ -37,12 +37,13 @@ function createSkillsSection(deps) {
     return seeded;
   }
 
-  // One row per skill: the skill name, an origin badge, the
-  // description, and one enable checkbox per consumer — Chat, Loop,
-  // Subagent (the per-consumer ``skills.<consumer>`` settings maps).
-  // All unchecked -> the row is visibly muted; a row muted in one
-  // consumer stays readable in the others. Rows are rebuilt from
-  // scratch on every render, so no per-row state outlives a re-render.
+  // One row per skill, in DOM order: the skill name, one enable
+  // checkbox per consumer (Chat, Loop, Subagent — the per-consumer
+  // ``skills.<consumer>`` settings maps), an origin badge, and the
+  // description. All unchecked -> the row is visibly muted; a row
+  // muted in one consumer stays readable in the others. Rows are
+  // rebuilt from scratch on every render, so no per-row state
+  // outlives a re-render.
   function renderSkills(entries) {
     const container = el.settingSkills;
     if (!container) return;
@@ -60,8 +61,6 @@ function createSkillsSection(deps) {
       description.className = "skill-description";
       description.textContent = entry.description || "";
       row.appendChild(name);
-      row.appendChild(origin);
-      row.appendChild(description);
       // One change listener per consumer column. Any toggle syncs the
       // WHOLE map from the rendered checkboxes (every row, every
       // column) so untouched rows land in the save payload with their
@@ -80,6 +79,8 @@ function createSkillsSection(deps) {
         row.appendChild(label);
         return box;
       });
+      row.appendChild(origin);
+      row.appendChild(description);
       updateSkillRowMuting(boxes);
       container.appendChild(row);
     }

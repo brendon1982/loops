@@ -124,10 +124,10 @@ button.icon-only {
   max-width: none;
 }
 
-/* Skills section: one row per skill (name + origin badge +
-   description + Chat/Loop/Subagent enable checkboxes), spanning the
-   full grid row like a hint. The name column is a fixed minimum so
-   every row's badge starts at the same x — ragged badge positions
+/* Skills section: one row per skill (name + Chat/Loop/Subagent
+   enable checkboxes + origin badge + description), spanning the full
+   grid row like a hint. The name column is a fixed minimum so every
+   row's checkboxes start at the same x — ragged checkbox positions
    read as broken. Names are kebab-case English words with hyphens,
    so a long name wraps at a hyphen rather than breaking a word. */
 .skills-list {
@@ -148,9 +148,8 @@ button.icon-only {
   min-width: 11rem;
 }
 
-/* The consumer labels cluster at the right end of the row: the
-   first one takes the auto margin so the row's slack sits between
-   the (ellipsized) description and the checkboxes. */
+/* The consumer labels sit adjacent to the name; the description at
+   the end of the row absorbs the leftover width. */
 .skill-row label {
   display: inline-flex;
   align-items: center;
@@ -160,7 +159,7 @@ button.icon-only {
   white-space: nowrap;
 }
 
-.skill-row label:first-of-type { margin-left: auto; }
+.skill-row label:first-of-type { margin-left: 0.5rem; }
 
 .skill-origin {
   flex: 0 0 auto;
@@ -174,10 +173,10 @@ button.icon-only {
 }
 
 /* The description yields space first: it takes the leftover row
-   width and ellipsis-truncates, so the name, badge, and consumer
-   labels never wrap on a desktop width. */
+   width and ellipsis-truncates, so the name, consumer labels, and
+   badge never wrap on a desktop width. */
 .skill-description {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
   font-size: 0.75rem;
   color: var(--muted);

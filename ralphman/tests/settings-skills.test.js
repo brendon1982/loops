@@ -96,6 +96,24 @@ describe("Settings view: skills folder + per-consumer checkbox columns", () => {
     }
   });
 
+  it("renders row children in order: name, checkboxes, origin, description", async () => {
+    setupWith();
+    await mod.refresh();
+    const rows = Array.from(el.settingSkills.children);
+    // deploy-checklist: name, then the three consumer inputs, then
+    // the origin badge, then the description.
+    const cells = Array.from(rows[0].children);
+    expect(cells.map((child) => child.tagName)).toEqual(
+      ["SPAN", "LABEL", "LABEL", "LABEL", "SPAN", "SPAN"]);
+    const kinds = cells.map((child) =>
+      child.className || (child.querySelector("input") ? "input-label" : ""));
+    expect(kinds).toEqual([
+      "skill-name", "input-label", "input-label", "input-label",
+      "skill-origin", "skill-description"]);
+    expect(cells[0].textContent).toBe("deploy-checklist");
+    expect(cells[4].textContent).toBe("workspace");
+  });
+
   it("seeds each column from the per-consumer state, including the defaults", async () => {
     setupWith();
     await mod.refresh();
