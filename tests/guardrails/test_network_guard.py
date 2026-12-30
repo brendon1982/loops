@@ -6,6 +6,7 @@ with an ``AssertionError``, loopback connections pass through, and
 ``tearDownModule`` restores the real ``socket.create_connection``.
 """
 
+import os
 import socket
 import sys
 import unittest
@@ -38,6 +39,33 @@ class NetworkGuardTests(unittest.TestCase):
                      "192.168.1.1"):
             with self.assertRaises(AssertionError, msg=host):
                 socket.create_connection((host, 443), timeout=1)
+
+    def test_protected_engine_port_loopback_is_blocked(self):
+        """Loopback alone is not enough: a connection to the protected
+        inference-engine port raises even on 127.0.0.1."""
+        with self.assertRaises(AssertionError):
+            socket.create_connection(("127.0.0.1", 8080), timeout=1)
+
+    def test_protected_ports_env_var_overrides_the_default(self):
+        os.environ["RALPH_TEST_PROTECTED_PORTS"] = "9999"
+        try:
+            with self.assertRaises(AssertionError):
+                socket.create_connection(("127.0.0.1", 9999), timeout=1)
+            # The default port is no longer protected: a loopback
+            # connection on an explicitly chosen ephemeral port (not
+            # 0 -- binding to 0 could in principle land on the default
+            # protected port) still passes through.
+            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            server.bind(("127.0.0.1", 45678))
+            server.listen(1)
+            try:
+                conn = socket.create_connection(
+                    ("127.0.0.1", 45678), timeout=5)
+                conn.close()
+            finally:
+                server.close()
+        finally:
+            del os.environ["RALPH_TEST_PROTECTED_PORTS"]
 
     def test_loopback_connection_is_allowed_through(self):
         """Loopback reaches the real create_connection: a live
