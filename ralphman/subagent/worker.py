@@ -50,6 +50,7 @@ import threading
 from ralphman import events_log
 from ralphman.chats import ChatNotFoundError
 from ralphman.consumers import FAILED, HANDLED, IGNORED, consume_rows
+from ralphman.consumers.health import consumer_health_data
 from ralphman.threaded_service import ThreadedService
 
 from .cancellation import SubagentCancellation
@@ -428,25 +429,9 @@ class SubagentWorker(ThreadedService):
 
     def _health_data(self) -> dict:
         """The heartbeat payload: cursor position, lag, last job."""
-        data = {
-            "last_run_id": self._last_run_id,
-            "last_processed_seq": self._last_processed_seq,
-            "jobs_acked": self._last_pass_acked,
-            "cursor": None,
-            "latest_seq": None,
-            "lag": None,
-        }
-        try:
-            log = self._log()
-            cursor = log.get_cursor(CONSUMER_NAME)
-            latest = log.latest_seq()
-            data["cursor"] = cursor
-            data["latest_seq"] = latest
-            data["lag"] = max(0, latest - cursor)
-        except Exception:  # noqa: BLE001 — health data is informational
-            logger.debug("subagent worker: health data lookup failed",
-                         exc_info=True)
-        return data
+        return consumer_health_data(
+            self, CONSUMER_NAME, "subagent worker",
+            "last_run_id", "_last_run_id", "jobs_acked")
 
     def _log(self):
         return self.event_log or events_log.get_default_log()

@@ -72,6 +72,7 @@ except ImportError:  # running with ralphman/ itself on sys.path (server)
 # Sibling import: the shared ack contract is the package facade itself
 # (a plain relative import — no circularity: the facade imports nothing).
 from . import FAILED, HANDLED, IGNORED, consume_rows  # noqa: F401,E402
+from .health import consumer_health_data  # noqa: E402
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "chat-consumer"
@@ -186,30 +187,10 @@ class ChatConsumer(ThreadedService):
         return HANDLED
 
     def _health_data(self) -> dict:
-        """The heartbeat payload: cursor position, lag, last job.
-
-        Cheap reads only (the log is local SQLite); a lookup failure
-        degrades to ``None`` fields rather than breaking the pass.
-        """
-        data = {
-            "last_message_id": self._last_message_id,
-            "last_processed_seq": self._last_processed_seq,
-            "jobs_acked": self._last_pass_acked,
-            "cursor": None,
-            "latest_seq": None,
-            "lag": None,
-        }
-        try:
-            log = self._log()
-            cursor = log.get_cursor(CONSUMER_NAME)
-            latest = log.latest_seq()
-            data["cursor"] = cursor
-            data["latest_seq"] = latest
-            data["lag"] = max(0, latest - cursor)
-        except Exception:  # noqa: BLE001 - health data is informational
-            logger.debug("chat consumer: health data lookup failed",
-                         exc_info=True)
-        return data
+        """The heartbeat payload: cursor position, lag, last job."""
+        return consumer_health_data(
+            self, CONSUMER_NAME, "chat consumer",
+            "last_message_id", "_last_message_id", "jobs_acked")
 
     def _classify(self, chat_id: str) -> None:
         """Claim, then classify with bounded retries; release on give-up.
