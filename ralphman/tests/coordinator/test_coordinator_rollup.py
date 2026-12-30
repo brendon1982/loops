@@ -61,15 +61,15 @@ class RollupTest(CoordinatorTestBase):
                          "complete")
 
     def test_rollup_ignores_non_running_features(self):
-        # A feature the user parked in attention is not completed by
-        # the rollup hook even when every card is done.
-        feature = self.make_feature(status="attention")
+        # A draft feature is not completed by the rollup hook even
+        # when every card is done (only ``running`` features roll up).
+        feature = self.make_feature(status="draft")
         card = self.make_card(feature["id"], column="wip")
         self.start_coordinator()
         self.coordinator.on_card_done(
             self.store.move_card(card["id"], "done", reason="scheduler"))
         self.assertEqual(self.store.get_feature(feature["id"])["status"],
-                         "attention")
+                         "draft")
 
     def test_rollup_inert_for_archived_feature(self):
         # An archived feature never rolls up: archiving is terminal
@@ -255,16 +255,17 @@ class FailureFlagTest(CoordinatorTestBase):
                    if r["reason"] == "attention_cleared"]
         self.assertEqual(len(cleared), 1)
 
-    def test_attention_status_keeps_flag_until_user_moves_feature(self):
+    def test_attention_flag_clears_regardless_of_other_status(self):
+        # The retired ``attention`` status used to keep the flag set;
+        # now that attention is flag-only, any non-draft status keeps
+        # the flag on its automatic clear path like every other
+        # status (the flag clears once no failed cards remain).
         feature = self.make_feature()
-        self.store.update_feature(feature["id"], status="attention",
-                                  needs_attention=1)
+        self.store.update_feature(feature["id"], needs_attention=1)
         self.start_coordinator()
-        # No failed cards, but the status is attention: the flag stays
-        # until the user moves the feature back (their decision).
-        self.assertTrue(self.wait_for(lambda: True, timeout=0.1))
-        self.assertEqual(
-            self.store.get_feature(feature["id"])["needs_attention"], 1)
+        self.assertTrue(self.wait_for(
+            lambda: not self.store.get_feature(feature["id"])[
+                "needs_attention"], timeout=2.0))
 
 
 if __name__ == "__main__":

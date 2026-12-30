@@ -51,6 +51,13 @@ Design notes
   cannot express. The ``worktree_created`` feature-history rows carry
   ``{"branch": ..., "worktree_path": ...}``; every other row kind keeps
   ``NULL``.
+* Migration 29 (this module) retires the ``attention`` status from the
+  ``features.status`` CHECK: every existing ``attention`` row is
+  remapped to ``running`` and the rebuilt CHECK no longer lists it
+  (``reviewing`` stays — it is retired from the store vocabulary but
+  pre-remap databases may still hold stranded rows until the
+  coordinator's startup remap rewrites them). Feature attention is a
+  flag (``needs_attention``), not a status.
 """
 
 from __future__ import annotations
@@ -217,3 +224,50 @@ def _add_history_detail_column(conn):
         "PRAGMA table_info(card_history)").fetchall()}
     if "detail" not in existing:
         migrations.add_column(conn, "card_history", "detail", "TEXT")
+
+
+@migrations.migration(29, "retire the attention feature status")
+def _retire_attention_feature_status(conn):
+    # Retire ``attention`` from the ``features.status`` CHECK
+    # (catalogue database): feature attention is a flag
+    # (``needs_attention``), never a status. Every existing
+    # ``attention`` row is remapped to ``running`` first (the settled
+    # rule: the work presumably remains), then the table is rebuilt
+    # without ``attention`` in the CHECK (same rebuild pattern as the
+    # archived-status extension). ``reviewing`` stays in the CHECK
+    # deliberately: it is a retired status the store no longer
+    # writes, but pre-remap databases may hold stranded rows until
+    # the coordinator's startup remap rewrites them — those rows
+    # must survive the rebuild without a CHECK violation.
+    conn.execute(
+        "UPDATE features SET status = 'running' WHERE status = 'attention'")
+    try:
+        from . import helpers as _helpers
+    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
+        import helpers as _helpers
+    _helpers.rebuild_table(
+        conn,
+        "features",
+        """CREATE TABLE _rebuild_features (
+               id TEXT PRIMARY KEY,
+               title TEXT NOT NULL,
+               description TEXT NOT NULL DEFAULT '',
+               status TEXT NOT NULL DEFAULT 'draft'
+                   CHECK (status IN ('draft', 'running', 'reviewing',
+                                     'complete', 'archived')),
+               position REAL NOT NULL,
+               needs_attention INTEGER NOT NULL DEFAULT 0,
+               worktree_path TEXT,
+               created REAL NOT NULL,
+               updated REAL NOT NULL,
+               branch TEXT,
+               base_sha TEXT
+           )""",
+        """INSERT INTO _rebuild_features
+               (id, title, description, status, position,
+                needs_attention, worktree_path, created, updated,
+                branch, base_sha)
+           SELECT id, title, description, status, position,
+                  needs_attention, worktree_path, created, updated,
+                  branch, base_sha
+           FROM features""")

@@ -15,8 +15,8 @@ def halted_payload(store) -> dict | None:
 
     The halt condition mirrors the scheduler's eligibility gate (the
     pick snapshot's ``queue_blocked`` rule): any live (non-archived)
-    feature in ``attention`` status or with the ``needs_attention`` flag set
-    blocks the whole queue. When several features are flagged, the one
+    feature with the ``needs_attention`` flag set blocks the whole
+    queue. When several features are flagged, the one
     with the lowest position names the halt deterministically (the
     same order the coordinator's FIFO pick key uses).
 
@@ -28,8 +28,7 @@ def halted_payload(store) -> dict | None:
     except Exception:  # noqa: BLE001 - status must stay readable
         return None
     flagged = [f for f in features
-               if f["status"] != "archived"
-               and (f["status"] == "attention" or f["needs_attention"])]
+               if f["status"] != "archived" and f["needs_attention"]]
     if not flagged:
         return None
     blocker = min(flagged, key=lambda f: (f["position"], f["id"]))

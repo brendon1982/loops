@@ -15,8 +15,9 @@ It owns:
   the flag clears automatically when no ``failed`` cards remain.
 * **Feature status transitions** — ``draft → running`` (first goal
   created or the user starts it), ``running → complete`` (all cards
-  done), ``→ attention`` (failure). Every transition is recorded in
-  the feature history.
+  done). A failed goal is flag-only (``needs_attention``); the
+  feature keeps its status. Every transition is recorded in the
+  feature history.
 
 The class body is composed from focused mixins (this module keeps the
 constructor, the housekeeping thread lifecycle, and the small store/
@@ -31,7 +32,8 @@ settings helpers):
 The coordinator's own daemon thread does only the cheap periodic
 work: the attention-flag refresh (clearing the flag when no
 ``failed`` cards remain), the watch-dispatcher sweep backstop, and
-the startup remap of features left stranded in ``reviewing``.
+the startup remap of features left stranded in retired statuses
+(``reviewing`` / ``attention``).
 
 Eligibility (installed on the scheduler by the wiring layer)
 ------------------------------------------------------------
@@ -39,11 +41,9 @@ Eligibility (installed on the scheduler by the wiring layer)
 The coordinator installs a ``Scheduler.eligibility`` hook
 (:meth:`Coordinator.card_eligible`) implementing the settled rules:
 
-* a feature in ``attention`` blocks the **whole queue** — no
-  feature-scoped card is eligible while any feature is in that state
-  (everything shares one repo/branch today);
 * a feature with the ``needs_attention`` **flag** set blocks the
-  whole queue the same way (a failed goal leaves the tree in an
+  **whole queue** — no feature-scoped card is eligible while any
+  feature carries the flag (a failed goal leaves the tree in an
   unknown state; the flag clears automatically once no ``failed``
   cards remain, and the halt lifts with it);
 * among eligible cards, the goal whose feature has the **lowest
@@ -56,11 +56,11 @@ Crash recovery
 --------------
 
 :meth:`Coordinator.recover` (server startup) remaps any feature left
-in ``reviewing`` — a status no longer produced by the system: the
-feature moves to ``complete`` when every one of its cards is done and
-back to ``running`` otherwise. It also runs the startup cursor hygiene
-(:meth:`events_log.EventLog.reset_lagging_cursors`), so a restart
-never strands a durable-queue consumer behind the pruned window.
+stranded in a retired status — ``reviewing`` moves to ``complete``
+when every one of its cards is done and back to ``running``
+otherwise, and ``attention`` (flag-only now) moves to ``running``.
+It also runs the startup cursor hygiene (:meth:`events_log.EventLog.reset_lagging_cursors`),
+so a restart never strands a durable-queue consumer behind the pruned window.
 """
 
 from __future__ import annotations

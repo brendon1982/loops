@@ -40,7 +40,8 @@ The DDL is split across sibling modules (no file over 500 lines):
   columns ``branch`` / ``base_sha``; board migration 24: the
   ``feature_links`` relations table; board migration 26: retiring the
   ``blocks`` link kind from ``feature_links``; board migration 27:
-  extending the ``features.status`` CHECK with ``archived``);
+  extending the ``features.status`` CHECK with ``archived``; board
+  migration 29: retiring the ``attention`` feature status);
 * :mod:`ralphman.migrations.board_drop_migrations` — the table drops
   (board migration 22: dropping the ``loop_config`` table after the
   loop prompt collapsed to the ``loopPrompt`` setting; board migration
@@ -137,6 +138,7 @@ try:
         _add_feature_worktree_columns,
         _add_history_detail_column,
         _create_feature_links_table,
+        _retire_attention_feature_status,
         _retire_blocks_feature_links,
     )
 except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
@@ -146,6 +148,7 @@ except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
         _add_feature_worktree_columns,
         _add_history_detail_column,
         _create_feature_links_table,
+        _retire_attention_feature_status,
         _retire_blocks_feature_links,
     )
 
@@ -222,6 +225,7 @@ BOARD_SCHEMA = migrations.Schema("board", [
     _retire_blocks_feature_links,
     _add_archived_feature_status,
     _add_history_detail_column,
+    _retire_attention_feature_status,
 ])
 
 migrations.register(BOARD_SCHEMA)

@@ -81,21 +81,10 @@ class EligibilityTest(CoordinatorTestBase):
         self.assertEqual(started["status"], "running")
         self.assertTrue(self.coordinator.card_eligible(goal))
 
-    def test_attention_feature_blocks_the_whole_queue(self):
-        self.make_feature(title="blocked", status="attention")
-        other = self.make_feature(title="other")
-        other_card = self.make_card(other["id"])
-        self.assertFalse(self.coordinator.card_eligible(other_card))
-        # Every card is feature-scoped (the store requires a feature
-        # parent), so the whole-queue block covers every card — there
-        # is no unscoped card that stays eligible.
-        self.assertFalse(self.coordinator.card_eligible(
-            self.make_card(title="plain")))
-
     def test_needs_attention_flag_blocks_the_whole_queue(self):
         # A failed goal keeps the feature ``running`` but sets
         # the ``needs_attention`` flag; the flag blocks the whole queue
-        # (same feature and other features), like the status block.
+        # (the same feature and other features).
         feature = self.make_feature()
         self.store.update_feature(feature["id"], needs_attention=1)
         goal = self.make_card(feature["id"])
@@ -105,7 +94,10 @@ class EligibilityTest(CoordinatorTestBase):
             self.make_card(other["id"])))
         # Every card is feature-scoped (the store requires a feature
         # parent), so the flag blocks every card — there is no
-        # unscoped card that stays eligible.
+        # unscoped card that stays eligible. (The retired ``attention``
+        # status used to block the queue too; that scenario is gone —
+        # the flag-only scenario asserted here covers the whole-queue
+        # block.)
         self.assertFalse(self.coordinator.card_eligible(
             self.make_card(title="plain")))
 

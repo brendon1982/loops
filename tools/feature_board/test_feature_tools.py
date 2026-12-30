@@ -80,8 +80,7 @@ class FeatureCreateTests(FeatureToolTestCase):
 class FeatureListTests(FeatureToolTestCase):
     def test_empty_board_lists_all_statuses(self):
         result = feature_list(self.store)
-        for status in ("draft", "running", "complete", "attention",
-                       "archived"):
+        for status in ("draft", "running", "complete", "archived"):
             self.assertIn(f"{status} (0):", result)
 
     def test_archived_features_are_grouped_listed(self):
@@ -171,9 +170,9 @@ class FeatureUpdateTests(FeatureToolTestCase):
 
     def test_status_update_writes_history(self):
         feature = self._create("Alpha")
-        feature_update(self.store, feature["id"], status="attention")
+        feature_update(self.store, feature["id"], status="complete")
         history = self.store.feature_history(feature["id"])
-        self.assertEqual(history[-1]["to_column"], "attention")
+        self.assertEqual(history[-1]["to_column"], "complete")
 
     def test_nothing_to_update_is_error(self):
         feature = self._create("Alpha")

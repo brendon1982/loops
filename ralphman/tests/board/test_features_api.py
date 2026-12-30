@@ -348,13 +348,20 @@ class FeaturesApiTest(PathsTemplateMixin, unittest.TestCase):
 
     def test_move_feature_status_writes_history(self):
         feature = self._create_feature()
-        status, body = self._move_feature(feature["id"], status="attention")
+        status, body = self._move_feature(feature["id"], status="running")
         self.assertEqual(status, 200)
-        self.assertEqual(body["status"], "attention")
+        self.assertEqual(body["status"], "running")
         status, body = _request(
             self.base + "/api/board/features/%s/history" % feature["id"])
         self.assertEqual(status, 200)
         self.assertEqual(body["history"][-1]["reason"], "status")
+
+    def test_move_feature_attention_status_is_400(self):
+        # ``attention`` is retired (flag-only now): moving to it is
+        # rejected like any other invalid status.
+        feature = self._create_feature()
+        status, _ = self._move_feature(feature["id"], status="attention")
+        self.assertEqual(status, 400)
 
     def test_move_feature_position_reorders_without_history(self):
         feature = self._create_feature("A")

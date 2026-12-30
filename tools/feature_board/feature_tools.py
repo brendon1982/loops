@@ -2,7 +2,7 @@
 
 Features are the feature-level work entities: each feature
 groups goals (``cards.feature_id``) and moves through the feature
-statuses ``draft`` / ``running`` / ``complete`` / ``attention`` /
+statuses ``draft`` / ``running`` / ``complete`` /
 ``archived`` (archiving is board-API/user-driven; the chat tools
 never set it themselves). The chat bot is the only creator of
 features and goals (manual UI creation is removed).
@@ -31,8 +31,7 @@ from tools.feature_board.stop_tools_helpers import _fmt_stop_result
 
 #: The allowed feature statuses (mirrors ralphman.board.FEATURE_STATUSES,
 #: including the user-driven ``archived`` archive state).
-FEATURE_STATUSES = ("draft", "running", "complete", "attention",
-                    "archived")
+FEATURE_STATUSES = ("draft", "running", "complete", "archived")
 
 #: Default and maximum number of features feature_list returns.
 DEFAULT_LIST_LIMIT = 50
