@@ -88,7 +88,7 @@ b12e1d3 P55-STUB-COMMIT        <- on feature/6658b492… only
    reverted from the pristine checkout copy and diff-verified at
    teardown; the launcher semantics (`ralphman.cmd` quoting fix) were
    not touched.
-3. **Feature status vocabulary.** Features use `draft|running|complete|attention`
+3. **Feature status vocabulary.** Features use `draft|running|complete|archived`
    (board columns are separate); the harness creates the feature with
    `status: "running"`. An earlier harness draft used `backlog` and
    was rejected 400 by the API — harness artifact, not a defect.

@@ -39,10 +39,15 @@ Conventions
 Design notes
 ------------
 
-* ``features`` holds the feature-level work entities. Its ``status`` is
-  one of ``draft|running|reviewing|complete|attention``;
-  ``needs_attention`` is the human-in-the-loop flag (the feature stays
-  ``wip``/``running`` while flagged). ``worktree_path``, ``branch``,
+* ``features`` holds the feature-level work entities. Its ``status``
+  CHECK today is ``draft|running|reviewing|complete|archived``
+  (``archived`` was added by migration 27 and ``attention`` retired by
+  migration 29; ``reviewing`` is retired from the store vocabulary but
+  stays in the CHECK until stranded legacy rows are remapped, see
+  :mod:`ralphman.migrations.board_feature_migrations`). The store
+  vocabulary is ``draft|running|complete|archived``; attention is a
+  flag (``needs_attention``), not a status — a flagged feature stays
+  ``running``. ``worktree_path``, ``branch``,
   and ``base_sha`` are nullable and describe the feature's git
   worktree; the Phase 5 feature-coordinator hooks write them when a
   feature's worktree is created (rows predating the columns keep

@@ -37,7 +37,9 @@ function createFeatureDialogModule(deps) {
   // written here.
   const dialogMessage = (text, severity) =>
     setDialogMessage("feature-message", text, severity);
-  // Feature statuses, in board-column order (mirrors board.FEATURE_STATUSES).
+  // Labels for history rows. History rows for retired statuses (e.g.
+  // "attention") may still render — rows are durable data — so the
+  // retired label stays alongside the current ones.
   const COLUMN_LABELS = {
     draft: "Draft", running: "Running",
     complete: "Complete", attention: "Attention",
@@ -172,18 +174,18 @@ function createFeatureDialogModule(deps) {
 
   // -- attention block -----------------------------------------------------
 
-  // The attention state: why the feature needs attention (the
-  // coordinator's explanatory note in the description) plus the
-  // resolve affordance (move the feature back to running). Rendered
-  // above the goals list only when the feature needs attention.
+  // The needs-attention block: why the feature needs attention (the
+  // coordinator's explanatory note in the description, or a failed-goals
+  // summary) plus the resolve affordance (move the feature back to
+  // running). Rendered above the goals list only while the
+  // needs_attention flag is set (flag-driven; status no longer carries it).
   function buildAttentionBlock(feature) {
     const failed = (feature.cards || [])
       .filter((card) => card.column === "failed");
     let why = "";
-    if (feature.status === "attention") {
-      why = "The feature needs attention.";
-      const note = attentionNote(feature);
-      if (note) why += " " + note;
+    const note = attentionNote(feature);
+    if (note) {
+      why = note;
     } else if (failed.length > 0) {
       why = failed.length + (failed.length === 1
         ? " goal failed" : " goals failed") + ": "
@@ -201,7 +203,7 @@ function createFeatureDialogModule(deps) {
       why && h("div", { class: "board-attention-why" },
         h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
         why),
-      feature.status === "attention" && h("button", {
+      feature.needs_attention && h("button", {
         type: "button",
         class: "board-attention-resolve",
         text: "Resolve",
@@ -242,9 +244,7 @@ function createFeatureDialogModule(deps) {
   // so the block goes in alone; otherwise the keyed goal render goes
   // first and the block is inserted above it.
   function renderAttention(feature) {
-    const needsAttention = feature.needs_attention
-      || feature.status === "attention";
-    if (!needsAttention) return;
+    if (!feature.needs_attention) return;
     if ((feature.cards || []).length === 0) {
       renderEmpty(el.featureGoals, "board-history-empty",
         "No goals yet. Ask the chat bot to create some.");

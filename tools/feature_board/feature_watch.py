@@ -12,7 +12,7 @@ immediately —
 * ``feature_id`` — the feature to watch (required);
 * ``until``      — ``any`` (alias for ``left_running``, the default;
   the feature leaves ``running`` for any terminal-ish status —
-  ``complete``, ``attention``, back to ``draft``, or archived — or a
+  ``complete``, back to ``draft``, or archived — or a
   goal fails) or ``iteration_completed`` (fires when any of the
   feature's goals finishes a loop iteration, whatever that iteration's
   status). The backend vocabulary keeps every condition, but the tool
@@ -73,7 +73,7 @@ from tools.feature_board.watch_support import (
 #: The statuses a feature leaves ``running`` for (the ``left_running``
 #: condition's terminal-ish set; mirrors the dispatcher's predicate —
 #: archiving counts: it is a move out of ``running``).
-LEFT_RUNNING_STATUSES = ("complete", "attention", "draft", "archived")
+LEFT_RUNNING_STATUSES = ("complete", "draft", "archived")
 
 TOOL_SPEC_WATCH = {
     "type": "function",
@@ -84,7 +84,7 @@ TOOL_SPEC_WATCH = {
             "when the feature's condition is met. 'until' selects the "
             "condition: 'any' (default; the feature reaches a terminal "
             "outcome — it leaves 'running' for 'complete', "
-            "'attention', 'draft', or archived, or a goal fails) or "
+            "'draft', or archived, or a goal fails) or "
             "'iteration_completed' (fires when any iteration of the "
             "feature's goals finishes, whatever that iteration's "
             "status — including an errored iteration or the run "

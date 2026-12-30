@@ -51,7 +51,7 @@ class BlocksRetirementTests(BoardMigrationsTestCase):
                 "(3, 'a', 'c', 'blocks', 3.0)")
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             rows = conn.execute(
                 "SELECT id, from_id, to_id, kind FROM card_links "
                 "ORDER BY id").fetchall()
@@ -86,7 +86,7 @@ class BlocksRetirementTests(BoardMigrationsTestCase):
                 "(3, 'fa', 'fc', 'blocks', 3.0)")
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             rows = conn.execute(
                 "SELECT id, from_id, to_id, kind FROM feature_links "
                 "ORDER BY id").fetchall()
@@ -109,7 +109,7 @@ class BlocksRetirementTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             for table in ("card_links", "feature_links"):
                 with self.assertRaises(sqlite3.IntegrityError):
                     conn.execute(

@@ -63,7 +63,7 @@ class LoopConfigDropTests(BoardMigrationsTestCase):
 
             schema.migrate(conn)
             self.assertEqual(_user_version(conn), schema.latest_version)
-            self.assertEqual(schema.latest_version, 28)
+            self.assertEqual(schema.latest_version, 29)
             self.assertNotIn("loop_config", _tables(conn))
         finally:
             conn.close()
@@ -82,7 +82,7 @@ class LoopConfigDropTests(BoardMigrationsTestCase):
             conn.execute("PRAGMA user_version = 21")
             schema.migrate(conn)
             self.assertNotIn("loop_config", _tables(conn))
-            self.assertEqual(_user_version(conn), 28)
+            self.assertEqual(_user_version(conn), 29)
         finally:
             conn.close()
 

@@ -104,6 +104,14 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.update_feature(feature["id"], status="nope")
 
+    def test_update_feature_attention_status_raises(self):
+        # ``attention`` is retired (feature attention is the
+        # needs_attention flag now): it is no longer a valid write
+        # target, only a stranded status the startup remap recognises.
+        feature = self.store.create_feature("Old")
+        with self.assertRaises(ValueError):
+            self.store.update_feature(feature["id"], status="attention")
+
     def test_update_unknown_feature_raises(self):
         with self.assertRaises(FeatureNotFoundError):
             self.store.update_feature("nope", title="x")
@@ -130,13 +138,13 @@ class FeatureStoreTest(BoardTemplateMixin, unittest.TestCase):
     def test_status_change_records_history(self):
         feature = self.store.create_feature("Flow")
         self.store.update_feature(feature["id"], status="running")
-        self.store.update_feature(feature["id"], status="attention")
+        self.store.update_feature(feature["id"], status="complete")
         history = self.store.feature_history(feature["id"])
         self.assertEqual([(h["from_column"], h["to_column"], h["reason"])
                           for h in history],
                          [(None, "draft", "create"),
                           ("draft", "running", "status"),
-                          ("running", "attention", "status")])
+                          ("running", "complete", "status")])
 
     def test_text_update_does_not_record_history(self):
         feature = self.store.create_feature("Flow")

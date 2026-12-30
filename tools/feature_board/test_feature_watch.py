@@ -284,33 +284,23 @@ class FeatureWatchConditionTests(FeatureWatchTestCase):
         current = self.store.get_feature(feature["id"])["status"]
         if normalised == "complete":
             return current == "complete"
-        if normalised == "attention":
-            return current == "attention"
         # left_running: the feature left 'running' for a terminal-ish
-        # status (complete, attention, draft).
-        return current in ("complete", "attention", "draft")
+        # status (complete or draft).
+        return current in ("complete", "draft")
 
     def test_complete_condition_matches_complete_status(self):
         self.assertTrue(self._condition_of("complete", "complete"))
-        self.assertFalse(self._condition_of("complete", "attention"))
+        self.assertFalse(self._condition_of("complete", "draft"))
         self.assertFalse(self._condition_of("complete", "running"))
 
-    def test_attention_condition_matches_attention_status(self):
-        # A failed goal sets the attention flag and may land the
-        # feature in 'attention': watching 'attention' is how a chat
-        # learns its feature needs attention.
-        self.assertTrue(self._condition_of("attention", "attention"))
-        self.assertFalse(self._condition_of("attention", "complete"))
-        self.assertFalse(self._condition_of("attention", "running"))
-
-    def test_left_running_condition_catches_success_and_failure(self):
+    def test_left_running_condition_catches_terminal_moves(self):
         self.assertTrue(self._condition_of("left_running", "complete"))
-        self.assertTrue(self._condition_of("left_running", "attention"))
+        self.assertTrue(self._condition_of("left_running", "draft"))
         self.assertFalse(self._condition_of("left_running", "running"))
 
     def test_any_alias_behaves_like_left_running(self):
         self.assertTrue(self._condition_of("any", "complete"))
-        self.assertTrue(self._condition_of("any", "attention"))
+        self.assertTrue(self._condition_of("any", "draft"))
         self.assertFalse(self._condition_of("any", "running"))
 
 

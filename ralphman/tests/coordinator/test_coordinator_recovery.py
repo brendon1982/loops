@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Recovery and lifecycle tests for the feature coordinator
-(ralphman/coordinator/): stranded-``reviewing`` remapping at startup,
-the housekeeping-thread gate, and lagging-cursor hygiene.
+(ralphman/coordinator/): stranded-``reviewing`` / stranded-``attention``
+remapping at startup, the housekeeping-thread gate, and
+lagging-cursor hygiene.
 
 Split out of the former ``test_coordinator.py`` (goal: split by area).
 Shared fixtures live in ``coordinator_helpers.py``.
@@ -51,6 +52,18 @@ class RecoveryTest(CoordinatorTestBase):
         recovered = self.coordinator.recover()
         self.assertEqual(recovered, [{"featureId": feature["id"],
                                       "status": "running"}])
+
+    def test_attention_feature_is_remapped_running(self):
+        # ``attention`` is retired (flag-only now): a stranded row is
+        # remapped unconditionally to ``running`` — no rollup check,
+        # even when every card is done.
+        feature = self.make_feature(status="attention")
+        self.make_card(feature["id"], column="done")
+        recovered = self.coordinator.recover()
+        self.assertEqual(recovered, [{"featureId": feature["id"],
+                                      "status": "running"}])
+        self.assertEqual(self.store.get_feature(feature["id"])["status"],
+                         "running")
 
     def test_recovery_ignores_other_statuses(self):
         self.make_feature(title="running", status="running")

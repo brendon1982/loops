@@ -35,14 +35,14 @@ const FEATURES = {
     feature("f2", "running", "Running feature", 2, {
       cards: [goal("g3", "Wip goal", "wip")],
     }),
-    feature("f3", "attention", "Attention feature 3", 3, {
+    feature("f3", "running", "Attention feature 3", 3, {
       needs_attention: 1,
       cards: [goal("g4", "Done goal", "done")],
     }),
     feature("f4", "complete", "Complete feature", 4, {
       cards: [goal("g5", "Done goal", "done")],
     }),
-    feature("f5", "attention", "Attention feature", 5, {
+    feature("f5", "running", "Attention feature", 5, {
       needs_attention: 1,
       cards: [goal("g6", "Failed goal", "failed")],
     }),
@@ -217,7 +217,6 @@ function bootBoard(routes) {
       draft: dom.getElementById("board-col-draft"),
       running: dom.getElementById("board-col-running"),
       complete: dom.getElementById("board-col-complete"),
-      attention: dom.getElementById("board-col-attention"),
     },
     boardPanel: dom.getElementById("board-panel"),
     // Feature dialog.

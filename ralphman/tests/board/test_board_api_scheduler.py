@@ -107,24 +107,12 @@ class BoardApiSchedulerTest(BoardApiTestCase):
         self.assertEqual(status, 200)
         self.assertIsNone(body["halted"])
 
-    def test_scheduler_status_halted_by_attention_status(self):
-        store = paths.get_board_store()
-        # The attention status alone halts the queue (the same
-        # predicate as the scheduler's queue_blocked gate).
-        flagged = store.create_feature("Stalled feature")
-        store.update_feature(flagged["id"], status="attention")
-        status, body = _request(self.base + "/api/scheduler/status")
-        self.assertEqual(status, 200)
-        self.assertEqual(body["halted"],
-                         {"featureId": flagged["id"],
-                          "featureTitle": "Stalled feature"})
-
     def test_scheduler_status_halted_picks_lowest_position(self):
         store = paths.get_board_store()
         first = store.create_feature("First flagged")
         second = store.create_feature("Second flagged")
         store.set_feature_attention(second["id"], True)
-        store.update_feature(first["id"], status="attention")
+        store.set_feature_attention(first["id"], True)
         status, body = _request(self.base + "/api/scheduler/status")
         self.assertEqual(status, 200)
         self.assertEqual(body["halted"]["featureId"], first["id"])

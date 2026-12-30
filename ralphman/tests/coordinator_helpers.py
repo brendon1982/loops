@@ -90,12 +90,63 @@ class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
         # A retired status (e.g. ``reviewing``) cannot be created
         # through the validating path; seed it as ``running`` and
         # rewrite via the recovery escape hatch, the way a pre-
-        # removal database would hold a stranded row.
-        if status in ("draft", "running", "complete", "attention"):
+        # removal database would hold a stranded row. Statuses the
+        # current schema CHECK also rejects (e.g. ``attention``,
+        # retired from the CHECK by migration 29) cannot go through
+        # ``rewrite_feature_status`` at all — seed them with the
+        # CHECK bypass below.
+        if status in ("draft", "running", "complete", "archived"):
             return self.store.create_feature(title, status=status,
                                              position=position)
+        if not self._status_passes_check(status):
+            return self._seed_stranded_feature(title, status, position)
         feature = self.store.create_feature(title, position=position)
         return self.store.rewrite_feature_status(feature["id"], status)
+
+    @staticmethod
+    def _status_passes_check(status: str) -> bool:
+        # True while the schema CHECK (current shipped vocabulary) is
+        # satisfied by ``status``.
+        return status in ("draft", "running", "reviewing",
+                          "complete", "archived")
+
+    def _seed_stranded_feature(self, title: str, status: str,
+                               position=None) -> dict:
+        # Seed a stranded row whose status the current CHECK rejects,
+        # the way a database built before the status was retired from
+        # the CHECK would hold it: swap in a ``features`` table whose
+        # CHECK omits the status. Test-only seam — production code
+        # never writes a status the CHECK rejects (that is the whole
+        # point).
+        import time as _time
+        feature_id = "feature-%s" % _time.time_ns()
+        now = _time.time()
+        with self.store._board() as conn:
+            conn.execute("DROP TABLE features")
+            conn.execute(
+                "CREATE TABLE features ("
+                "id TEXT PRIMARY KEY, title TEXT NOT NULL,"
+                " description TEXT NOT NULL DEFAULT '',"
+                " status TEXT NOT NULL DEFAULT 'draft',"
+                " position REAL NOT NULL,"
+                " needs_attention INTEGER NOT NULL DEFAULT 0,"
+                " worktree_path TEXT, created REAL NOT NULL,"
+                " updated REAL NOT NULL, branch TEXT, base_sha TEXT)")
+            position = now if position is None else position
+            conn.execute(
+                "INSERT INTO features (id, title, description, status,"
+                " position, needs_attention, worktree_path, created,"
+                " updated, branch, base_sha)"
+                " VALUES (?, ?, '', ?, ?, 0, NULL, ?, ?, NULL, NULL)",
+                (feature_id, title, status, position, now, now))
+            # A status-transition history row, the way the validating
+            # create path records it.
+            conn.execute(
+                "INSERT INTO card_history (card_id, from_column,"
+                " to_column, reason, created)"
+                " VALUES (?, NULL, ?, 'create', ?)",
+                (feature_id, status, now))
+        return self.store.get_feature(feature_id)
 
     def make_card(self, feature_id=None, title="Card",
                   column="todo") -> dict:

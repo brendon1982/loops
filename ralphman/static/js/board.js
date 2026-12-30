@@ -1,7 +1,7 @@
 "use strict";
 
-// Board view: a full-width, features-first Kanban. The four columns
-// (draft, running, complete, attention) hold FEATURE cards;
+// Board view: a full-width, features-first Kanban. The three columns
+// (draft, running, complete) hold FEATURE cards;
 // each feature's goals render nested inside its card as a compact list.
 // All detail/edit actions happen in dialogs: the feature dialog (edit,
 // goal list, history) and the goal dialog (goal body/progress, tags,
@@ -25,8 +25,7 @@ function createBoardModule(deps) {
       draft: byId("board-col-draft"),
       running: byId("board-col-running"),
       complete: byId("board-col-complete"),
-      attention: byId("board-col-attention"),
-    },
+          },
     // The board panel: the positioned ancestor (and append target)
     // for the feature-card flyout's anchored popover.
     boardPanel: byId("board-panel"),
@@ -93,7 +92,7 @@ function createBoardModule(deps) {
   // The history-row labels for these statuses live in
   // board-feature-dialog.js (COLUMN_LABELS); the goal labels live in
   // board-helpers.js.
-  const COLUMNS = ["draft", "running", "complete", "attention"];
+  const COLUMNS = ["draft", "running", "complete"];
   // Goal columns, in board order (mirrors board.COLUMNS). The column
   // labels and the history-row reason labels live in board-helpers.js
   // (shared with the dialog modules).
@@ -102,7 +101,7 @@ function createBoardModule(deps) {
 
   const state = {
     // status -> [feature] (server order within each status).
-    columns: { draft: [], running: [], complete: [], attention: [] },
+    columns: { draft: [], running: [], complete: [] },
     // The visible view mode: "board" or "archive" (the archive toggle
     // flips it; board-archive.js mirrors it into the view).
     viewMode: "board",
@@ -355,7 +354,7 @@ function createBoardModule(deps) {
   async function refresh() {
     try {
       const data = await api.listFeatures();
-      const grouped = { draft: [], running: [], complete: [], attention: [] };
+      const grouped = { draft: [], running: [], complete: [] };
       // The server filters archived features out; skip a stray row
       // defensively so it never lands in the draft bucket.
       for (const feature of data.features || []) {
@@ -458,8 +457,8 @@ function createBoardModule(deps) {
     setFeatureTab: featureDialog.setFeatureTab,
     setGoalTab: goalDialog.setGoalTab,
     state, wire, refreshSystem,
-    // Exposed for tests: the attention resolve action lives in the
-    // feature dialog module (board-feature-dialog.js).
+    // Exposed for tests: the needs-attention resolve action lives in
+    // the feature dialog module (board-feature-dialog.js).
     resolveAttention: featureDialog.resolveAttention,
   };
 }

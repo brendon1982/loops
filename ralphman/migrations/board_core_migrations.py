@@ -75,12 +75,17 @@ Design notes
   by explicit rebuild/refresh calls from
   :class:`ralphman.board.BoardStore` (``rebuild_search_index`` and the
   per-card / per-feature index hooks), not by DDL here.
-* ``features`` holds the feature-level work entities. Its
-  ``status`` is one of ``draft|running|reviewing|complete|attention``;
-  ``needs_attention`` is the human-in-the-loop flag (the feature stays
-  ``wip``/``running`` while flagged). ``worktree_path`` is nullable and
-  reserved for the future worktree-per-feature era; nothing writes it
-  yet. ``cards.feature_id`` is the hard feature↔goal relation and the
+* ``features`` holds the feature-level work entities. Its ``status``
+  CHECK today is ``draft|running|reviewing|complete|archived``
+  (``archived`` was added by migration 27 and ``attention`` retired by
+  migration 29; ``reviewing`` is retired from the store vocabulary but
+  stays in the CHECK until stranded legacy rows are remapped, see
+  :mod:`ralphman.migrations.board_feature_migrations`). The store
+  vocabulary is ``draft|running|complete|archived``; attention is a
+  flag (``needs_attention``), not a status — a flagged feature stays
+  ``running``. ``worktree_path`` is nullable and reserved for the
+  future worktree-per-feature era; nothing writes it yet.
+  ``cards.feature_id`` is the hard feature↔goal relation and the
   invariant is: every goal card has a feature parent. The column is
   nullable only for back-compat with rows created before the column
   existed; the invariant is enforced by ``BoardStore.create_card``

@@ -5,7 +5,8 @@ The feature-state half of the coordinator: the scheduler hooks
 (``on_card_done`` rollup detection, ``on_card_failed`` flagging),
 the attention-flag refresh, the scheduler eligibility/ordering
 hooks, the feature status transitions, and the startup remap of
-features stranded in the retired ``reviewing`` status.
+features stranded in the retired ``reviewing`` / ``attention``
+statuses.
 The class-level state (``_lock``, ``_stop_event``,
 ``_cancel_event``, ``_thread``) is owned by ``Coordinator`` in
 :mod:`ralphman.coordinator.core`; this mixin only reads/writes it
@@ -36,13 +37,19 @@ class FeatureStateMixin:
     # -- crash recovery -------------------------------------------------------
 
     def recover(self) -> list[dict]:
-        """Remap features stranded in ``reviewing`` at startup.
+        """Remap features stranded in retired statuses at startup.
 
         ``reviewing`` is a retired status: no code path produces it
         any more, but existing databases may hold features stranded
         mid-pipeline by an earlier server version. Each such feature
         is remapped once at startup: ``complete`` when every one of
         its cards is ``done``, ``running`` otherwise (work remains).
+
+        ``attention`` is likewise retired (feature attention is the
+        ``needs_attention`` flag now): a stranded ``attention`` row
+        is remapped unconditionally to ``running`` — the settled
+        decision needs no rollup check. (The schema migration
+        already remaps such rows; this is the second safety net.)
 
         The startup cursor hygiene runs too
         (:meth:`events_log.EventLog.reset_lagging_cursors`): a
@@ -53,23 +60,32 @@ class FeatureStateMixin:
         """
         self._reset_lagging_cursors()
         remapped = []
-        stranded = [f for f in self.store.list_features()
-                    if f["status"] == "reviewing"]
-        for feature in stranded:
-            feature_id = feature["id"]
-            rollup = self.store.feature_rollup(feature_id)
-            status = ("complete"
+        for feature in self.store.list_features():
+            status = feature["status"]
+            if status == "attention":
+                # Unconditional remap: attention is flag-only now, the
+                # work presumably remains.
+                remapped.append(self._remap_status(feature["id"], "running"))
+                continue
+            if status != "reviewing":
+                continue
+            rollup = self.store.feature_rollup(feature["id"])
+            target = ("complete"
                       if rollup["total"] > 0
                       and rollup["done"] == rollup["total"]
                       else "running")
-            self.store.rewrite_feature_status(feature_id, status)
-            # The remap is a coordinator-driven status change: the
-            # startup clients must learn about it from the permanent
-            # board stream like every other transition.
-            publish_feature_moved(self.store, feature_id)
-            publish_feature_transition(feature_id)
-            remapped.append({"featureId": feature_id, "status": status})
+            remapped.append(self._remap_status(feature["id"], target))
         return remapped
+
+    def _remap_status(self, feature_id: str, status: str) -> dict:
+        """Write a stranded-row remap and publish the transition."""
+        self.store.rewrite_feature_status(feature_id, status)
+        # The remap is a coordinator-driven status change: the
+        # startup clients must learn about it from the permanent
+        # board stream like every other transition.
+        publish_feature_moved(self.store, feature_id)
+        publish_feature_transition(feature_id)
+        return {"featureId": feature_id, "status": status}
 
     def _reset_lagging_cursors(self) -> None:
         """Startup cursor hygiene: reset lagging cursors.
@@ -149,9 +165,7 @@ class FeatureStateMixin:
 
         Settled rule: the flag clears automatically once the user has
         resolved every failed card of the feature (moved or re-run);
-        no manual flag-clearing action is required. A feature whose
-        status is ``attention`` keeps the flag until the user moves
-        it back (the status transition is the user's decision).
+        no manual flag-clearing action is required.
 
         The clear goes through :meth:`set_feature_attention`, so the
         flag write and its ``attention_cleared`` history row are one
@@ -161,8 +175,6 @@ class FeatureStateMixin:
         """
         for feature in self.store.list_features():
             if not feature["needs_attention"]:
-                continue
-            if feature["status"] == "attention":
                 continue
             failed = sum(
                 1 for card in self.store.cards_for_feature(feature["id"])
@@ -177,11 +189,11 @@ class FeatureStateMixin:
 
         Every card carries a ``feature_id`` (the store requires a
         feature parent), so eligibility is always evaluated against
-        the card's feature. While any feature is in ``attention`` —
-        or has the ``needs_attention`` flag set (a failed goal; the
-        flag clears automatically once no ``failed`` cards remain,
-        and the halt lifts with it) — the whole queue is blocked: no
-        card is eligible. A card is also ineligible while its feature
+        the card's feature. While any feature has the
+        ``needs_attention`` flag set (a failed goal; the flag clears
+        automatically once no ``failed`` cards remain, and the halt
+        lifts with it) the whole queue is blocked: no card is
+        eligible. A card is also ineligible while its feature
         has a ``depends_on`` feature-link whose predecessor feature is
         not ``complete`` (the feature-level dependency gate: the code
         dependency that today is held manually by keeping the feature
@@ -214,8 +226,6 @@ class FeatureStateMixin:
             # (mirrors the pick snapshot's queue_blocked rule).
             if feature["status"] == "archived":
                 continue
-            if feature["status"] == "attention":
-                return False
             if feature["needs_attention"]:
                 return False
         try:
@@ -235,8 +245,8 @@ class FeatureStateMixin:
     def queue_blocked(self, snapshot: dict) -> bool:
         """The scheduler's global-halt gate (whole-queue block).
 
-        True when any feature is in ``attention`` or has the
-        ``needs_attention`` flag set — the same rule
+        True when any feature has the ``needs_attention`` flag set —
+        the same rule
         :meth:`card_eligible` applies per card, read from the
         scheduler's consistent pick snapshot so the halt state and
         the pick observe one instant.

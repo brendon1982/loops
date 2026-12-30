@@ -212,7 +212,7 @@ describe("board archive view mode", () => {
       { method: "GET", url: /\/api\/board\/features\/archived/,
         body: archivedRows(2) },
       { method: "POST", url: "/api/board/features/a1/unarchive",
-        body: feature("a1", "attention", "Archived 1", 1) },
+        body: feature("a1", "archived", "Archived 1", 1) },
     ]);
     const card = Array.from(dom.getElementById("board-archive-list").children)
       .find((c) => c.dataset.featureId === "a1");

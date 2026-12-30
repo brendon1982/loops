@@ -22,8 +22,8 @@ refused.
 
 **The pickup rule is a conjunction — all of it, every time:** a goal
 runs only when (1) it is in **todo**, (2) its **feature is running**,
-(3) no feature is in attention or has the needs-attention flag (any
-such feature halts the whole queue), and (4) its feature is not gated
+(3) no feature carries the needs-attention flag (any flagged feature
+halts the whole queue), and (4) its feature is not gated
 by an incomplete `depends_on` predecessor feature. Being in todo
 alone schedules nothing: a goal in todo under a draft feature is
 stranded, not queued.
@@ -34,7 +34,9 @@ id is the only valid `feature_id` for `goal_create`. Never invent or
 guess one. Because `goal_create` depends on `feature_create`'s
 return value, the two calls are not independent and must not be
 batched in the same tool block. Features track the bigger lifecycle:
-draft -> running -> complete, with attention for trouble.
+draft -> running -> complete; a failed goal under a running feature
+sets the needs-attention flag, which halts the queue until the
+failure is resolved.
 
 ## Feature composition choreography
 
@@ -136,8 +138,8 @@ offer two `until` conditions:
 
 - `any` (default) — the watched goal/feature reaches a terminal
   outcome: for a goal it leaves `wip` (done or failed); for a feature
-  it leaves `running` (complete, attention, draft, archived) or a goal
-  fails.
+  it leaves `running` (complete, draft, archived) or the needs-attention
+  flag gets set (a goal failed underneath it).
 - `iteration_completed` — fires when any iteration of the watched
   target's goal finishes, whatever that iteration's status (including
   an errored iteration or the run completing). It is one-shot: the

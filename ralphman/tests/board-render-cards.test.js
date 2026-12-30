@@ -44,9 +44,9 @@ describe("feature cards and drag-and-drop", () => {
     setup();
     await board.refresh();
     expect(dom.getElementById("board-col-draft").children).toHaveLength(1);
-    expect(dom.getElementById("board-col-running").children).toHaveLength(1);
+    expect(dom.getElementById("board-col-running").children).toHaveLength(3);
     expect(dom.getElementById("board-col-complete").children).toHaveLength(1);
-    expect(dom.getElementById("board-col-attention").children).toHaveLength(2);
+    expect(dom.getElementById("board-col-attention")).toBeNull();
     expect(featureDiv("draft", "f1").textContent).toContain("Draft feature");
   });
   
@@ -81,7 +81,7 @@ describe("feature cards and drag-and-drop", () => {
   it("shows the needs-attention indicator", async () => {
     setup();
     await board.refresh();
-    const attention = Array.from(featureDiv("attention", "f5").children)
+    const attention = Array.from(featureDiv("running", "f5").children)
       .find((c) => c.hasClass("board-feature-attention"));
     expect(attention).toBeTruthy();
     expect(attention.textContent).toContain("needs attention");
@@ -131,7 +131,7 @@ describe("feature cards and drag-and-drop", () => {
   it("marks failed goals with a failed indicator", async () => {
     setup();
     await board.refresh();
-    const goals = Array.from(featureDiv("attention", "f5").children)
+    const goals = Array.from(featureDiv("running", "f5").children)
       .find((c) => c.hasClass("board-feature-goals"));
     const failed = Array.from(goals.children[0].children)
       .find((c) => c.hasClass("board-goal-failed"));
@@ -142,7 +142,7 @@ describe("feature cards and drag-and-drop", () => {
   it("every feature card is draggable", async () => {
     setup();
     await board.refresh();
-    for (const column of ["draft", "running", "complete", "attention"]) {
+    for (const column of ["draft", "running", "complete"]) {
       const card = dom.getElementById("board-col-" + column).children[0];
       expect(card.draggable).toBe(true);
     }
@@ -190,14 +190,14 @@ describe("feature cards and drag-and-drop", () => {
     setup();
     await board.refresh();
     // Collect every icon-bearing site on the feature cards: the
-    // attention card's needs-attention indicator and nested
-    // failed-goal indicator (built the same way), plus the running
-    // card's flyout trigger (the header's other icon site).
+    // flagged card's needs-attention indicator and nested
+    // failed-goal indicator (built the same way), plus another
+    // running card's flyout trigger (the header's other icon site).
     const stop = Array.from(headerOf(featureDiv("running", "f2")).children)
       .find((c) => c.hasClass("board-card-flyout-button"));
-    const attention = Array.from(featureDiv("attention", "f5").children)
+    const attention = Array.from(featureDiv("running", "f5").children)
       .find((c) => c.hasClass("board-feature-attention"));
-    const goals = Array.from(featureDiv("attention", "f5").children)
+    const goals = Array.from(featureDiv("running", "f5").children)
       .find((c) => c.hasClass("board-feature-goals"));
     const failed = Array.from(goals.children[0].children)
       .find((c) => c.hasClass("board-goal-failed"));
@@ -239,7 +239,10 @@ describe("feature cards and drag-and-drop", () => {
     await flush();
     const moveCalls = calls("POST", "/api/board/features/f1/move");
     expect(moveCalls).toHaveLength(1);
-    expect(JSON.parse(moveCalls[0].options.body)).toEqual({ status: "running", position: 3 });
+    // The position is past the last feature in the target column: f5
+    // (position 5) is last now that f3 and f5 share the running
+    // column, so f1 lands at 6.
+    expect(JSON.parse(moveCalls[0].options.body)).toEqual({ status: "running", position: 6 });
   });
   
   it("dropping a feature in its own column does not call the move endpoint", async () => {

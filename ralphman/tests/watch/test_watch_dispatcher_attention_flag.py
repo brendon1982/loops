@@ -3,22 +3,21 @@
 
 A goal failure sets the feature's ``needs_attention`` flag atomically
 with the card move (``board/cards.py``) but leaves ``status``
-'running' — the predicate in ``evaluation.py`` must consult the flag
-for the 'attention' and 'left_running' ('any') conditions, while
+'running' — the predicate in ``evaluation.py`` fires the
+'attention' condition on the flag alone (the 'attention' status is
+retired) and consults the flag for 'left_running' ('any'), while
 'complete' stays a pure status condition.
 
 Covers:
 * (a) a pending 'attention' subscription fires while the status is
-  still 'running' with the flag set;
+  still 'running' with the flag set (flag-only semantics);
 * (b) a pending 'any'/left_running subscription fires on the same
   state;
 * (c) a pending 'complete' subscription does NOT fire on the flag
   alone;
-* (d) no regression: the flag plus status 'attention' still fires
-  the 'attention' condition;
-* (e) firing stays idempotent — a second evaluation after the fire
+* (d) firing stays idempotent — a second evaluation after the fire
   re-fires nothing and re-delivers nothing;
-* (f) archiving a running feature fires a pending 'any'/left_running
+* (e) archiving a running feature fires a pending 'any'/left_running
   subscription (archiving is a move out of 'running').
 
 Shared fixture lifecycle via ``WatchDispatcherFixtureMixin``: real
@@ -132,24 +131,8 @@ class WatchDispatcherAttentionFlagTest(WatchDispatcherFixtureMixin,
         roles = [m["role"] for m in self.chat_store.list_messages(chat_id)]
         self.assertNotIn("tool", roles)
 
-    def test_attention_status_with_flag_still_fires(self):
-        # Scenario (d): no regression — status 'attention' with the
-        # flag set still fires the 'attention' condition.
-        chat_id = self.make_chat()
-        feature = self.make_feature(status="running")
-        sub_id = self.subscribe(chat_id, "feature", feature["id"],
-                                "attention")
-        self._flag_feature(feature["id"])
-        self.store.update_feature(feature["id"], status="attention")
-        self.assertEqual(
-            self.dispatcher.evaluate_feature(feature["id"]), 1)
-        self.assertEqual(self.subscription(sub_id)["status"],
-                         watch_support.STATUS_FIRED)
-        self.assertTrue(self.wait_for(lambda: self.resume_calls))
-        self.assertTrue(self.wait_for_turn_end(chat_id))
-
     def test_left_running_fires_when_feature_archived(self):
-        # Scenario (f): archiving is a move out of 'running' like any
+        # Scenario (e): archiving is a move out of 'running' like any
         # other terminal-ish status — a pending 'left_running'
         # subscription fires when the feature is archived.
         chat_id = self.make_chat()
@@ -166,7 +149,7 @@ class WatchDispatcherAttentionFlagTest(WatchDispatcherFixtureMixin,
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
     def test_fire_is_idempotent(self):
-        # Scenario (e): firing is idempotent — a second evaluation on
+        # Scenario (d): firing is idempotent — a second evaluation on
         # the same flagged state re-fires nothing and re-delivers
         # nothing (the one conditional UPDATE contract).
         chat_id = self.make_chat()

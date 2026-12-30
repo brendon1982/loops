@@ -37,8 +37,9 @@ const OPTION_MAPS = {
       { id: "delete", label: "Delete" },
       { id: "ask-question", label: "Ask a custom question" },
     ],
-    attention: [
-      { id: "remediate", label: "Remediate" },
+    running: [
+      { id: "stop", label: "Stop" },
+      { id: "failed-goals", label: "Ask about failed goals" },
       { id: "ask-question", label: "Ask a custom question" },
     ],
   },
@@ -155,13 +156,17 @@ it("clicking Ask agent… opens the menu filtered by the feature's status", asyn
   expect(panel.firstChild).toBe(header[0]);
 });
 
-it("the menu shows the attention options on an attention feature", async () => {
+it("the menu shows the running options on a flagged running feature", async () => {
   setup();
   await board.refresh();
+  // f5 carries the needs-attention flag but lives in the running
+  // column: the menu keys off the (current) status, so the running
+  // options appear — no attention-specific option list exists anymore.
   await board.openFeature("f5");
   dom.getElementById("btn-feature-ask-agent").click();
   await settle();
-  expect(optionIds(menuPanel())).toEqual(["remediate", "ask-question"]);
+  expect(optionIds(menuPanel())).toEqual(
+    ["stop", "failed-goals", "ask-question"]);
 });
 
 it("the panel is appended to the dialog and anchored below the trigger", async () => {

@@ -48,17 +48,18 @@ against the board state):
 
 A goal failure sets the feature's ``needs_attention`` flag atomically
 with the card move but leaves ``status`` ``'running'``, so the
-attention-ish conditions also fire on the flag; ``complete`` is a pure
-status condition (a flagged feature is not complete).
+attention-ish conditions fire on the flag alone (the ``'attention'``
+status is retired); ``complete`` is a pure status condition (a flagged
+feature is not complete).
 
 * ``complete``     — fires when the feature's ``status`` becomes
   ``'complete'`` (status-only; the flag never satisfies it);
-* ``attention``    — fires when the feature's ``status`` becomes
-  ``'attention'`` or its ``needs_attention`` flag is set (a goal
-  failed);
+* ``attention``    — fires when the feature's ``needs_attention``
+  flag is set (a goal failed); the condition name is kept in the
+  vocabulary, the semantics are flag-only;
 * ``left_running`` — fires when the feature leaves ``'running'``
-  (any terminal-ish move: ``complete``, ``attention``, back to
-  ``draft``, or archived) or the flag is set;
+  (any terminal-ish move: ``complete``, back to ``draft``, or
+  archived) or the flag is set;
 * ``iteration_completed`` — fires when any of the feature's goals
   finishes a loop iteration (the durable iteration-finished event;
   one-shot per registration, every iteration status including the

@@ -105,7 +105,7 @@ class BackfillMigrationTests(BoardMigrationsTestCase):
             _seed_legacy_db(self, conn)
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
 
             # Exactly one feature was created: the backfill feature.
             features = _feature_rows(conn)
@@ -162,7 +162,7 @@ class BackfillMigrationTests(BoardMigrationsTestCase):
             conn.commit()
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             self.assertIn("cards_require_feature_parent", _triggers(conn))
             with self.assertRaises(sqlite3.IntegrityError):
                 conn.execute(
@@ -192,14 +192,14 @@ class BackfillMigrationTests(BoardMigrationsTestCase):
         try:
             _seed_legacy_db(self, conn)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             before_features = _feature_rows(conn)
             before_cards = conn.execute(
                 "SELECT id, feature_id FROM cards ORDER BY id").fetchall()
 
             # Re-migrate: nothing is pending, so nothing runs.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             self.assertEqual(_feature_rows(conn), before_features)
             self.assertEqual(
                 conn.execute(
@@ -225,7 +225,7 @@ class BackfillMigrationTests(BoardMigrationsTestCase):
             conn.commit()
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             # No feature was created; the done card stays NULL.
             self.assertEqual(_feature_rows(conn), [])
             row = conn.execute(

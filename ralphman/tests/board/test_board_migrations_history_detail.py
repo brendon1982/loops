@@ -58,7 +58,7 @@ class HistoryDetailColumnTests(BoardMigrationsTestCase):
             self._insert_history_row(conn, "c1", "create")
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             self.assertIn("detail", _columns(conn, "card_history"))
 
             # The pre-existing row survived with a NULL detail.
@@ -89,7 +89,7 @@ class HistoryDetailColumnTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             self.assertIn("detail", _columns(conn, "card_history"))
         finally:
             conn.close()
@@ -105,7 +105,7 @@ class HistoryDetailColumnTests(BoardMigrationsTestCase):
             conn.execute("PRAGMA user_version = %d"
                          % (self._PREVIOUS_VERSION - 1))
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 28)
+            self.assertEqual(schema.current_version(conn), 29)
             self.assertIn("detail", _columns(conn, "card_history"))
             # The pre-existing row survived the re-migration.
             row = conn.execute(

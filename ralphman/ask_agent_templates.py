@@ -6,7 +6,7 @@ One map per card kind, keyed by state:
 * :data:`GOAL_OPTIONS` keyed by board column (``backlog``, ``todo``,
   ``wip``, ``done``, ``failed``).
 * :data:`FEATURE_OPTIONS` keyed by feature status (``draft``,
-  ``running``, ``complete``, ``attention``, ``archived``).
+  ``running``, ``complete``, ``archived``).
 
 Each option is one dict — ``{id, label, template}`` — and each
 template is a pure string carrying ONLY the ``{title}`` and ``{id}``
@@ -139,18 +139,6 @@ FEATURE_OPTIONS: dict[str, list[dict]] = {
                      "listing: move it back to the board."},
         {"id": "delete", "label": "Delete",
          "template": "Delete feature {title} ({id}) from the board."},
-        {"id": "ask-question", "label": "Ask a custom question",
-         "template": "I have a question about feature {title} ({id})."},
-    ],
-    "attention": [
-        {"id": "remediate", "label": "Remediate",
-         "template": "Feature {title} ({id}) needs attention. Remediate "
-                     "it: find out what went wrong and fix whatever put "
-                     "it into the attention state."},
-        {"id": "failed-goals", "label": "Ask about failed goals",
-         "template": "Diagnose what failed for feature {title} ({id}): "
-                     "read the failed goals and explain what went wrong "
-                     "and what to fix before retrying."},
         {"id": "ask-question", "label": "Ask a custom question",
          "template": "I have a question about feature {title} ({id})."},
     ],

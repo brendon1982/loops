@@ -50,15 +50,14 @@ LINK_KINDS = ("depends_on", "related_to")
 #: ``archived`` is the archive state: an archived feature disappears
 #: from the board columns and is reachable only through the paged
 #: archived listing (:meth:`BoardStore.list_archived_features`).
-FEATURE_STATUSES = ("draft", "running", "complete", "attention",
-                    "archived")
+FEATURE_STATUSES = ("draft", "running", "complete", "archived")
 
 #: Statuses retired from FEATURE_STATUSES that existing databases may
 #: still hold until the coordinator's startup remap rewrites them.
 #: No code path produces them; they are recognised only so recovery
 #: can read and rewrite stranded rows (see
 #: ``Coordinator.recover``).
-LEGACY_FEATURE_STATUSES = ("reviewing",)
+LEGACY_FEATURE_STATUSES = ("reviewing", "attention")
 
 #: The allowed feature history reasons recorded in card_history for
 #: feature rows (the feature id in ``card_id``). ``worktree_created``

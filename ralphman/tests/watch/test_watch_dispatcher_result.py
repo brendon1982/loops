@@ -128,22 +128,25 @@ class WatchDispatcherFeatureResultTest(WatchDispatcherFixtureMixin, unittest.Tes
         self.assertTrue(self.wait_for(lambda: self.resume_calls))
         self.assertTrue(self.wait_for_turn_end(chat_id))
 
-    def test_feature_result_has_no_trigger_line_on_status_fires(self):
-        # No regression: a fire caused by the status itself (here the
-        # feature reaches 'attention' with the flag set) renders no
-        # trigger line — only the flag-triggered running case does.
+    def test_feature_result_has_no_trigger_line_on_flag_fires(self):
+        # No regression: a flag fire under a terminal-ish status
+        # renders no trigger line — only the flag-triggered running
+        # case does. (Previously the scenario was a fire caused by the
+        # 'attention' status itself; the status is retired, so the
+        # surviving contract is the flag under a terminal-ish status.)
         chat_id = self.make_chat()
-        feature = self.make_feature(title="Alpha", status="running")
+        feature = self.make_feature(title="Alpha", status="complete")
         self.flush_seed_events()
         sub_id = self.subscribe(chat_id, "feature", feature["id"],
                                 "attention")
         self.park_watch_call(chat_id, sub_id, "feature", feature["id"],
                              "attention")
-        self.store.update_feature(feature["id"], status="attention",
-                                  needs_attention=1)
+        # The flag satisfies the 'attention' condition while the
+        # status stays terminal-ish ('complete').
+        self.store.update_feature(feature["id"], needs_attention=1)
         self.assertEqual(self.dispatcher.evaluate_feature(feature["id"]), 1)
         result = self.last_result(chat_id)
-        self.assertIn("Status: attention", result)
+        self.assertIn("Status: complete", result)
         self.assertIn("Needs attention: yes", result)
         self.assertNotIn("Trigger:", result)
         self.assertTrue(self.wait_for(lambda: self.resume_calls))
