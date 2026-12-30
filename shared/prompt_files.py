@@ -3,7 +3,9 @@
 Reads "prompt files" (workspace-relative paths such as ``AGENTS.md``)
 from a workspace and returns them as injectable ``(header, content)``
 sections. Wiring into the loop's system prompt and the chat engine is
-handled elsewhere; this module only provides the backend helper.
+handled elsewhere; this module provides the backend helper (reading)
+plus the shared presentation helper :func:`wrap_guidance_file` that
+every builder uses to render one file inside an XML-style tag.
 
 The truncation pattern mirrors ``read_text()`` in
 ``ralphman/loop/context.py``: read one character past the cap, and when
@@ -13,6 +15,7 @@ the file is longer, cut at the cap and append a truncation marker.
 from __future__ import annotations
 
 import os
+import re
 
 #: Marker appended when a file's content exceeds the per-file cap.
 TRUNCATION_MARKER = "\n\n... [truncated]"
@@ -36,6 +39,28 @@ def _is_safe_relative(path) -> bool:
         return False
     parts = path.replace("\\", "/").split("/")
     return ".." not in parts
+
+
+def wrap_guidance_file(header, content) -> str:
+    """Render one guidance file inside its XML-style tag.
+
+    The tag name is derived from the file path with every non-
+    alphanumeric character replaced by ``_`` (``AGENTS.md`` ->
+    ``AGENTS_md``), so it is always a valid tag name; a path starting
+    with a digit gets an ``f_`` prefix. The original path is kept
+    verbatim in the ``name="..."`` attribute, with ``"`` and ``<``
+    escaped so a path cannot break out of the tag.
+
+    The file's content passes through verbatim (stripped) between the
+    tags, so markdown inside the file — including its own headings —
+    cannot be confused with the prompt's structure.
+    """
+    tag = re.sub(r"[^0-9A-Za-z]", "_", str(header))
+    if tag[:1].isdigit():
+        tag = "f_" + tag
+    safe_name = str(header).replace('"', "&quot;").replace("<", "&lt;")
+    return '<%s name="%s">\n%s\n</%s>' % (
+        tag, safe_name, str(content).strip(), tag)
 
 
 def guidance_sections(workspace, prompt_files, per_file_cap=8000):

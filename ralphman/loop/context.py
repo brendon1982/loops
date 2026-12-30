@@ -26,7 +26,7 @@ from shared.prompts import (  # noqa: E402
     workspace_note,
 )
 from shared.prompt_composer import PromptComposer  # noqa: E402
-from shared.prompt_files import guidance_sections
+from shared.prompt_files import guidance_sections, wrap_guidance_file
 from shared.skills import build_skill_listing
 from tools.code.descriptions import supported_languages_text
 from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
@@ -64,8 +64,7 @@ def build_guidance_section(
     if hint:
         parts.append(hint)
     for header, content in sections:
-        parts.append("### %s" % header)
-        parts.append(content.strip())
+        parts.append(wrap_guidance_file(header, content))
     return "\n\n".join(parts)
 
 

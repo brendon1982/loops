@@ -51,7 +51,9 @@ class GuidanceSectionTest(unittest.TestCase):
             project_guidance_hint="FOLLOW THE CONVENTIONS.")
         self.assertIn("## Project guidance", prompt)
         self.assertIn("FOLLOW THE CONVENTIONS.", prompt)
-        self.assertIn("### AGENTS.md", prompt)
+        self.assertIn('<AGENTS_md name="AGENTS.md">', prompt)
+        self.assertIn("</AGENTS_md>", prompt)
+        self.assertNotIn("### AGENTS.md", prompt)
         self.assertIn("GUIDANCE SENTINEL TEXT", prompt)
 
     def test_guidance_section_absent_when_prompt_files_empty(self):

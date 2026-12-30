@@ -114,11 +114,14 @@ class SubagentSectionRecipeTest(unittest.TestCase):
         self.assertIn("STANDINGS MARKER", joined)
         self.assertNotIn("Current iteration", prompt)
         # The guidance file's body passes through verbatim between its
-        # own tags (the tag name is the section name, with the file's
-        # name embedded in it).
+        # own per-file tag (inside the section tag); the section name
+        # keeps the file path verbatim as identity.
         by_name = {section.name: section.text for section in sections}
         self.assertIn("GUIDANCE SENTINEL TEXT",
                       by_name["guidance:AGENTS.md"])
+        self.assertIn('<AGENTS_md name="AGENTS.md">',
+                      by_name["guidance:AGENTS.md"])
+        self.assertIn("</AGENTS_md>", by_name["guidance:AGENTS.md"])
         self.assertIn("<guidance:AGENTS.md>\n", prompt)
         self.assertIn("</guidance:AGENTS.md>", prompt)
         # The per-run brief context trails the workspace content.
