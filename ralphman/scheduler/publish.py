@@ -108,26 +108,9 @@ def publish_scheduler_status(scheduler) -> None:
 
 
 def _halted_payload(store) -> dict | None:
-    """Name the feature halting the queue, or ``None`` when nothing is.
-
-    The halt condition mirrors the scheduler's eligibility gate (any
-    live feature in ``attention`` status or flagged
-    ``needs_attention`` halts the queue); the lowest-position flagged
-    feature names the halt deterministically. Same rule as the status
-    API's halt payload, duplicated because the scheduler package
-    cannot import ``scheduler_service`` (layering).
-    """
-    try:
-        features = store.list_features()
-    except Exception:  # noqa: BLE001 - status must stay readable
-        return None
-    flagged = [f for f in features
-               if f["status"] != "archived"
-               and (f["status"] == "attention" or f["needs_attention"])]
-    if not flagged:
-        return None
-    blocker = min(flagged, key=lambda f: (f["position"], f["id"]))
-    return {"featureId": blocker["id"], "featureTitle": blocker["title"]}
+    """Halt naming for the status publish (see :mod:`scheduler.halted`)."""
+    from .halted import halted_payload
+    return halted_payload(store)
 
 
 def _publish_goal_transition(card_id: str) -> None:

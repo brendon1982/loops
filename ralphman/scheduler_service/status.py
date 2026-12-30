@@ -63,29 +63,13 @@ def coordinator_status_payload() -> dict:
 
 
 def _halted_payload(store) -> dict | None:
-    """Name the feature halting the queue, or ``None`` when nothing is.
-
-    The halt condition mirrors the scheduler's eligibility gate (the
-    pick snapshot's ``queue_blocked`` rule): any live (non-archived)
-    feature in ``attention`` status or with the ``needs_attention`` flag set
-    blocks the whole queue. When several features are flagged, the one
-    with the lowest position names the halt deterministically (the
-    same order the coordinator's FIFO pick key uses).
-
-    Degrades to ``None`` when the feature list cannot be read (the
-    status endpoint must never fail because of the halt scan).
-    """
+    """Halt naming for the status API (see ``scheduler.halted``)."""
     try:
-        features = store.list_features()
-    except Exception:  # noqa: BLE001 - status must stay readable
-        return None
-    flagged = [f for f in features
-               if f["status"] != "archived"
-               and (f["status"] == "attention" or f["needs_attention"])]
-    if not flagged:
-        return None
-    blocker = min(flagged, key=lambda f: (f["position"], f["id"]))
-    return {"featureId": blocker["id"], "featureTitle": blocker["title"]}
+        from ralphman.scheduler.halted import halted_payload
+    except ImportError:  # running with ralphman/ itself on sys.path (server)
+        import scheduler.halted as halted_module
+        halted_payload = halted_module.halted_payload
+    return halted_payload(store)
 
 
 def _blocked_cards_payload(store) -> list:
