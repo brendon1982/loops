@@ -394,24 +394,12 @@ class ChatStore(MessageOperations, CompactionOperations,
                      delay: float = 0.05) -> None:
         """Remove a file, retrying briefly while it is still locked.
 
-        On Windows a connection closed from another thread may take a
-        moment for the OS to release the file handle, so a single
-        ``os.remove`` can fail with a spurious "used by another process"
-        error even though the connection is already closed. Retrying for a
-        short while makes deletion robust without changing behaviour on
-        other platforms. The backoff goes through ``self._clock``.
+        Thin wrapper over :func:`shared.file_removal.remove_file`, which
+        owns the retry-with-backoff implementation.
         """
-        last_error: OSError = None
-        for _attempt in range(attempts):
-            try:
-                os.remove(path)
-                return
-            except FileNotFoundError:
-                return
-            except OSError as exc:
-                last_error = exc
-                self._clock.sleep(delay)
-        raise last_error
+        from shared.file_removal import remove_file
+
+        remove_file(path, self._clock, attempts, delay)
 
 
     def _close_chat_connections(self, chat_id: str) -> None:

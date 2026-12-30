@@ -13,6 +13,8 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from shared.shell_triple import resolve_shell as _resolve_shell
+
 from .progress_store import ProgressStore
 from .settings import Settings
 from .sinks import EventSink
@@ -132,14 +134,5 @@ class _RunState:
 def resolve_shell(shell: list[str] | None,
                   shell_kind: str | None,
                   shell_label: str | None) -> tuple[list[str], str, str]:
-    """Resolve the shell triple, defaulting to host shell detection.
-
-    Shared by the loop engine and the agent runner: when the
-    caller passes no shell, :func:`tools.file_tools.run_command.detect_shell` picks
-    the host shell; explicit values are normalised to non-empty strings.
-    """
-    if shell is None:
-        from tools.file_tools.run_command import detect_shell
-
-        shell, shell_kind, shell_label = detect_shell()
-    return list(shell), shell_kind or "posix", shell_label or " ".join(shell)
+    """Re-export of :func:`shared.shell_triple.resolve_shell`."""
+    return _resolve_shell(shell, shell_kind, shell_label)
