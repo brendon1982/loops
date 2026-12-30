@@ -13,7 +13,9 @@
 // card after the explained event's node; nothing is persisted, and a
 // re-render (filter change, tab switch, reconnect refetch) rebuilds
 // the list without it. A repeated Explain on the same call replaces
-// the previous readout rather than stacking a second card.
+// the previous readout rather than stacking a second card. The click
+// seats an "Analyzing…" placeholder card immediately (same shape);
+// the readout replaces it on success and a failed request removes it.
 //
 // Plain browser script (no modules): loaded after api.js in
 // foot.html / tests/load.js. Factory style like
@@ -30,6 +32,16 @@ function createLogExplainModule(deps) {
   // repeated Explain replaces it instead of stacking a second card
   // under the same call.
   let lastReadout = null;
+  // The "Analyzing…" placeholder card of the in-flight request, or
+  // null: the click seats it immediately so the wait is visible; the
+  // resolved readout replaces it and a failed request removes it.
+  let pendingReadout = null;
+
+  // The label of the readout/placeholder card: the micro-heading idiom
+  // over the (truncated) explained command, or the plain fallback.
+  function logExplainLabel(command) {
+    return command ? "Explaining " + truncate(command, 80) : "Explanation";
+  }
 
   // The command and result text of one tool-call entry for the
   // explain request: the entry's command (tool_calls argument, or the
@@ -71,50 +83,94 @@ function createLogExplainModule(deps) {
     return { command, result };
   }
 
+  // Seat one card after the explained event's node and track it.
+  // The node the renderer hands back is the collapsible bubble; the
+  // card lands as its next sibling within the same parent.
+  function seatAfterNode(node, card) {
+    const next = node.nextSibling;
+    if (next) node.parentNode.insertBefore(card, next);
+    else node.parentNode.appendChild(card);
+  }
+
   // Render one explanation readout after the explained event's node:
   // an uppercase micro-heading label ("Explaining <command>") over the
   // text rendered as Markdown (renderMarkdown is the only sanctioned
   // path from model text to innerHTML) — the chat view's readout
-  // conventions, adapted to the log-event family.
+  // conventions, adapted to the log-event family. Also drops the
+  // tracked placeholder (a resolved answer replaces the pending card
+  // rather than stacking) and the previous readout.
   function renderLogExplanation(node, text, command) {
     if (!node || !node.parentNode) return;
+    removePending();
     if (lastReadout && lastReadout.parentNode) {
       lastReadout.parentNode.removeChild(lastReadout);
     }
-    const label = command
-      ? "Explaining " + truncate(command, 80)
-      : "Explanation";
     const card = h("div", {
       class: "log-event log-event-explanation",
     });
     card.appendChild(h("div", {
-      class: "log-event-explanation-label", text: label,
+      class: "log-event-explanation-label", text: logExplainLabel(command),
     }));
     const body = h("div", { class: "log-event-explanation-body" });
     body.innerHTML = renderMarkdown(text || "");
     card.appendChild(body);
-    const next = node.nextSibling;
-    if (next) node.parentNode.insertBefore(card, next);
-    else node.parentNode.appendChild(card);
+    seatAfterNode(node, card);
     lastReadout = card;
     return card;
   }
 
+  // The in-flight placeholder: the same card shape as the readout with
+  // a muted "Analyzing…" body, seated after the explained node the
+  // moment the Explain row is clicked. Removed by the next render
+  // (success) or by a failed request.
+  function renderPendingLogExplanation(node, command) {
+    if (!node || !node.parentNode) return;
+    removePending();
+    const card = h("div", {
+      class: "log-event log-event-explanation",
+    });
+    card.appendChild(h("div", {
+      class: "log-event-explanation-label", text: logExplainLabel(command),
+    }));
+    const body = h("div", {
+      class: "log-event-explanation-body pending", text: "Analyzing\u2026",
+    });
+    card.appendChild(body);
+    seatAfterNode(node, card);
+    pendingReadout = card;
+    return card;
+  }
+
+  function removePending() {
+    if (pendingReadout && pendingReadout.parentNode) {
+      pendingReadout.parentNode.removeChild(pendingReadout);
+    }
+    pendingReadout = null;
+  }
+
   // The surface's onExplain hook (buildLogEventNode deps): the
   // renderer passes the explained call's entry plus an options object
-  // carrying the collapsible node the call sits in; success renders
-  // the ephemeral readout after that node, failure toasts the
-  // server's message like the chat view does.
+  // carrying the collapsible node the call sits in; the click seats
+  // the placeholder immediately, success replaces it with the
+  // ephemeral readout after that node, failure removes it and toasts
+  // the server's message like the chat view does.
   async function explainLogRunCommand(event, call, opts) {
     const payload = logRunCommandPayload(call);
     if (!payload) return null;
+    const node = opts && opts.node;
+    renderPendingLogExplanation(node, payload.command);
     try {
       const data = await api.explainCommandNow(payload);
       if (data && typeof data.explanation === "string") {
-        return renderLogExplanation(opts && opts.node, data.explanation,
+        return renderLogExplanation(node, data.explanation,
           payload.command);
       }
+      // No usable explanation in the answer: drop the placeholder —
+      // the toast-less no-render outcome mirrors the pre-placeholder
+      // behavior.
+      removePending();
     } catch (err) {
+      removePending();
       logClientError("log explain-command", err);
       toast(err.message, "error");
     }
@@ -124,6 +180,8 @@ function createLogExplainModule(deps) {
   return {
     logRunCommandPayload,
     renderLogExplanation,
+    renderPendingLogExplanation,
     explainLogRunCommand,
   };
 }
+

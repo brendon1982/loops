@@ -331,6 +331,99 @@ describe("Chat message menu: per-call tool actions", () => {
     expect(errorCard).toBeTruthy();
   });
 
+  // -- the in-flight "Analyzing…" placeholder ------------------------------
+
+  it("clicking Explain seats the Analyzing… placeholder under the call's bubble", async () => {
+    // The explain endpoint answers late (the fetch override settles by
+    // hand): the click must show the pending card immediately — same
+    // shape as the readout, muted "Analyzing…" body.
+    await openTools();
+    const deferred = acc.deferExplainFetch();
+    try {
+      const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+      callMenuViaDots(bubbleDiv);
+      H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
+      await flush();
+      // The card seats right after the call's collapsible bubble div
+      // within its wrapper (the anchor the readout tests assert on).
+      const card = bubbleDiv.nextSibling;
+      expect(card.hasClass("chat-message-explanation")).toBeTruthy();
+      expect(card.dataset.explanationOf).toBe("call_run");
+      expect(card.querySelector(".chat-message-explanation-label").textContent)
+        .toBe("Explaining ls -la");
+      const body = card.querySelector(".chat-message-explanation-body");
+      expect(body.textContent).toBe("Analyzing\u2026");
+      expect(body.hasClass("pending")).toBeTruthy();
+      // The request went to the explained call's endpoint.
+      const post = deferred.calls
+        .filter((c) => c.url === "/api/chats/c1/explain-command");
+      expect(post).toHaveLength(1);
+      expect(JSON.parse(post[0].options.body)).toEqual({
+        tool_call_id: "call_run",
+      });
+    } finally {
+      deferred.resolveWith({ explanation: "ignored" });
+      deferred.restore();
+    }
+  });
+
+  it("the resolved answer replaces the placeholder with one card", async () => {
+    await openTools();
+    const deferred = acc.deferExplainFetch();
+    try {
+      const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+      callMenuViaDots(bubbleDiv);
+      H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
+      await flush();
+      const pendingBody = bubbleDiv.nextSibling
+        .querySelector(".chat-message-explanation-body");
+      expect(pendingBody.hasClass("pending")).toBeTruthy();
+      deferred.resolveWith({ explanation: "Lists the directory contents." });
+      await flush();
+      // One card only: the readout took the placeholder's seat.
+      const card = bubbleDiv.nextSibling;
+      expect(card.hasClass("chat-message-explanation")).toBeTruthy();
+      expect(card.dataset.explanationOf).toBe("call_run");
+      expect(card.querySelector(".chat-message-explanation-label").textContent)
+        .toBe("Explaining ls -la");
+      const body = card.querySelector(".chat-message-explanation-body");
+      expect(body.hasClass("pending")).toBeFalsy();
+      expect(body.innerHTML).toContain("Lists the directory contents.");
+      const after = bubbleDiv.nextSibling.nextSibling;
+      expect(after === null || after.nodeType !== 1
+        || !after.hasClass("chat-message-explanation")).toBe(true);
+    } finally {
+      deferred.restore();
+    }
+  });
+
+  it("a failed explain removes the placeholder and toasts the server's message", async () => {
+    await openTools();
+    const deferred = acc.deferExplainFetch();
+    try {
+      const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];
+      callMenuViaDots(bubbleDiv);
+      H.openMenu().querySelectorAll(".chat-message-menu-item")[0].click();
+      await flush();
+      const pendingBody = bubbleDiv.nextSibling
+        .querySelector(".chat-message-explanation-body");
+      expect(pendingBody.hasClass("pending")).toBeTruthy();
+      deferred.rejectWith("model is down");
+      await flush();
+      // The placeholder is gone (no explanation card sits under the
+      // call's bubble) and the failure signal is the toast.
+      const freshSibling = bubbleDiv.nextSibling;
+      expect(freshSibling
+        && freshSibling.hasClass("chat-message-explanation")).toBeFalsy();
+      expect(acc.toastTexts).toContain("model is down");
+      const errorCard = Array.from(acc.toastCards)
+        .find((c) => c.hasClass("error"));
+      expect(errorCard).toBeTruthy();
+    } finally {
+      deferred.restore();
+    }
+  });
+
   it("the explanation is ephemeral: gone on chat re-open", async () => {
     await openTools();
     const bubbleDiv = H.callBubbleDivs(wrapperAt(0))[0];

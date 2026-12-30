@@ -110,6 +110,10 @@ function createChatModule(deps) {
     openLightboxUrl: (url, name) => attachments.openLightboxUrl(url, name),
     renderExplanation: (call, anchor, text) =>
       explanations.renderExplanation(call, anchor, text),
+    renderPendingExplanation: (call, anchor) =>
+      explanations.renderPendingExplanation(call, anchor),
+    removePendingExplanation: (call, anchor) =>
+      explanations.removePendingExplanation(call, anchor),
     callbacks: {
       renderList: () => renderList(),
       openChat: (chatId) => actions.open(chatId),
