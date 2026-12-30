@@ -127,7 +127,6 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         code_search_def_max_bytes: int | None = None,
         code_search_node_max_results: int | None = None,
         code_edit_node_max_replacement_lines: int | None = None,
-        code_tools_enabled: bool = True,
         code_workspace_languages: list | None = None,
         query_limit: int = None,
         search_limit: int = None,
@@ -255,7 +254,6 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             code_search_node_max_results=code_search_node_max_results,
             code_edit_node_max_replacement_lines=(
                 code_edit_node_max_replacement_lines),
-            code_tools_enabled=code_tools_enabled,
             code_workspace_languages=code_workspace_languages,
         )
         if code_outcome is not None:

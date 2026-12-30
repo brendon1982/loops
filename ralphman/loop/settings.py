@@ -107,9 +107,6 @@ class Settings:
     #: Per-line truncation threshold for ``search_file`` output
     #: (``searchLineMaxChars``).
     search_line_max_chars: int = MAX_LINE_CHARS
-    #: Master on/off for the ``code_*`` tools (``codeToolsEnabled``);
-    #: when false the tools report a clear "disabled" error.
-    code_tools_enabled: bool = True
     #: Byte size above which ``code_*`` tools skip parsing a file
     #: (``codeToolsMaxFileSize``).
     code_tools_max_file_size: int = 1_000_000

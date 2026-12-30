@@ -84,7 +84,7 @@ describe("Settings view: rendering", () => {
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
-      "setting-code-tools-enabled", "setting-code-tools-max-file-size",
+      "setting-code-tools-max-file-size",
       "setting-code-outline-max-entries", "setting-code-search-def-max-results",
       "setting-code-search-def-max-bytes", "setting-code-search-node-max-results",
       "setting-code-edit-node-max-replacements",
@@ -93,7 +93,7 @@ describe("Settings view: rendering", () => {
       "setting-compact-mode",
       "setting-date-format",
     ];
-    expect(fieldIds).toHaveLength(42);
+    expect(fieldIds).toHaveLength(41);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
