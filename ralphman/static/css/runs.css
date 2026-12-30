@@ -301,6 +301,17 @@
    (log-explain.js): the chat view's label-over-body card in the
    log-event family's box language. Body text is Markdown, not the
    monospace body idiom. */
+
+/* The readout carries no data-group, so none of the rhythm's
+   adjacency rules match it — without this it sits flush on the
+   explained bubble above (the container's small flex gap is not a
+   substitute). One value, not two: the placeholder and the readout
+   share the seat and are briefly both in the tree while the answer
+   replaces the placeholder. */
+.log-event-explanation {
+  margin-top: 0.5rem;
+}
+
 .log-event-explanation .log-event-explanation-label {
   font-size: 0.68rem;
   color: var(--muted);

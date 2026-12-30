@@ -380,4 +380,35 @@ describe("item list selection indicator", () => {
   });
 });
 
+describe("explanation readout spacing", () => {
+  // The ephemeral readout cards (chat-message-explanation.js in chat,
+  // log-explain.js in the log views) seat as the next sibling of the
+  // explained bubble — inside the wrapper in the chat view, inside the
+  // model-message node in the log views. Neither surface's container
+  // gap reaches between those siblings, so each card carries its own
+  // top margin: the chat readout matches the transcript's 10px gap,
+  // the log readout matches the rhythm's group-boundary value.
+
+  it("separates the chat readout from its bubble with the transcript gap", () => {
+    const chat = readCss("chat.css");
+    const nested = ruleBody(chat, ".chat-message-assistant .chat-message-explanation");
+    expect(nested).toBeTruthy();
+    expect(nested).toContain("margin-top: 10px");
+    // The margin must stay off the card itself: the placeholder and
+    // the readout share the seat and are briefly both in the tree.
+    const card = ruleBody(chat, ".chat-message-explanation");
+    expect(card).toBeTruthy();
+    expect(card.includes("margin-top")).toBeFalsy();
+  });
+
+  it("separates the log readout from the explained bubble", () => {
+    // The card carries no data-group, so no rhythm adjacency rule
+    // matches it; without an explicit margin it sits flush.
+    const runs = readCss("runs.css");
+    const body = ruleBody(runs, ".log-event-explanation");
+    expect(body).toBeTruthy();
+    expect(body).toContain("margin-top: 0.5rem");
+  });
+});
+
 run();

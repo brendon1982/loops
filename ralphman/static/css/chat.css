@@ -333,6 +333,16 @@
   align-self: flex-start;
 }
 
+/* The readout seats inside the assistant wrapper (it anchors to its
+   bubble), so the transcript's 10px flex gap does not apply between
+   the bubble and the card — the same nesting the collapsible-bubble
+   rule above handles. One wrapper-level top margin, not a margin on
+   the card: the placeholder and the readout share the seat, and a
+   margin on the card would double it while both are in the tree. */
+.chat-message-assistant .chat-message-explanation {
+  margin-top: 10px;
+}
+
 .chat-message-explanation-label {
   font-size: 0.68rem;
   color: var(--muted);
