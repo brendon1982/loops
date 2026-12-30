@@ -36,24 +36,29 @@ import logging
 COMMAND_TOOL_NAME = "run_command"
 
 #: The tool output is truncated to this many characters before it joins
-#: the prompt — the explanation is a paragraph, not a report, and a huge
+#: the prompt — the explanation is a breakdown, not a report, and a huge
 #: command log must not blow up the one-shot input.
 MAX_OUTPUT_CHARS = 4000
 
 #: Response token cap for the one-shot explanation. The cap must
-#: comfortably fit the prompt's own contract — a 3-5-sentence paragraph
-#: plus notable output details — with headroom for real explanations
+#: comfortably fit the prompt's own contract — a bullet breakdown plus
+#: an optional short summary — with headroom for real explanations
 #: (which were observed truncating at the old 300-token cap), while
-#: still bounding a misbehaving model.
+#: still bounding a misbehaving model. Bullets are token-cheaper than
+#: flowing prose, so 600 still fits the new contract without raising.
 EXPLAIN_MAX_TOKENS = 600
 
 logger = logging.getLogger("ralphman.chat-api")
 
 EXPLAIN_COMMAND_PROMPT = (
-    "Explain what this shell command does and what its output means, in "
-    "one short paragraph (3-5 sentences). Mention notable details or "
-    "errors in the output when present; do not repeat the output "
-    "verbatim."
+    "Explain this shell command in two parts. "
+    "1. Breakdown: one short bullet point per distinct part, flag, or "
+    "segment of the command, each saying concretely what that piece "
+    "does. "
+    "2. Summary (optional): 1-3 plain sentences (no heading) noting "
+    "anything notable about the result — errors or unusual details. "
+    "Omit the summary entirely when the output is unremarkable. "
+    "Do not repeat the output verbatim."
 )
 
 #: Test-only seam (mirrors ``chat_classifier._test_chat_fn``): when set,

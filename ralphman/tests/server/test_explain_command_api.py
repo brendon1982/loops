@@ -183,6 +183,25 @@ class ExplainCommandApiTest(PathsTemplateMixin, unittest.TestCase):
         roles = [m["role"] for m in store.list_messages(self.chat_id)]
         self.assertEqual(roles, ["user", "assistant", "tool"])
 
+    def test_prompt_contract_bulleted_breakdown(self):
+        # The prompt specifies the two-part contract: a bullet-point
+        # breakdown of the command plus an OPTIONAL short summary of the
+        # result — no longer a single paragraph.
+        self._seed_transcript()
+        fake = FakeModelCall()
+        explain_command_module._test_chat_fn = fake
+        status, payload = self._post(self.chat_id, "call-1")
+        self.assertEqual(status, 200)
+        prompt = fake.calls[0]["messages"][0]["content"]
+        lowered = prompt.lower()
+        self.assertIn("bullet", lowered)
+        self.assertIn("breakdown", lowered)
+        self.assertIn("summary", lowered)
+        self.assertIn("optional", lowered)
+        self.assertIn("omit", lowered)
+        self.assertNotIn("one short paragraph", lowered)
+        self.assertIn("do not repeat the output verbatim", lowered)
+
     def test_missing_tool_result_explains_command_alone(self):
         store = paths.get_chat_store()
         store.add_message(self.chat_id, "assistant", "",
@@ -361,6 +380,24 @@ class ExplainCommandGenericApiTest(PathsTemplateMixin, unittest.TestCase):
         self.assertEqual(
             fake.calls[0]["kwargs"]["max_tokens"],
             explain_command_module.EXPLAIN_MAX_TOKENS)
+
+    def test_prompt_contract_bulleted_breakdown(self):
+        # Same two-part prompt contract on the generic route: bullet
+        # breakdown + optional summary, never a single paragraph.
+        fake = FakeModelCall()
+        explain_command_module._test_chat_fn = fake
+        status, payload = self._post(
+            {"command": "ls -la", "result": "file-a\nfile-b\n"})
+        self.assertEqual(status, 200)
+        prompt = fake.calls[0]["messages"][0]["content"]
+        lowered = prompt.lower()
+        self.assertIn("bullet", lowered)
+        self.assertIn("breakdown", lowered)
+        self.assertIn("summary", lowered)
+        self.assertIn("optional", lowered)
+        self.assertIn("omit", lowered)
+        self.assertNotIn("one short paragraph", lowered)
+        self.assertIn("do not repeat the output verbatim", lowered)
 
     def test_missing_result_explains_command_alone(self):
         fake = FakeModelCall()
