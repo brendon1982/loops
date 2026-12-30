@@ -200,7 +200,9 @@ class ChatEngineGuidanceSectionTest(ChatEngineTestCase):
         system = calls["messages"][0]["content"]
         self.assertIn("## Project guidance", system)
         self.assertIn("Follow the guidance below.", system)
-        self.assertIn("### AGENTS.md", system)
+        self.assertIn('<AGENTS_md name="AGENTS.md">', system)
+        self.assertIn("</AGENTS_md>", system)
+        self.assertNotIn("### AGENTS.md", system)
         self.assertIn("Be helpful.", system)
 
     def test_guidance_section_absent_when_prompt_files_empty(self):
@@ -241,7 +243,7 @@ class ChatEngineGuidanceSectionTest(ChatEngineTestCase):
         system = calls["messages"][0]["content"]
         self.assertIn("Custom prompt body.", system)
         self.assertIn("## Project guidance", system)
-        self.assertIn("### AGENTS.md", system)
+        self.assertIn('<AGENTS_md name="AGENTS.md">', system)
 
     def test_guidance_section_reread_every_turn(self):
         # Same freshness as the compact note: an edit between turns is

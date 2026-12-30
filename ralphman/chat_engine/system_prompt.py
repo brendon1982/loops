@@ -28,7 +28,9 @@ if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 
 from shared.prompt_composer import PromptComposer  # noqa: E402
-from shared.prompt_files import guidance_sections  # noqa: E402
+from shared.prompt_files import (  # noqa: E402
+    guidance_sections, wrap_guidance_file)
+
 from shared.prompts import workspace_note  # noqa: E402
 from shared.skills import build_skill_listing  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
@@ -109,8 +111,7 @@ def build_guidance_section(settings: dict = None,
     if hint:
         parts.append(hint)
     for header, content in sections:
-        parts.append("### %s" % header)
-        parts.append(content.strip())
+        parts.append(wrap_guidance_file(header, content))
     return "\n\n".join(parts)
 
 
