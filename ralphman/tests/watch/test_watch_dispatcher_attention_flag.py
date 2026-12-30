@@ -3,13 +3,14 @@
 
 A goal failure sets the feature's ``needs_attention`` flag atomically
 with the card move (``board/cards.py``) but leaves ``status``
-'running' — the predicate in ``evaluation.py`` must consult the flag
-for the 'attention' and 'left_running' ('any') conditions, while
+'running' — the predicate in ``evaluation.py`` fires the
+'attention' condition on the flag alone (the 'attention' status is
+retired) and consults the flag for 'left_running' ('any'), while
 'complete' stays a pure status condition.
 
 Covers:
 * (a) a pending 'attention' subscription fires while the status is
-  still 'running' with the flag set;
+  still 'running' with the flag set (flag-only semantics);
 * (b) a pending 'any'/left_running subscription fires on the same
   state;
 * (c) a pending 'complete' subscription does NOT fire on the flag

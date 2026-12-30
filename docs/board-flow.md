@@ -10,7 +10,6 @@ and `ralphman/coordinator/`.
                         │   backlog ──► todo ──► wip ──► done                 │
                         │                        └───► failed                │
                         │   Features: draft → running → complete              │
-                        │                              └──► attention         │
                         │              any status ──► archived ──► draft      │
                         └─────────────────────────────────────────────────────┘
                             ▲ read/write            ▲ read/write
@@ -90,9 +89,9 @@ and `ralphman/coordinator/`.
   live on the housekeeping thread, so the scheduler stays free to pick
   up the next goal.
 - **The coordinator gates the scheduler** via injected hooks
-  (`eligibility`, `order_key`) — a feature in `attention`, or with the
-  `needs_attention` flag, blocks the whole queue (everything shares one
-  repo/branch). The halt is made visible: the scheduler status payload
+  (`eligibility`, `order_key`) — a feature with the `needs_attention`
+  flag set blocks the whole queue (everything shares one repo/branch;
+  the retired `attention` status no longer halts anything). The halt is made visible: the scheduler status payload
   (GET `/api/scheduler/status` and the `scheduler_status` board event)
   carries a `halted` field naming the lowest-position flagged feature,
   and the board's system-status line renders it (`Halted: "<title>"
@@ -130,11 +129,11 @@ reliable:
 
 * **Flag-aware conditions.** A failed goal sets the feature's
   `needs_attention` flag while the feature's status stays `running`, so
-  a status-only predicate would never fire. The dispatcher's predicate
-  therefore treats the flag as an attention-ish trigger: the
-  `attention` and `left_running` (`any`) conditions fire on a terminal-ish
-  status move *or* the flag; `complete` remains a pure status
-  condition — a flagged feature is not complete. The delivered
+  a status-only predicate would never fire (the `attention` status
+  itself is retired). The dispatcher's predicate is flag-only for the
+  `attention` condition and fires `left_running` (`any`) on a
+  terminal-ish status move *or* the flag; `complete` remains a pure
+  status condition — a flagged feature is not complete. The delivered
   notification carries a trigger line naming the failed-goal cause
   when the flag (not a status move) fired the watch.
 * **Eager routing of failed cards.** The dispatcher's event hook

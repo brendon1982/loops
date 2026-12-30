@@ -90,10 +90,10 @@ class EvaluationMixin:
 
         A goal failure sets the feature's ``needs_attention`` flag
         atomically with the card move but leaves ``status`` 'running',
-        so the attention-ish conditions also consult the flag (read
-        from the freshly re-read feature row, never the event
-        payload). A flagged feature is NOT complete: 'complete' stays
-        a pure status condition.
+        so the attention-ish conditions fire on the flag (read from
+        the freshly re-read feature row, never the event payload) —
+        the ``attention`` status itself is retired. A flagged feature
+        is NOT complete: 'complete' stays a pure status condition.
         """
         if condition == ITERATION_COMPLETED:
             # Edge condition: only the event path fires it, never a
@@ -105,13 +105,15 @@ class EvaluationMixin:
         if condition == "complete":
             return status == "complete"
         if condition == "attention":
-            return status == "attention" or flagged
+            # Flag-only: the 'attention' status is retired; a goal
+            # failure fires the watch via the flag.
+            return flagged
         # 'left_running': any terminal-ish move out of 'running'
-        # (complete, attention, draft, or archived — archiving is a
-        # move out of 'running' like any other), or the attention
-        # flag set (a failed goal under a running feature). Mirrors
+        # (complete, draft, or archived — archiving is a move out of
+        # 'running' like any other), or the attention flag set (a
+        # failed goal under a running feature). Mirrors
         # ``message_text.TERMINALISH_STATUSES``.
-        return (status in ("complete", "attention", "draft", "archived")
+        return (status in ("complete", "draft", "archived")
                 or flagged)
 
     # -- the fire (idempotent) ------------------------------------------------
