@@ -296,6 +296,48 @@ it("a failed explain removes the placeholder and toasts the server's message (lo
   }
 });
 
+it("the shared explain feeder caps at 100 entries and skips non-tool_result events", () => {
+  // One implementation backs every log surface (goal dialog, runs
+  // view, subagents dialog): the correlation entry shape and the
+  // 100-entry cap are asserted here once, directly on the shared
+  // factory the three surfaces import.
+  const pendingResults = [];
+  const mod = helpers.ctx.createLogExplainModule({
+    api: {}, pendingResults,
+  });
+  // A non-tool_result event and a tool_result without a command are
+  // skipped without touching the feed.
+  mod.feedPendingResult(null);
+  mod.feedPendingResult({ kind: "model_message", payload: {} });
+  mod.feedPendingResult({ kind: "tool_result", payload: { result: "x" } });
+  expect(pendingResults).toHaveLength(0);
+  // The entry shape: command, result text, and the exit-status line
+  // from exit_code (empty string when absent). Field-by-field: the
+  // entries are vm-realm objects, so a plain-literal deep equality
+  // would compare across realms.
+  mod.feedPendingResult({ kind: "tool_result",
+    payload: { command: "ls", exit_code: 0, result: "alpha" } });
+  mod.feedPendingResult({ kind: "tool_result",
+    payload: { command: "pwd" } });
+  expect(pendingResults).toHaveLength(2);
+  expect(pendingResults[0].command).toBe("pwd");
+  expect(pendingResults[0].result).toBe("");
+  expect(pendingResults[0].exit).toBe("");
+  expect(pendingResults[1].command).toBe("ls");
+  expect(pendingResults[1].result).toBe("alpha");
+  expect(pendingResults[1].exit).toBe("exit 0");
+  // The cap: newest first (unshift), never more than 100 entries.
+  for (let i = 0; i < 120; i++) {
+    mod.feedPendingResult({ kind: "tool_result",
+      payload: { command: "cmd" + i, result: "r" + i } });
+  }
+  expect(pendingResults).toHaveLength(100);
+  expect(pendingResults[0].command).toBe("cmd119");
+  // The oldest survivor: cmd20 — the 21st feed pushed `pwd` off the
+  // 100-entry cap.
+  expect(pendingResults[99].command).toBe("cmd20");
+});
+
 });
 
 run();

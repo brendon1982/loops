@@ -64,7 +64,8 @@ function createRunsModule(deps) {
 
   // The run_command Explain affordance (log-explain.js): the module
   // builds the shared renderer's onExplain hook over a command->result
-  // correlation feed (fed per event in renderIterationEvents below);
+  // correlation feed (the module's shared feedPendingResult, fed per
+  // event in renderIterationEvents below);
   // the readout renders under the explained call's node.
   const pendingResults = [];
   const logExplain = createLogExplainModule({ api, pendingResults });
@@ -394,20 +395,7 @@ function createRunsModule(deps) {
     updateEventFilterCount(events.length, shown);
   }
 
-  // One canonical tool_result row -> one correlation entry for the
-  // explain hook (command -> result text, plus the exit-status line).
-  function feedPendingResult(event) {
-    const p = (event && event.payload) || {};
-    if (!event || event.kind !== "tool_result" || !p.command) return;
-    const exit = p.exit_code !== undefined && p.exit_code !== null
-      ? "exit " + p.exit_code : "";
-    pendingResults.unshift({
-      command: p.command,
-      result: p.result || "",
-      exit,
-    });
-    if (pendingResults.length > 100) pendingResults.pop();
-  }
+  const feedPendingResult = logExplain.feedPendingResult;
 
   function updateEventFilterCount(total, shown) {
     if (!el.eventFilterCount) return;

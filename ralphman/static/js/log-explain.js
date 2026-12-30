@@ -1,8 +1,8 @@
 "use strict";
 
 // The Explain affordance for run_command events in the shared log
-// surfaces (the Logs view's runs.js and the subagents dialog's Log
-// view). Both feed the canonical log events (log-renderer.js
+// surfaces (the goal dialog's Events tab, the Logs view's runs.js and
+// the subagents dialog's Log view). All feed the canonical log events (log-renderer.js
 // buildLogEventNode) that carry the command and its result directly in
 // the event payload — there is no chat id and no tool_call_id to
 // resolve — so the request is the generic one-shot shape
@@ -21,7 +21,9 @@
 // foot.html / tests/load.js. Factory style like
 // the other view modules: createLogExplainModule(deps) returns the
 // surface's onExplain hook (passed as buildLogEventNode's deps
-// .onExplain) plus the readout renderer. The readout is seated
+// .onExplain), the readout renderer, and the tool_result correlation
+// feeder (feedPendingResult) that fills the command->result list the
+// hook correlates against. The readout is seated
 // relative to the explained node the renderer hands back, so each
 // surface needs no container wiring.
 
@@ -41,6 +43,21 @@ function createLogExplainModule(deps) {
   // over the (truncated) explained command, or the plain fallback.
   function logExplainLabel(command) {
     return command ? "Explaining " + truncate(command, 80) : "Explanation";
+  }
+
+  // One canonical tool_result row -> one correlation entry for the
+  // explain hook (command -> result text, plus the exit-status line).
+  // Surfaces feed it per event as the row joins their thread (or walk
+  // the whole list on a replay rebuild); the 100-entry cap and the
+  // entry shape are the correlation contract with the hook below.
+  function feedPendingResult(event) {
+    const p = (event && event.payload) || {};
+    if (!event || event.kind !== "tool_result" || !p.command) return;
+    const exit = p.exit_code !== undefined && p.exit_code !== null
+      ? "exit " + p.exit_code : "";
+    pendingResults.unshift({ command: p.command, result: p.result || "",
+      exit });
+    if (pendingResults.length > 100) pendingResults.pop();
   }
 
   // The command and result text of one tool-call entry for the
@@ -178,6 +195,7 @@ function createLogExplainModule(deps) {
   }
 
   return {
+    feedPendingResult,
     logRunCommandPayload,
     renderLogExplanation,
     renderPendingLogExplanation,

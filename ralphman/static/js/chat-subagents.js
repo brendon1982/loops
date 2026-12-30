@@ -57,9 +57,9 @@ function createChatSubagentsModule(deps) {
   // projected rows are the same canonical events the shared renderer
   // consumes, so the generic one-shot explain hook applies unchanged.
   // The dialog appends its rows incrementally (seed + live), so the
-  // tool_result correlation feed (command -> result, shared with the
-  // explain module) is fed on every append instead of from a list
-  // walk.
+  // tool_result correlation feed (command -> result, the explain
+  // module's shared feedPendingResult over this surface's array) is
+  // fed on every append instead of from a list walk.
   const pendingResults = [];
   const logExplain = createLogExplainModule({ api, pendingResults });
 
@@ -69,15 +69,7 @@ function createChatSubagentsModule(deps) {
   // workspace-agnostic image route in a body-mounted overlay.
   const logImage = createLogImageModule();
 
-  function feedPendingResult(event) {
-    const p = (event && event.payload) || {};
-    if (!event || event.kind !== "tool_result" || !p.command) return;
-    const exit = p.exit_code !== undefined && p.exit_code !== null
-      ? "exit " + p.exit_code : "";
-    pendingResults.unshift({ command: p.command, result: p.result || "",
-      exit });
-    if (pendingResults.length > 100) pendingResults.pop();
-  }
+  const feedPendingResult = logExplain.feedPendingResult;
 
   // The dialog's own elements (resolved once; the partial is static).
   const el = {

@@ -50,23 +50,14 @@ function createGoalEventsModule(deps) {
   // affordance. The explain correlation feed is fed per event as it
   // joins the cached list (appendEvent) and rebuilt on every replay
   // (renderEvents), newest first — the call and its result share no id
-  // the renderer could use.
+  // the renderer could use. The feed itself is the explain module's
+  // shared feedPendingResult over this surface's array.
   const pendingResults = [];
   const logExplain = createLogExplainModule({ api, pendingResults });
   const logImage = createLogImageModule();
   const callMenu = createLogCallMenuModule({ host: el.goalEvents });
 
-  // One canonical tool_result row -> one correlation entry for the
-  // explain hook (command -> result text, plus the exit-status line).
-  function feedPendingResult(event) {
-    const p = (event && event.payload) || {};
-    if (!event || event.kind !== "tool_result" || !p.command) return;
-    const exit = p.exit_code !== undefined && p.exit_code !== null
-      ? "exit " + p.exit_code : "";
-    pendingResults.unshift({ command: p.command, result: p.result || "",
-      exit });
-    if (pendingResults.length > 100) pendingResults.pop();
-  }
+  const feedPendingResult = logExplain.feedPendingResult;
 
   // Append one goal event to the dialog thread, skipping seqs already
   // seen (the SSE channel and the paged replay can overlap). The event
