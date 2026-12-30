@@ -129,21 +129,3 @@ def resume_if_settled(resume, store, chat_id: str, call_id) -> bool:
                        chat_id, exc, exc_info=True)
         return False
     return True
-
-
-def try_resume(store, chat_id: str, call_id, resume_fn=None) -> bool:
-    """Resume when the batch is settled, resolving the resume entry
-    point lazily (production seam; injectable for tests).
-
-    Used by paths that have no resume seam of their own (the cancel
-    endpoint). ``None`` when no chat engine exists in this process.
-    """
-    if resume_fn is None:
-        try:
-            from chat_api import resume_chat_turn
-            resume_fn = resume_chat_turn
-        except ImportError:
-            logger.debug("batch settle: no chat engine in this process; "
-                         "chat %s is not resumed", chat_id)
-            return False
-    return resume_if_settled(resume_fn, store, chat_id, call_id)
