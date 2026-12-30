@@ -200,6 +200,54 @@ describe("workspace switcher", () => {
     expect(panel.hidden).toBe(true);
   });
 
+  // The switcher consumes the shared positioning helper
+  // (popover-position.js): with fake measured rects (the
+  // popover-position.test.js pattern — the shim itself reports no
+  // geometry, so every other test exercises the CSS fallback path),
+  // the panel gets inline offsets seating it 4px under the chevron
+  // trigger, host-relative. Horizontal placement stays the
+  // stylesheet's (side: "below").
+  it("seats the flyout below the chevron trigger via the positioning helper", async () => {
+    setup();
+    await boot();
+    await flush();
+    const panel = flyout();
+    const trigger = triggerButton();
+    const header = dom.querySelector("header");
+    const win = ctx.window;
+    const savedH = win.innerHeight;
+    win.innerHeight = 700;
+    // The chevron sits at viewport (180, 12) with a 16px box: bottom
+    // edge 28. The header starts at the viewport origin.
+    trigger.getBoundingClientRect =
+      () => ({ left: 180, top: 12, width: 16, height: 16,
+               right: 196, bottom: 28 });
+    header.getBoundingClientRect =
+      () => ({ left: 0, top: 0, width: 1200, height: 48,
+               right: 1200, bottom: 48 });
+    // The panel measures as a real 260x120 box at whatever offsets
+    // it is seated at (the zero-width guard needs a measurable rect).
+    panel.getBoundingClientRect = () => ({
+      left: parseFloat(panel.style.left) || 0,
+      top: parseFloat(panel.style.top) || 0,
+      width: 260, height: 120,
+      right: (parseFloat(panel.style.left) || 0) + 260,
+      bottom: (parseFloat(panel.style.top) || 0) + 120,
+    });
+    try {
+      // Opening seats the panel: below seat = trigger bottom 28
+      // + gap 4 = 32 (host top 0); no flip (32 + 120 stays inside
+      // the 700 viewport); "below" writes no left — the
+      // stylesheet's seat column stands.
+      trigger.click();
+      expect(panel.hidden).toBe(false);
+      expect(panel.style.top).toBe("32px");
+      expect(panel.style.left).toBe(undefined);
+    } finally {
+      win.innerHeight = savedH;
+    }
+  });
+
   it("closes the flyout on an outside click", async () => {
     setup();
     await boot();

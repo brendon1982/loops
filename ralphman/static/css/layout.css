@@ -10,8 +10,10 @@ header {
   padding: 0.75rem 1.25rem;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
-  /* Anchors the workspace switcher flyout (.workspace-switcher-flyout
-     below) when the server was launched through the control plane. */
+  /* Positioned host for the workspace switcher flyout
+     (.workspace-switcher-flyout below): the positioning helper seats
+     the flyout against the chevron trigger in host-relative
+     coordinates. */
   position: relative;
 }
 
@@ -61,9 +63,12 @@ header {
 
 .workspace-switcher-flyout {
   position: absolute;
-  /* Fallback anchor: clears the header row; the flyout floats just
-     below the header's bottom edge. */
-  top: 100%;
+  /* Fallback seat for environments without a layout engine (the test
+     shim): js/workspace-switcher.js seats the flyout 4px under the
+     chevron trigger via the shared positioning helper, whose inline
+     offsets override this when a real rect is measurable; the fixed
+     estimate stands in for the trigger's expected bottom edge. */
+  top: 48px;
   left: 1.25rem;
   z-index: 10;
   width: 260px;
