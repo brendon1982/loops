@@ -131,6 +131,22 @@ describe("Chat message overflow menu: dots affordance + seating", () => {
     expect(body).toMatch(/min-width:\s*140px/);
   });
 
+  it("the dismissal wiring is the shared helper, not a hand-rolled pair", async () => {
+    await openShapes();
+    // Both menu modules delegate their document-level outside-click /
+    // Escape dismissal to createPopoverMenuDismissModule (shared with
+    // log-call-menu.js): this file's source must not hand-roll the
+    // listener pair, and the factory must be declared.
+    const source = require("fs").readFileSync(
+      require("path").join(__dirname, "..", "static", "js",
+        "chat-message-menu.js"), "utf8");
+    expect(source).toContain("createPopoverMenuDismissModule");
+    expect(source).not.toMatch(/document\.addEventListener/);
+    const dismissPath = require("path").join(__dirname, "..", "static",
+      "js", "popover-menu-dismiss.js");
+    expect(require("fs").existsSync(dismissPath)).toBe(true);
+  });
+
   it("clicking the dots opens the menu with the branch item", async () => {
     await openShapes();
     dotsOf(messageDivs()[1]).click();

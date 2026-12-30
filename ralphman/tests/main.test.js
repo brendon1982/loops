@@ -148,11 +148,23 @@ describe("main.js wiring", () => {
 
   it("main.js contains no per-view getElementById calls", () => {
     // The registration convention: every view module resolves its own
-    // elements, so main.js must not reference any per-view element ids.
-    // (The only legitimate lookup is the generic registry-driven one that
-    // resolves each registration's viewId for nav.)
-    const mainCode = fs.readFileSync(path.join(STATIC_JS, "main.js"), "utf-8");
-    const lookups = mainCode.match(/getElementById\([^)]*\)/g) || [];
+    // elements, so the boot skeleton must not reference any per-view
+    // element ids. (The only legitimate lookup is the generic
+    // registry-driven one that resolves each registration's viewId for
+    // nav — and since the shared boot helper landed, that lookup lives
+    // in app-boot-views.js, not in the entry files at all.)
+    for (const file of ["main.js", "control_main.js"]) {
+      const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
+      const lookups = code.match(/getElementById\([^)]*\)/g) || [];
+      expect(lookups).toEqual([]);
+      // Both entries delegate the view-registration boot skeleton to
+      // the shared helper — neither hand-rolls the construct/wire/nav/
+      // refresh/intervals loops.
+      expect(code).toContain("createAppBootViewsModule");
+    }
+    const helperCode = fs.readFileSync(
+      path.join(STATIC_JS, "app-boot-views.js"), "utf-8");
+    const lookups = helperCode.match(/getElementById\([^)]*\)/g) || [];
     expect(lookups).toEqual(["getElementById(entry.meta.viewId)"]);
   });
 

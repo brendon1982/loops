@@ -1,9 +1,10 @@
 "use strict";
 
 // RalphMan application entry point.
-// Builds the shared services, then iterates the view registrations
-// (registry.js): construct, wire, initial refresh, intervals. Adding a
-// view is one new module file, one partial, one nav button and one
+// Builds the shared services, then runs the shared view-registration
+// boot skeleton (app-boot-views.js over registry.js's registrations):
+// construct, wire, nav, initial refresh, intervals. Adding a view is
+// one new module file, one partial, one nav button and one
 // registerView call — nothing in this file changes.
 
 (function bootstrap() {
@@ -20,70 +21,23 @@
   const stream = createEventStream({ api });
 
   // Shared services only: every view module resolves its own elements
-  // (see registry.js), so there is no per-view el map here. `nav` is the
-  // cross-view navigation seam: show(view) switches views (the nav module
-  // is built below; the call resolves it lazily), module(name) returns an
-  // already-constructed view module so one view can drive another (e.g.
-  // the board opening a chat after an ask-agent action).
+  // (see registry.js), so there is no per-view el map here.
   const deps = {
     api,
     confirm: (message, options) => confirmDialog.ask(message, options),
     stream,
-    nav: {
-      show: (view) => nav.show(view),
-      module: (name) => modules[name],
-    },
   };
 
-  // Construct and wire every registered view.
-  const modules = {};
-  for (const entry of getViewRegistry()) {
-    modules[entry.name] = entry.factory(deps);
-  }
-  for (const entry of getViewRegistry()) {
-    modules[entry.name].wire();
-  }
-
-  // Navigation: the view list comes from the registrations; onShow
-  // behaviour (which views refresh when navigated to) is registration
-  // metadata, not a branch here.
-  const nav = createNavModule({
-    api,
-    el: {
-      views: Object.fromEntries(getViewRegistry()
-        .map((entry) => [entry.name, document.getElementById(entry.meta.viewId)])),
-      navButtons: Array.from(document.querySelectorAll("nav.side-nav button")),
-    },
-    onShow: (view, previous) => {
-      // The view being left gets a chance to drop per-key resources
-      // (e.g. its SSE channel stream) before the new view attaches.
-      if (previous) {
-        const prevEntry = getViewRegistry().find((e) => e.name === previous);
-        if (prevEntry && prevEntry.meta.onLeave) {
-          prevEntry.meta.onLeave(modules[previous]);
-        }
-      }
-      const entry = getViewRegistry().find((e) => e.name === view);
-      if (entry && entry.meta.onShow) entry.meta.onShow(modules[view]);
-    },
-  });
-  nav.wire();
-
-  // Deep-link support: open the view named by the URL hash (e.g. #board),
-  // falling back to the chat view for an empty or unknown hash.
-  nav.show(nav.viewFromHash() || "chat");
-
-  // Initial refresh and periodic intervals, per registration metadata.
-  for (const entry of getViewRegistry()) {
-    const mod = modules[entry.name];
-    if (entry.meta.refresh) entry.meta.refresh(mod);
-    for (const interval of entry.meta.intervals || []) {
-      setInterval(() => {
-        if (interval.whenActive && nav.active() !== entry.name) return;
-        interval.run(mod);
-      }, interval.ms);
-    }
-  }
+  // The view-registration boot skeleton (construct → wire → nav seam →
+  // show → refresh/intervals) is shared with the control plane's entry
+  // (app-boot-views.js); boot() attaches the cross-view nav seam to
+  // deps itself. This entry's additions are the event stream in the
+  // deps seam above and the chrome below; the fallback view for an
+  // empty or unknown hash is the chat view.
+  createAppBootViewsModule({
+    deps,
+    fallbackView: "chat",
+  }).boot();
 
   // Instance identity indicator: fetch the server's status once and
   // name the workspace directory (and instance) in the header, so N

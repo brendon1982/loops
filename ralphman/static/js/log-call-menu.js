@@ -53,9 +53,14 @@ function createLogCallMenuModule(deps) {
   // open menu is seated against (node or point), for the toggle.
   let menuPanel = null;
   let menuAnchor = null;
-  // Outside dismissal is wired once: the flag keeps re-entrant wire()
-  // calls from stacking listeners.
-  let outsideWired = false;
+
+  // Outside-click/Escape dismissal (one idempotent document-level
+  // listener pair) comes from the shared helper; it reads this module's
+  // menuPanel by reference, so close() needs no listener bookkeeping.
+  const dismiss = createPopoverMenuDismissModule({
+    getPanel: () => menuPanel,
+    close,
+  });
 
   function close() {
     if (!menuPanel) return;
@@ -126,23 +131,9 @@ function createLogCallMenuModule(deps) {
     return true;
   }
 
-  // One document-level listener: outside clicks (anything outside the
-  // open menu — menu-internal clicks stop propagation) and Escape
-  // close it. Idempotent: repeated wire() calls install nothing.
+  // Outside-click/Escape dismissal wiring (shared helper; idempotent).
   function wire() {
-    if (outsideWired) return;
-    outsideWired = true;
-    document.addEventListener("click", (event) => {
-      if (!menuPanel) return;
-      if (event.target === menuPanel
-          || (menuPanel.contains && menuPanel.contains(event.target))) {
-        return;
-      }
-      close();
-    });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") close();
-    });
+    dismiss.wire();
   }
 
   return { open, close, wire };
