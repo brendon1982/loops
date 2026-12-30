@@ -128,6 +128,12 @@ def wait_chat_settled(chat_id, timeout=5.0):
 #: ``join_runtime_threads``).
 _TURN_THREAD_PREFIXES = ("chat-turn-", "ralphman-queue-dispatch-")
 
+#: Name of the daemon thread every ``ChatStore`` runs for its periodic
+#: flush. Not per-test runtime state: it is closed when the store
+#: closes, and the store guard checks it at module end - teardown must
+#: never join on it (see ``join_runtime_threads``).
+_FLUSH_THREAD_NAME = "chat-store-flush"
+
 
 def join_runtime_threads(timeout=5.0, extra=()):
     """Block until every chat-turn worker / queue-dispatch thread exits.
@@ -138,7 +144,10 @@ def join_runtime_threads(timeout=5.0, extra=()):
     prefix scan: a thread whose name does not match
     :data:`_TURN_THREAD_PREFIXES` still gets the join when listed here.
     A thread in ``extra`` is only ever waited on while it is alive —
-    a finished thread is skipped, never re-joined.
+    a finished thread is skipped, never re-joined. The caller must NOT
+    list threads that outlive the test by design (e.g. the
+    chat-store flush thread): ``join`` blocks until a thread exits, so
+    one long-lived member makes every call burn the full timeout.
 
     Liveness-based: the convergence condition is "no thread with a
     :data:`_TURN_THREAD_PREFIXES` name is alive", re-checked every
@@ -279,7 +288,12 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         # Threads alive at setUp: tearDown joins every thread CREATED
         # during the test (set difference), closing the window where a
         # worker spawned just before the tearDown scan would escape it.
-        self._threads_before = set(threading.enumerate())
+        # The chat-store flush thread is excluded by name: it is a
+        # long-lived daemon (one per ChatStore, closed at the module's
+        # end), so joining on it would burn the full timeout on every
+        # single tearDown.
+        self._threads_before = {t for t in threading.enumerate()
+                                if t.name != _FLUSH_THREAD_NAME}
         # Cancel-watch resume seam: the base default is a RECORDING
         # fake, never the real ``chat_api.resume_chat_turn`` — with the
         # seam unset the cancel-watch path lazily resolves the real
@@ -347,7 +361,8 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         # store below is closed writes through a connection racing
         # close() - the shutdown-race fingerprint in the failure logs.
         handler_threads = [t for t in threading.enumerate()
-                           if t not in self._threads_before]
+                           if t not in self._threads_before
+                           and t.name != _FLUSH_THREAD_NAME]
         if not join_runtime_threads(extra=handler_threads):
             logging.getLogger("ralphman.tests.chat-endpoints").warning(
                 "chat turn/dispatch threads still alive at teardown; "
