@@ -47,7 +47,6 @@ function createSettingsModule(deps) {
     settingSearchContextLines: byId("setting-search-context-lines"),
     settingSearchMaxMatches: byId("setting-search-max-matches"),
     settingSearchLineMaxChars: byId("setting-search-line-max-chars"),
-    settingCodeToolsEnabled: byId("setting-code-tools-enabled"),
     settingCodeToolsMaxFileSize: byId("setting-code-tools-max-file-size"),
     settingCodeOutlineMaxEntries: byId("setting-code-outline-max-entries"),
     settingCodeSearchDefMaxResults: byId("setting-code-search-def-max-results"),
@@ -148,7 +147,6 @@ function createSettingsModule(deps) {
     el.settingSearchContextLines.value = String(settings.searchContextLines);
     el.settingSearchMaxMatches.value = String(settings.searchMaxMatches);
     el.settingSearchLineMaxChars.value = String(settings.searchLineMaxChars);
-    el.settingCodeToolsEnabled.value = Boolean(settings.codeToolsEnabled);
     el.settingCodeToolsMaxFileSize.value =
       String(settings.codeToolsMaxFileSize);
     el.settingCodeOutlineMaxEntries.value =
@@ -255,7 +253,6 @@ function createSettingsModule(deps) {
       searchContextLines: Number(el.settingSearchContextLines.value),
       searchMaxMatches: Number(el.settingSearchMaxMatches.value),
       searchLineMaxChars: Number(el.settingSearchLineMaxChars.value),
-      codeToolsEnabled: el.settingCodeToolsEnabled.value,
       codeToolsMaxFileSize: Number(el.settingCodeToolsMaxFileSize.value),
       codeOutlineMaxEntries: Number(el.settingCodeOutlineMaxEntries.value),
       codeSearchDefMaxResults: Number(el.settingCodeSearchDefMaxResults.value),

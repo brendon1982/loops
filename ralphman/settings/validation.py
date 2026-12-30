@@ -326,12 +326,6 @@ def validate_settings(data) -> dict:
         raise ValueError("Verbose must be true or false.")
     result["verbose"] = verbose
 
-    for field in ("codeToolsEnabled",):
-        value = data.get(field, result[field])
-        if not isinstance(value, bool):
-            raise ValueError("%s must be true or false." % field)
-        result[field] = value
-
     chat_prompt = data.get("chatSystemPrompt", result["chatSystemPrompt"])
     if not isinstance(chat_prompt, str):
         raise ValueError("Chat system prompt must be a string.")

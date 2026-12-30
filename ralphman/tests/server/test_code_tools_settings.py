@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Code-tools settings tests.
 
-Verifies the eight ``code*`` settings exist in the settings defaults
+Verifies the seven ``code*`` settings exist in the settings defaults
 with the correct types and values, that the ``Settings`` dataclass has
 matching fields, and that the settings validation rules accept/reject
 the right values.
@@ -27,8 +27,6 @@ from ralphman.loop.settings import Settings  # noqa: E402
 
 #: settings key -> (Settings field, CLI flag, env var, default).
 CODE_SETTINGS = {
-    "codeToolsEnabled": ("code_tools_enabled", "--code-tools-enabled",
-                         "RALPH_CODE_TOOLS_ENABLED", True),
     "codeToolsMaxFileSize": ("code_tools_max_file_size",
                              "--code-tools-max-file-size",
                              "RALPH_CODE_TOOLS_MAX_FILE_SIZE", 1_000_000),
@@ -91,12 +89,6 @@ class CodeToolsValidationTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     loop_settings.validate_settings({key: True})
 
-    def test_bool_fields_must_be_bools(self):
-        for key in ("codeToolsEnabled",):
-            with self.subTest(key=key):
-                with self.assertRaises(ValueError):
-                    loop_settings.validate_settings({key: "yes"})
-
     def test_range_checks(self):
         for key, minimum in _INT_RULES.items():
             with self.subTest(key=key):
@@ -105,12 +97,9 @@ class CodeToolsValidationTest(unittest.TestCase):
 
     def test_valid_values_pass_through(self):
         data = {key: minimum for key, minimum in _INT_RULES.items()}
-        data["codeToolsEnabled"] = False
         result = loop_settings.validate_settings(data)
         for key in _INT_RULES:
             self.assertEqual(result[key], _INT_RULES[key])
-        self.assertFalse(result["codeToolsEnabled"])
-
 
 
 if __name__ == "__main__":

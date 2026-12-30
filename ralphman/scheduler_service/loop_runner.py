@@ -108,7 +108,6 @@ def _build_loop_settings() -> _loop_settings.Settings:
         search_context_lines=int(data["searchContextLines"]),
         search_max_matches=int(data["searchMaxMatches"]),
         search_line_max_chars=int(data["searchLineMaxChars"]),
-        code_tools_enabled=bool(data["codeToolsEnabled"]),
         code_tools_max_file_size=int(data["codeToolsMaxFileSize"]),
         code_outline_max_entries=int(data["codeOutlineMaxEntries"]),
         code_search_def_max_results=int(data["codeSearchDefMaxResults"]),

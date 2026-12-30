@@ -159,13 +159,10 @@ DEFAULTS = {
     "searchMaxMatches": 20,
     "searchLineMaxChars": 500,
     # Code tools: knobs for the Tree-sitter ``code_*`` tools
-    # (``tools/code_*``). ``codeToolsEnabled`` is the master on/off; when
-    # false the ``code_*`` tools report a clear "disabled" error. The
-    # numeric caps mirror the tool modules' hard-coded defaults
-    # (DEFAULT_MAX_ENTRIES / DEFAULT_MAX_RESULTS / DEFAULT_MAX_BYTES /
-    # DEFAULT_MAX_REPLACEMENT_LINES); the model's per-call arguments still
-    # win.
-    "codeToolsEnabled": True,
+    # (``tools/code_*``). The numeric caps mirror the tool modules'
+    # hard-coded defaults (DEFAULT_MAX_ENTRIES / DEFAULT_MAX_RESULTS /
+    # DEFAULT_MAX_BYTES / DEFAULT_MAX_REPLACEMENT_LINES); the model's
+    # per-call arguments still win.
     "codeToolsMaxFileSize": 1_000_000,
     "codeOutlineMaxEntries": 50,
     "codeSearchDefMaxResults": 20,

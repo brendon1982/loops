@@ -97,7 +97,6 @@ def registry_kwargs(context) -> dict:
         search_context_lines=settings.search_context_lines,
         search_max_matches=settings.search_max_matches,
         search_line_max_chars=settings.search_line_max_chars,
-        code_tools_enabled=settings.code_tools_enabled,
         code_outline_max_file_size=settings.code_tools_max_file_size,
         code_outline_max_entries=settings.code_outline_max_entries,
         code_search_def_max_results=settings.code_search_def_max_results,
