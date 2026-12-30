@@ -35,18 +35,25 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "..", "migrations"))
 
-# Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+# Per-module guards (network + chat-store flush + client tripwire —
+# no service-layer test may reach a real model call), installed below.
+from shared import (  # noqa: E402
+    chat_store_guard,
+    client_tripwire,
+    network_guard,
+)
 
 
 def setUpModule():
-    """Install both per-module guards (network + chat-store flush)."""
+    """Install every per-module guard (see the comment above the import)."""
     network_guard.setUpModule()
     chat_store_guard.setUpModule()
+    client_tripwire.setUpModule()
 
 
 def tearDownModule():
-    """Uninstall both per-module guards; the store guard reports leaks."""
+    """Uninstall every per-module guard; the store guard reports leaks."""
+    client_tripwire.tearDownModule()
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
@@ -59,18 +66,14 @@ import events_log  # noqa: E402
 import paths  # noqa: E402
 
 # ``consumers.chat`` imports the package-qualified
-# ``ralphman.chat_support.chat_classifier``
-# and ``ralphman.events_log`` (its try-branch succeeds whenever the
-# parent dir is importable), so the top-level modules and the consumer's
-# can be two distinct module objects with separate globals (the same
-# dual-import pattern ``test_coordinator.py`` documents). Alias the
-# consumer's objects so the ``_test_chat_fn`` seam and
-# ``set_default_log`` below reach the consumer's calls.
+# ``ralphman.chat_support.chat_classifier`` and ``ralphman.events_log``,
+# so the top-level modules and the consumer's can be distinct module
+# objects with separate globals (dual-import pattern documented in
+# ``test_coordinator.py``). Alias the consumer's objects so the
+# ``_test_chat_fn`` seam and ``set_default_log`` below reach it.
 chat_classifier = chat_consumer.chat_classifier  # noqa: E402
 events_log = chat_consumer.events_log  # noqa: E402
 
-# Canonical snapshot list: every mutable ``paths`` attribute (see
-# ``paths_snapshot.py``).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
 from db_template import PathsTemplateMixin  # noqa: E402
@@ -93,12 +96,11 @@ class ChatClassifierTest(PathsTemplateMixin, unittest.TestCase):
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_turn = chat_api.chat_engine.run_chat_turn
         # ``journal_mode="OFF"`` is the test-only seam (see
-        # ``tools/support/sqlite_conn.py``): throwaway databases skip the WAL
-        # close-time checkpoint. The shared harness
+        # ``tools/support/sqlite_conn.py``): throwaway databases skip
+        # the WAL close-time checkpoint. The shared harness
         # (db_template.PathsTemplateMixin) builds one pre-migrated
-        # board template per class; ``configure_paths()`` runs
-        # ``paths.configure()`` with the same seam and swaps in a
-        # store opened over a copy of the template.
+        # board template per class; ``configure_paths()`` swaps in a
+        # store opened over a copy of it.
         self.configure_paths(paths, root=self.tmpdir,
                              data_dir=os.path.join(self.tmpdir, "data"))
         # The durable queue points at this test's board db. The
@@ -115,10 +117,9 @@ class ChatClassifierTest(PathsTemplateMixin, unittest.TestCase):
         chat_classifier._test_chat_fn = None
 
     def tearDown(self):
-        # Capture the store built by ``configure_paths()`` BEFORE the
-        # snapshot restore below overwrites the ``paths`` attributes:
-        # the restore swaps the temp store out, and a store that is
-        # never closed leaks its flush timer for the process lifetime.
+        # Capture the store before the snapshot restore swaps the temp
+        # store out: an unclosed store leaks its flush timer for the
+        # process lifetime.
         store = paths.chat_store
         chat_api.chat_engine.run_chat_turn = self._orig_turn
         chat_classifier._test_chat_fn = self._orig_classify_fn

@@ -31,18 +31,28 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+# Per-module guards (network + chat-store flush + client tripwire),
+# installed below. The tripwire is the invariant "nothing in a
+# service-layer test reaches a real model call": the harness's fake
+# engine turn must serve every dispatch, so a seam miss fails loudly
+# instead of issuing an HTTP call to a real inference engine.
+from shared import (  # noqa: E402
+    chat_store_guard,
+    client_tripwire,
+    network_guard,
+)
 
 
 def setUpModule():
-    """Install both per-module guards (network + chat-store flush)."""
+    """Install every per-module guard (see the comment above the import)."""
     network_guard.setUpModule()
     chat_store_guard.setUpModule()
+    client_tripwire.setUpModule()
 
 
 def tearDownModule():
-    """Uninstall both per-module guards; the store guard reports leaks."""
+    """Uninstall every per-module guard; the store guard reports leaks."""
+    client_tripwire.tearDownModule()
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 

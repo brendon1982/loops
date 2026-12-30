@@ -23,7 +23,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+# The client tripwire is installed per test by ``QueueDispatchTest``
+# itself (a helper module's setUpModule never runs — unittest runs the
+# test module's hooks), and idempotently by the consumer modules that
+# also install it in their own setUpModule.
+from shared import chat_store_guard, client_tripwire, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -68,6 +72,11 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         # opened store over it (``ChatTemplateMixin`` — the schema
         # migration runs once per class, not per test).
         super().setUp()
+        # Client tripwire: nothing in a service-layer test may reach a
+        # real model call; the harness's fake engine turn must serve
+        # every dispatch, so a seam miss raises here instead of issuing
+        # an HTTP request to an inference engine. Idempotent.
+        client_tripwire.setUpModule()
         # The turn manager memoizes its stop store on first use; the
         # module-level manager outlives this test's sandbox, so a
         # memoized store from a previous test would be closed here.
@@ -109,6 +118,7 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         self.seen_attachments = []  # user_attachments of each engine turn
 
     def tearDown(self):
+        client_tripwire.tearDownModule()
         chat_api.chat_engine.run_chat_turn = self._orig_turn
         chat_classifier._test_chat_fn = self._orig_classify_fn
         for module_name, log in self._orig_logs.items():

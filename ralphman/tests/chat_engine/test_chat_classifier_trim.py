@@ -34,17 +34,23 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "..", "migrations"))
 
-# Per-module guard (network), installed below.
-from shared import network_guard  # noqa: E402
+# Per-module guards (network + client tripwire), installed below. The
+# tripwire is the invariant "nothing in a service-layer test reaches a
+# real model call": the classifier runs against the ``_test_chat_fn``
+# seam, so a seam miss must fail loudly instead of issuing an HTTP call
+# to a real inference engine.
+from shared import client_tripwire, network_guard  # noqa: E402
 
 
 def setUpModule():
-    """Install the per-module network guard."""
+    """Install the per-module guards (see the comment above the import)."""
     network_guard.setUpModule()
+    client_tripwire.setUpModule()
 
 
 def tearDownModule():
-    """Uninstall the per-module network guard."""
+    """Uninstall the per-module guards."""
+    client_tripwire.tearDownModule()
     network_guard.tearDownModule()
 
 
