@@ -33,6 +33,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 sys.path.insert(0, ROOT)
 import run_tests_discovery  # noqa: E402
+import scan_root  # noqa: E402
 
 #: Failed runs are persisted here so an agent can read the actual
 #: failure output instead of re-running the suite to see it again.
@@ -115,18 +116,13 @@ def resolve_scan_root() -> str:
     """Tree the static gates walk: ``RALPH_SCAN_ROOT`` (an existing
     directory) ?? ``RALPH_SOURCE_ROOT`` ?? this checkout's root.
 
-    Same rule as ``ralphman.source_root.resolve_scan_root``, reimplemented
-    here without a repo import. Worktree mode scans the active tree
-    instead of double-walking the checkout copy; with neither env var
-    the gates walk the checkout as before.
+    The precedence rule is owned by ``scan_root`` (repo root, stdlib-
+    only like this script); this is a thin delegation with the checkout
+    root as fallback. Worktree mode scans the active tree instead of
+    double-walking the checkout copy; with neither env var the gates
+    walk the checkout as before.
     """
-    env = (os.environ.get("RALPH_SCAN_ROOT") or "").strip()
-    if env and os.path.isdir(env):
-        return os.path.abspath(env)
-    source = (os.environ.get("RALPH_SOURCE_ROOT") or "").strip()
-    if source and os.path.isdir(source):
-        return os.path.abspath(source)
-    return ROOT
+    return scan_root.resolve_scan_root(ROOT)
 
 
 def run_parallel(tasks, n):

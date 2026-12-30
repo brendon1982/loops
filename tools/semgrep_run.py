@@ -20,6 +20,12 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+# ``scan_root`` (repo root, stdlib-only) owns the scan-root precedence
+# rule; import it before any sys.path filtering so the wrapper never
+# depends on the repo package being importable at scan time.
+sys.path.insert(0, ROOT)
+import scan_root  # noqa: E402
+
 #: Local rule set (each rule file documents its convention). Always
 #: loaded from the checkout this wrapper lives in, never from the scan
 #: root: the rules are part of the gate itself.
@@ -31,22 +37,15 @@ FIXTURES_DIR = os.path.join(ROOT, ".semgrep", "tests")
 
 def resolve_scan_root() -> str:
     """The tree the repo scan walks: ``RALPH_SCAN_ROOT`` when it names an
-    existing directory, else the resolved source checkout.
+    existing directory, else ``RALPH_SOURCE_ROOT``, else the checkout.
 
-    Mirrors ``ralphman.source_root.resolve_scan_root`` (the single
-    scan-root notion shared with dup_lint, the ruff gate, and the
-    file-size guardrail), reimplemented here without a repo import:
-    the wrapper deliberately runs its child with every workspace path
-    stripped from ``sys.path``, so it must not depend on the repo
-    package being importable.
+    The precedence rule is owned by the stdlib-only ``scan_root`` module
+    (repo root), shared with the parallel test runner; this wrapper
+    imports it directly because it deliberately runs its child with
+    workspace paths stripped from ``sys.path``, so it must never depend
+    on the repo package being importable.
     """
-    scan_root = (os.environ.get("RALPH_SCAN_ROOT") or "").strip()
-    if scan_root and os.path.isdir(scan_root):
-        return os.path.abspath(scan_root)
-    env_root = (os.environ.get("RALPH_SOURCE_ROOT") or "").strip()
-    if env_root and os.path.isdir(env_root):
-        return os.path.abspath(env_root)
-    return ROOT
+    return scan_root.resolve_scan_root(ROOT)
 
 
 def run_semgrep(argv):
