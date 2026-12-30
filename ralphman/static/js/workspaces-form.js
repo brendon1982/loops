@@ -170,8 +170,8 @@ function createWorkspacesFormModule(deps) {
       el.formContext.textContent =
         "Editing \"" + entry.name + "\": name is a label and can be "
         + "changed freely. The workspace directory, dist directory, "
-        + "launch command and port affect how the workspace starts — "
-        + "a restart may be needed for them to take effect.";
+        + "launch command and port affect how the workspace starts, "
+        + "so a restart may be needed for them to take effect.";
       el.formContext.hidden = false;
       el.name.value = entry.name;
       el.workspaceDirectory.value = entry.workspace_directory;

@@ -40,7 +40,7 @@ describe("instance indicator", () => {
     await flush();
     const el = dom.getElementById("instance-indicator");
     expect(el.hidden).toBeFalsy();
-    expect(el.textContent).toBe("alpha — C:\\ws\\alpha");
+    expect(el.textContent).toBe("alpha: C:\\ws\\alpha");
   });
 
   it("tooltip carries both directories and the bound port", async () => {

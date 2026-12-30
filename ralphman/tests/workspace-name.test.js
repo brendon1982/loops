@@ -112,7 +112,7 @@ describe("workspace name", () => {
     await flush();
     const indicator = dom.getElementById("instance-indicator");
     expect(indicator.hidden).toBeFalsy();
-    expect(indicator.textContent).toBe("alpha — C:\\ws\\alpha");
+    expect(indicator.textContent).toBe("alpha: C:\\ws\\alpha");
     expect(dom.getElementById("app-title").textContent).toBe("alpha workspace");
   });
 });

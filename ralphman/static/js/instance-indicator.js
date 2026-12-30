@@ -17,7 +17,7 @@ function createInstanceIndicatorModule(deps) {
   // prefixed with the instance name when one is set.
   function label(status) {
     const dir = status.workspace_directory || "unknown workspace";
-    return status.instance ? status.instance + " — " + dir : dir;
+    return status.instance ? status.instance + ": " + dir : dir;
   }
 
   // Full identity in the tooltip: both directories and the bound port.
