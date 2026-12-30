@@ -94,7 +94,7 @@ The automated test suite already redirects everything into temp dirs via
 * `scheduler/` / `scheduler_service/` - the in-server scheduler thread
   and its lifecycle controls.
 * `coordinator/` - the feature lifecycle coordinator: eligibility
-  promotion, attention detection, and the watch sweep.
+  promotion, needs-attention flag refresh, and the watch sweep.
 * `consumers/` - the durable-queue consumers that drive the watch
   dispatcher and the chat turn, plus their liveness watchdog.
 * `chat_api/` / `chat_engine/` - the chat view's HTTP surface and
