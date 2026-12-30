@@ -263,7 +263,9 @@ describe("feature dialog", () => {
 
 
   it("the attention block explains why and Resolve moves the feature back", async () => {
-    const attentionFeature = feature("f6", "attention", "Attention feature", 6, {
+    // A flagged RUNNING feature (the status retired with the attention
+    // column): the block and Resolve key off the flag alone.
+    const attentionFeature = feature("f6", "running", "Attention feature", 6, {
       needs_attention: 1,
       description: "[attention] The review round failed twice.",
       cards: [goal("g7", "Failed goal", "failed")],
@@ -310,7 +312,9 @@ describe("feature dialog", () => {
     await flush();
     expect(calls("POST", "/api/board/features/f6/move")).toHaveLength(1);
     expect(featureDiv("running", "f6")).toBeTruthy();
-    expect(featureDiv("attention", "f6")).toBeFalsy();
+    // The attention column is gone: the retired-status list renders
+    // nothing, so f6 must not appear under any legacy container.
+    expect(dom.getElementById("board-col-attention")).toBeNull();
   });
 
   it("the feature dialog's history tab renders status transitions", async () => {

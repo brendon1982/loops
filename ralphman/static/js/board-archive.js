@@ -5,7 +5,7 @@
 // wrapping archive listing's render. Mirrors chat-status.js (the chat
 // sidebar's per-status view-mode machinery) over the board:
 // state.viewMode is "board" or "archive"; while the archive view
-// shows, the four Kanban columns and the system Start/Stop switch give
+// shows, the Kanban columns and the system Start/Stop switch give
 // way to exactly ONE button — the toggle as the back button — and the
 // search strip plus the archive column show. There is no cross-view
 // navigation (the same rule chat follows): the only route between
@@ -51,7 +51,7 @@ function createBoardArchiveModule(deps) {
   // (a pure mirror of the mode), so the refresh path can run it freely.
   function paint() {
     const archive = isArchiveView();
-    // The four-column grid wrapper (the partial's .board-columns) hides
+    // The column grid wrapper (the partial's .board-columns) hides
     // as a whole; the per-column map stays untouched.
     setHidden(el.boardColumnsGrid, archive);
     setHidden(el.systemStatus, archive);

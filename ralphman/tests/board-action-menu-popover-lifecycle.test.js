@@ -31,8 +31,8 @@ const OPTION_MAPS = {
       { id: "delete", label: "Delete" },
       { id: "ask-question", label: "Ask a custom question" },
     ],
-    attention: [
-      { id: "remediate", label: "Remediate" },
+    running: [
+      { id: "stop", label: "Stop" },
       { id: "ask-question", label: "Ask a custom question" },
     ],
   },

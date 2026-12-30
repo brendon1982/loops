@@ -103,8 +103,8 @@ describe("feature card flyout", () => {
       .some((c) => c.hasClass("board-card-archive"))).toBe(false);
     expect(Array.from(header.children)
       .some((c) => c.hasClass("board-card-stop"))).toBe(false);
-    // Every live card carries one (all four columns render cards).
-    for (const column of ["draft", "running", "complete", "attention"]) {
+    // Every live card carries one (all three columns render cards).
+    for (const column of ["draft", "running", "complete"]) {
       expect(triggerOf(dom.getElementById("board-col-" + column)
         .children[0])).toBeTruthy();
     }
