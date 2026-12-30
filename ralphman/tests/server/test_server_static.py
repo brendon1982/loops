@@ -111,6 +111,20 @@ class AppConfigInjectionTest(PathsSnapshotMixin, unittest.TestCase):
         self.assertIn('<script>setAppConfig({"dateFormat": ""});</script>', html)
         self.assertNotIn(index_render.APP_CONFIG_MARKER, html)
 
+    def test_injected_script_runs_after_config_js_defines_the_setter(self):
+        # Ordering invariant: the inline setAppConfig() call must appear
+        # AFTER the config.js script tag (which defines the setter) and
+        # BEFORE any module that reads the config (format.js is the
+        # first: its formatDate reads getDateFormat). A regression back
+        # to a head marker throws "setAppConfig is not defined" on
+        # every page load and silently falls back to defaults.
+        html = index_render._render_index().decode("utf-8")
+        config_tag = html.index('<script src="js/config.js"></script>')
+        injected_tag = html.index('<script>setAppConfig(')
+        first_consumer = html.index('<script src="js/format.js"></script>')
+        self.assertLess(config_tag, injected_tag)
+        self.assertLess(injected_tag, first_consumer)
+
     def test_page_injects_a_configured_format(self):
         self._write_settings({"dateFormat": "iso"})
         html = index_render._render_index().decode("utf-8")

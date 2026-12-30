@@ -11,6 +11,11 @@
   <script src="js/icons.js"></script>
   <script src="js/status-modes.js"></script>
   <script src="js/config.js"></script>
+  <!-- app-config — MUST stay directly after config.js: the server
+       substitutes this marker with the inline setAppConfig() call
+       (index_render.APP_CONFIG_MARKER). Every module below config.js
+       reads the config through config.js's accessors. -->
+  <!-- app-config -->
   <script src="js/format.js"></script>
   <script src="js/registry.js"></script>
   <script src="js/window-list.js"></script>

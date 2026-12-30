@@ -15,9 +15,11 @@ import paths
 
 PARTIAL_MARKER_RE = re.compile(r"<!--\s*partial:\s*([^\s>]+?)\s*-->")
 
-#: Placeholder token the workspace skeleton carries where the injected
-#: app config must appear; ``_render_index`` substitutes a server-built
-#: ``<script>`` tag for it. Kept as a literal marker (not a partial) so
+#: Placeholder token carried by the workspace partials right after the
+#: ``config.js`` script tag; ``_render_index`` substitutes a server-built
+#: ``<script>`` tag for it. Ordering invariant: the injected call must run
+#: after ``config.js`` has defined ``setAppConfig`` and before any module
+#: that reads the config loads. Kept as a literal marker (not a partial) so
 #: the substitution never re-scans injected content for partial markers.
 APP_CONFIG_MARKER = "<!-- app-config -->"
 
@@ -89,11 +91,14 @@ def _render_index(skeleton="index.html", partials_subdir="partials"):
 
     A skeleton carrying the :data:`APP_CONFIG_MARKER` comment gets it
     replaced with an inline ``<script>`` tag calling ``setAppConfig()``
-    with the client-facing config (:func:`_client_config`) so the page
-    renders with the configured settings from the first paint. The
-    marker is substituted AFTER the partial pass, so injected content
-    never re-scans for partial markers; skeletons without it (e.g. the
-    control plane) render unchanged.
+    with the client-facing config (:func:`_client_config`). The marker
+    sits in the partials right after the ``config.js`` script tag, so
+    the injected call runs once ``setAppConfig`` is defined and before
+    any module that reads the config loads — the first consumer sees
+    the configured values, not the defaults. The marker is substituted
+    AFTER the partial pass, so injected content never re-scans for
+    partial markers; skeletons without it (e.g. the control plane)
+    render unchanged.
     """
     partials_dir = os.path.join(paths.STATIC_DIR, partials_subdir)
     with open(os.path.join(paths.STATIC_DIR, skeleton),

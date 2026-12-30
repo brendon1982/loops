@@ -3,8 +3,9 @@
 // config.js — the client's single app-config seam.
 //
 // The server injects the client-facing config at page assembly
-// (index_render._client_config): an inline <script> calls
-// setAppConfig() with a plain dict before any module runs. View code
+// (index_render._client_config): an inline <script> right after this
+// file's script tag calls setAppConfig() with a plain dict, before any
+// module that reads the config runs. View code
 // reads config ONLY through the typed accessors below — no module
 // touches the injected global or the raw dict. After a successful
 // settings save, settings.js refetches GET /api/settings and runs the
