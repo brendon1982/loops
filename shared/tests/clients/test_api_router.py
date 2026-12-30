@@ -35,6 +35,86 @@ class _Recorder:
         return {"content": "ok", "tool_calls": []}
 
 
+class FallbackProviderLoggingTests(unittest.TestCase):
+    """Unrecognised/missing providers must warn once per distinct value.
+
+    The router falls back to the openai-compatible client for any
+    provider it does not recognise (including None/empty, for stale
+    settings files). That fallback is logged: WARNING the first time a
+    distinct bad value appears in the process, DEBUG on repeats, so a
+    wedged surface cannot flood the log.
+    """
+
+    def setUp(self):
+        # The once-per-process dedupe set is module state: isolate it.
+        self._saved = set(api_router._warned_bad_providers)
+        api_router._warned_bad_providers.clear()
+        self.addCleanup(lambda: api_router._warned_bad_providers.update(
+            self._saved))
+        self._client_patches = (
+            mock.patch.object(api_router.api_client, "chat",
+                              return_value={"content": "r"}),
+            mock.patch.object(api_router.anthropic_client, "chat",
+                              return_value={"content": "r"}),
+            mock.patch.object(api_router.responses_client, "chat",
+                              return_value={"content": "r"}),
+        )
+        for patcher in self._client_patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_bogus_provider_logs_warning(self):
+        with self.assertLogs("shared.api_router", level="WARNING") as cap:
+            api_router.chat("http://base/v1", "key", "my-model", MESSAGES,
+                            provider="bogus-dialect")
+        self.assertEqual(len(cap.output), 1)
+        line = cap.output[0]
+        self.assertIn("WARNING", line)
+        # The offending value (repr) and the fallback target must appear,
+        # plus the model for identification.
+        self.assertIn("bogus-dialect", line)
+        self.assertIn("openai-compatible", line)
+        self.assertIn("my-model", line)
+
+    def test_missing_provider_logs_warning(self):
+        with self.assertLogs("shared.api_router", level="WARNING") as cap:
+            api_router.chat("http://base/v1", "key", "my-model", MESSAGES)
+        self.assertEqual(len(cap.output), 1)
+        self.assertIn("WARNING", cap.output[0])
+        self.assertIn("openai-compatible", cap.output[0])
+
+    def test_repeat_bad_value_logs_once_at_warning(self):
+        # First occurrence warns; the second is quiet at WARNING (it
+        # drops to DEBUG) so a wedged surface cannot flood the log.
+        with self.assertLogs("shared.api_router", level="WARNING") as cap:
+            api_router.chat("http://base/v1", "key", "my-model", MESSAGES,
+                            provider="bogus-dialect")
+            with self.assertLogs("shared.api_router", level="DEBUG") as cap2:
+                api_router.chat("http://base/v1", "key", "my-model",
+                                MESSAGES, provider="bogus-dialect")
+        self.assertEqual(len(cap.output), 1)
+        self.assertIn("WARNING", cap.output[0])
+        self.assertEqual(len(cap2.output), 1)
+        self.assertIn("DEBUG", cap2.output[0])
+
+    def test_distinct_bad_values_each_warn_once(self):
+        with self.assertLogs("shared.api_router", level="WARNING") as cap:
+            api_router.chat("http://base/v1", "key", "my-model", MESSAGES,
+                            provider="bogus-one")
+            api_router.chat("http://base/v1", "key", "my-model", MESSAGES,
+                            provider="bogus-two")
+        self.assertEqual(len(cap.output), 2)
+        self.assertTrue(all("WARNING" in line for line in cap.output))
+
+    def test_known_providers_log_nothing(self):
+        for provider in ("openai-compatible", "anthropic", "openai-responses"):
+            with self.subTest(provider=provider):
+                with self.assertNoLogs("shared.api_router",
+                                       level="WARNING"):
+                    api_router.chat("http://base/v1", "key", "my-model",
+                                    MESSAGES, provider=provider)
+
+
 class ApiRouterDispatchTests(unittest.TestCase):
     def test_openai_compatible_routes_to_api_client(self):
         recorder = _Recorder()

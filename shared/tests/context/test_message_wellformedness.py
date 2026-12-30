@@ -231,13 +231,18 @@ class RouterTripwireTests(unittest.TestCase):
             _assistant_call("call_dangling"),
         ]
         recorder, result = None, None
+        # No provider is passed, so the router also logs its
+        # fallback-provider warning; scope the capture to the
+        # well-formedness violation warning.
         with self.assertLogs(api_router.logger, level="WARNING") as logs:
             recorder, result = self._dispatch(messages)
         self.assertEqual(recorder.call_count, 1)
         self.assertEqual(result["content"], "ok")
-        self.assertEqual(len(logs.output), 1)
+        warnings = [line for line in logs.output
+                    if "malformed message list" in line]
+        self.assertEqual(len(warnings), 1)
         # The warning names the offending id and never raw content.
-        self.assertIn("call_dangling", logs.output[0])
+        self.assertIn("call_dangling", warnings[0])
         # The dispatch payload is untouched: the router must not
         # mutate the caller's list.
         dispatched = recorder.call_args[0][3]
@@ -248,7 +253,11 @@ class RouterTripwireTests(unittest.TestCase):
         with mock.patch.object(api_router, "logger") as logger_mock:
             recorder, result = self._dispatch(_wellformed())
         self.assertEqual(recorder.call_count, 1)
-        logger_mock.warning.assert_not_called()
+        # With no provider the router also emits its fallback warning;
+        # the well-formedness tripwire must stay silent regardless.
+        warnings = [c for c in logger_mock.warning.call_args_list
+                    if "malformed message list" in c.args[0]]
+        self.assertEqual(len(warnings), 0)
 
 
 class PositiveControlTests(unittest.TestCase):

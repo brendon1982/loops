@@ -25,7 +25,10 @@ objects so tests that patch the clients' ``chat`` keep working.
 
 Unknown or missing provider values fall back to the openai-compatible
 client: the historical default must keep working even if a settings
-file carries a stale or unrecognised value.
+file carries a stale or unrecognised value. The fallback is logged at
+WARNING (each distinct bad value once per process, repeats at DEBUG)
+so a stale settings file is diagnosable from the server log; the
+fallback itself never changes dispatch behaviour.
 
 Naming decision — ``finish_reason`` is the cross-dialect key: both
 clients attach ``finish_reason`` to the returned message (the anthropic
@@ -61,6 +64,16 @@ OPENAI_COMPATIBLE = "openai-compatible"
 
 #: The provider value for the OpenAI Responses API dialect.
 OPENAI_RESPONSES = "openai-responses"
+
+#: Provider values the router knows how to dispatch. Anything else
+#: (including None/empty) falls back to the openai-compatible client.
+KNOWN_PROVIDERS = frozenset({OPENAI_COMPATIBLE, ANTHROPIC, OPENAI_RESPONSES})
+
+#: Distinct bad provider values already warned about this process. The
+#: first occurrence of each distinct value logs at WARNING; repeats log
+#: at DEBUG only, so a wedged surface cannot flood the log. A set is
+#: enough — the bad-value space is tiny and bounded by settings files.
+_warned_bad_providers: set[str] = set()
 
 
 def chat(base_url: str, api_key: str, model: str, messages: list[dict],
@@ -103,6 +116,7 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     mutates a caller's list; see the validator's module docstring for
     the self-heal decision.
     """
+    _warn_on_fallback(provider, model)
     violations = message_wellformedness.validate_messages(messages)
     if violations:
         logger.warning(
@@ -130,6 +144,31 @@ def chat(base_url: str, api_key: str, model: str, messages: list[dict],
     if trace:
         _log_summary(result, model)
     return result
+
+
+def _warn_on_fallback(provider: str | None, model: str) -> None:
+    """Log a WARNING when an unrecognised provider falls back to openai.
+
+    The router's dispatch treats any provider other than
+    ``anthropic``/``openai-responses`` as the openai-compatible client
+    (including ``None``/empty for historical compatibility). That
+    fallback is deliberate, but a stale settings value is a
+    misconfiguration worth surfacing once: the first occurrence of each
+    distinct bad value logs at WARNING (with the repr and the fallback
+    target for identification); repeats log at DEBUG so a wedged surface
+    cannot flood the log. Logging never changes dispatch behaviour.
+    """
+    if (provider or "").strip() in KNOWN_PROVIDERS:
+        return
+    message = (
+        "unrecognised provider %r (model=%r); falling back to "
+        "openai-compatible"
+    )
+    if provider in _warned_bad_providers:
+        logger.debug(message, provider, model)
+    else:
+        _warned_bad_providers.add(provider)
+        logger.warning(message, provider, model)
 
 
 def _skeleton_entry(message: dict) -> dict:
