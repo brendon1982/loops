@@ -48,7 +48,6 @@ def _code_dispatch(
     code_search_def_max_bytes: int | None = None,
     code_search_node_max_results: int | None = None,
     code_edit_node_max_replacement_lines: int | None = None,
-    code_tools_enabled: bool = True,
     code_workspace_languages: list | None = None,
 ) -> ToolOutcome | None:
     """Dispatch one ``code_*`` tool call; ``None`` for other names.
@@ -60,18 +59,6 @@ def _code_dispatch(
     module's hard-coded default, so direct callers and tests are
     unaffected.
     """
-    if name.startswith("code_") and not code_tools_enabled:
-        return ToolOutcome(
-            result=("The code tools are disabled (codeToolsEnabled is "
-                    "false). Enable them in the settings to use "
-                    "%s." % name),
-            exit_code=None,
-            duration_s=0.0,
-            timed_out=False,
-            command=f"{name} (disabled)",
-            metadata={"tool": name, "disabled": True},
-        )
-
     # Workspace-scoped language registry: ``None`` languages
     # means every registered plugin is available in this workspace.
     registry = workspace_registry_for(workspace, code_workspace_languages)

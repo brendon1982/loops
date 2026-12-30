@@ -76,7 +76,6 @@ class SubagentSettings:
     search_context_lines: int = DEFAULT_CONTEXT_LINES
     search_max_matches: int = DEFAULT_MAX_MATCHES
     search_line_max_chars: int = MAX_LINE_CHARS
-    code_tools_enabled: bool = True
     code_tools_max_file_size: int = 1_000_000
     code_outline_max_entries: int = 50
     code_search_def_max_results: int = 20
@@ -182,7 +181,6 @@ class SubagentSettings:
                 "searchMaxMatches", DEFAULT_MAX_MATCHES)),
             search_line_max_chars=int(settings.get(
                 "searchLineMaxChars", MAX_LINE_CHARS)),
-            code_tools_enabled=bool(settings.get("codeToolsEnabled", True)),
             code_tools_max_file_size=int(settings.get(
                 "codeToolsMaxFileSize", 1_000_000)),
             code_outline_max_entries=int(settings.get(

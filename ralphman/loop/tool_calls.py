@@ -178,7 +178,6 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                     search_context_lines=state.settings.search_context_lines,
                     search_max_matches=state.settings.search_max_matches,
                     search_line_max_chars=state.settings.search_line_max_chars,
-                    code_tools_enabled=state.settings.code_tools_enabled,
                     code_outline_max_file_size=(
                         state.settings.code_tools_max_file_size),
                     code_outline_max_entries=(
