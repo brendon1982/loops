@@ -39,6 +39,10 @@ function createWorkspaceSwitcherModule(deps) {
     controlPlaneOrigin: null,
     // The open popover panel node, or null when closed.
     panel: null,
+    // The chevron trigger and the header (the panel's positioned
+    // host): kept for the positioning helper's seat on every open.
+    trigger: null,
+    header: null,
     // The peers flyout's peers list container (lives in the panel).
     list: null,
     // The EventSource on <entryUrl>/events, or null when unopened.
@@ -124,8 +128,11 @@ function createWorkspaceSwitcherModule(deps) {
   // stop propagation so their click cannot reach the document-level
   // outside-dismissal listener (the row-flyout / message-menu
   // discipline). The flyout panel is built once, hidden, and toggled
-  // from here; it is appended to the header so its absolute position
-  // resolves against it. The boot snapshot seeds the rows.
+  // from here; it is appended to the header (its positioned ancestor)
+  // and seated by the shared positioning helper (popover-position.js)
+  // 4px below the chevron trigger on every open — the CSS fallback
+  // seat stands in environments without a layout engine. The boot
+  // snapshot seeds the rows.
   function renderTrigger(peers) {
     const trigger = h("span", {
       class: "workspace-switcher-trigger",
@@ -135,8 +142,10 @@ function createWorkspaceSwitcherModule(deps) {
     });
     trigger.setAttribute("aria-label", "Switch workspace");
     // The trigger lands directly after the title; the flyout is a
-    // child of the header (positioned against it), not of the trigger.
+    // child of the header (the positioned host), not of the trigger.
     const header = el.title.parentNode;
+    state.trigger = trigger;
+    state.header = header;
     header.insertBefore(trigger, el.title.nextSibling);
     // The heading text is a second trigger: same toggle, and the
     // pointer cursor arrives via the modifier class (layout.css).
@@ -150,6 +159,20 @@ function createWorkspaceSwitcherModule(deps) {
     renderRows(peers);
   }
 
+  // Seat the panel against the chevron trigger: the vertical placement
+  // only ("below" — horizontal stays the stylesheet's left, keeping
+  // the flyout aligned with the title block). The inline offsets the
+  // helper writes override the stylesheet's fallback seat in real
+  // layouts; the shim-guard makes this a no-op without geometry.
+  function seatPanel() {
+    positionAnchoredPopover(state.panel, {
+      host: state.header,
+      anchor: state.trigger,
+      side: "below",
+      gap: 4,
+    });
+  }
+
   // A trigger click: stop the bubble (it must not reach the document
   // outside-dismissal listener wired in wireOutside), then toggle.
   function triggerClick(event) {
@@ -160,6 +183,7 @@ function createWorkspaceSwitcherModule(deps) {
   function togglePanel() {
     if (!state.panel) return;
     state.panel.hidden = !state.panel.hidden;
+    if (!state.panel.hidden) seatPanel();
   }
 
   // Close the flyout (hidden, not torn down) — the shared
