@@ -20,6 +20,75 @@ describe("Board view: goal dialog per-call actions", () => {
     ({ dom, board, fetchMock, streamStub } = helpers.setup(routes));
   }
 
+  // The routes every test here boots against: the board fixture, the
+  // g3 card, and the events thread carrying ONE run_command call and
+  // its correlated result. A test that needs a late/failed explain
+  // answer installs its own settle-by-hand fetch override on top.
+  function explainRouteSetup() {
+    setup([
+      { method: "GET", url: "/api/board/features", body: FEATURES },
+      { method: "GET", url: "/api/board/cards/g3",
+        body: Object.assign({}, FEATURES.features[1].cards[0],
+          { goal: { title: "Wip goal", body: "" } }) },
+      { method: "GET", url: /^\/api\/board\/cards\/[^/]+\/events/,
+        body: (url) => eventsPage(url, { cardId: "g3", afterSeq: 0,
+          lastSeq: 2, events: [
+            { seq: 1, iteration: 1, kind: "model_message", step: 1,
+              payload: { content: "", tool_calls: [
+                { name: "run_command",
+                  arguments: '{"command": "ls"}' }] },
+              created: 100 },
+            { seq: 2, iteration: 1, kind: "tool_result", step: 1,
+              payload: { command: "ls", exit_code: 0,
+                result: "alpha\nbeta" },
+              created: 101 },
+          ] }) },
+    ]);
+  }
+
+  // Override the vm context's fetch so the generic explain endpoint
+  // never settles until the test says so: `resolveWith(body)` /
+  // `rejectWith(msg)` decide the request's fate by hand, and the
+  // original fetch is restored by `restore()` (setup() also replaces
+  // the context each boot, so a stray override never leaks).
+  function deferExplainFetch() {
+    const saved = helpers.ctx.fetch;
+    const deferred = { calls: [] };
+    let settle = null;
+    helpers.ctx.fetch = async function (url, options) {
+      if (String(url).indexOf("/api/explain-command") === -1) {
+        return saved(url, options);
+      }
+      deferred.calls.push({ url, options });
+      return new Promise((resolve, reject) => {
+        settle = { resolve, reject };
+      });
+    };
+    deferred.resolveWith = (body) => {
+      settle.resolve({ ok: true, status: 200, json: async () => body });
+    };
+    deferred.rejectWith = (error) => {
+      settle.reject(new Error(error));
+    };
+    deferred.restore = () => { helpers.ctx.fetch = saved; };
+    return deferred;
+  }
+
+  // Boot the shared thread and open the Explain menu on the single
+  // run_command call's bubble; returns the bubble so the tests can
+  // assert on the card seated after it.
+  async function openExplainMenu() {
+    await board.refresh();
+    await board.openGoal("g3");
+    const events = dom.getElementById("goal-events");
+    const bubble = events.querySelector(".log-event-collapsible");
+    bubble.querySelector(".log-call-dots").click();
+    const items = events.querySelector(".log-call-menu")
+      .querySelectorAll(".log-call-menu-item");
+    items[0].click();
+    return bubble;
+  }
+
 it("the run_command call's menu explains with the correlated result", async () => {
   // The board goal dialog gained the per-call affordance the runs view
   // has: the run_command bubble carries the dots, the menu's Explain
@@ -142,6 +211,89 @@ it("a live card_event's run_command call carries the affordance too", async () =
   const events = dom.getElementById("goal-events");
   const appended = events.children[1];
   expect(appended.querySelector(".log-call-dots")).toBeTruthy();
+});
+
+// -- the in-flight "Analyzing..." placeholder (log surfaces) ------------------
+// The same pending behavior the chat view has (chat-message-
+// explanation.js), on the shared log renderer's Explain hook: the
+// click seats the placeholder card immediately, a resolved answer
+// replaces it with one card, and a failed request removes it.
+
+it("clicking Explain seats the Analyzing... placeholder under the call's bubble", async () => {
+  explainRouteSetup();
+  const deferred = deferExplainFetch();
+  try {
+    const bubble = await openExplainMenu();
+    await flush();
+    // The card lands right after the explained collapsible bubble.
+    const card = bubble.nextSibling;
+    expect(card.hasClass("log-event-explanation")).toBeTruthy();
+    expect(card.querySelector(".log-event-explanation-label").textContent)
+      .toBe("Explaining ls");
+    const body = card.querySelector(".log-event-explanation-body");
+    expect(body.textContent).toBe("Analyzing\u2026");
+    expect(body.hasClass("pending")).toBeTruthy();
+    // The request went to the generic explain endpoint.
+    const post = deferred.calls
+      .filter((c) => c.url === "/api/explain-command");
+    expect(post).toHaveLength(1);
+    expect(JSON.parse(post[0].options.body)).toEqual({
+      command: "ls", result: "alpha\nbeta",
+    });
+  } finally {
+    deferred.resolveWith({ explanation: "ignored" });
+    deferred.restore();
+  }
+});
+
+it("the resolved answer replaces the placeholder with one card (log surfaces)", async () => {
+  explainRouteSetup();
+  const deferred = deferExplainFetch();
+  try {
+    const bubble = await openExplainMenu();
+    await flush();
+    const pendingBody = bubble.nextSibling
+      .querySelector(".log-event-explanation-body");
+    expect(pendingBody.hasClass("pending")).toBeTruthy();
+    deferred.resolveWith({ explanation: "Lists the directory." });
+    await flush();
+    // One card only: the readout took the placeholder's seat.
+    const card = bubble.nextSibling;
+    expect(card.hasClass("log-event-explanation")).toBeTruthy();
+    expect(card.querySelector(".log-event-explanation-label").textContent)
+      .toBe("Explaining ls");
+    const body = card.querySelector(".log-event-explanation-body");
+    expect(body.hasClass("pending")).toBeFalsy();
+    expect(body.innerHTML).toContain("Lists the directory.");
+    const after = bubble.nextSibling.nextSibling;
+    expect(after === null || !after.hasClass("log-event-explanation")).toBe(true);
+  } finally {
+    deferred.restore();
+  }
+});
+
+it("a failed explain removes the placeholder and toasts the server's message (log surfaces)", async () => {
+  explainRouteSetup();
+  const deferred = deferExplainFetch();
+  try {
+    const bubble = await openExplainMenu();
+    await flush();
+    const pendingBody = bubble.nextSibling
+      .querySelector(".log-event-explanation-body");
+    expect(pendingBody.hasClass("pending")).toBeTruthy();
+    deferred.rejectWith("model is down");
+    await flush();
+    // The placeholder is gone; the failure signal is the toast.
+    const freshSibling = bubble.nextSibling;
+    expect(freshSibling
+      && freshSibling.hasClass("log-event-explanation")).toBeFalsy();
+    expect(helpers.toastTexts()).toContain("model is down");
+    const errorCard = Array.from(helpers.toastCards())
+      .find((c) => c.hasClass("error"));
+    expect(errorCard).toBeTruthy();
+  } finally {
+    deferred.restore();
+  }
 });
 
 });

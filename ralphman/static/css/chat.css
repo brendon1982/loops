@@ -347,6 +347,13 @@
   word-break: break-word;
 }
 
+/* The in-flight "Analyzing…" placeholder body (chat-message-
+   explanation.js renderPendingExplanation): muted, so the pending
+   state reads as secondary until the readout replaces the card. */
+.chat-message-explanation-body.pending {
+  color: var(--muted);
+}
+
 .chat-composer {
   display: flex;
   gap: 8px;

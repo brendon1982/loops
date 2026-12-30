@@ -160,11 +160,12 @@ function callToolActions(deps, message, call) {
 // run_command calls: "Explain" — POSTs the call's tool_call_id to the
 // server's one-shot explain endpoint (api.explainCommand) and renders
 // the returned explanation as an ephemeral readout under that call's
-// bubble. While the request is in flight the row is disabled (the menu
-// closes on activation, so a second click is impossible; the disabled
-// state is the pending marker). Success renders
-// chat-message-explanation.js's readout; failure surfaces the
-// server's message through the error toast.
+// bubble. The click immediately seats the "Analyzing…" placeholder
+// card (chat-message-explanation.js) so the in-flight state is
+// visible; success replaces it with the readout, failure removes it
+// and surfaces the server's message through the error toast. The menu
+// closes on activation, so a second click on the same call is
+// impossible — no in-flight locking needed.
 function explainCallAction(deps, call) {
   const toolCallId = toolCallIdOf(call);
   if (toolCallId === null) return null;
@@ -173,13 +174,15 @@ function explainCallAction(deps, call) {
   return {
     label: "Explain",
     run: async () => {
+      const anchor = call.__menuContext && call.__menuContext.bubbleDiv;
+      deps.renderPendingExplanation(call, anchor);
       try {
         const data = await deps.api.explainCommand(chatId, toolCallId);
         if (data && typeof data.explanation === "string") {
-          deps.renderExplanation(call, call.__menuContext.bubbleDiv,
-            data.explanation);
+          deps.renderExplanation(call, anchor, data.explanation);
         }
       } catch (err) {
+        deps.removePendingExplanation(call, anchor);
         logClientError("chat explain-command", err);
         toast(err.message, "error");
       }

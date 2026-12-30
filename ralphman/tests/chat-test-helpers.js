@@ -233,3 +233,35 @@ function messageDivs() {
 }
 
 module.exports.messageDivs = messageDivs;
+
+// Override this boot's explain endpoint with a DEFERRED answer: the
+// request returns a promise the test resolves or rejects by hand, so
+// the in-flight "Analyzing…" placeholder state is observable before
+// the readout lands. The override is installed on the vm context (the
+// module's fetch global) and the original is restored on the next
+// setup(), so a later boot never inherits the stub. The recorded
+// calls stay inspectable through the returned object's `calls`.
+function deferExplainFetch() {
+  const saved = state.ctx.fetch;
+  const deferred = { calls: [] };
+  let settle = null;
+  state.ctx.fetch = async function (url, options) {
+    if (String(url).indexOf("/explain-command") === -1) {
+      return saved(url, options);
+    }
+    deferred.calls.push({ url, options });
+    return new Promise((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+  };
+  deferred.resolveWith = (body) => {
+    settle.resolve({ ok: true, status: 200, json: async () => body });
+  };
+  deferred.rejectWith = (error) => {
+    settle.reject(new Error(error));
+  };
+  deferred.restore = () => { state.ctx.fetch = saved; };
+  return deferred;
+}
+
+module.exports.deferExplainFetch = deferExplainFetch;

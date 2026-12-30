@@ -316,6 +316,13 @@
   word-break: break-word;
 }
 
+/* The in-flight "Analyzing…" placeholder body (log-explain.js):
+   muted, so the pending state reads as secondary until the real
+   readout replaces the card. */
+.log-event-explanation .log-event-explanation-body.pending {
+  color: var(--muted);
+}
+
 .log-event-detail {
   max-height: 300px;
   overflow: auto;
