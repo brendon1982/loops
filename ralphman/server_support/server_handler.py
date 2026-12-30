@@ -170,10 +170,27 @@ class RalphManHandler(BaseHTTPRequestHandler):
         Also drains any request body the route left unread (see
         :meth:`_drain_unread_request_body`), covering both the
         close-after-response path and the HTTP/1.1 keep-alive loop.
+
+        A connection that never delivered a parsable request line
+        (raw TCP probe, garbage bytes, immediate close) leaves
+        ``self.headers`` unset because parsing failed before it was
+        assigned, and the stdlib marks it for close. That close is
+        deferred to the ``while not self.close_connection`` loop in
+        ``BaseRequestHandler.handle`` — after this frame returns — so
+        the drain would run on it anyway; the drain must not, because
+        ``self.headers`` does not exist yet. Drain only when a
+        request was actually parsed; on the malformed path the
+        warning below identifies the connection and the deferred
+        close ends it cleanly without a traceback.
         """
         result = super().handle_one_request()
         self.server._current_request = None
-        self._drain_unread_request_body()
+        if getattr(self, "headers", None) is not None:
+            self._drain_unread_request_body()
+        elif self.close_connection:
+            logging.getLogger("ralphman.server.request").warning(
+                "malformed connection from %s: no valid HTTP request "
+                "line; closing", self.client_address)
         return result
 
     def _send_json(self, obj, status=200):
