@@ -47,13 +47,14 @@ from __future__ import annotations
 import json
 import os
 import socket
-import threading
 import time
+from threading import Lock
 import urllib.error
 import urllib.request
 
 from shared import reasoning
 from shared.clock import Clock, RealClock
+from shared.model_cache import ModelCache
 
 #: Current stable Anthropic API version header value.
 ANTHROPIC_VERSION = "2023-06-01"
@@ -460,34 +461,31 @@ def resolve_model(base_url: str, api_key: str, requested: str,
 
 
 #: Cache of resolved default models, keyed by normalised ``base_url``.
-#: Mirrors ``shared.api_client``'s cache: without it every call would
+#: The cache/dict/lock and the cached-resolve semantics come from the
+#: shared :mod:`shared.model_cache` wrapper; this module owns its OWN
+#: cache (its ``resolve_model`` resolves the Anthropic models-list
+#: endpoint), and :func:`clear_model_cache` clears only it — other
+#: clients' caches are unaffected. Without the cache every call would
 #: pay an extra ``/models`` round-trip. Call :func:`clear_model_cache`
 #: after a settings change if the new value must be picked up without a
 #: restart.
 _model_cache: dict[str, str] = {}
-_model_cache_lock = threading.Lock()
+_model_cache_lock = Lock()
+_model_cache_obj = ModelCache(_model_cache, _model_cache_lock,
+                              resolve_model)
 
 
 def clear_model_cache() -> None:
     """Drop every cached resolved model (e.g. after a settings change)."""
-    with _model_cache_lock:
-        _model_cache.clear()
+    _model_cache_obj.clear()
 
 
 def _resolve_cached_model(base_url: str, api_key: str,
                           clock: Clock | None = None) -> str:
     """Resolve the default model for ``base_url``, caching per endpoint.
 
-    Thread-safe: the lock is held across the models-list round-trip so
-    concurrent callers share one request instead of stampeding the
-    endpoint.
+    Delegates to this module's :class:`~shared.model_cache.ModelCache`
+    instance (lock held across the resolve round-trip).
     """
-    key = base_url.rstrip("/")
-    with _model_cache_lock:
-        cached = _model_cache.get(key)
-        if cached is not None:
-            return cached
-        model = resolve_model(base_url, api_key, "", clock=clock)
-        _model_cache[key] = model
-        return model
+    return _model_cache_obj.resolve(base_url, api_key, clock=clock)
 

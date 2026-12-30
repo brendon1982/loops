@@ -17,13 +17,14 @@ import logging
 import os
 import socket
 import sys
-import threading
 import time
+from threading import Lock
 import urllib.error
 import urllib.request
 
 from shared import reasoning
 from shared.clock import RealClock
+from shared.model_cache import ModelCache
 
 # The workspace root (parent of ``shared/``) holds the ``tools`` package;
 # make it importable when the module is loaded directly. ``api_spec`` is
@@ -152,37 +153,34 @@ def resolve_model(base_url: str, api_key: str, requested: str,
 
 
 #: Cache of resolved default models, keyed by normalised ``base_url``.
-#: The loop calls :func:`chat` once per iteration; without the cache
-#: every call would pay an extra ``/models`` round-trip. Settings
-#: changes are rare and a server restart clears the cache — call
-#: :func:`clear_model_cache` after changing settings if you need the
-#: new value picked up without a restart.
+#: The cache/dict/lock and the cached-resolve semantics come from the
+#: shared :mod:`shared.model_cache` wrapper; this module owns its OWN
+#: cache (its ``resolve_model`` resolves the OpenAI-ish ``/models``
+#: endpoint), and :func:`clear_model_cache` clears only it. The loop
+#: calls :func:`chat` once per iteration; without the cache every call
+#: would pay an extra ``/models`` round-trip. Settings changes are rare
+#: and a server restart clears the cache — call :func:`clear_model_cache`
+#: after changing settings if you need the new value picked up without
+#: a restart.
 _model_cache: dict[str, str] = {}
-_model_cache_lock = threading.Lock()
+_model_cache_lock = Lock()
+_model_cache_obj = ModelCache(_model_cache, _model_cache_lock,
+                              resolve_model)
 
 
 def clear_model_cache() -> None:
     """Drop every cached resolved model (e.g. after a settings change)."""
-    with _model_cache_lock:
-        _model_cache.clear()
+    _model_cache_obj.clear()
 
 
 def _resolve_cached_model(base_url: str, api_key: str,
                           clock=None) -> str:
     """Resolve the default model for ``base_url``, caching per endpoint.
 
-    Thread-safe: the lock is held across the ``/models`` round-trip so
-    concurrent callers share one request instead of stampeding the
-    endpoint.
+    Delegates to this module's :class:`~shared.model_cache.ModelCache`
+    instance (lock held across the resolve round-trip).
     """
-    key = base_url.rstrip("/")
-    with _model_cache_lock:
-        cached = _model_cache.get(key)
-        if cached is not None:
-            return cached
-        model = resolve_model(base_url, api_key, "", clock=clock)
-        _model_cache[key] = model
-        return model
+    return _model_cache_obj.resolve(base_url, api_key, clock=clock)
 
 
 #: Response token cap. Large file writes (a full test module, say) can

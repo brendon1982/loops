@@ -123,8 +123,12 @@ query the endpoint's models list and take the first model id.
 
 Each client caches its resolved default per `base_url` (thread-safe,
 one round-trip per endpoint); each module's `clear_model_cache()`
-drops its own cache after a settings change. An endpoint with no
-models raises `ModelResolutionError`.
+drops its own cache after a settings change. The cached-resolve /
+clear semantics live in one shared wrapper
+(`shared/model_cache.py`), but each client owns its OWN cache dict and
+lock and passes its own `resolve_model` in — one client's
+clear never affects another's. An endpoint with no models raises
+`ModelResolutionError`.
 
 ## Provider capabilities
 

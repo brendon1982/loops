@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import anthropic_client
+from shared import anthropic_client, api_client
 from tools.feature_board.board_search import TOOL_SPEC_SEARCH
 from tools.core.api_spec import api_spec
 from tools.file_tools.read_file import TOOL_SPEC as READ_FILE_SPEC
@@ -228,6 +228,42 @@ class ModelResolutionTests(_CapturingChatMixin, unittest.TestCase):
         self.assertEqual(
             anthropic_client.resolve_model("http://fake/v1", "key", "m1"),
             "m1")
+
+    def test_clear_model_cache_clears_only_this_clients_cache(self):
+        """The shared model-cache wrapper keeps per-client caches.
+
+        ``anthropic_client.clear_model_cache()`` drops this client's
+        resolved-model cache but must not touch another client's
+        (``shared.api_client``): both hit their own models-list
+        endpoint for the same ``base_url``, so one extra GET after the
+        clear proves the caches are distinct objects.
+        """
+        anthropic_client._model_cache["http://fake/v1"] = "cached-a"
+        api_client._model_cache["http://fake/v1"] = "cached-b"
+        self.addCleanup(anthropic_client._model_cache.clear)
+        self.addCleanup(api_client._model_cache.clear)
+
+        anthropic_client.clear_model_cache()
+
+        self.assertEqual(anthropic_client._model_cache, {})
+        self.assertEqual(api_client._model_cache["http://fake/v1"],
+                         "cached-b")
+
+        calls = []
+
+        def responder(req):
+            calls.append(req)
+            if req.get_method() == "GET":
+                return _ok_response({"data": [{"id": "claude-fresh"}]})
+            return _text_response()
+
+        with self.capture(responder):
+            anthropic_client.chat(
+                "http://fake/v1", "key", "",
+                [{"role": "user", "content": "hi"}], clock=self.clock)
+        self.assertEqual(
+            [r["method"] for r in self.captured], ["GET", "POST"])
+        self.assertEqual(self.captured[1]["body"]["model"], "claude-fresh")
 
 
 class ApiKeyResolutionTests(unittest.TestCase):
