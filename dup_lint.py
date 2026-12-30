@@ -48,7 +48,6 @@ without the linter also walking the checkout copy.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -60,54 +59,10 @@ REPO_ROOT = Path(__file__).resolve().parent
 DEFAULT_OUT = REPO_ROOT / ".dup-lint"
 
 SCHEMA_VERSION = 2
-SKIP_PUNCT = frozenset({"(", ")", "[", "]", ":", ",", ""})
 MIN_TOKENS_DEFAULT = 8
 MIN_MEMBERS_DEFAULT = 2
 TOP_IN_SUMMARY = 20
 EXCLUDED_DIRS = {".git", "__pycache__", ".venv", "node_modules", "vendor"}
-
-
-# --------------------------------------------------------------------------
-# Shared CST helpers
-# --------------------------------------------------------------------------
-
-def walk_leaves(node):
-    if not node.children:
-        yield node
-        return
-    for child in node.children:
-        yield from walk_leaves(child)
-
-
-def skeleton_tokens(node, keywords, builtins_set):
-    """Normalized token skeleton: rename locals, keep keywords/operators."""
-    mapping: dict[str, str] = {}
-    tokens: list[str] = []
-    for leaf in walk_leaves(node):
-        if leaf.type == "comment":
-            continue
-        text = leaf.text.decode("utf8", "replace")
-        if leaf.is_named:
-            if leaf.type == "identifier":
-                if text in keywords or text in builtins_set:
-                    tokens.append(text)
-                else:
-                    if text not in mapping:
-                        mapping[text] = f"v{len(mapping)}"
-                    tokens.append(mapping[text])
-            elif leaf.type in ("string", "number"):
-                tokens.append("STR" if leaf.type == "string" else "NUM")
-            else:
-                tokens.append(leaf.type)
-        else:
-            if text in SKIP_PUNCT:
-                continue
-            tokens.append(text)
-    return tokens
-
-
-def sha1(text: str) -> str:
-    return hashlib.sha1(text.encode("utf8")).hexdigest()[:16]
 
 
 # --------------------------------------------------------------------------
