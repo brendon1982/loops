@@ -83,9 +83,10 @@ class LoopSectionRecipeTest(unittest.TestCase):
             self.assertIn("\n</%s>" % section.name, prompt)
 
     def test_guidance_file_content_sits_inside_the_guidance_tags(self):
-        # The injected file body keeps its own ``#`` headings verbatim,
-        # but the tag boundary tells the model where our structure ends
-        # and the file's content begins.
+        # The injected file body keeps its own ``#`` headings verbatim
+        # between the per-file tags, and the tag boundaries tell the
+        # model where our structure ends and the file's content begins
+        # (both at the section level and around each file).
         (self.workspace / "AGENTS.md").write_text(
             "# Conventions\n\nAGENTS SENTINEL BODY\n",
             encoding="utf-8")
@@ -97,7 +98,9 @@ class LoopSectionRecipeTest(unittest.TestCase):
             wrapped([guidance]),
             "<project_guidance>\n%s\n</project_guidance>" % guidance.text)
         self.assertIn("<project_guidance>\n## Project guidance", prompt)
-        self.assertIn("AGENTS SENTINEL BODY\n</project_guidance>", prompt)
+        self.assertIn('<AGENTS_md name="AGENTS.md">\n# Conventions', prompt)
+        self.assertIn("AGENTS SENTINEL BODY\n</AGENTS_md>\n</project_guidance>",
+                      prompt)
         self.assertIn("# Conventions", prompt)
         # The run-context block is structural, not file content: it
         # follows the guidance section instead of hiding inside it.

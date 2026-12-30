@@ -5,8 +5,10 @@ board loop's: it is the brief the parent chat authored (the run record's
 ``brief`` column, stored verbatim at spawn time) followed by the
 standard workspace guidance sections — the same ``prompt_files``
 mechanism the loop gets (``shared/prompt_files.py``), injected under the
-loop's project-guidance preamble. The task portion of the brief travels
-as the first user message, not here; the prompt only carries the
+loop's project-guidance preamble; each file's content is rendered inside
+an XML-style file tag (:func:`~shared.prompt_files.wrap_guidance_file`).
+The task portion of the brief travels as the first user message, not
+here; the prompt only carries the
 standing instructions.
 
 The prompt is accumulated as a list of named sections through
@@ -20,7 +22,7 @@ byte-identically.
 from __future__ import annotations
 
 from shared.prompt_composer import PromptComposer
-from shared.prompt_files import guidance_sections
+from shared.prompt_files import guidance_sections, wrap_guidance_file
 
 
 def split_brief(brief: str) -> tuple[str, str]:
@@ -116,7 +118,7 @@ def build_subagent_prompt(brief: str, workspace=None, settings=None,
                           "present and the hint is set")
         for header, content in guidance:
             composer.append(
-                "guidance:%s" % header, "### %s\n\n%s" % (header, content),
+                "guidance:%s" % header, wrap_guidance_file(header, content),
                 provenance="shared.prompt_files.guidance_sections",
                 condition="when the configured prompt files resolve")
     composer.append(
