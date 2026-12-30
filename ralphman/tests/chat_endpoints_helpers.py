@@ -29,6 +29,7 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 import chat_api  # noqa: E402,F401
+import chat_api.watch as watch_module  # noqa: E402
 import events_log  # noqa: E402,F401
 import queue_dispatch  # noqa: E402,F401
 import paths  # noqa: E402,F401
@@ -39,6 +40,14 @@ from chats import ChatNotFoundError, ChatStore  # noqa: E402,F401
 #: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
 TEST_POLL_INTERVAL = 0.01
+
+# Client tripwire, installed by the importing test modules' own
+# ``setUpModule`` (unittest runs the test module's hooks, never a
+# helper's). Invariant: nothing in a service-layer test reaches a real
+# model call — the turn is faked through ``run_chat_turn``, so a seam
+# miss must fail loudly instead of issuing an HTTP call to a real
+# inference engine.
+from shared import client_tripwire  # noqa: E402
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
@@ -120,8 +129,16 @@ def wait_chat_settled(chat_id, timeout=5.0):
 _TURN_THREAD_PREFIXES = ("chat-turn-", "ralphman-queue-dispatch-")
 
 
-def join_runtime_threads(timeout=5.0):
+def join_runtime_threads(timeout=5.0, extra=()):
     """Block until every chat-turn worker / queue-dispatch thread exits.
+
+    ``extra`` names additional threads (e.g. threads spawned during
+    this test, such as the HTTP handler thread that runs a
+    cancel-watch's settle-resume synchronously) to join alongside the
+    prefix scan: a thread whose name does not match
+    :data:`_TURN_THREAD_PREFIXES` still gets the join when listed here.
+    A thread in ``extra`` is only ever waited on while it is alive —
+    a finished thread is skipped, never re-joined.
 
     Liveness-based: the convergence condition is "no thread with a
     :data:`_TURN_THREAD_PREFIXES` name is alive", re-checked every
@@ -137,11 +154,18 @@ def join_runtime_threads(timeout=5.0):
     a closed store / a later test's state. Waiting on thread
     liveness - not a sleep - makes that window impossible.
     """
+    extra = list(extra)
     deadline = time.monotonic() + timeout
     while True:
         threads = [t for t in threading.enumerate()
                    if any(t.name.startswith(p)
                           for p in _TURN_THREAD_PREFIXES)]
+        # Liveness check inside the loop: an ``extra`` thread that
+        # exits mid-join must not keep the round spinning past the
+        # deadline with nothing left to wait for.
+        extra_alive = [t for t in extra if t.is_alive()]
+        if extra_alive:
+            threads.extend(extra_alive)
         if not threads:
             return True
         for t in threads:
@@ -244,9 +268,27 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         # Class-level template directory + per-test template copy
         # (PathsTemplateMixin).
         super().setUp()
+        # Client tripwire: nothing in a service-layer test may reach a
+        # real model call; a seam miss raises here instead of issuing an
+        # HTTP request to an inference engine. Idempotent, so modules
+        # that also install it in their own setUpModule are unaffected.
+        client_tripwire.setUpModule()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {name: getattr(paths, name) for name in _PATH_ATTRS}
         self._orig_turn = chat_api.chat_engine.run_chat_turn
+        # Threads alive at setUp: tearDown joins every thread CREATED
+        # during the test (set difference), closing the window where a
+        # worker spawned just before the tearDown scan would escape it.
+        self._threads_before = set(threading.enumerate())
+        # Cancel-watch resume seam: the base default is a RECORDING
+        # fake, never the real ``chat_api.resume_chat_turn`` — with the
+        # seam unset the cancel-watch path lazily resolves the real
+        # resume entry point, which would run a real engine turn from a
+        # test. A test that asserts resume calls reads ``self.resumes``
+        # instead of patching the seam locally.
+        self._orig_resume_fn = getattr(watch_module, "_resume_fn", None)
+        self.resumes = []
+        watch_module._resume_fn = self._record_resume
         # Keep every runtime file (catalogue, settings, pid/log) inside
         # the temp dir so the real data directory is never touched.
         # ``journal_mode="OFF"`` is the test-only seam (see
@@ -280,10 +322,10 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
             _pkg_events_log.set_default_log(self.log)
 
     def tearDown(self):
+        client_tripwire.tearDownModule()
         events_log.set_default_log(None)
         if _pkg_events_log is not None:
             _pkg_events_log.set_default_log(None)
-        chat_api.chat_engine.run_chat_turn = self._orig_turn
         # The turn manager is module-global; clear its turn records so
         # each test starts with no turns (per-test isolation, matching
         # the pre-shared-server behaviour where the manager was fresh).
@@ -294,13 +336,27 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         # left populated suppresses the next test's arm registration
         # (its queued message would never dispatch). Clear all three.
         # Before clearing, join this test's per-chat worker/dispatch
-        # threads (liveness-based): a worker still running when the
+        # threads plus every thread created during the test body (the
+        # set difference vs. ``_threads_before``, so an unrelated
+        # long-lived test thread is never joined): the cancel-watch
+        # resume path runs a settle-resume turn SYNCHRONOUSLY in an
+        # HTTP handler thread whose name matches neither prefix, and
+        # a turn worker spawned just before the tearDown scan would
+        # otherwise escape it. Liveness-based (see
+        # ``join_runtime_threads``): a worker still running when the
         # store below is closed writes through a connection racing
         # close() - the shutdown-race fingerprint in the failure logs.
-        if not join_runtime_threads():
+        handler_threads = [t for t in threading.enumerate()
+                           if t not in self._threads_before]
+        if not join_runtime_threads(extra=handler_threads):
             logging.getLogger("ralphman.tests.chat-endpoints").warning(
                 "chat turn/dispatch threads still alive at teardown; "
                 "closing the store under them")
+        chat_api.chat_engine.run_chat_turn = self._orig_turn
+        # Restore the cancel-watch resume seam (including None: the
+        # production lazy default re-resolves per process, so leaving
+        # this test's recording fake behind would poison later tests).
+        watch_module._resume_fn = self._orig_resume_fn
         manager = chat_api.turn_manager_module.manager
         manager._turns.clear()
         with manager._lock:
@@ -320,6 +376,16 @@ class ChatEndpointsTest(PathsTemplateMixin, unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
         # Per-test template-copy cleanup (PathsTemplateMixin).
         super().tearDown()
+
+    def _record_resume(self, chat_id):
+        """Default cancel-watch resume seam: record the chat id.
+
+        Never runs the engine; ``self.resumes`` is the assertion
+        surface for tests that care about resume calls (the production
+        ``chat_api.resume_chat_turn`` must stay out of service-layer
+        tests — see ``setUp``).
+        """
+        self.resumes.append(chat_id)
 
     def _fake_turn(self, reply="fake reply"):
         """Replace run_chat_turn with a fake that stores a canned reply."""

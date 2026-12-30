@@ -269,13 +269,10 @@ class ChatWatchEndpointsTest(ChatEndpointsTest):
         store.add_message(chat_id, "assistant", "",
                           tool_calls=[_watch_call("watch_b1"),
                                       _watch_call("watch_b2")])
-        resumes = []
-        original_resume = chat_api.resume_chat_turn
-        self.addCleanup(lambda: setattr(chat_api,
-                                        "resume_chat_turn", original_resume))
-        import chat_api.watch as watch_module
-        watch_module._resume_fn = lambda cid: resumes.append(cid)
-        self.addCleanup(lambda: setattr(watch_module, "_resume_fn", None))
+        # The base's default recording seam (``self.resumes``) is the
+        # assertion surface: the real ``chat_api.resume_chat_turn``
+        # must never run from a service-layer test.
+        resumes = self.resumes
 
         status, body = _request(
             self.base + "/api/chats/%s/cancel-watch" % chat_id, "POST", {})
