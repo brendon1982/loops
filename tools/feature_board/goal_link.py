@@ -31,9 +31,9 @@ the loops.
 from __future__ import annotations
 
 from tools.feature_board.board_support import get_board_store  # noqa: F401  (convention)
-
-#: The allowed link kinds (mirrors ralphman.board.LINK_KINDS).
-LINK_KINDS = ("depends_on", "related_to")
+from tools.feature_board.link_support import LINK_KINDS  # noqa: F401  (re-export)
+from tools.feature_board.link_support import fmt_link_list  # noqa: F401  (re-export)
+from tools.feature_board.link_support import run_link_tool
 
 TOOL_SPEC_LINK = {
     "type": "function",
@@ -93,23 +93,14 @@ TOOL_SPEC_LINK = {
 #: registry-append convention used by the other goal tool modules).
 GOAL_LINK_TOOL_SPECS = [TOOL_SPEC_LINK]
 
-
-# -- helpers -------------------------------------------------------------------
-
-def _fmt_link_list(store, goal_id: str, links: list[dict]) -> str:
-    """The goal's link list as a result string, titles resolved."""
-    if not links:
-        return "goal %s: no links" % goal_id
-    lines = []
-    for link in links:
-        other = link["to_id"] if link["direction"] == "out" else link["from_id"]
-        try:
-            title = store.get_card(other)["title"]
-        except Exception:  # noqa: BLE001 — the target goal is gone
-            title = "(deleted)"
-        lines.append("  - %s %s %s (%s)" % (
-            link["direction"], link["kind"], other, title))
-    return "goal %s links:\n%s" % (goal_id, "\n".join(lines))
+#: The store accessors the goal link tool uses (the feature link tool
+#: uses the feature-scoped names — see ``feature_link.py``).
+_GOAL_ACCESSORS = {
+    "get": "get_card",
+    "add": "add_link",
+    "remove": "remove_link",
+    "list": "links_for_card",
+}
 
 
 # -- the tool --------------------------------------------------------------------
@@ -117,40 +108,6 @@ def _fmt_link_list(store, goal_id: str, links: list[dict]) -> str:
 def goal_link(store, goal_id: str, link_to: str = None,
               kind: str = None, remove=None) -> str:
     """Add, remove, or list the links of one goal."""
-    goal_id = str(goal_id or "").strip()
-    if not goal_id:
-        return "error: goal_id is required"
-    link_to = str(link_to or "").strip() or None
-    kind = str(kind or "").strip() or None
-    remove = bool(remove)
-
-    try:
-        store.get_card(goal_id)  # existence check
-    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
-        return "error: %s: %s" % (type(exc).__name__, exc)
-
-    try:
-        if remove:
-            if kind is None:
-                return ("error: kind is required when removing "
-                        "(depends_on, related_to)")
-            if kind not in LINK_KINDS:
-                return ("error: invalid kind %r (allowed: %s)"
-                        % (kind, ", ".join(LINK_KINDS)))
-            links = store.remove_link(goal_id, link_to, kind=kind)
-        elif link_to or kind:
-            if not link_to:
-                return "error: link_to is required when adding a link"
-            if kind is None:
-                return ("error: kind is required when adding a link "
-                        "(depends_on, related_to)")
-            if kind not in LINK_KINDS:
-                return ("error: invalid kind %r (allowed: %s)"
-                        % (kind, ", ".join(LINK_KINDS)))
-            links = store.add_link(goal_id, link_to, kind)
-        else:
-            links = store.links_for_card(goal_id)
-    except Exception as exc:  # noqa: BLE001 — degrade to a tool result
-        return "error: %s: %s" % (type(exc).__name__, exc)
-
-    return _fmt_link_list(store, goal_id, links)
+    return run_link_tool(store, goal_id, link_to, kind, remove,
+                         noun="goal", id_field="goal_id",
+                         accessors=_GOAL_ACCESSORS)

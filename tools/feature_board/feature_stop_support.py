@@ -19,27 +19,12 @@ from __future__ import annotations
 
 from tools.feature_board.goal_stop_support import MSG_NO_LOOP_RUNNING
 from tools.feature_board.goal_stop_support import MSG_SCHEDULER_NOT_RUNNING
+from tools.feature_board.goal_stop_support import _card_not_found_error  # noqa: F401  (re-export)
 from tools.feature_board.goal_stop_support import request_stop
 
 #: The guard messages, shared verbatim by the tool and the endpoint so
 #: both surfaces report identical refusals.
 MSG_NO_LOOP_FOR_FEATURE = "No loop is running for this feature."
-
-
-def _card_not_found_error() -> type:
-    """The store's CardNotFoundError class, or a local fallback.
-
-    ``ralphman.board`` may be missing in a standalone workspace; the
-    fallback keeps the isinstance check working (it simply never
-    matches, and the caller's own lookup already failed by then).
-    """
-    try:
-        from ralphman.board import CardNotFoundError
-        return CardNotFoundError
-    except ImportError:
-        class CardNotFoundError(Exception):
-            pass
-        return CardNotFoundError
 
 
 def feature_in_flight(store, feature_id: str, scheduler) -> bool:

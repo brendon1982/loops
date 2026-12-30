@@ -53,6 +53,8 @@ def _card_not_found_error() -> type:
     ``ralphman.board`` may be missing in a standalone workspace; the
     fallback keeps the isinstance check working (it simply never
     matches, and the caller's own lookup already failed by then).
+    The feature stop support module imports this copy (it is the
+    canonical one for both stop surfaces).
     """
     try:
         from ralphman.board import CardNotFoundError

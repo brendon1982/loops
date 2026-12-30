@@ -66,6 +66,7 @@ from tools.feature_board.goal_support import _fmt_time
 from tools.feature_board.goal_support import _positive_int
 from ralphman.board import resolve_goal_db
 from tools.feature_board.goal_stop_support import stop_goal_loop
+from tools.feature_board.stop_tools_helpers import _fmt_stop_result
 from tools.feature_board.goal_support import read_goal_text
 from tools.feature_board.goal_support import read_iterations_summary
 from tools.feature_board.goal_support import write_goal_text
@@ -407,6 +408,8 @@ def _resolve_scheduler():
     loaded module object over a package-qualified fork (the twin
     hazard, see ``tools/feature_board/scheduler_slot.py``); a standalone workspace
     gets ``None`` and the guards report "Scheduler is not running."
+    The thin module-level wrapper also serves as the test seam: tests
+    patch this module's attribute to inject a fake scheduler.
     """
     from tools.feature_board.scheduler_slot import resolve_scheduler
     return resolve_scheduler()
@@ -432,11 +435,5 @@ def goal_stop(store, goal_id: str, scheduler=None) -> str:
         return _error(exc)
     if not ok:
         return "error: %s" % message
-    try:
-        goal = store.get_card(goal_id)
-        title = goal["title"]
-    except Exception as exc:  # noqa: BLE001 — the stop already happened
-        return ("Loop stop requested for goal %s (title unavailable: "
-                "%s)" % (goal_id, exc))
-    return "Loop stop requested for goal %s (%r); the scheduler keeps " \
-           "running and will pick the next queued goal." % (goal_id, title)
+    return _fmt_stop_result(store, goal_id, "goal",
+                            lambda gid: store.get_card(gid))

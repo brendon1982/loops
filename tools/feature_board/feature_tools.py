@@ -26,6 +26,7 @@ from __future__ import annotations
 from shared.timefmt import format_utc
 
 from tools.feature_board.feature_stop_support import stop_feature_loop
+from tools.feature_board.stop_tools_helpers import _fmt_stop_result
 
 #: The allowed feature statuses (mirrors ralphman.board.FEATURE_STATUSES,
 #: including the user-driven ``archived`` archive state).
@@ -445,6 +446,8 @@ def _resolve_scheduler():
     loaded module object over a package-qualified fork (the twin
     hazard, see ``tools/feature_board/scheduler_slot.py``); a standalone workspace
     gets ``None`` and the guards report "Scheduler is not running."
+    The thin module-level wrapper also serves as the test seam: tests
+    patch this module's attribute to inject a fake scheduler.
     """
     from tools.feature_board.scheduler_slot import resolve_scheduler
     return resolve_scheduler()
@@ -470,11 +473,5 @@ def feature_stop(store, feature_id: str, scheduler=None) -> str:
         return _error(exc)
     if not ok:
         return "error: %s" % message
-    try:
-        feature = store.get_feature(feature_id)
-        title = feature["title"]
-    except Exception as exc:  # noqa: BLE001 — the stop already happened
-        return ("Loop stop requested for feature %s (title unavailable: "
-                "%s)" % (feature_id, exc))
-    return "Loop stop requested for feature %s (%r); the scheduler keeps " \
-           "running and will pick the next queued goal." % (feature_id, title)
+    return _fmt_stop_result(store, feature_id, "feature",
+                            lambda fid: store.get_feature(fid))
