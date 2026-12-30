@@ -23,6 +23,8 @@ responsibility group:
 * :mod:`~ralphman.board.feature_links` — directed feature links;
 * :mod:`~ralphman.board.tags` — card tagging;
 * :mod:`~ralphman.board.links` — directed card links;
+* :mod:`~ralphman.board._links_common` — the shared link implementation
+  both link mixins delegate to (table/entity parameterized);
 * :mod:`~ralphman.board.comments` — append-only card comments;
 * :mod:`~ralphman.board.history` — movement-history queries;
 * :mod:`~ralphman.board.search` — the ``card_search`` FTS5 index.
