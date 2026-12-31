@@ -4,11 +4,15 @@ Complements the engine-level scenarios in ``test_context_recovery.py``
 with direct assertions on the three accounting behaviours that module
 proves only indirectly through run outcomes:
 
-- ``rewind`` pops exactly the checkpoint-to-now range: a user message
-  appended after the checkpoint (the progress-phase message shape) is
+- ``rewind`` pops exactly the checkpoint-to-now range: turn content
+  and a trailing user message appended after the checkpoint are
   deleted with the span, counted in ``popped_tokens``, and excluded
   from the next estimate — the anchor no longer over-counts deleted
   content.
+- a collapse followed by a ladder rewind whose pop lands below the
+  observation marker leaves the estimate over-counting by at most the
+  collapse savings — the deliberate conservative residual, asserted as
+  a bound (the accumulator is not reconciled with the deleted span).
 - ``collapse`` never double-counts a row an earlier collapse already
   shrunk: a second forced collapse reports the placeholder-carrying
   rows as stripped nothing.
@@ -53,11 +57,17 @@ class RewindAccountingTests(unittest.TestCase):
     """Rewind pops the checkpoint span exactly; no silent user drop."""
 
     def test_rewind_counts_user_message_appended_after_checkpoint(self):
-        # The progress-phase shape: a checkpoint taken right before an
-        # assistant append, then a user message appended after the
-        # checkpoint (the alignment-era rewind deleted it silently and
-        # the anchor still tokenised it — the next estimate
-        # over-counted the deleted tokens).
+        # The construction: a checkpoint taken right before an
+        # assistant append, then the turn's content and a trailing
+        # user message appended after the checkpoint. Production
+        # appends progress-phase user messages at step boundaries,
+        # not mid-turn, so this shape is not a production sequence —
+        # it is a direct test of the rewind primitive: whatever the
+        # caller appended between the checkpoint and the rewind must
+        # be popped with the span and counted in popped_tokens (the
+        # alignment-era rewind deleted it silently and the anchor
+        # still tokenised it — the next estimate over-counted the
+        # deleted tokens).
         messages = [
             {"role": "system", "content": "seed"},
             _user("brief"),
@@ -97,13 +107,16 @@ class RewindAccountingTests(unittest.TestCase):
         # message.
         self.assertEqual(payload["popped_tokens"], expected_popped)
 
-        # The next estimate does not over-count: the popped user
-        # content is gone from the list AND was counted in
-        # popped_tokens. A rewind below the observation marker moves
-        # the marker so the stale slice is not re-counted.
-        rec._observed_len = min(rec._observed_len, len(messages))
+        # The next estimate does not over-count: the popped content
+        # is gone from the list AND was counted in popped_tokens. The
+        # marker stays where production leaves it (it never moves
+        # backward); the estimate slices from the marker to the list
+        # end, and the pop shrank the list to below the marker, so
+        # the counted slice is empty and the estimate is the anchor
+        # alone — no manual marker surgery needed.
         estimate = rec.estimate()
         self.assertIsNotNone(estimate)
+        self.assertLessEqual(len(messages), rec._observed_len)
         # 300 anchored on the 2-message list; nothing past the
         # marker remains, so the estimate is the anchor alone.
         self.assertEqual(estimate, 300)
@@ -126,6 +139,97 @@ class RewindAccountingTests(unittest.TestCase):
         self.assertEqual(messages[1], {"role": "user", "content": "brief"})
         self.assertEqual(events[0]["checkpoint"], 2)
         self.assertEqual(rec.rewind(lambda kind, payload: None), False)
+
+
+class CollapseRewindInteractionTests(unittest.TestCase):
+    """Collapse savings are not reconciled with a rewind below the marker.
+
+    Deliberate behavior, asserted as a bound: a collapse before a
+    rewind records savings for rows the rewind may delete, and the
+    rewind leaves the accumulator untouched, so the estimate can
+    over-count by up to the savings. The direction is conservative
+    (an over-estimate triggers more rewind) and the next usable
+    observation resets the accumulator.
+    """
+
+    def test_estimate_after_collapse_then_rewind_over_counts_by_at_most_savings(self):
+        # The production sequence (steps.py order): a usable
+        # observation and the next turn's checkpoint are both taken
+        # right after a call returns, at the same list length — so
+        # the newest checkpoint EQUALS the marker, and later turns
+        # stack checkpoints above it. The ladder (collapse, then
+        # rewind while over budget) pops the later checkpoints first
+        # — at or above the marker, where the counted slice shrinks
+        # without crossing it — and only its pop onto a checkpoint
+        # below the marker deletes anchor-tokenised rows the collapse
+        # had already shrunk. Production never moves the marker
+        # backward.
+        messages = [
+            {"role": "system", "content": "seed"},
+            _user("brief"),
+        ]
+        rec = ContextRecovery(messages, context_window=1000, max_tokens=20)
+        rec.record_checkpoint()  # the seed checkpoint: length 2
+        # Two turns below the marker the observation will land on:
+        # the ladder's final pop deletes into them.
+        messages.append(_assistant_turn("c0"))
+        messages.append(_tool("c0", "a" * 400))
+        rec.record_checkpoint()  # before the c1 turn append
+        messages.append(_assistant_turn("c1"))
+        messages.append(_tool("c1", "y" * 400))
+        # The observed turn: checkpoint and observation both land at
+        # length 6 (right after the call returned, before the
+        # assistant append) — the checkpoint equals the marker.
+        rec.record_checkpoint()  # before the c2 turn append
+        rec.observe_usage({"prompt_tokens": 500, "completion_tokens": 10})
+        messages.append(_assistant_turn("c2"))
+        messages.append(_tool("c2", "z" * 400))
+        # One more turn after the observation: its checkpoint stacks
+        # above the marker. Four tool results in all, so collapse
+        # keeps the newest two and shrinks c0 and c1; savings
+        # accumulate against the 500 anchor (no further observation
+        # between).
+        rec.record_checkpoint()  # before the c3 turn append
+        messages.append(_assistant_turn("c3"))
+        messages.append(_tool("c3", "z" * 400))
+        events: list[dict] = []
+        emit = lambda kind, payload: events.append(payload)  # noqa: E731
+        self.assertEqual(rec.collapse(emit), 2)
+        savings = rec._collapse_savings
+        self.assertGreater(savings, 0)
+
+        # The ladder's rewind loop, pop by pop: the first lands on
+        # the checkpoint above the marker (length 8, before turn c3)
+        # — the counted slice shrinks without crossing it; the
+        # second lands on the checkpoint equal to the marker
+        # (length 6) — the counted slice empties; the third lands
+        # strictly below the marker (length 4, before turn c1),
+        # deleting anchor-tokenised rows including the c1 tool
+        # result the collapse already shrank. The accumulator is
+        # untouched by every pop.
+        self.assertTrue(rec.rewind(emit))
+        self.assertGreater(len(messages), rec._observed_len)
+        self.assertTrue(rec.rewind(emit))
+        self.assertEqual(len(messages), rec._observed_len)
+        self.assertTrue(rec.rewind(emit))
+        self.assertLess(len(messages), rec._observed_len)
+        self.assertEqual(rec._collapse_savings, savings)
+
+        # The counted slice is empty and the savings recorded for the
+        # deleted rows are still subtracted, so the estimate is the
+        # 500 anchor minus the un-reconciled savings — while the true
+        # size of the surviving seed is smaller, because the anchor
+        # still tokenises content the rewind deleted. Assert the
+        # documented residual bound: the estimate never exceeds the
+        # anchor alone, and the savings floor it at no less than the
+        # anchor minus the savings (per-row savings never exceed
+        # per-row tokens, so deleted content cannot under-count it;
+        # the max(0, ...) floor covers the rest). The residual is
+        # bounded, not eliminated.
+        estimate = rec.estimate()
+        self.assertIsNotNone(estimate)
+        self.assertLessEqual(estimate, 500)
+        self.assertGreaterEqual(estimate, max(0, 500 - savings))
 
 
 class CollapseDoubleCountTests(unittest.TestCase):

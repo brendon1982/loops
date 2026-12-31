@@ -115,7 +115,16 @@ class ContextRecovery:
     prefix the anchor already tokenised, so the collapse accumulator
     subtracts the collapsed content until the next usable observation
     re-anchors; a rewind drops content past the anchor, which the
-    shrinking counted slice already excludes.
+    shrinking counted slice already excludes. A rewind deliberately
+    does *not* reconcile the collapse accumulator with the deleted
+    span: savings recorded for rows the rewind deleted keep being
+    subtracted, so when a collapse ran before the rewind the estimate
+    can over-count by up to those savings. The error direction is
+    conservative (an over-estimate triggers more rewind, the intended
+    behavior); under-count is prevented by the ``max(0, ...)`` floor
+    and the reactive backstop, and the next usable observation resets
+    the accumulator. Reconciling exactly would require per-row savings
+    bookkeeping the coarse estimate does not need.
     """
 
     def __init__(self, messages: list[dict], *, context_window: int,
@@ -272,7 +281,11 @@ class ContextRecovery:
         a time (callers re-estimate between rewinds). Estimate
         accounting: the popped span is exactly the checkpoint-to-now
         range, so the shrinking counted slice excludes every dropped
-        byte and no separate adjustment is needed.
+        byte and no separate adjustment is needed. The collapse
+        accumulator is deliberately not reconciled with the deleted
+        span — a rewind below the marker can leave the estimate
+        over-counting by up to the savings (conservative direction;
+        see the class docstring).
 
         The pop lands on the checkpoint index itself. Under the
         checkpoint contract (only ever recorded right before an
