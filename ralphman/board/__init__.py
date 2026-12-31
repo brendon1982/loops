@@ -20,6 +20,8 @@ responsibility group:
   scheme, history append helpers;
 * :mod:`~ralphman.board.cards` — card CRUD, movement/ordering, listing;
 * :mod:`~ralphman.board.features` — feature CRUD, card scoping, rollup;
+* :mod:`~ralphman.board.feature_run_order` — the feature's predicted
+  run order (the payload ordering the scheduler's pick mirrors);
 * :mod:`~ralphman.board.feature_links` — directed feature links;
 * :mod:`~ralphman.board.tags` — card tagging;
 * :mod:`~ralphman.board.links` — directed card links;
@@ -122,6 +124,7 @@ from .comments import CommentsMixin
 from .db import DbMixin
 from .features import FeaturesMixin
 from .feature_links import FeatureLinksMixin
+from .feature_run_order import RunOrderMixin
 from .history import HistoryMixin
 from .links import LinksMixin
 from .search import SearchMixin
@@ -144,7 +147,8 @@ __all__ = [
 ]
 
 
-class BoardStore(CardsMixin, FeaturesMixin, FeatureLinksMixin, TagsMixin,
+class BoardStore(CardsMixin, FeaturesMixin, RunOrderMixin,
+                  FeatureLinksMixin, TagsMixin,
                   LinksMixin, CommentsMixin, HistoryMixin, SearchMixin,
                   DbMixin):
     """Abstraction over Kanban board persistence.
