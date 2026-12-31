@@ -226,3 +226,61 @@ class RunOrderTest(BoardTemplateMixin, unittest.TestCase):
         self.card("ready", position=3.0)
         self.assertEqual(self.titles(),
                          ["ready", "backlogdep", "blocked"])
+
+    # -- chain-claim join ----------------------------------------------------
+
+    def test_blocked_goal_that_is_prerequisite_joins_first_chain(self):
+        # A blocked goal (A, pos 1) depends_on a shared prerequisite (P,
+        # pos 2). Another blocked goal (B, pos 3) also depends_on P.
+        # In board order, A's chain claims P first; B joins that chain
+        # rather than seeding its own (first-claim-wins). Both chains
+        # sink together with P at the position of the anchor that
+        # claimed it (A).
+        a = self.card("a", position=1.0)
+        p = self.card("p", position=2.0)
+        b = self.card("b", position=3.0)
+        self.store.add_link(a["id"], p["id"], "depends_on")
+        self.store.add_link(b["id"], p["id"], "depends_on")
+        # Chain: A at pos 1 claims P (pos 2). B at pos 3 also depends
+        # on P but joins the chain (doesn't seed its own). Order:
+        # dependency (P) before dependents (A, B), with A before B
+        # (their board order).
+        self.assertEqual(self.titles(), ["p", "a", "b"])
+        # All three are blocked (A, B by P, P by ... nothing, but P
+        # itself is not blocked).
+        self.assertEqual(self.blocked_titles(),
+                         [("p", False), ("a", True), ("b", True)])
+
+    # -- out-of-feature dependency -------------------------------------------
+
+    def test_dependency_on_vanished_card_counts_as_unmet(self):
+        # A card depends on a card id that does not exist in the store
+        # (a vanished card). The dependency is unmet: the card is
+        # blocked and sinks.
+        card = self.card("card", position=1.0)
+        # Insert a link to a nonexistent card id (the store cycle-check
+        # allows this because the target doesn't exist).
+        with self.store._board() as conn:
+            conn.execute(
+                "INSERT INTO card_links (from_id, to_id, kind, created) "
+                "VALUES (?, ?, 'depends_on', 0)",
+                (card["id"], "vanished-card-id"))
+        self.assertEqual(self.titles(), ["card"])
+        self.assertEqual(self.blocked_titles(), [("card", True)])
+
+    def test_dependency_on_out_of_feature_card_counts_as_unmet(self):
+        # A card in feature A depends on a card in feature B. The
+        # dependency is unmet from feature A's perspective: the card
+        # is blocked and sinks. (The ordering is scoped by feature_id,
+        # so feature B's cards don't appear in the list.)
+        other_fid = _fid(self.store)
+        other_card = self.store.create_card("other", column="todo",
+                                            feature_id=other_fid)
+        # Create a card in the test feature that depends on the
+        # out-of-feature card.
+        card = self.card("card", position=1.0)
+        self.store.add_link(card["id"], other_card["id"], "depends_on")
+        # The ordering is scoped to the test feature, so only "card"
+        # appears, and it is blocked.
+        self.assertEqual(self.titles(), ["card"])
+        self.assertEqual(self.blocked_titles(), [("card", True)])

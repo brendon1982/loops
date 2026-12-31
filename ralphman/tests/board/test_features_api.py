@@ -128,6 +128,12 @@ class FeaturesApiTest(FeaturesApiTestCase):
             self.base + "/api/board/features/not-an-id")
         self.assertEqual(status, 404)
 
+    def test_get_feature_unknown_subpath_is_404(self):
+        feature = self._create_feature()
+        status, _ = _request(
+            self.base + "/api/board/features/%s/bogus" % feature["id"])
+        self.assertEqual(status, 404)
+
     def test_get_feature_cards_in_predicted_run_order_with_blocked_flag(self):
         # The cards list is the predicted run order (the store's
         # ``run_order_for_feature``), not board order: wip first, then

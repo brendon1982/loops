@@ -184,9 +184,9 @@ class RunOrderMixin:
         Returns ``(chain_of, topo_of, sink_of)``:
 
         * ``chain_of`` — maps every chained card id to the position of
-          its chain's anchor (the highest-position blocked goal that
-          seeds the chain), so the chain sinks as one unit at the
-          anchor's place on the board;
+          its chain's anchor (the first blocked goal of the chain in
+          board order, i.e. its lowest position), so the chain sinks
+          as one unit at the anchor's place on the board;
         * ``topo_of`` — the in-chain topological number (dependency
           before dependent; equal numbers mean the cards are in a
           cycle and fall back to position order);
