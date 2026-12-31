@@ -172,7 +172,20 @@ Semgrep:
   feature code (`no-raw-sqlite-connect`), goal/file numbers in comments
   (`no-goal-numbers-in-comments`), `icon()` as a direct `h()` child
   (`icon-not-direct-h-child`), hand-rolled durable publish payloads
-  (`durable-publish-typed-payload`).
+  (`durable-publish-typed-payload`), `sys.path` mutations
+  (`no-sys-path-mutation`).
+- **Allowlist-gated rules only shrink.** `no-sys-path-mutation` freezes
+  the ~401 legacy `sys.path.insert`/`append`/`remove` sites in
+  `.semgrep/allowlist-sys-path.txt` (semgrep cannot diff); the wrapper
+  (`tools/semgrep_run.py`) filters allowlisted findings out of the repo
+  scan. Entries may be deleted, never added — a guardrail test
+  (`tests/guardrails/test_flat_import_guardrail.py`) enforces the
+  sorted/no-stale/no-growth invariants. That same test gates NEW flat
+  production imports (`import board_api`, `from paths import ...`) in
+  production files via `.semgrep/allowlist-flat-imports.txt`; it is a
+  Python guard, not a semgrep rule, because the ban is file-class
+  scoped (test-tree runtime imports stay allowed) and semgrep
+  allowlists exempt whole files, not statements.
 - **Every rule needs fixture tests** (`.semgrep/tests/`, one bad + one
   good) running before the repo scan, so a rule that stops matching fails
   loudly. A new mechanically-checkable convention belongs in a rule with
