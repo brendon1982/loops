@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from shared.constants import DEFAULT_BASE_URL
-from shared.reasoning import default_anthropic_budgets, resolve_effort
+from ralphman.shared.constants import DEFAULT_BASE_URL
+from ralphman.shared.reasoning import default_anthropic_budgets, resolve_effort
 from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.file_tools.run_command import (

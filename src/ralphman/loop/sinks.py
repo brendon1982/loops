@@ -17,33 +17,17 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
-import sys
 import threading
 import time
 from typing import Protocol, runtime_checkable
 
+from ralphman import migrations as _migrations
+from ralphman.migrations import board_migrations
+
+from tools import sqlite_conn
+
 logger = logging.getLogger(__name__)
-
-try:
-    from ralphman import migrations as _migrations
-    from ralphman.migrations import board_migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    # ``board_migrations`` lives in the migrations package, not directly
-    # on sys.path, so import the package (which aliases the schema
-    # modules under their bare names) and pull the module out of it.
-    import migrations
-    board_migrations = migrations.board_migrations
-    _migrations = migrations
-
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace directory root is not on sys.path in server mode; add it so
-    # ``tools`` (which must stay importable without ralphman/) resolves.
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tools import sqlite_conn
 
 
 @runtime_checkable

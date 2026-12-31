@@ -64,21 +64,9 @@ import threading
 
 def _watchdog_module():
     """The watchdog module, imported through the canonical package name."""
-    import os as _os
-    import sys as _sys
-    try:
-        from ralphman.consumers import watchdog as _cw
-        return _cw
-    except ImportError:
-        # Running with ralphman/ itself on sys.path (server): add the
-        # package root (the parent of this file's directory) and import
-        # through the package anyway.
-        _pkg_root = _os.path.dirname(_os.path.dirname(
-            _os.path.abspath(__file__)))
-        if _pkg_root not in _sys.path:
-            _sys.path.insert(0, _pkg_root)
-        from ralphman.consumers import watchdog as _cw
-        return _cw
+    from ralphman.consumers import watchdog as _cw
+    return _cw
+
 
 
 class ThreadedService:
@@ -138,16 +126,7 @@ class ThreadedService:
         if bus is None:
             return
         try:
-            try:
-                from ralphman.health.bus import HealthPublisher
-            except ImportError:
-                # Running with ralphman/ itself on sys.path (server).
-                import os as _os
-                _pkg_root = _os.path.dirname(_os.path.dirname(
-                    _os.path.abspath(__file__)))
-                if _pkg_root not in sys.path:
-                    sys.path.insert(0, _pkg_root)
-                from ralphman.health.bus import HealthPublisher
+            from ralphman.health.bus import HealthPublisher
             data = self._health_data()
             if error is not None:
                 data["error"] = error

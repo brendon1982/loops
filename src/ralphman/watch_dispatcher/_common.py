@@ -3,37 +3,15 @@
 
 The former single-module ``ralphman/watch_dispatcher.py`` was split into
 focused submodules (no file exceeds ~500 lines); this module holds the
-constants and the dual-import bootstrap (``ralphman``-qualified vs.
-``ralphman/`` itself on ``sys.path``) shared by the mixins and the core.
+constants shared by the mixins and the core.
 """
 
 from __future__ import annotations
 
-import os
-import sys
-
-try:
-    from ralphman import events_log
-    from ralphman.chat_support import turns as turn_manager_module
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    import events_log
-    from chat_support import turns as turn_manager_module
-
-try:
-    from ralphman.events_log import contract
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from events_log import contract
-
-try:
-    from tools.feature_board import watch_support
-except ImportError:  # running with ralphman/ itself on sys.path
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    from tools.feature_board import watch_support
+from ralphman import events_log
+from ralphman.chat_support import turns as turn_manager_module
+from ralphman.events_log import contract
+from tools.feature_board import watch_support
 
 #: The durable-queue consumer name for the dispatcher thread.
 CONSUMER_NAME = "watch-dispatcher"

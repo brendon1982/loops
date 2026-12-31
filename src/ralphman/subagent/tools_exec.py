@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 
-from shared.skills import read_skill_header, read_skill_text
+from ralphman.shared.skills import read_skill_header, read_skill_text
 
 
 def parse_arguments(raw_arguments: str) -> dict:

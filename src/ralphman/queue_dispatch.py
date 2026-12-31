@@ -78,9 +78,9 @@ from __future__ import annotations
 import logging
 import threading
 
-import paths
-from chat_support import turns as turn_manager_module
-from shared.clock import get_clock
+from ralphman import paths
+from ralphman.chat_support import turns as turn_manager_module
+from ralphman.shared.clock import get_clock
 
 logger = logging.getLogger("ralphman.queue-dispatch")
 

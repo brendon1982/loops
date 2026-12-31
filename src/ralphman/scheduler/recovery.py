@@ -54,28 +54,10 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 
-try:  # package-qualified import (parent dir on sys.path)
-    from ralphman import board as board_module
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import board as board_module
-
-try:
-    from shared.clock import get_clock
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if _repo_root not in sys.path:
-        sys.path.insert(0, _repo_root)
-    from shared.clock import get_clock
-
-try:
-    from tools import sqlite_conn
-except ImportError:  # server layout: add the repo root so ``tools`` resolves
-    _repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if _repo_root not in sys.path:
-        sys.path.insert(0, _repo_root)
-    from tools import sqlite_conn
+from ralphman import board as board_module
+from ralphman.shared.clock import get_clock
+from tools import sqlite_conn
 
 from .health import SCHEDULER_SUBSYSTEM  # noqa: E402
 

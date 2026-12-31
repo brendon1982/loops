@@ -39,10 +39,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-#: Frozen ceilings on the grandfathered sets. Lower them (and the
-#: allowlists) as violations are fixed; never raise them.
-FROZEN_SYS_PATH_FILES = 418
-FROZEN_FLAT_IMPORT_FILES = 79
+#: Frozen ceilings on the grandfathered sets: the exact allowlist line
+#: counts. Lower them (and the allowlists) as violations are fixed; never
+#: raise them. (The guardrail only enforces ``<= ceiling``, so a ratchet
+#: needs the constants updated alongside each shrink.)
+FROZEN_SYS_PATH_FILES = 341
+FROZEN_FLAT_IMPORT_FILES = 33
 
 
 def resolve_scan_root() -> Path:

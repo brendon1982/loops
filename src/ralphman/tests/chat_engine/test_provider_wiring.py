@@ -34,8 +34,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "..", ".."))
 
+# Load the package first so the alias finder unifies the flat names the
+# production modules import below onto the ``ralphman.*`` objects.
+import ralphman  # noqa: E402,F401
+
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -62,7 +66,7 @@ from ralphman.loop.sinks import MemorySink  # noqa: E402
 from chat_engine_helpers import SETTINGS, TEST_POLL_INTERVAL  # noqa: E402
 
 from chat_support import chat_classifier  # noqa: E402
-from shared import anthropic_client, api_client, responses_client  # noqa: E402
+from ralphman.shared import anthropic_client, api_client, responses_client  # noqa: E402
 
 _REPLY = {"content": "ok", "tool_calls": []}
 

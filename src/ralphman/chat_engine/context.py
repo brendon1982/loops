@@ -17,16 +17,7 @@ every existing import path keeps working.
 from __future__ import annotations
 
 import os
-import sys
 
-# The repo root (parent of ``src/``) holds the ``tools`` package; the
-# ``shared`` package sits under ``src/ralphman/``. Make both importable
-# when the module is loaded directly.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
 from ralphman.chat_engine.system_prompt import (  # noqa: F401,E402
     build_guidance_section,
     build_workspace_note,
@@ -68,7 +59,6 @@ from ralphman.chat_engine.compact_view import (  # noqa: F401
     truncate_cutoff_seq,
 )
 
-
 def api_key_from_env() -> str:
     """The single API-key environment lookup every surface uses.
 
@@ -76,8 +66,6 @@ def api_key_from_env() -> str:
     providers; empty string when unset.
     """
     return os.environ.get("RALPH_API_KEY", "")
-
-
 
 def build_chat_messages(history: list[dict], settings: dict = None,
                         chat_context: str = None, compactions=None,
@@ -343,14 +331,11 @@ def build_chat_messages(history: list[dict], settings: dict = None,
         return messages, sections
     return messages
 
-
 # The cancel-context exception lives in :mod:`ralphman.chat_engine.cancel`
 # (extracted so the message builder and the cancel semantics are
 # cohesive modules). Re-exported here so every existing
 # ``from chat_engine.context import TurnCancelled`` call site keeps working.
 from ralphman.chat_engine.cancel import TurnCancelled  # noqa: F401,E402
-
-
 
 # The parkable-call seam lives in :mod:`ralphman.chat_engine.park`
 # (the registry of parkable tool names and the dangling-call history
@@ -363,7 +348,6 @@ WATCH_TOOL_NAMES = _park.WATCH_TOOL_NAMES  # noqa: F401
 is_parkable_tool = _park.is_parkable_tool  # noqa: F401
 is_watch_tool = _park.is_watch_tool  # noqa: F401
 
-
 def _orphan_tool_calls(history: list[dict]) -> list[dict]:
     """Non-parkable dangling tool calls: the transcript-repair candidates.
 
@@ -371,7 +355,6 @@ def _orphan_tool_calls(history: list[dict]) -> list[dict]:
     (the parkable-call seam lives in :mod:`ralphman.chat_engine.park`).
     """
     return _park.orphan_tool_calls(history)
-
 
 def _dangling_watch_calls(history: list[dict]) -> list[dict]:
     """Every watch call in ``history`` that has no result yet.
@@ -383,8 +366,6 @@ def _dangling_watch_calls(history: list[dict]) -> list[dict]:
     site keeps working).
     """
     return _park.dangling_watch_calls(history)
-
-
 
 def resolve_chat_context(store, chat_id: str) -> str:
     """Return the ``Current chat: "<title>" (id: <chat_id>)`` line.

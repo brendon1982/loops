@@ -87,8 +87,8 @@ def _make_default_chat(settings: Settings):
     ``run_command`` description always names the run's shell.
     """
     from .api import chat
-    from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
-    from shared.provider_capabilities import capabilities_for
+    from ralphman.shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
+    from ralphman.shared.provider_capabilities import capabilities_for
     from tools.chat_support.compact import LOOP_TOOL_NAME, loop_compact_spec_for
     from tools.feature_board.loop_registry_v2 import tools_for
     from tools.file_tools.shell_aware_tools import shell_aware_specs

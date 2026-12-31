@@ -8,15 +8,11 @@ modules for the actual tests.
 
 from __future__ import annotations
 
-import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
 from ralphman.loop.settings import Settings  # noqa: E402
 

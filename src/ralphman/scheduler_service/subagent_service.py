@@ -7,23 +7,11 @@ resumes a chat once the last run of a parked batch ends.
 
 from __future__ import annotations
 
-import paths
-
-try:
-    from ralphman.scheduler_service import services as _services
-    from ralphman.subagent import worker as subagent_worker_module
-    from ralphman.subagent.cancellation import cancellation
-    from ralphman.subagent.parking import deliver_if_batch_settled
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # ``paths`` above already forced the package root onto ``sys.path``
-    # when the parent package was imported, so the package-qualified
-    # import of the services module resolves under both styles.
-    from scheduler_service import services as _services
-    import subagent.worker as subagent_worker_module
-    import subagent.cancellation as _subagent_cancellation_module
-    import subagent.parking as _subagent_parking_module
-    cancellation = _subagent_cancellation_module.cancellation
-    deliver_if_batch_settled = _subagent_parking_module.deliver_if_batch_settled
+from ralphman import paths
+from ralphman.scheduler_service import services as _services
+from ralphman.subagent import worker as subagent_worker_module
+from ralphman.subagent.cancellation import cancellation
+from ralphman.subagent.parking import deliver_if_batch_settled
 
 
 def get_subagent_worker() -> subagent_worker_module.SubagentWorker:
@@ -75,7 +63,7 @@ def _subagent_delivery_hook(run_id: str) -> None:
             exc_info=True)
         return
     try:
-        from chat_api import turns as chat_api_turns
+        from ralphman.chat_api import turns as chat_api_turns
         resume_fn = chat_api_turns.resume_chat_turn
     except ImportError:  # pragma: no cover - engine import fallback
         resume_fn = None

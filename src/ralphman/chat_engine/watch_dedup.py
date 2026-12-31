@@ -27,17 +27,6 @@ non-parkable tool are never deduplicated here.
 from __future__ import annotations
 
 import json
-import os
-import sys
-
-# The repo root (parent of ``src/``) must be importable (the board tools
-# live there); the batch executor and the turn module perform the same
-# sys.path setup — this mirrors it so the module also works standalone.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
 
 from .park import is_watch_tool
 
@@ -46,25 +35,20 @@ from .park import is_watch_tool
 #: ``goal`` vocabulary; ``feature_watch`` reads ``feature_id``).
 TARGET_ARG_BY_TOOL = {"goal_watch": "goal_id", "feature_watch": "feature_id"}
 
-
 def _board_store(board_path):
     """A ``BoardStore`` for ``board_path``, or ``None`` when unavailable.
 
     Built defensively (mirroring the board tools'
-    ``get_board_store``): a missing/broken board package degrades to no
-    scan — the registration-time duplicate check is the backstop.
+    ``get_board_store``): a broken board database degrades to no scan
+    — the registration-time duplicate check is the backstop.
     """
     if not board_path:
         return None
-    try:
-        from ralphman.board import BoardStore
-    except ImportError:
-        return None
+    from ralphman.board import BoardStore
     try:
         return BoardStore(board_path)
     except Exception:  # noqa: BLE001 — the scan is best-effort
         return None
-
 
 def _watch_call_specs(tool_calls):
     """``(call_id, tool_name, arguments_or_None)`` per watch call.
@@ -90,7 +74,6 @@ def _watch_call_specs(tool_calls):
         specs.append((call.get("id"), name, arguments))
     return specs
 
-
 def _find_pending_subscription(store, chat_id, target_kind, target_id,
                                condition):
     """The id of a pending subscription matching the watch, else None.
@@ -114,7 +97,6 @@ def _find_pending_subscription(store, chat_id, target_kind, target_id,
             return row[0] if row is not None else None
     except Exception:  # noqa: BLE001 — best-effort; the contract backstops
         return None
-
 
 def _duplicate_description(board_store, chat_id, specs):
     """A human-readable description of the first duplicate, or None.
@@ -156,7 +138,6 @@ def _duplicate_description(board_store, chat_id, specs):
                     "pending for this chat (watching %s %s, condition "
                     "'%s')" % (sub_id, kind, target, condition))
     return None
-
 
 def scan_duplicate_watch_calls(tool_calls, *, chat_id, board_path=None):
     """Scan one batch for duplicate watch calls; return an error string or None.

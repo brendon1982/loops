@@ -61,10 +61,7 @@ import logging
 import threading
 import time
 
-try:
-    from ralphman import board as board_module
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import board as board_module
+from ralphman import board as board_module
 
 #: How long the main loop sleeps between polls of the to-do column.
 POLL_INTERVAL = 1.0

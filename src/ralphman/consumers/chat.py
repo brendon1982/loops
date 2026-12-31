@@ -53,21 +53,11 @@ Design (settled per the goal)
 from __future__ import annotations
 
 import logging
-import os
 
-try:
-    from ralphman.chat_support import chat_classifier
-    from ralphman import events_log
-    from ralphman.threaded_service import ThreadedService
-    from events_log.contract import ContractError, decode_chat_classify
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    from chat_support import chat_classifier
-    import events_log
-    from ralphman.threaded_service import ThreadedService
-    from events_log.contract import ContractError, decode_chat_classify
+from ralphman.chat_support import chat_classifier
+from ralphman import events_log
+from ralphman.threaded_service import ThreadedService
+from ralphman.events_log.contract import ContractError, decode_chat_classify
 
 # Sibling import: the shared ack contract is the package facade itself
 # (a plain relative import — no circularity: the facade imports nothing).
@@ -226,7 +216,7 @@ class ChatConsumer(ThreadedService):
         if self._settings_fn is not None:
             return self._settings_fn() or {}
         try:
-            import chat_api
+            import ralphman.chat_api as chat_api
             return chat_api.get_settings()
         except Exception:  # noqa: BLE001 - defaults are fine
             # The fallback stays, but log at debug so a broken

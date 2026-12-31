@@ -39,23 +39,12 @@ from __future__ import annotations
 
 import sqlite3
 
-try:
-    from ralphman import migrations as _migrations
-    from ralphman.migrations import board_migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-    board_migrations = migrations.board_migrations
-    _migrations = migrations
+from ralphman import migrations as _migrations
+from ralphman.migrations import board_migrations
 
-from shared.clock import RealClock
+from ralphman.shared.clock import RealClock
 
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import os
-    import sys
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tools import sqlite_conn
+from tools import sqlite_conn
 
 #: The default prompt cap (characters). The engine overrides it with
 #: the configured ``progressPromptLimit`` setting.

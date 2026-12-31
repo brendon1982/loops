@@ -13,15 +13,11 @@ Run with:  python -m unittest ralphman.loop.tests.test_context_recovery_forced -
 
 from __future__ import annotations
 
-import os
-import sys
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
 from ralphman.loop import steps as steps_module  # noqa: E402
 from ralphman.loop.context_recovery import CONTEXT_EXHAUSTED_ERROR  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402

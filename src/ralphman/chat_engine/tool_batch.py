@@ -18,19 +18,8 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import sys
 
-# The repo root (parent of ``src/``) must be importable (the tools
-# registries live there); the turn module already performs the same
-# sys.path setup, this mirrors it so the module also works standalone.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
-
-from shared.context_stats import (
+from ralphman.shared.context_stats import (
     CONTEXT_WINDOW_STATS_TOOL_NAME as _CONTEXT_WINDOW_STATS_TOOL_NAME,
 )
 from .compact_view import resolve_compact_mode
@@ -52,7 +41,6 @@ from tools.chat_support.chat_registry import (
 # moved here but its log identity is part of the observable behavior
 # (tests assert against this logger name).
 logger = logging.getLogger("ralphman.chat_engine.turn")
-
 
 def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         shell, shell_kind, command_timeout, max_output,

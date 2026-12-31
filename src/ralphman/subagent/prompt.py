@@ -21,8 +21,8 @@ byte-identically.
 
 from __future__ import annotations
 
-from shared.prompt_composer import PromptComposer
-from shared.prompt_files import guidance_sections, wrap_guidance_file
+from ralphman.shared.prompt_composer import PromptComposer
+from ralphman.shared.prompt_files import guidance_sections, wrap_guidance_file
 
 
 def split_brief(brief: str) -> tuple[str, str]:

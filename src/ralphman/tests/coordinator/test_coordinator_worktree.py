@@ -406,7 +406,7 @@ class LoopRunnerWorkspaceTest(CoordinatorTestBase):
         old_env = os.environ.pop(source_root.SOURCE_ROOT_ENV, None)
         import logging
         try:
-            with self.assertLogs("scheduler_service.loop_runner",
+            with self.assertLogs("ralphman.scheduler_service.loop_runner",
                                  level=logging.DEBUG) as captured:
                 resolved = loop_runner.resolve_workspace_directory(card)
             self.assertEqual(resolved, os.path.abspath(paths.ROOT_DIR))

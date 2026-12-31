@@ -10,13 +10,11 @@ so the assertion is on forwarding, not on any real browser.
 
 from __future__ import annotations
 
-import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 import ralphman.loop.tool_calls as loop_steps  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402

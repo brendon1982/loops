@@ -25,7 +25,7 @@ nothing rather than raising.
 
 from __future__ import annotations
 
-from shared.duration import format_waited_line
+from ralphman.shared.duration import format_waited_line
 
 #: Character cap for the transcript tail in one digest.
 TAIL_MAX_CHARS = 1200

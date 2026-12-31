@@ -25,51 +25,9 @@ channel's watch subscriptions, never the loop's state.
 from __future__ import annotations
 
 import logging
-import os
-import sys
 
-try:
-    from ralphman import events_log
-    from events_log import contract
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # Merge the bare and package-qualified ``events_log`` into ONE
-    # module object (the same fork hazard ``scheduler_service`` merges
-    # for the ``events`` bus): the bare import would otherwise exec a
-    # second module object with its own ``_default_log`` global, and
-    # ``set_default_log`` on one twin would be invisible to the other.
-    _sys_path_root = os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__)))
-    if _sys_path_root not in sys.path:
-        sys.path.insert(0, _sys_path_root)
-    import events_log as _bare_events_log
-    try:
-        from ralphman import events_log as _pkg_log
-    except ImportError:
-        _pkg_log = None
-    # Pick the already-loaded module (if any) as canonical — the same
-    # preference rule ``scheduler_service`` applies to the ``events``
-    # bus — else the package-qualified one; alias both names to it so
-    # every later import of either style resolves to one object.
-    _canonical = None
-    for _candidate in (sys.modules.get("events_log"),
-                       sys.modules.get("ralphman.events_log")):
-        if _candidate is not None:
-            _canonical = _candidate
-            break
-    if _canonical is None:
-        _canonical = (_pkg_log if _pkg_log is not None
-                      else _bare_events_log)
-    sys.modules["events_log"] = _canonical
-    sys.modules["ralphman.events_log"] = _canonical
-    _ralphman_pkg = sys.modules.get("ralphman")
-    if _ralphman_pkg is not None:
-        # The attribute is attached at runtime; mypy cannot see it on
-        # the (namespace) package object, hence the ignore. The alias
-        # keeps ``from ralphman import events_log`` resolving to this
-        # same module object at every later import.
-        _ralphman_pkg.events_log = _canonical  # type: ignore[attr-defined]
-    events_log = _canonical
-    from events_log import contract
+from ralphman import events_log
+from ralphman.events_log import contract
 
 logger = logging.getLogger("ralphman.loop.sink-publish")
 
@@ -84,9 +42,9 @@ def make_iteration_publish_fn(card_id):
     build one over ``paths.BOARD_DB_FILE``, i.e. write where the
     contract says skip).
 
-    The ``events_log`` binding is resolved at module import (one
-    consistent object: the package-qualified module, aliased to the
-    bare name in server mode) — no per-call import hack.
+    The ``events_log`` binding is resolved at module import through
+    the package-qualified name (the package aliases the bare name to
+    the same module object) — no per-call import hack.
     """
 
     def publish(card_id_arg, iteration, status, steps=None):

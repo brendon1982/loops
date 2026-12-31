@@ -302,17 +302,8 @@ def maybe_classify_chat(store, chat_id: str,
         return False
     if not store.list_messages(chat_id):
         return False
-    # Same dual-import pattern as ``consumers.chat``: prefer the
-    # package-qualified module so the producer and the consumer always
-    # share one ``events_log`` instance (and one default log) in tests;
-    # the server (ralphman/ itself on sys.path) falls back to the plain
-    # import.
-    try:
-        from ralphman import events_log
-        from events_log import contract
-    except ImportError:
-        import events_log
-        from events_log import contract
+    from ralphman import events_log
+    from ralphman.events_log import contract
     # The payload shape comes from the contract module.
     events_log.publish(
         events_log.CHAT_CLASSIFY_TOPIC, events_log.CHAT_CLASSIFY_TOPIC,
@@ -347,15 +338,8 @@ def sweep_stuck_chats(store, event_log=None) -> list[str]:
 
     Returns the list of recovered chat ids (logged at info each).
     """
-    # Same dual-import pattern as ``maybe_classify_chat``: prefer the
-    # package-qualified modules so producer and consumer share one
-    # ``events_log`` instance (and one default log).
-    try:
-        from ralphman import events_log as _events_log
-        from events_log import contract as _contract
-    except ImportError:
-        import events_log as _events_log
-        from events_log import contract as _contract
+    from ralphman import events_log as _events_log
+    from ralphman.events_log import contract as _contract
     log = event_log or _events_log.get_default_log()
     recovered: list[str] = []
     try:
@@ -404,18 +388,11 @@ def _unread_job_exists(log, chat_id: str) -> bool:
     will read it, so the sweep must not duplicate it. The read is
     bounded (one page) and read-only — it never advances the cursor.
     """
-    try:
-        from ralphman import events_log as _events_log
-        from events_log import contract as _contract
-    except ImportError:
-        import events_log as _events_log
-        from events_log import contract as _contract
+    from ralphman import events_log as _events_log
+    from ralphman.events_log import contract as _contract
     # The consumer name is the chat consumer's queue identity; import
     # it from the consumer module so the two can never drift.
-    try:
-        from ralphman.consumers import chat as _chat_consumer
-    except ImportError:
-        from consumers import chat as _chat_consumer
+    from ralphman.consumers import chat as _chat_consumer
     rows = log.read_events(
         _chat_consumer.CONSUMER_NAME,
         channel=_events_log.CHAT_CLASSIFY_TOPIC, limit=500)

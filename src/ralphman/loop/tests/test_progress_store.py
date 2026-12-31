@@ -6,17 +6,10 @@ Run with:  python -m unittest ralphman.loop.tests.test_progress_store -v
 
 from __future__ import annotations
 
-import os
 import shutil
-import sys
 import tempfile
 import threading
 import unittest
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "tests"))
 
 from ralphman.loop.progress_store import (  # noqa: E402
     EMPTY_PLACEHOLDER,
@@ -24,7 +17,7 @@ from ralphman.loop.progress_store import (  # noqa: E402
     ProgressStore,
     condensation_notice,
 )
-from db_template import GoalTemplateMixin  # noqa: E402
+from ralphman.tests.db_template import GoalTemplateMixin  # noqa: E402
 
 
 class ProgressStoreTestBase(GoalTemplateMixin, unittest.TestCase):
@@ -258,7 +251,7 @@ class TestClockSeam(ProgressStoreTestBase):
         # The ``updated`` column is stamped through the seam, not
         # ``time.time()``: with a FakeClock the stored stamp is the
         # virtual time of the write.
-        from shared.testing import FakeClock
+        from ralphman.shared.testing import FakeClock
 
         clock = FakeClock(start=1000.0)
         store = ProgressStore(self.db_path,
@@ -285,7 +278,7 @@ class TestClockSeam(ProgressStoreTestBase):
     def test_mutate_retry_after_lock_uses_injected_clock(self):
         import sqlite3
         from unittest import mock
-        from shared.testing import FakeClock
+        from ralphman.shared.testing import FakeClock
 
         from ralphman.loop import progress_store as store_module
 
@@ -322,7 +315,7 @@ class TestClockSeam(ProgressStoreTestBase):
     def test_mutate_gives_up_at_deadline_with_fake_clock(self):
         import sqlite3
         from unittest import mock
-        from shared.testing import FakeClock
+        from ralphman.shared.testing import FakeClock
 
         from ralphman.loop import progress_store as store_module
 

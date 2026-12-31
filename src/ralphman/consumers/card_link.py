@@ -38,20 +38,9 @@ Design (mirrors :mod:`consumers.chat`)
 from __future__ import annotations
 
 import logging
-import os
 
-try:
-    from ralphman import events_log
-    from ralphman.threaded_service import ThreadedService
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    import events_log
-    # Import through the SAME package name the primary path uses, so
-    # the base class (and the liveness registry it feeds) is one module
-    # object even when both import styles meet in one process.
-    from ralphman.threaded_service import ThreadedService
+from ralphman import events_log
+from ralphman.threaded_service import ThreadedService
 
 # Sibling import: the shared ack contract is the package facade itself
 # (a plain relative import — no circularity: the facade imports nothing).

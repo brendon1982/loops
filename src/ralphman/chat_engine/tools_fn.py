@@ -15,7 +15,7 @@ here mechanically) and is re-exported below so existing
 
 from __future__ import annotations
 
-from shared.token_usage import call_usage
+from ralphman.shared.token_usage import call_usage
 from tools.chat_support.compact import compact_spec_for as _compact_spec_for
 
 # Re-exported so ``from ralphman.chat_engine.tools_fn import X`` keeps
@@ -95,7 +95,7 @@ def _make_read_skill_fn(workspace, settings: dict):
     off the dispatch layer. Errors surface as ``error:`` strings (the
     resolver raises ``ValueError``; the dispatcher converts).
     """
-    from shared.skills import read_skill_header, read_skill_text
+    from ralphman.shared.skills import read_skill_header, read_skill_text
 
     def read_skill(name: str) -> str:
         content, origin, directory = read_skill_text(name, workspace,
@@ -240,7 +240,7 @@ def build_turn_tool_specs(provider_caps, *, shell_label=None,
                   if spec.get("function", {}).get("name") == "compact"
                   else spec
                   for spec in chat_tools]
-    from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
+    from ralphman.shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
     chat_tools = chat_tools + [CONTEXT_WINDOW_STATS_TOOL_SPEC]
     return chat_tools
 

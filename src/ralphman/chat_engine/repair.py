@@ -26,16 +26,6 @@ the safer claim for a repaired orphan.
 from __future__ import annotations
 
 import logging
-import os
-import sys
-
-# Repo root (parent of ``src/``) holds ``tools``; ``shared`` sits under
-# ``src/ralphman/``. Mirror the turn module's setup for standalone use.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
 
 from .park import orphan_tool_calls
 
@@ -64,7 +54,6 @@ INTERRUPTED_CALL_RESULT = (
     "stop and produced no result. This only cancelled this one call; if "
     "the user asks for it again, you may make it normally."
 )
-
 
 def repair_orphan_tool_calls(store, chat_id: str, history: list[dict]) -> int:
     """Persist placeholder results for orphaned tool calls.

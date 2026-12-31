@@ -16,15 +16,12 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -36,7 +33,7 @@ def tearDownModule():
     """Uninstall the per-module network guard."""
     network_guard.tearDownModule()
 
-import shared.skills as skills  # noqa: E402
+import ralphman.shared.skills as skills  # noqa: E402
 from ralphman.loop.context import build_system_prompt  # noqa: E402
 
 GOAL = "Goal: do the thing."

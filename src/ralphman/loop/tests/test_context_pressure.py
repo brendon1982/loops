@@ -17,7 +17,7 @@ from __future__ import annotations
 import sys
 import unittest
 
-from shared.context_pressure import (
+from ralphman.shared.context_pressure import (
     DEFAULT_KEEP_RECENT,
     NUDGE_RESERVE_TOKENS,
     nudge_text,

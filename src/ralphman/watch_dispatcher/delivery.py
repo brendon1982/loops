@@ -31,12 +31,8 @@ from shared.clock import RealClock
 from ._common import turn_manager_module
 from . import message_text
 
-try:
-    from ralphman.chat_engine.batch_settle import is_settled
-    from ralphman.chat_engine.park import dangling_parkable_calls
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from chat_engine.batch_settle import is_settled
-    from chat_engine.park import dangling_parkable_calls
+from ralphman.chat_engine.batch_settle import is_settled
+from ralphman.chat_engine.park import dangling_parkable_calls
 
 logger = logging.getLogger("ralphman.watch-dispatcher")
 
@@ -304,7 +300,7 @@ class DeliveryMixin:
             self._resume_fn(chat_id)
             return
         try:
-            import chat_api
+            import ralphman.chat_api as chat_api
             chat_api.resume_chat_turn(chat_id)
         except ImportError:
             pass  # no chat engine in this process; the pair is stored

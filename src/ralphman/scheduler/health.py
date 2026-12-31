@@ -34,10 +34,7 @@ from __future__ import annotations
 
 import logging
 
-try:  # package-qualified import (parent dir on sys.path)
-    from ralphman.health.bus import HealthPublisher
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from health.bus import HealthPublisher
+from ralphman.health.bus import HealthPublisher
 
 logger = logging.getLogger("ralphman.health")
 

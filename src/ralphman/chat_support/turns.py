@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from shared.clock import get_clock
+from ralphman.shared.clock import get_clock
 
 logger = logging.getLogger("ralphman.turns")
 

@@ -93,7 +93,7 @@ class HealDiagnosticsTests(unittest.TestCase):
         # spawn: the idle-since field must read 40.0s (driver last
         # round-tripped at the first spawn, then sat idle).
         clock.advance(40.0)
-        with self.assertLogs("browser.pool", level="WARNING") as logs:
+        with self.assertLogs("ralphman.browser.pool", level="WARNING") as logs:
             proc = pool.acquire_process()
         self.assertIn(proc, created)
 
@@ -122,7 +122,7 @@ class HealDiagnosticsTests(unittest.TestCase):
         with pool._state_lock:
             pool._build_driver_locked()
         clock.advance(3600.0)
-        with self.assertLogs("browser.pool", level="WARNING") as logs:
+        with self.assertLogs("ralphman.browser.pool", level="WARNING") as logs:
             pool.acquire_process()
         message = " ".join(r.getMessage() for r in logs.records
                            if r.levelno == logging.WARNING)
@@ -138,7 +138,7 @@ class HealDiagnosticsTests(unittest.TestCase):
 
         pool, clock, driver, _ = self._poison_pool(driver=PidDriver())
         pool._ensure_driver_locked()  # no-op: no driver yet
-        with self.assertLogs("browser.pool", level="DEBUG") as logs:
+        with self.assertLogs("ralphman.browser.pool", level="DEBUG") as logs:
             pool.acquire_process()
         debug = " ".join(r.getMessage() for r in logs.records
                          if r.levelno == logging.DEBUG)
@@ -224,7 +224,7 @@ class HeallogFormatTests(unittest.TestCase):
             def pid(self):
                 raise RuntimeError("boom")
 
-        with self.assertLogs("browser.heallog", level="DEBUG") as logs:
+        with self.assertLogs("ralphman.browser.heallog", level="DEBUG") as logs:
             line = heallog.format_heal_context(
                 Hostile(),
                 last_roundtrip=1000.0,
@@ -265,6 +265,7 @@ class PidLivenessSafetyTests(unittest.TestCase):
             calls.append(("windows_probe", pid))
             return True
 
+        real_windows_probe = connhealth._windows_pid_alive
         connhealth.os.kill = spy_kill
         connhealth.sys.platform = "win32"
         connhealth._windows_pid_alive = fake_windows_probe
@@ -273,6 +274,9 @@ class PidLivenessSafetyTests(unittest.TestCase):
         finally:
             connhealth.os.kill = real_kill
             connhealth.sys.platform = real_platform
+            # The fake probe always answers "alive"; leaving it bound
+            # would poison later verdict tests in this module.
+            connhealth._windows_pid_alive = real_windows_probe
 
         self.assertTrue(verdict)
         # The Windows probe ran; os.kill was never touched.

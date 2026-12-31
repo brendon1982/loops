@@ -17,8 +17,8 @@ and re-exports the tool-name constants it handles itself.
 import json
 import logging
 
-from shared.context_overflow import SUBAGENT_CONTEXT_OVERFLOW_ERROR
-from shared.context_stats import (
+from ralphman.shared.context_overflow import SUBAGENT_CONTEXT_OVERFLOW_ERROR
+from ralphman.shared.context_stats import (
     CONTEXT_WINDOW_STATS_TOOL_NAME,
     build_context_stats,
 )

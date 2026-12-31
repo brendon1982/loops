@@ -18,7 +18,10 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+# Repo root: this module lives in ``tests/``, so the root is one level
+# up. It goes on ``sys.path`` so ``run_tests_parallel`` (a root-level
+# script, not an installed module) imports.
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import run_tests_parallel as rtp  # noqa: E402

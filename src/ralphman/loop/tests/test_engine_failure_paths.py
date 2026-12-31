@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
 

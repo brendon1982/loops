@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import threading
 
-import paths
-from chat_support import turns as turn_manager_module
-from shared.clock import get_clock
+from ralphman import paths
+from ralphman.chat_support import turns as turn_manager_module
+from ralphman.shared.clock import get_clock
 
 # Guards shutdown_all() so it runs its work exactly once, no matter how
 # many paths reach it (signal handler, finally block, atexit backstop).

@@ -15,17 +15,6 @@ compaction helpers live in :mod:`ralphman.chat_engine.tools_fn`.
 from __future__ import annotations
 
 import logging
-import os
-import sys
-
-# The tools registries live at the repo root (parent of ``src/``); the
-# ``shared`` package sits under ``src/ralphman/``. Both go on sys.path
-# for the server runs.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
 
 from .cancel import TurnCancelled
 from .context import (
@@ -65,7 +54,7 @@ from .tools_fn import (  # noqa: F401 - re-exported via this module
 # module under the file-size guardrail).
 from .turn_loop import run_turn_model_loop
 
-from shared.context_pressure import NudgeDecision
+from ralphman.shared.context_pressure import NudgeDecision
 
 from tools.chat_support.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 
@@ -76,7 +65,6 @@ from tools.chat_support.chat_registry import TOOLS as _CHAT_TOOL_SPECS
 from .scope import _resolve_turn_workspace  # noqa: F401
 
 logger = logging.getLogger("ralphman.chat_engine.turn")
-
 
 def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
                   workspace, shell, shell_kind: str,
@@ -159,8 +147,8 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     """
     from functools import partial
 
-    from shared import api_router
-    from shared.reasoning import default_anthropic_budgets, resolve_effort
+    from ralphman.shared import api_router
+    from ralphman.shared.reasoning import default_anthropic_budgets, resolve_effort
     # The user-configured Anthropic thinking budgets, resolved once
     # per turn from the settings dict (per-level fallback to the
     # module defaults inside the resolver).

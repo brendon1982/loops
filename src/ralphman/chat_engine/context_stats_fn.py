@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import json
 
-from shared.context_overflow import estimate as overflow_estimate
-from shared.context_stats import build_context_stats
+from ralphman.shared.context_overflow import estimate as overflow_estimate
+from ralphman.shared.context_stats import build_context_stats
 
 
 def context_stats_result(nudge_decision, settings, max_tokens,

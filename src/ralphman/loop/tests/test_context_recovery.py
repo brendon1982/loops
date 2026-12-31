@@ -26,7 +26,7 @@ from __future__ import annotations
 import sys
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 from ralphman.loop.context_recovery import (  # noqa: E402
     CONTEXT_EXHAUSTED_ERROR,
     is_context_exceeded,

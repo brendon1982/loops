@@ -17,24 +17,12 @@ Re-exported through :mod:`ralphman.chat_engine.context` (and thus
 
 from __future__ import annotations
 
-import os
-import sys
-
-# The repo root (parent of ``src/``) holds the ``tools`` package; the
-# ``shared`` package sits under ``src/ralphman/``. Make both importable
-# when the module is loaded directly.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
-
-from shared.prompt_composer import PromptComposer  # noqa: E402
-from shared.prompt_files import (  # noqa: E402
+from ralphman.shared.prompt_composer import PromptComposer  # noqa: E402
+from ralphman.shared.prompt_files import (  # noqa: E402
     guidance_sections, wrap_guidance_file)
 
-from shared.prompts import workspace_note  # noqa: E402
-from shared.skills import build_skill_listing  # noqa: E402
+from ralphman.shared.prompts import workspace_note  # noqa: E402
+from ralphman.shared.skills import build_skill_listing  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402
 from tools.core.registry_names import (  # noqa: E402
     has_board_tool,
@@ -57,7 +45,6 @@ from ralphman.chat_engine.prompt_constants import (  # noqa: E402
     SUBAGENT_NOTE,
 )
 
-
 def chat_system_prompt(settings: dict) -> str:
     """Return the system prompt for a chat turn.
 
@@ -66,7 +53,6 @@ def chat_system_prompt(settings: dict) -> str:
     """
     prompt = str((settings or {}).get("chatSystemPrompt") or "").strip()
     return prompt or CHAT_SYSTEM_PROMPT
-
 
 def build_workspace_note(workspace=None) -> str | None:
     """Return the workspace-directory note, or ``None`` when unresolved
@@ -80,7 +66,6 @@ def build_workspace_note(workspace=None) -> str | None:
         except Exception:  # noqa: BLE001 - no paths module: no note
             return None
     return workspace_note(workspace) if workspace else None
-
 
 def build_guidance_section(settings: dict = None,
                            workspace=None) -> str | None:
@@ -115,7 +100,6 @@ def build_guidance_section(settings: dict = None,
     for header, content in sections:
         parts.append(wrap_guidance_file(header, content))
     return "\n\n".join(parts)
-
 
 def compose_system_prompt(settings: dict = None, workspace=None,
                           tool_specs=None, compact_mode: str = None,

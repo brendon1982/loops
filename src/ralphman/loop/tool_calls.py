@@ -11,12 +11,12 @@ from __future__ import annotations
 import json
 import logging
 
-from shared.context_pressure import NudgeDecision
-from shared.context_stats import (
+from ralphman.shared.context_pressure import NudgeDecision
+from ralphman.shared.context_stats import (
     CONTEXT_WINDOW_STATS_TOOL_NAME,
     build_context_stats,
 )
-from shared.provider_capabilities import capabilities_for
+from ralphman.shared.provider_capabilities import capabilities_for
 from tools.feature_board.loop_registry_v2 import execute_tool, tool_metadata
 from tools.chat_support.compact import LOOP_TOOL_NAME
 from tools.file_tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME

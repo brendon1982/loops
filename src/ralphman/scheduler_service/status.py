@@ -7,21 +7,8 @@ cards).
 
 from __future__ import annotations
 
-import paths
-
-try:
-    from ralphman.consumers import watchdog as consumer_watchdog
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # Import through the package name so the diagnostics surface reads
-    # the SAME registry the watchdog writes (a bare import would fork
-    # it into a second module object).
-    import os as _os
-    import sys as _sys
-    _pkg_root = _os.path.dirname(_os.path.dirname(
-        _os.path.abspath(__file__)))
-    if _pkg_root not in _sys.path:
-        _sys.path.insert(0, _pkg_root)
-    from ralphman.consumers import watchdog as consumer_watchdog
+from ralphman import paths
+from ralphman.consumers import watchdog as consumer_watchdog
 
 from .services import get_scheduler
 
@@ -64,11 +51,7 @@ def coordinator_status_payload() -> dict:
 
 def _halted_payload(store) -> dict | None:
     """Halt naming for the status API (see ``scheduler.halted``)."""
-    try:
-        from ralphman.scheduler.halted import halted_payload
-    except ImportError:  # running with ralphman/ itself on sys.path (server)
-        import scheduler.halted as halted_module
-        halted_payload = halted_module.halted_payload
+    from ralphman.scheduler.halted import halted_payload
     return halted_payload(store)
 
 

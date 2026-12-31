@@ -26,11 +26,11 @@ from __future__ import annotations
 
 import logging
 
-from shared.context_overflow import (
+from ralphman.shared.context_overflow import (
     CONTEXT_EXCEEDED_FAILURE_TEXT,
     over_budget,
 )
-from shared.context_pressure import (
+from ralphman.shared.context_pressure import (
     NudgeDecision,
     is_context_exceeded,
     prompt_tokens,

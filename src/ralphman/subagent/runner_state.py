@@ -13,11 +13,11 @@ import logging
 import threading
 from dataclasses import dataclass, field
 
-from shared.context_overflow import (
+from ralphman.shared.context_overflow import (
     SUBAGENT_CONTEXT_OVERFLOW_ERROR,
     over_budget,
 )
-from shared.context_pressure import (
+from ralphman.shared.context_pressure import (
     NudgeDecision,
     is_context_exceeded,
     nudge_text,

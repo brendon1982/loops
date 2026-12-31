@@ -10,27 +10,16 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 from pathlib import Path
 
-# The repo root (parent of ``src/``) holds the ``tools/`` package; the
-# ``shared`` package sits under ``src/ralphman/``. Make both importable
-# when this module is loaded cold (no earlier import has warmed
-# ``sys.path``).
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
-
-from shared.prompts import (  # noqa: E402
+from ralphman.shared.prompts import (
     DEFAULT_PROMPT,
     worktree_note,
     workspace_note,
 )
-from shared.prompt_composer import PromptComposer  # noqa: E402
-from shared.prompt_files import guidance_sections, wrap_guidance_file
-from shared.skills import build_skill_listing
+from ralphman.shared.prompt_composer import PromptComposer
+from ralphman.shared.prompt_files import guidance_sections, wrap_guidance_file
+from ralphman.shared.skills import build_skill_listing
 from tools.code.descriptions import supported_languages_text
 from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
 from tools.chat_support.nudge import tool_precedence_nudge

@@ -14,17 +14,13 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared import anthropic_client, api_client  # noqa: E402
+from ralphman.shared import anthropic_client, api_client  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402

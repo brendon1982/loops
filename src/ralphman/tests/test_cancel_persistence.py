@@ -53,6 +53,13 @@ def tearDownModule():
 
 
 import chat_engine  # noqa: E402
+# The tool-batch module must be the ONE object the engine's turn
+# reaches: the package ``__init__`` does not import ``.tool_batch``, and
+# the alias machinery sets submodule attributes on the qualified
+# parent, so the flat ``chat_engine`` binding lacks the attribute. The
+# qualified name is the module the engine binds (context.py imports
+# package-qualified). Same dual-import discipline as db_template.
+import chat_engine.tool_batch as tool_batch  # noqa: E402
 # The exception class must be the ONE object the engine raises: the
 # engine's ``except`` clauses are keyed on ``ralphman.chat_engine.cancel``
 # (context.py imports it package-qualified), so importing through the
@@ -158,13 +165,13 @@ class CancelPersistenceTest(ChatTemplateMixin, unittest.TestCase):
             outcome.images = None
             return outcome
 
-        original = chat_engine.tool_batch._execute_tool
-        chat_engine.tool_batch._execute_tool = fake_tool
+        original = tool_batch._execute_tool
+        tool_batch._execute_tool = fake_tool
         try:
             with self.assertRaises(TurnCancelled):
                 self._turn(chat_fn, should_cancel=flag.is_set)
         finally:
-            chat_engine.tool_batch._execute_tool = original
+            tool_batch._execute_tool = original
 
         stored = self.store.list_messages(self.chat["id"])
         roles = [m["role"] for m in stored]
@@ -212,13 +219,13 @@ class CancelPersistenceTest(ChatTemplateMixin, unittest.TestCase):
             outcome.images = None
             return outcome
 
-        original = chat_engine.tool_batch._execute_tool
-        chat_engine.tool_batch._execute_tool = fake_tool
+        original = tool_batch._execute_tool
+        tool_batch._execute_tool = fake_tool
         try:
             with self.assertRaises(TurnCancelled) as ctx:
                 self._turn(chat_fn, should_cancel=flag.is_set)
         finally:
-            chat_engine.tool_batch._execute_tool = original
+            tool_batch._execute_tool = original
 
         # The re-raised exception carries the batch's cancel context.
         self.assertEqual(ctx.exception.interrupted_ids,
@@ -259,13 +266,13 @@ class CancelPersistenceTest(ChatTemplateMixin, unittest.TestCase):
             outcome.images = None
             return outcome
 
-        original = chat_engine.tool_batch._execute_tool
-        chat_engine.tool_batch._execute_tool = fake_tool
+        original = tool_batch._execute_tool
+        tool_batch._execute_tool = fake_tool
         try:
             with self.assertRaises(TurnCancelled):
                 self._turn(chat_fn, should_cancel=flag.is_set)
         finally:
-            chat_engine.tool_batch._execute_tool = original
+            tool_batch._execute_tool = original
         # Clear the flag so the next turn can run.
         flag.clear()
 

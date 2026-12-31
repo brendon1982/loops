@@ -11,37 +11,18 @@ call sites keep working.
 
 from __future__ import annotations
 
-import os
-import sys
-
-# The repo root (parent of ``src/``) holds the ``tools`` package; the
-# ``shared`` package sits under ``src/ralphman/``. Make both importable
-# when the module is loaded directly.
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
-
 # Single source of the default chat system prompt: ``defaults.py`` owns
 # the text (where every other default lives, and where
 # ``validate_settings`` guarantees it for file-backed settings); this
 # module aliases it as a safety net for hand-built settings dicts that
 # skip ``validate_settings`` (tests, the classifier's trimmed-history
-# path). Same dual-import pattern as ``events_log`` / ``chat_classifier``:
-# prefer the package-qualified module, fall back to the plain import.
-try:
-    from ralphman.settings.defaults import DEFAULTS as _DEFAULTS
-except ImportError:
-    from settings.defaults import DEFAULTS as _DEFAULTS
+# path).
+from ralphman.settings.defaults import DEFAULTS as _DEFAULTS
 
 # Single source of the bulk-kill rule (shared/prompts.py owns it; the
 # loop prompt carries the same text inline - the drift tripwire is
 # test_chat_engine_bulk_kill_note).
-try:
-    from shared.prompts import BULK_KILL_RULE_TEXT as BULK_KILL_NOTE
-except ImportError:
-    from prompts import BULK_KILL_RULE_TEXT as BULK_KILL_NOTE
+from ralphman.shared.prompts import BULK_KILL_RULE_TEXT as BULK_KILL_NOTE
 
 CHAT_SYSTEM_PROMPT = _DEFAULTS["chatSystemPrompt"]
 

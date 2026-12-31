@@ -65,22 +65,8 @@ from __future__ import annotations
 import logging
 import threading
 
-try:
-    from ralphman.threaded_service import ThreadedService
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # Import through the SAME package name the consumers use, so the
-    # base class is one module object even when both import styles
-    # meet in one process. The package root is the parent of this
-    # file's directory; add it to sys.path if it is not there yet.
-    import os as _os
-    import sys as _sys
-    _pkg_root = _os.path.dirname(_os.path.dirname(
-        _os.path.abspath(__file__)))
-    if _pkg_root not in _sys.path:
-        _sys.path.insert(0, _pkg_root)
-    from ralphman.threaded_service import ThreadedService
-
-from shared.clock import RealClock
+from ralphman.threaded_service import ThreadedService
+from ralphman.shared.clock import RealClock
 
 #: How long the watchdog thread sleeps between registry passes
 #: (seconds). Matches the coordinator's housekeeping cadence.
@@ -275,7 +261,7 @@ class ConsumerWatchdog(ThreadedService):
             "monitored_lag": None,
         }
         try:
-            import events_log
+            from ralphman import events_log
             log = events_log.get_default_log()
             if log is not None:
                 latest = log.latest_seq()
@@ -303,7 +289,7 @@ def run_stuck_chat_sweep() -> list[str]:
     """
     try:
         from ralphman.chat_support import chat_classifier
-        import paths
+        from ralphman import paths
         return chat_classifier.sweep_stuck_chats(paths.get_chat_store())
     except Exception:  # noqa: BLE001 - the watchdog must survive
         logger.error("consumer watchdog: stuck-chat sweep failed",

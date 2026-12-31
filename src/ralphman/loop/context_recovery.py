@@ -48,7 +48,7 @@ from __future__ import annotations
 import logging
 import re
 
-from shared.context_pressure import (
+from ralphman.shared.context_pressure import (
     COLLAPSED_PLACEHOLDER,
     DEFAULT_KEEP_RECENT,
     CHARS_PER_TOKEN,

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from shared.constants import DEFAULT_BASE_URL, DEFAULT_PROGRESS_STEPS
+from ralphman.shared.constants import DEFAULT_BASE_URL, DEFAULT_PROGRESS_STEPS
 from tools.chat_support.compact import MAX_SUMMARY_CHARS
 from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.file_tools.search_file import (

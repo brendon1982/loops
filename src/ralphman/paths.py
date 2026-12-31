@@ -412,7 +412,10 @@ _self = sys.modules[__name__]
 if _self.__name__ == "ralphman.paths":
     # Loaded as ``ralphman.paths``: alias the bare name to the same
     # object. ``setdefault`` so a bare ``paths`` module already loaded
-    # first is never replaced (the reverse direction aliases below).
+    # first is never replaced. The alias finder's qualified load may
+    # have registered the bare name as a mid-load placeholder (same
+    # object); ``setdefault`` keeps the qualified object there — the
+    # finder replaces it when it completes.
     sys.modules.setdefault("paths", _self)
 elif _self.__name__ == "paths":
     # Loaded bare (``ralphman/`` on sys.path). The import machinery has

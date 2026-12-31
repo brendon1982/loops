@@ -14,17 +14,13 @@ Run with:  python -m unittest ralphman.loop.tests.test_context_sections -v
 
 from __future__ import annotations
 
-import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -43,7 +39,7 @@ GOAL = "Goal: do the thing."
 
 def wrapped(sections) -> str:
     """The recipe reconstructed the way the composer renders it."""
-    from shared.prompt_composer import wrap_section
+    from ralphman.shared.prompt_composer import wrap_section
     return "\n\n".join(wrap_section(section.name, section.text)
                        for section in sections)
 
@@ -141,7 +137,7 @@ class LoopSectionRecipeTest(unittest.TestCase):
 
     def test_default_instructions_base_section(self):
         # With no instructions the base section is the DEFAULT_PROMPT.
-        from shared.prompts import DEFAULT_PROMPT
+        from ralphman.shared.prompts import DEFAULT_PROMPT
         _prompt, sections = self.build(instructions=None,
                                        collect_sections=True)
         self.assertEqual(sections[0].name, "base")

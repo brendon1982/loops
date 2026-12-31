@@ -8,105 +8,21 @@ wiring, and the board-store stop hook.
 
 from __future__ import annotations
 
-import paths
-
-import os as _os
-import sys as _sys
-
-# The process-wide SSE bus lives in one ``events`` module object, but
-# ``events`` can be imported under two names in one process: bare
-# (``import events`` — the server puts ``ralphman/`` itself on
-# ``sys.path``) and package-qualified (``from ralphman import events``
-# — the test harnesses, which carry BOTH the repo root and ``ralphman/``
-# on ``sys.path``). Each name can fork its own module object and with
-# it its own ``bus``, silently splitting publishers (e.g. the health
-# bridge) from subscribers (e.g. ``sse.py``).
-def _install_events_alias():
-    """Force one module object for ``events`` under both import styles.
-
-    The bus can fork when BOTH the repo root and ``ralphman/`` are on
-    ``sys.path`` and one style has not imported yet: ``import events``
-    and ``from ralphman import events`` each exec their own module
-    object, splitting publishers from subscribers. This picks the
-    already-loaded module (if any) as canonical, adopts any pre-existing
-    fork's bus onto it, and aliases both names to it in ``sys.modules``
-    so every later import of either style resolves to one object.
-    """
-    pkg_root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-    if pkg_root not in _sys.path:
-        _sys.path.insert(0, pkg_root)
-    try:
-        from ralphman import events as pkg_events
-    except ImportError:
-        pkg_events = None
-    try:
-        import events as bare_events
-    except ImportError:
-        bare_events = None
-
-    # Prefer whichever name was already loaded before this ran; the
-    # other style has no prior claim. Fall back to either, else the
-    # package style (both names are importable here).
-    canonical = None
-    for candidate in (_sys.modules.get("events"),
-                      _sys.modules.get("ralphman.events")):
-        if candidate is not None:
-            canonical = candidate
-            break
-    if canonical is None:
-        canonical = pkg_events if pkg_events is not None else bare_events
-    if canonical is None:  # pragma: no cover - the events package is next to us
-        raise ImportError("cannot import the events bus module")
-
-    # A fork that got loaded before this ran owns the bus the rest of
-    # the process may already publish through; adopt it so late
-    # subscribers still receive those publishes.
-    for other in (pkg_events, bare_events):
-        if other is not None and other is not canonical:
-            other_bus = getattr(other, "bus", None)
-            if other_bus is not None:
-                canonical.bus = other_bus
-
-    _sys.modules["events"] = canonical
-    _sys.modules["ralphman.events"] = canonical
-    pkg = _sys.modules.get("ralphman")
-    if pkg is not None:
-        pkg.events = canonical
-    return canonical
-
-
-event_bus_module = _install_events_alias()
+from ralphman import events as event_bus_module
+from ralphman import paths
 
 # The card runner lives in the loop_runner submodule; imported lazily
 # inside ``get_scheduler`` below would also work, but a direct import is
 # safe because loop_runner does not import this module.
 from .loop_runner import _run_card_loop
 
-try:
-    from ralphman.consumers import card_link as card_link_consumer_module
-    from ralphman.consumers import chat as chat_consumer_module
-    from ralphman.consumers import watchdog as consumer_watchdog
-    from ralphman import coordinator as coordinator_module
-    from ralphman import log_exporter as log_exporter_module
-    from ralphman import scheduler as scheduler_module
-    from ralphman import watch_dispatcher as watch_dispatcher_module
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from consumers import card_link as card_link_consumer_module
-    from consumers import chat as chat_consumer_module
-    # The watchdog registry lives in ``ralphman.consumers.watchdog``;
-    # import it through the package name so the server path and the
-    # test path share ONE registry (a bare import would fork it).
-    import os as _os
-    import sys as _sys
-    _pkg_root = _os.path.dirname(_os.path.dirname(
-        _os.path.abspath(__file__)))
-    if _pkg_root not in _sys.path:
-        _sys.path.insert(0, _pkg_root)
-    from ralphman.consumers import watchdog as consumer_watchdog
-    import coordinator as coordinator_module
-    import log_exporter as log_exporter_module
-    import scheduler as scheduler_module
-    import watch_dispatcher as watch_dispatcher_module
+from ralphman import coordinator as coordinator_module
+from ralphman import log_exporter as log_exporter_module
+from ralphman import scheduler as scheduler_module
+from ralphman import watch_dispatcher as watch_dispatcher_module
+from ralphman.consumers import card_link as card_link_consumer_module
+from ralphman.consumers import chat as chat_consumer_module
+from ralphman.consumers import watchdog as consumer_watchdog
 
 
 def get_scheduler() -> scheduler_module.Scheduler:
@@ -159,15 +75,12 @@ def start_browser_heartbeat():
         get_health_aggregator()  # ensures paths.health_bus exists
         try:
             from ralphman.browser.heartbeat import BrowserHeartbeatTicker
-        except ImportError:  # running with ralphman/ itself on sys.path
-            try:
-                from browser.heartbeat import BrowserHeartbeatTicker
-            except ImportError:
-                import logging
-                logging.getLogger(__name__).warning(
-                    "browser heartbeat unavailable; skipping ticker wiring",
-                    exc_info=True)
-                return None
+        except ImportError:
+            import logging
+            logging.getLogger(__name__).warning(
+                "browser heartbeat unavailable; skipping ticker wiring",
+                exc_info=True)
+            return None
         # The scheduler is resolved lazily inside the tick (the module
         # level singleton may not exist yet at start time).
         _browser_heartbeat = BrowserHeartbeatTicker(
@@ -436,12 +349,8 @@ def get_health_aggregator():
     ``paths.health_aggregator`` directly.
     """
     if paths.health_aggregator is None:
-        try:
-            from ralphman.health.aggregator import HealthAggregator
-            from ralphman.health.bus import HealthBus
-        except ImportError:  # running with ralphman/ itself on sys.path
-            from health.aggregator import HealthAggregator
-            from health.bus import HealthBus
+        from ralphman.health.aggregator import HealthAggregator
+        from ralphman.health.bus import HealthBus
         if paths.health_bus is None:
             paths.health_bus = HealthBus()
         paths.health_aggregator = HealthAggregator(paths.health_bus)
@@ -450,10 +359,7 @@ def get_health_aggregator():
         # health screen refetches without polling. Imported lazily: the
         # bridge is the only place the health package touches the SSE
         # bus.
-        try:
-            from ralphman.health import bridge as health_bridge
-        except ImportError:  # running with ralphman/ itself on sys.path
-            from health import bridge as health_bridge
+        from ralphman.health import bridge as health_bridge
         health_bridge.install_sse_bridge(
             paths.health_aggregator, event_bus_module.bus)
     return paths.health_aggregator

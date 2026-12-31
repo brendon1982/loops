@@ -42,12 +42,12 @@ from __future__ import annotations
 import logging
 import threading
 
-from shared.context_overflow import SUBAGENT_CONTEXT_OVERFLOW_ERROR
-from shared.context_pressure import NudgeDecision, nudge_text
-from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
-from shared.skills import build_skill_listing
-from shared.normalization import normalize_tool_calls
-from shared.token_usage import accumulate
+from ralphman.shared.context_overflow import SUBAGENT_CONTEXT_OVERFLOW_ERROR
+from ralphman.shared.context_pressure import NudgeDecision, nudge_text
+from ralphman.shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_SPEC
+from ralphman.shared.skills import build_skill_listing
+from ralphman.shared.normalization import normalize_tool_calls
+from ralphman.shared.token_usage import accumulate
 from tools.chat_support.compact import compact_spec_for
 from tools.chat_support.subagent_registry import tools_for
 
@@ -272,7 +272,7 @@ def _run_iteration(store, run_id: str, context: _RunContext) -> dict:
 def _make_default_chat(settings: SubagentSettings):
     """The production model client (the loop's pattern, subagent list).
 
-    One call per invocation through ``shared.api_router.chat`` with
+    One call per invocation through ``ralphman.shared.api_router.chat`` with
     the settings' base URL/key/model/token cap, dispatched by the
     settings' ``provider``; the tool list is the subagent registry's
     provider-gated list plus the chat-style compact spec (the
@@ -285,8 +285,8 @@ def _make_default_chat(settings: SubagentSettings):
     ``make_run_compact_fn`` enforces — resolved once here; the
     registry's spec is never mutated.
     """
-    from shared.api_router import chat as api_chat
-    from shared.provider_capabilities import capabilities_for
+    from ralphman.shared.api_router import chat as api_chat
+    from ralphman.shared.provider_capabilities import capabilities_for
 
     provider_caps = capabilities_for(settings.provider)
     compact_spec = compact_spec_for(

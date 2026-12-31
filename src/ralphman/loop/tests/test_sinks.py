@@ -8,12 +8,9 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
 from ralphman.loop.sinks import MemorySink, SqliteEventSink  # noqa: E402
 from tools.support.test_db import inspect_connect  # noqa: E402

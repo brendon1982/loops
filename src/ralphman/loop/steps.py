@@ -13,11 +13,11 @@ import json
 import logging
 from contextlib import ExitStack
 
-from shared.constants import BLOCKED_RE, COMPLETE_RE
-from shared.context_pressure import NudgeDecision, nudge_text
-from shared.normalization import normalize_tool_calls
-from shared.prompts import progress_message
-from shared.token_usage import accumulate
+from ralphman.shared.constants import BLOCKED_RE, COMPLETE_RE
+from ralphman.shared.context_pressure import NudgeDecision, nudge_text
+from ralphman.shared.normalization import normalize_tool_calls
+from ralphman.shared.prompts import progress_message
+from ralphman.shared.token_usage import accumulate
 
 from .context_recovery import (
     CONTEXT_EXHAUSTED_ERROR,

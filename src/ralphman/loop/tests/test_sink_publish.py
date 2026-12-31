@@ -26,21 +26,18 @@ Run with:  python -m unittest ralphman.loop.tests.test_sink_publish -v
 from __future__ import annotations
 
 import os
-import sys
 import tempfile
 import threading
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 # The package-qualified binding: the same module object production
 # code binds (the bare ``import events_log`` forks a second module
 # object with its own ``_default_log`` global).
 from ralphman import events_log  # noqa: E402
-from events_log import contract  # noqa: E402
+from ralphman.events_log import contract  # noqa: E402
 from ralphman import migrations  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sink_publish import PublishingSink  # noqa: E402

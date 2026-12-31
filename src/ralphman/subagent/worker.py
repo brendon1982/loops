@@ -49,21 +49,13 @@ import threading
 
 from ralphman import events_log
 from ralphman.chats import ChatNotFoundError
+from ralphman.events_log.contract import ContractError, decode_subagent_job
 from ralphman.consumers import FAILED, HANDLED, IGNORED, consume_rows
 from ralphman.consumers.health import consumer_health_data
 from ralphman.threaded_service import ThreadedService
 
 from .cancellation import SubagentCancellation
 from .recovery import resume_subagent_run
-
-try:
-    from events_log.contract import ContractError, decode_subagent_job
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import os
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    from events_log.contract import ContractError, decode_subagent_job
 
 #: The durable-queue consumer name for this thread.
 CONSUMER_NAME = "subagent-worker"
@@ -326,7 +318,7 @@ class SubagentWorker(ThreadedService):
         if scoped_root:
             return scoped_root
         try:
-            import paths  # noqa: PLC0415 - lazy, configure() owns it
+            from ralphman import paths  # noqa: PLC0415 - lazy, configure() owns it
             return paths.ROOT_DIR
         except ImportError:
             logger.debug("subagent worker: paths import failed; running "

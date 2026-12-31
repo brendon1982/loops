@@ -104,23 +104,8 @@ from .evaluation import EvaluationMixin
 from .iteration_eval import IterationEvaluationMixin
 from .replay import ReplayMixin
 
-try:
-    from ralphman.consumers import FAILED, HANDLED, IGNORED, consume_rows
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from consumers import FAILED, HANDLED, IGNORED, consume_rows
-
-try:
-    from ralphman.threaded_service import ThreadedService
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import os as _os
-    _os_sys_path = _os.path.dirname(_os.path.dirname(
-        _os.path.abspath(__file__)))
-    import sys as _sys
-    _sys.path.insert(0, _os_sys_path)
-    # Import through the SAME package name the primary path uses, so
-    # the base class (and the liveness registry it feeds) is one module
-    # object even when both import styles meet in one process.
-    from ralphman.threaded_service import ThreadedService
+from ralphman.consumers import FAILED, HANDLED, IGNORED, consume_rows
+from ralphman.threaded_service import ThreadedService
 
 logger = logging.getLogger("ralphman.watch-dispatcher")
 
@@ -128,20 +113,10 @@ logger = logging.getLogger("ralphman.watch-dispatcher")
 def _resolve_publish():
     """The process-wide SSE publish callable (``events.bus.publish``).
 
-    ``events`` is a stdlib-only module; both import styles
-    (``ralphman`` on the path and ``ralphman/`` itself on the path)
-    resolve the same publish seam the turn engine uses for
-    ``watch_parked``. Idempotent: repeated calls just re-hit the
-    (cheap, cached) module import.
+    ``events`` is a stdlib-only package; idempotent: repeated calls
+    just re-hit the (cheap, cached) module import.
     """
-    try:
-        import events as event_bus_module
-    except ImportError:  # pragma: no cover - the fallback
-        import os as _os
-        import sys as _sys
-        _sys.path.insert(0, _os.path.dirname(_os.path.dirname(
-            _os.path.abspath(__file__))))
-        import events as event_bus_module
+    from ralphman import events as event_bus_module
     return event_bus_module.bus.publish
 
 

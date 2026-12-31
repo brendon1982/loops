@@ -10,12 +10,8 @@ from __future__ import annotations
 
 import logging
 
-try:
-    import events_log
-    from events_log import contract
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    events_log = None  # type: ignore[assignment]
-    contract = None  # type: ignore[assignment]
+from ralphman import events_log
+from ralphman.events_log import contract
 
 logger = logging.getLogger("ralphman.scheduler")
 
@@ -44,8 +40,6 @@ def publish_card_moved(store, card_id: str) -> None:
     helpers): a publish failure is swallowed so it can never kill the
     scheduler loop.
     """
-    if events_log is None:
-        return
     try:
         card = store.get_card(card_id)
         # The payload shape comes from the contract module.
@@ -80,8 +74,6 @@ def publish_scheduler_status(scheduler) -> None:
     Best-effort (same discipline as :func:`publish_card_moved`): a
     publish failure is swallowed and logged, never fatal.
     """
-    if events_log is None:
-        return
     try:
         import paths
         try:
@@ -121,8 +113,6 @@ def _publish_goal_transition(card_id: str) -> None:
     re-evaluates pending subscriptions periodically, so a failed publish
     never loses a notification — the hook path is just faster.
     """
-    if events_log is None:
-        return
     try:
         events_log.publish_transition(
             events_log.GOAL_TRANSITION_TOPIC,

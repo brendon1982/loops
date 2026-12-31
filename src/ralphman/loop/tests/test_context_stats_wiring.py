@@ -14,22 +14,18 @@ Run with:  python -m unittest ralphman.loop.tests.test_context_stats_wiring -v
 from __future__ import annotations
 
 import json
-import os
-import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared.context_pressure import (  # noqa: E402
+from ralphman.shared.context_pressure import (  # noqa: E402
     NUDGE_RESERVE_TOKENS,
     message_tokens,
     trigger_line,
 )
-from shared.context_stats import (  # noqa: E402
+from ralphman.shared.context_stats import (  # noqa: E402
     CONTEXT_WINDOW_STATS_TOOL_NAME,
 )
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
 

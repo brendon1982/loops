@@ -174,14 +174,7 @@ class EvaluationMixin:
         any other failure (a broken catalogue read) counts as alive so
         a transient error never cancels a live subscription.
         """
-        try:
-            from chats import ChatNotFoundError
-        except ImportError:  # running with ralphman/ itself on sys.path
-            import sys as _sys
-            import os as _os
-            _sys.path.insert(0, _os.path.dirname(_os.path.dirname(
-                _os.path.abspath(__file__))))
-            from chats import ChatNotFoundError
+        from ralphman.chats import ChatNotFoundError
         try:
             self.chat_store.get_chat(chat_id)
             return True

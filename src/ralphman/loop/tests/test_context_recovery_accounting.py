@@ -28,8 +28,8 @@ import inspect
 import sys
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
-from shared.context_pressure import (  # noqa: E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.context_pressure import (  # noqa: E402
     COLLAPSED_PLACEHOLDER,
     DEFAULT_KEEP_RECENT,
     message_tokens,

@@ -17,14 +17,10 @@ Run with:  python -m unittest ralphman.loop.tests.test_tool_dispatch_failure -v
 
 from __future__ import annotations
 
-import sys
-import os
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 import ralphman.loop.tool_calls as tool_calls_module  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402

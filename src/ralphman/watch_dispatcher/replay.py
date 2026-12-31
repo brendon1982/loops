@@ -36,10 +36,7 @@ import json
 
 from ._common import watch_support
 
-try:
-    from ralphman.chat_engine.context import WATCH_TOOL_NAMES
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from chat_engine.context import WATCH_TOOL_NAMES
+from ralphman.chat_engine.context import WATCH_TOOL_NAMES
 
 
 class ReplayMixin:

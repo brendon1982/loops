@@ -33,15 +33,18 @@ SRC_DIR = os.path.dirname(RALPHMAN_DIR)
 REPO_ROOT = os.path.dirname(SRC_DIR)
 
 
-def _cold_python_env():
-    """An environment where only the process cwd can seed ``sys.path``.
+def _cold_python_env(extra_entries=None):
+    """An environment where only the process cwd (plus optional seeds) can
+    seed ``sys.path``.
 
     ``PYTHONPATH`` is emptied and every inherited entry pointing at
     this repository is dropped, so a cold import succeeds only if the
-    code under test bootstraps its own path.
+    code under test bootstraps its own path. ``extra_entries`` are
+    explicitly seeded import roots (e.g. the repo root for the
+    ``tools`` package, which lives outside the ``ralphman`` tree).
     """
     env = dict(os.environ)
-    env["PYTHONPATH"] = ""
+    env["PYTHONPATH"] = os.pathsep.join(extra_entries or [])
     env.pop("PYTHONHOME", None)
     return env
 
@@ -49,40 +52,56 @@ def _cold_python_env():
 class ColdImportTest(unittest.TestCase):
     """The server's module-level imports must resolve from a cold start."""
 
-    def _run_cold(self, code, cwd=RALPHMAN_DIR):
+    def _run_cold(self, code, cwd=RALPHMAN_DIR, extra_entries=None):
         """Run ``code`` in a clean subprocess; return the CompletedProcess."""
         return subprocess.run(
             [sys.executable, "-c", code],
-            cwd=cwd, env=_cold_python_env(),
+            cwd=cwd, env=_cold_python_env(extra_entries),
             capture_output=True, text=True, timeout=60)
 
     def test_server_module_imports_cold(self):
         # ``import server`` executes server.py's module-level imports
         # (chat_api -> chat_engine -> ...), the exact chain that failed
         # cold when a bootstrap resolved to the wrong directory.
-        result = self._run_cold("import server")
+        # The HTTP/API handler layer (server.py and the ``*_api`` route
+        # modules it imports) is still flat at this stage of the
+        # conversion, so the cold import names the flat module and
+        # ``src/ralphman/`` (the cwd) seeds it; the ``ralphman``
+        # package's own qualified imports resolve from ``src/``.
+        result = self._run_cold("import server",
+                                cwd=RALPHMAN_DIR,
+                                extra_entries=[SRC_DIR, REPO_ROOT])
         self.assertEqual(
             result.returncode, 0,
             msg="cold 'import server' failed:\n"
                 + result.stderr)
 
     def test_chat_engine_context_imports_cold(self):
-        # The module whose sys.path bootstrap was off by one directory:
-        # it must make the repo root importable on its own, without any
-        # earlier import having done so.
-        result = self._run_cold("import chat_engine.context")
+        # The chat engine is package-qualified (``ralphman.chat_engine.*``),
+        # so the cold import names the package path; ``src/`` seeds the
+        # ``ralphman`` package on its own, with no earlier import having
+        # done so.
+        result = self._run_cold("import ralphman.chat_engine.context",
+                                cwd=SRC_DIR,
+                                extra_entries=[SRC_DIR, REPO_ROOT])
         self.assertEqual(
             result.returncode, 0,
-            msg="cold 'import chat_engine.context' failed:\n"
+            msg="cold 'import ralphman.chat_engine.context' failed:\n"
                 + result.stderr)
 
     def test_loop_context_imports_cold(self):
-        # The loop-side twin of the chat context module; same cold
-        # requirement, same class of bootstrap.
-        result = self._run_cold("import loop.context")
+        # The loop-side twin of the chat context module: the loop tree
+        # is package-qualified (``ralphman.loop.*``), so the cold import
+        # names the package path. ``src/`` seeds the ``ralphman``
+        # package; the repo root seeds the ``tools`` package (the loop
+        # context imports ``tools.code.descriptions``, and ``tools``
+        # lives at the repository root, outside the ``ralphman`` tree).
+        result = self._run_cold("import ralphman.loop.context",
+                                cwd=SRC_DIR,
+                                extra_entries=[SRC_DIR, REPO_ROOT])
         self.assertEqual(
             result.returncode, 0,
-            msg="cold 'import loop.context' failed:\n"
+            msg="cold 'import ralphman.loop.context' failed:\n"
                 + result.stderr)
 
 

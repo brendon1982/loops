@@ -15,8 +15,8 @@ omits it.
 
 from __future__ import annotations
 
-from shared import api_router
-from shared.api_client import (
+from ralphman.shared import api_router
+from ralphman.shared.api_client import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_TOOL_CHOICE,
     ModelResolutionError,

@@ -61,6 +61,11 @@ class BoardCreatePublishTest(BoardTemplateMixin, unittest.TestCase):
         # ``bus=None`` (the process-wide bus), same as the HTTP layer
         # did, so the durable row and the fan-out are one step.
         self.fan_out = []
+        # ``events.bus`` is the process-wide bus *instance* (the
+        # package re-exports it under the submodule's name), so the
+        # patch goes on the instance's method (class-level patching is
+        # impossible: a function assigned to ``bus.publish`` would
+        # receive ``self`` as its first argument).
         self._orig_publish = events.bus.publish
 
         def _capture(channel, event_type, payload):

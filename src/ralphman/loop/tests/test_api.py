@@ -9,17 +9,15 @@ provider-gated list per turn).
 """
 
 import json
-import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 # Allow running this module directly (`python ralphman/loop/tests/test_api.py`)
 # as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
 import ralphman.loop.api as loop_api
-import shared.api_client
+import ralphman.shared.api_client
 from tools.core.api_spec import api_spec
 from tools.feature_board.loop_registry_v2 import TOOLS
 
@@ -47,7 +45,7 @@ class ChatBindingTests(unittest.TestCase):
         reach the API payload)."""
         payload = {"choices": [{"message": {"content": "ok"}}]}
         with mock.patch.object(
-                shared.api_client.urllib.request, "urlopen",
+                ralphman.shared.api_client.urllib.request, "urlopen",
                 return_value=_FakeResponse(payload)) as urlopen:
             message = loop_api.chat(
                 "http://fake/v1", "key", "model", [{"role": "user",
@@ -68,7 +66,7 @@ class ChatBindingTests(unittest.TestCase):
         the module-level default."""
         payload = {"choices": [{"message": {"content": "ok"}}]}
         with mock.patch.object(
-                shared.api_client.urllib.request, "urlopen",
+                ralphman.shared.api_client.urllib.request, "urlopen",
                 return_value=_FakeResponse(payload)) as urlopen:
             loop_api.chat(
                 "http://fake/v1", "key", "model", [{"role": "user",
@@ -89,7 +87,7 @@ class ChatBindingTests(unittest.TestCase):
         level (conservative) v2 registry — no ``read_image`` slot."""
         payload = {"choices": [{"message": {"content": "ok"}}]}
         with mock.patch.object(
-                shared.api_client.urllib.request, "urlopen",
+                ralphman.shared.api_client.urllib.request, "urlopen",
                 return_value=_FakeResponse(payload)) as urlopen:
             loop_api.chat(
                 "http://fake/v1", "key", "model", [{"role": "user",
@@ -123,13 +121,13 @@ class ChatBindingTests(unittest.TestCase):
     def test_binding_reexports_shared_names(self):
         """The engine and tests import these from ``ralphman.loop.api``; they
         must be the shared canonical objects, not local copies."""
-        self.assertIs(loop_api.api_request, shared.api_client.api_request)
+        self.assertIs(loop_api.api_request, ralphman.shared.api_client.api_request)
         self.assertIs(loop_api.resolve_model,
-                      shared.api_client.resolve_model)
+                      ralphman.shared.api_client.resolve_model)
         self.assertEqual(loop_api.DEFAULT_MAX_TOKENS,
-                         shared.api_client.DEFAULT_MAX_TOKENS)
+                         ralphman.shared.api_client.DEFAULT_MAX_TOKENS)
         self.assertEqual(loop_api.DEFAULT_TOOL_CHOICE,
-                         shared.api_client.DEFAULT_TOOL_CHOICE)
+                         ralphman.shared.api_client.DEFAULT_TOOL_CHOICE)
 
     def test_no_duplicated_http_logic_in_binding(self):
         """``ralphman/loop/api.py`` must not import urllib/socket/time itself:

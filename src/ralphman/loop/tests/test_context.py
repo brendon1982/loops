@@ -7,15 +7,12 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
-from shared.prompts import DEFAULT_PROMPT, WORKTREE_CLAUSE  # noqa: E402
+from ralphman.shared.prompts import DEFAULT_PROMPT, WORKTREE_CLAUSE  # noqa: E402
 from ralphman.loop.context import build_system_prompt  # noqa: E402
 
 GOAL = "Goal: do the thing."

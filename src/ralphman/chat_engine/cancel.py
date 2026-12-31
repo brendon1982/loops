@@ -11,16 +11,12 @@ interrupted id so the stored transcript never dangles — the
 
 Re-exported from :mod:`ralphman.chat_engine.context` so every existing
 ``from chat_engine.context import TurnCancelled`` call site keeps
-working; the canonical home is this module.
-
-The canonical module name is the package path (``ralphman.
-chat_engine.cancel``) and the engine's ``except`` clauses are keyed on
-its ``TurnCancelled``. When ``ralphman/`` itself also sits on
-``sys.path`` (the tests' dual-import layout), this file can load a
-second time under the alias ``chat_engine.cancel``; the unification
-block at the bottom of this file guarantees both names share ONE
-``TurnCancelled`` class, so an engine-side ``except`` clause and a
-test's ``assertRaises`` always see the identical type.
+working; the canonical home is this module. Every importer uses the
+package path (``ralphman.chat_engine.cancel``); the flat-name alias
+machinery (``ralphman._flat_alias``) guarantees a bare
+``chat_engine.cancel`` import resolves to this same module object, so
+an engine-side ``except`` clause and a test's ``assertRaises`` always
+see the identical ``TurnCancelled`` type.
 """
 
 from __future__ import annotations
@@ -49,32 +45,3 @@ class TurnCancelled(Exception):
         """Announced call ids whose result never landed (the danglers)."""
         return [call.get("id") for call in self.announced
                 if call.get("id") and str(call["id"]) not in self.executed_ids]
-
-
-# Import-time unification under the tests' dual-import layout: this
-# file can load BOTH as ``ralphman.chat_engine.cancel`` (the canonical
-# name — the engine modules import it package-qualified) and as
-# ``chat_engine.cancel`` (the sys.path-relative alias). Two module
-# objects would carry two distinct TurnCancelled classes and the
-# engine's ``except`` clauses (keyed on one side's class) would
-# silently miss an exception raised from the other.
-#
-# Whichever side loads second adopts the side that loaded first:
-# * alias loads first — register THIS module object under the
-#   canonical name, so the later canonical import reuses this very
-#   module (and its class) instead of executing the file a second
-#   time;
-# * canonical loads first — rebind THIS module's ``TurnCancelled``
-#   attribute to the canonical class. The alias-side engine modules
-#   import the class from this module AFTER it finishes loading, so
-#   every ``from ... import`` binding on both sides resolves to the
-#   one canonical class object.
-import sys as _sys
-
-if __name__ == "chat_engine.cancel":  # pragma: no cover - import-time
-    _canonical = _sys.modules.get("ralphman.chat_engine.cancel")
-    if _canonical is None:
-        _sys.modules.setdefault("ralphman.chat_engine.cancel",
-                                _sys.modules[__name__])
-    elif _canonical is not _sys.modules[__name__]:
-        TurnCancelled = _canonical.TurnCancelled

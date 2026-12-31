@@ -49,14 +49,9 @@ import logging
 
 from ralphman.chats import ChatNotFoundError
 
-try:
-    from ralphman.chat_engine.batch_settle import (answered_ids,
-                                                   is_settled)
-    from ralphman.chat_engine.park import dangling_parkable_calls
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from chat_engine.batch_settle import (answered_ids,
-                                          is_settled)
-    from chat_engine.park import dangling_parkable_calls
+from ralphman.chat_engine.batch_settle import (answered_ids,
+                                               is_settled)
+from ralphman.chat_engine.park import dangling_parkable_calls
 
 from .digest import format_digest, format_tail
 
@@ -270,7 +265,7 @@ def _resume(chat_id: str, resume_fn) -> None:
     """
     if resume_fn is None:
         try:
-            import chat_api
+            import ralphman.chat_api as chat_api
             resume_fn = chat_api.resume_chat_turn
         except ImportError:
             logger.warning("subagent delivery: no chat engine in this "

@@ -9,15 +9,11 @@ Run with:  python -m unittest ralphman.loop.tests.test_context_nudge -v
 
 from __future__ import annotations
 
-import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", ".."))
 
 from ralphman.loop.context import build_system_prompt  # noqa: E402
 from tools.code.descriptions import supported_languages_text  # noqa: E402

@@ -12,8 +12,8 @@ Run with:  python -m unittest ralphman.loop.tests.test_tool_seams -v
 
 from __future__ import annotations
 
-from shared.context_pressure import DEFAULT_KEEP_RECENT, collapse_tool_results
-from shared.skills import read_skill_header, read_skill_text
+from ralphman.shared.context_pressure import DEFAULT_KEEP_RECENT, collapse_tool_results
+from ralphman.shared.skills import read_skill_header, read_skill_text
 
 from .state import _RunState
 
