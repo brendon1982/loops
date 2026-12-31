@@ -125,6 +125,9 @@ class SkillsEndToEndValidationTest(unittest.TestCase):
                                  workspace=self._ws_b)
         self.assertIn("[built-in skill: goal-drafting]", result)
         self.assertIn("five parts", result.lower())
+        # The header carries the built-in folder's absolute location.
+        self.assertIn("directory: %s" % os.path.join(
+            skills_module.BUILT_IN_ROOT, "goal-drafting"), result)
 
     def test_board_skill_returns_the_playbooks(self):
         result = read_skill_tool({"name": "working-with-the-board"},

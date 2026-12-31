@@ -149,6 +149,8 @@ class TestReadSkillWiring(EngineTestBase):
         tool_result = self._tool_result(sink, "c1")
         self.assertIsNotNone(tool_result)
         self.assertIn("[workspace skill: team-style]", tool_result)
+        self.assertIn("directory: %s" % (skills_dir / "team-style"),
+                      tool_result)
         self.assertIn("TEAM STYLE BODY.", tool_result)
 
     def test_read_skill_applies_the_loop_consumer_defaults(self):

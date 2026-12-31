@@ -12,6 +12,10 @@ drive letters, separators) — a skill name is a single folder name,
 never a path (the ``shared.prompt_files`` discipline, enforced by
 :func:`shared.skills.is_safe_skill_name`).
 
+The result header (shared with the loop/subagent seams via
+:func:`shared.skills.read_skill_header`) names the skill's absolute
+directory, so bundled resources beside the markdown are reachable.
+
 Registry isolation
 ------------------
 
@@ -23,7 +27,8 @@ wires the tool with its own consumer's enable map (``chat`` for chats,
 
 from __future__ import annotations
 
-from shared.skills import DEFAULT_MAX_SKILL_CHARS, read_skill_text
+from shared.skills import (DEFAULT_MAX_SKILL_CHARS, read_skill_header,
+                           read_skill_text)
 
 TOOL_NAME = "read_skill"
 
@@ -65,16 +70,18 @@ def read_skill_tool(arguments: dict, workspace=None, settings: dict = None,
     ``settings`` carries the optional ``skills`` enable-flag seam;
     ``consumer`` selects the per-consumer enable map (``"chat"`` by
     default; loop hosts pass ``"loop"``). Returns the skill body
-    prefixed with a short origin header, or an ``error:`` string — an
-    invalid name, a disabled skill, or one that does not resolve. Never
-    raises: a tool failure is a result, not an exception.
+    prefixed with a short header naming the origin, the name, and the
+    skill's absolute directory (``read_skill_header``), or an
+    ``error:`` string — an invalid name, a disabled skill, or one that
+    does not resolve. Never raises: a tool failure is a result, not an
+    exception.
     """
     name = str(arguments.get("name") or "").strip()
     try:
-        content, origin = read_skill_text(name, workspace,
+        content, origin, directory = read_skill_text(name, workspace,
                                           settings=settings,
                                           max_chars=max_chars,
                                           consumer=consumer)
     except ValueError as exc:
         return "error: %s" % exc
-    return "[%s skill: %s]\n\n%s" % (origin, name, content)
+    return read_skill_header(origin, name, directory) + content

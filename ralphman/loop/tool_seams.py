@@ -13,7 +13,7 @@ Run with:  python -m unittest ralphman.loop.tests.test_tool_seams -v
 from __future__ import annotations
 
 from shared.context_pressure import DEFAULT_KEEP_RECENT, collapse_tool_results
-from shared.skills import read_skill_text
+from shared.skills import read_skill_header, read_skill_text
 
 from .state import _RunState
 
@@ -80,11 +80,11 @@ def make_read_skill_fn(state: _RunState):
 
     def read_skill_fn(name: str) -> str:
         try:
-            content, origin = read_skill_text(name, workspace,
-                                              settings=resolver_settings,
-                                              consumer="loop")
+            content, origin, directory = read_skill_text(
+                name, workspace, settings=resolver_settings,
+                consumer="loop")
         except ValueError as exc:
             return "error: %s" % exc
-        return "[%s skill: %s]\n\n%s" % (origin, name, content)
+        return read_skill_header(origin, name, directory) + content
 
     return read_skill_fn

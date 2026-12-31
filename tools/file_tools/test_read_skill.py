@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Per-module guards (network), installed below.
 from shared import network_guard  # noqa: E402
+from shared import skills  # noqa: E402
 
 
 def setUpModule():
@@ -61,6 +62,12 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertIn("name: goal-drafting", result)
         self.assertNotIn("error", result)
 
+    def test_header_names_the_absolute_skill_directory(self):
+        result = read_skill_tool({"name": BUILT_IN})
+        expected = os.path.join(skills.BUILT_IN_ROOT, BUILT_IN)
+        self.assertIn("directory: %s" % expected, result)
+        self.assertTrue(os.path.isabs(expected))
+
     def test_workspace_skill_overrides_built_in(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             _make_skill(os.path.join(tmpdir, ".skills"), BUILT_IN,
@@ -69,6 +76,8 @@ class ToolFunctionTests(unittest.TestCase):
                                      workspace=Path(tmpdir))
             self.assertIn("[workspace skill: %s]" % BUILT_IN, result)
             self.assertIn("Workspace override.", result)
+            self.assertIn("directory: %s" % os.path.join(
+                tmpdir, ".skills", BUILT_IN), result)
 
     def test_missing_name_returns_error_string(self):
         result = read_skill_tool({"name": "no-such-skill"})

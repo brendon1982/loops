@@ -19,7 +19,9 @@ Progressive disclosure: level 1 is the always-in-context listing
 (:func:`build_skill_listing`, one cheap line per skill, origin
 labelled so an override is visible); level 2 is the full ``SKILL.md``
 read on demand through the ``read_skill`` tool
-(:func:`read_skill_text`).
+(:func:`read_skill_text`). Both level-2 call sites' result headers
+come from :func:`read_skill_header` — one format, which names the
+skill's absolute directory so bundled resources are reachable.
 
 Settings seam — enable maps are PER CONSUMER (``"chat"``, ``"loop"``,
 or ``"subagent"``; the consumer argument defaults to ``"chat"`` so
@@ -303,14 +305,17 @@ def list_all_skills(workspace, settings: dict = None,
 def read_skill_text(name, workspace, settings: dict = None,
                     max_chars: int = DEFAULT_MAX_SKILL_CHARS,
                     consumer: str = "chat"):
-    """Resolve ``name`` and return ``(content, origin)``, or raise.
+    """Resolve ``name`` and return ``(content, origin, directory)``, or raise.
 
-    Resolution order: the workspace's skills folder (``skillsDir``)
-    first, then the built-in root — a workspace skill with the same
-    name overrides the built-in. ``ValueError`` for a rejected name
-    (path traversal, absolute paths, separators, blank) or a skill
-    that does not resolve / is disabled for ``consumer`` / carries no
-    readable ``SKILL.md``.
+    ``directory`` is the skill's absolute folder path (the dirname of
+    the resolved ``SKILL.md``): skills may bundle resources (scripts,
+    docs) beside the markdown, and callers surface the location so an
+    agent can reach them. Resolution order: the workspace's skills
+    folder (``skillsDir``) first, then the built-in root — a workspace
+    skill with the same name overrides the built-in. ``ValueError``
+    for a rejected name (path traversal, absolute paths, separators,
+    blank) or a skill that does not resolve / is disabled for
+    ``consumer`` / carries no readable ``SKILL.md``.
     """
     if not is_safe_skill_name(name):
         raise ValueError(
@@ -331,8 +336,21 @@ def read_skill_text(name, workspace, settings: dict = None,
             continue
         if len(text) > max_chars:
             text = text[:max_chars] + "\n\n... [truncated]"
-        return text, origin
+        directory = os.path.dirname(os.path.join(root, name, SKILL_FILE))
+        return text, origin, directory
     raise ValueError("no skill named %r found" % (name,))
+
+
+def read_skill_header(origin: str, name: str, directory: str) -> str:
+    """The ``read_skill`` result header: origin label, name, and the
+    skill's absolute directory. One shared formatter so the four
+    host seams (chat engine, loop, subagent, tool function) cannot
+    drift on the result shape. The directory is absolute for both
+    origins: the built-in root lives outside the workspace, and only
+    an absolute path is uniformly actionable for the agent.
+    """
+    return ("[%s skill: %s]\ndirectory: %s\n\n"
+            % (origin, name, directory))
 
 
 def build_skill_listing(settings: dict = None, workspace=None,
@@ -353,7 +371,8 @@ def build_skill_listing(settings: dict = None, workspace=None,
         return None
     lines = [
         "Skills available (on-demand instructions; read one with the "
-        "read_skill tool before applying it):",
+        "read_skill tool before applying it — the read reports the "
+        "skill's directory, where its bundled resources live):",
     ]
     for entry in entries:
         description = " ".join(entry["description"].split())

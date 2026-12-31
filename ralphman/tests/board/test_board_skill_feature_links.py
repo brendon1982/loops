@@ -40,8 +40,8 @@ _SKILL_NAME = "working-with-the-board"
 
 def _read_skill() -> str:
     """The built-in skill's text (resolved through the shared resolver)."""
-    content, origin = skills_module.read_skill_text(_SKILL_NAME,
-                                                    workspace=None)
+    content, origin, _dir = skills_module.read_skill_text(_SKILL_NAME,
+                                                          workspace=None)
     assert origin == skills_module.ORIGIN_BUILT_IN, (
         "built-in %s skill must resolve" % _SKILL_NAME)
     return content

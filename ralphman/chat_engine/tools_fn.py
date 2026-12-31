@@ -95,12 +95,12 @@ def _make_read_skill_fn(workspace, settings: dict):
     off the dispatch layer. Errors surface as ``error:`` strings (the
     resolver raises ``ValueError``; the dispatcher converts).
     """
-    from shared.skills import read_skill_text
+    from shared.skills import read_skill_header, read_skill_text
 
     def read_skill(name: str) -> str:
-        content, origin = read_skill_text(name, workspace,
-                                          settings=settings)
-        return "[%s skill: %s]\n\n%s" % (origin, name, content)
+        content, origin, directory = read_skill_text(name, workspace,
+                                                     settings=settings)
+        return read_skill_header(origin, name, directory) + content
 
     return read_skill
 
