@@ -142,11 +142,33 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                     raise ValueError("arguments must be a JSON object")
                 command = tool_metadata(name, arguments).get("label", name)
             except (json.JSONDecodeError, ValueError) as exc:
+                # Malformed arguments: the model gets an error tool
+                # result, and the event log gets the call + result rows
+                # too, so the failure is visible there as well (the
+                # payload shapes match the dispatched-call path).
                 result = f"error: tool arguments are not valid JSON: {exc}"
                 exit_code = None
                 elapsed = 0.0
                 timed_out = False
                 images = None
+                command = name
+                state.emit(iteration, "goal_phase", step,
+                           {"mode": "executing"})
+                state.emit(iteration, "tool_call", step, {
+                    "call_id": call_id,
+                    "name": name,
+                    "command": command,
+                    "arguments": {},
+                })
+                state.emit(iteration, "tool_result", step, {
+                    "call_id": call_id,
+                    "name": name,
+                    "command": command,
+                    "exit_code": exit_code,
+                    "duration_s": 0.0,
+                    "timed_out": False,
+                    "result": result,
+                })
             else:
                 # The ``goal_phase`` executing event marks the tool
                 # phase boundary for the client's status indicator
@@ -159,81 +181,101 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                     "command": command,
                     "arguments": arguments,
                 })
-                outcome = execute_tool(
-                    name,
-                    arguments,
-                    workspace=state.workspace,
-                    shell=state.shell,
-                    shell_kind=state.shell_kind,
-                    timeout=state.settings.command_timeout,
-                    max_output=state.settings.max_output,
-                    cancel_check=state.cancelled,
-                    poll_interval=state.settings.poll_interval,
-                    kill_grace_timeout=state.settings.kill_grace_timeout,
-                    taskkill_timeout=state.settings.taskkill_timeout,
-                    max_write_size=state.settings.max_write_size,
-                    max_hunks=state.settings.max_edit_hunks,
-                    read_image_max_size=state.settings.read_image_max_size,
-                    search_skip_dirs=state.settings.search_skip_dirs,
-                    search_context_lines=state.settings.search_context_lines,
-                    search_max_matches=state.settings.search_max_matches,
-                    search_line_max_chars=state.settings.search_line_max_chars,
-                    code_outline_max_file_size=(
-                        state.settings.code_tools_max_file_size),
-                    code_outline_max_entries=(
-                        state.settings.code_outline_max_entries),
-                    code_search_def_max_results=(
-                        state.settings.code_search_def_max_results),
-                    code_search_def_max_bytes=(
-                        state.settings.code_search_def_max_bytes),
-                    code_search_node_max_results=(
-                        state.settings.code_search_node_max_results),
-                    code_edit_node_max_replacement_lines=(
-                        state.settings.code_edit_node_max_replacements),
-                    code_workspace_languages=(
-                        state.settings.code_workspace_languages),
-                    board_path=state.settings.board_path,
-                    session_id=state.session_id,
-                    progress_read=(
-                        state.progress_store.read
-                        if state.progress_store is not None else None
-                    ),
-                    progress_write=(
-                        state.progress_store.replace
-                        if state.progress_store is not None else None
-                    ),
-                    progress_max_read=state.settings.max_output,
-                    compact_summary_max_chars=(
-                        state.settings.compact_summary_max_chars
-                    ),
-                    loop_compact_fn=(
-                        loop_compact_fn
-                        if name == LOOP_TOOL_NAME else None
-                    ),
-                    read_skill_fn=(
-                        read_skill_fn
-                        if name == READ_SKILL_TOOL_NAME else None
-                    ),
-                )
-                result = outcome.result
-                exit_code = outcome.exit_code
-                elapsed = outcome.duration_s
-                timed_out = outcome.timed_out
-                # The tool's image payloads (currently only
-                # ``read_image`` produces them) ride on the in-memory
-                # tool message for this turn only — the loop never
-                # persists them. When the provider does not accept
-                # tool-result images the payloads are dropped from the
-                # message (debug-logged: the drop is deliberate, never
-                # silent).
-                images = outcome.images
-                if images and not tool_result_images:
-                    logger.debug(
-                        "provider %r does not accept tool-result "
-                        "images; dropping %d image(s) from the "
-                        "result of %s",
-                        state.settings.provider, len(images), name)
+                try:
+                    outcome = execute_tool(
+                        name,
+                        arguments,
+                        workspace=state.workspace,
+                        shell=state.shell,
+                        shell_kind=state.shell_kind,
+                        timeout=state.settings.command_timeout,
+                        max_output=state.settings.max_output,
+                        cancel_check=state.cancelled,
+                        poll_interval=state.settings.poll_interval,
+                        kill_grace_timeout=state.settings.kill_grace_timeout,
+                        taskkill_timeout=state.settings.taskkill_timeout,
+                        max_write_size=state.settings.max_write_size,
+                        max_hunks=state.settings.max_edit_hunks,
+                        read_image_max_size=state.settings.read_image_max_size,
+                        search_skip_dirs=state.settings.search_skip_dirs,
+                        search_context_lines=state.settings.search_context_lines,
+                        search_max_matches=state.settings.search_max_matches,
+                        search_line_max_chars=state.settings.search_line_max_chars,
+                        code_outline_max_file_size=(
+                            state.settings.code_tools_max_file_size),
+                        code_outline_max_entries=(
+                            state.settings.code_outline_max_entries),
+                        code_search_def_max_results=(
+                            state.settings.code_search_def_max_results),
+                        code_search_def_max_bytes=(
+                            state.settings.code_search_def_max_bytes),
+                        code_search_node_max_results=(
+                            state.settings.code_search_node_max_results),
+                        code_edit_node_max_replacement_lines=(
+                            state.settings.code_edit_node_max_replacements),
+                        code_workspace_languages=(
+                            state.settings.code_workspace_languages),
+                        board_path=state.settings.board_path,
+                        session_id=state.session_id,
+                        progress_read=(
+                            state.progress_store.read
+                            if state.progress_store is not None else None
+                        ),
+                        progress_write=(
+                            state.progress_store.replace
+                            if state.progress_store is not None else None
+                        ),
+                        progress_max_read=state.settings.max_output,
+                        compact_summary_max_chars=(
+                            state.settings.compact_summary_max_chars
+                        ),
+                        loop_compact_fn=(
+                            loop_compact_fn
+                            if name == LOOP_TOOL_NAME else None
+                        ),
+                        read_skill_fn=(
+                            read_skill_fn
+                            if name == READ_SKILL_TOOL_NAME else None
+                        ),
+                    )
+                except Exception as exc:
+                    # A tool that raises must not abort the loop run:
+                    # the exception becomes the tool result the model
+                    # sees (the same "error: ..." shape the
+                    # dispatcher's own failure branches produce) and
+                    # the step loop continues. Logged at warning with
+                    # the tool name and call_id. Exception only — a
+                    # deliberate BaseException (e.g. SystemExit) is
+                    # never masked here.
+                    logger.warning(
+                        "tool %s (call_id %s) raised; reporting the "
+                        "failure as a tool result",
+                        name, call_id, exc_info=True)
+                    result = f"error: {type(exc).__name__}: {exc}"
+                    exit_code = None
+                    elapsed = 0.0
+                    timed_out = False
                     images = None
+                else:
+                    result = outcome.result
+                    exit_code = outcome.exit_code
+                    elapsed = outcome.duration_s
+                    timed_out = outcome.timed_out
+                    # The tool's image payloads (currently only
+                    # ``read_image`` produces them) ride on the
+                    # in-memory tool message for this turn only — the
+                    # loop never persists them. When the provider does
+                    # not accept tool-result images the payloads are
+                    # dropped from the message (debug-logged: the drop
+                    # is deliberate, never silent).
+                    images = outcome.images
+                    if images and not tool_result_images:
+                        logger.debug(
+                            "provider %r does not accept tool-result "
+                            "images; dropping %d image(s) from the "
+                            "result of %s",
+                            state.settings.provider, len(images), name)
+                        images = None
                 state.emit(iteration, "tool_result", step, {
                     "call_id": call_id,
                     "name": name,
@@ -254,3 +296,6 @@ def execute_calls(state: _RunState, iteration: int, step: int,
         messages.append(tool_message)
 
     return None
+
+
+
