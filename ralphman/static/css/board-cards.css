@@ -226,6 +226,10 @@
 
 .board-goal-failed { color: var(--danger); }
 
+/* Blocked state (todo goal with an unmet dependency): muted, not
+   alarming — it is waiting, not broken (failed stays --danger). */
+.board-goal-blocked { color: var(--muted); }
+
 .board-goal-wip { border-left-color: var(--accent); }
 .board-goal-done { border-left-color: var(--ok); }
 .board-goal-failed { border-left-color: var(--danger); }

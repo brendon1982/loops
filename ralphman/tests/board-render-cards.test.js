@@ -141,6 +141,61 @@ describe("feature cards", () => {
     expect(failed.textContent).toContain("failed");
   });
   
+  // The server delivers the nested list in predicted run order (the
+  // store's run_order_for_feature) and the client renders it verbatim:
+  // a fixture whose card order does not match column order proves the
+  // nested list follows the payload, not a local sort.
+  it("renders nested goals in payload order, not column order", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: { features: [
+        feature("f1", "running", "Order feature", 1, {
+          cards: [
+            { id: "g2", title: "Todo first", column: "todo", blocked: true },
+            { id: "g1", title: "Wip first", column: "wip", blocked: false },
+            { id: "g3", title: "Done last", column: "done", blocked: false },
+          ],
+        }),
+      ] } },
+    ]);
+    await board.refresh();
+    const goals = Array.from(featureDiv("running", "f1").children)
+      .find((c) => c.hasClass("board-feature-goals"));
+    expect(goals.children).toHaveLength(3);
+    expect(Array.from(goals.children).map((row) => row.dataset.goalId))
+      .toEqual(["g2", "g1", "g3"]);
+  });
+
+  it("marks a blocked todo goal with a blocked indicator", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: { features: [
+        feature("f1", "running", "Blocked feature", 1, {
+          cards: [
+            { id: "g1", title: "Blocked todo", column: "todo", blocked: true },
+            { id: "g2", title: "Free todo", column: "todo", blocked: false },
+            { id: "g3", title: "Done goal", column: "done", blocked: false },
+          ],
+        }),
+      ] } },
+    ]);
+    await board.refresh();
+    const goals = Array.from(featureDiv("running", "f1").children)
+      .find((c) => c.hasClass("board-feature-goals"));
+    const [blockedRow, freeRow, doneRow] = goals.children;
+    const blockedIndicator = Array.from(blockedRow.children)
+      .find((c) => c.hasClass("board-goal-blocked"));
+    expect(blockedIndicator).toBeTruthy();
+    expect(blockedIndicator.textContent).toContain("blocked");
+    // Keyed rendering keeps the node and hides it instead of removing
+    // it: the free todo, the done goal and a reused node's stale flag
+    // all carry a hidden indicator.
+    const freeIndicator = Array.from(freeRow.children)
+      .find((c) => c.hasClass("board-goal-blocked"));
+    expect(freeIndicator.hidden).toBe(true);
+    const doneIndicator = Array.from(doneRow.children)
+      .find((c) => c.hasClass("board-goal-blocked"));
+    expect(doneIndicator.hidden).toBe(true);
+  });
+
   it("every feature card is draggable", async () => {
     setup();
     await board.refresh();
