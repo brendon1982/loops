@@ -46,8 +46,12 @@
         </button>
         <!-- The form's actions, pinned in the header like the
              settings screen's. Icons are painted by workspaces.js. -->
+        <!-- form attribute: the cluster sits OUTSIDE the form element
+             in the pinned header, so the submit button names the form
+             it submits (the HTML form-attribute association); without
+             it the button belongs to no form and submits nothing. -->
         <div id="workspace-form-controls" class="btn-cluster">
-          <button id="btn-workspace-save" type="submit" class="icon-only"
+          <button id="btn-workspace-save" type="submit" form="workspace-form" class="icon-only"
                   title="Save" aria-label="Save"></button>
           <!-- Cancel discards the form's edits, so it carries the
                danger treatment like every other destructive action. -->

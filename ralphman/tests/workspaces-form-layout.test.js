@@ -73,6 +73,21 @@ describe("Workspaces form screen layout", () => {
     expect(buttons[1].hasClass("danger")).toBe(true);
   });
 
+  it("the save button names the form it submits", () => {
+    // The cluster sits OUTSIDE the form element in the pinned header,
+    // so the submit button must carry form="workspace-form": without
+    // it the button belongs to no form and its click submits nothing
+    // (a real silent failure the old text-button-inside-the-form
+    // layout masked).
+    setup();
+    mod.openAddForm();
+    const save = dom.getElementById("btn-workspace-save");
+    expect(save.getAttribute("type")).toBe("submit");
+    expect(save.getAttribute("form")).toBe("workspace-form");
+    // The form attribute must name a real form on the page.
+    expect(dom.getElementById(save.getAttribute("form"))).toBeTruthy();
+  });
+
   it("the form is the stock settings form of settings-section grids", () => {
     setup();
     mod.openAddForm();
