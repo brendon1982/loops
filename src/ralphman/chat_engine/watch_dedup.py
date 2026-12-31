@@ -30,14 +30,14 @@ import json
 import os
 import sys
 
-# The workspace root must be importable (the board tools live at the
-# repo root, one level above ``ralphman/``); the batch executor and the
-# turn module perform the same sys.path setup — this mirrors it so the
-# module also works standalone.
+# The repo root (parent of ``src/``) must be importable (the board tools
+# live there); the batch executor and the turn module perform the same
+# sys.path setup — this mirrors it so the module also works standalone.
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+    os.path.dirname(os.path.abspath(__file__)))))
+for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
 
 from .park import is_watch_tool
 

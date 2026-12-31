@@ -1,7 +1,7 @@
 # Writing a goal
 
 The authoritative machine-readable copy of this recipe is the built-in
-`goal-drafting` skill (`ralphman/skills/goal-drafting/SKILL.md`) — this
+`goal-drafting` skill (`src/ralphman/skills/goal-drafting/SKILL.md`) — this
 document stays the human reference; keep the two in sync (this repo is
 the authored origin).
 

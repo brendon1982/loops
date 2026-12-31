@@ -13,13 +13,15 @@ import os
 import sys
 from pathlib import Path
 
-# The workspace directory root (parent of ``ralphman/``) holds the
-# ``shared/`` and ``tools/`` packages; make it importable when this
-# module is loaded cold (no earlier import has warmed ``sys.path``).
+# The repo root (parent of ``src/``) holds the ``tools/`` package; the
+# ``shared`` package sits under ``src/ralphman/``. Make both importable
+# when this module is loaded cold (no earlier import has warmed
+# ``sys.path``).
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+    os.path.dirname(os.path.abspath(__file__)))))
+for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
 
 from shared.prompts import (  # noqa: E402
     DEFAULT_PROMPT,

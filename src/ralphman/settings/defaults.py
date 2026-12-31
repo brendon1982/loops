@@ -37,12 +37,12 @@ try:  # package-qualified import (tests, server)
 except ImportError:  # running with ralphman/ itself on sys.path
     from stale_prompts import LEGACY_LOOP_PROMPT, STALE_LOOP_PROMPTS
 
-# ``shared`` lives at the workspace root (the repo's dual-import
+# ``shared`` lives under ``src/ralphman/`` (the repo's dual-import
 # convention: see ``ralphman/settings/validation.py``).
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(
+_SRC_ROOT = os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+if _SRC_ROOT not in sys.path:
+    sys.path.insert(0, _SRC_ROOT)
 
 # Single source of the loop prompt text: ``shared/prompts.DEFAULT_PROMPT``
 # owns it (the engine fallback and this default must never diverge — a

@@ -25,10 +25,11 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-# ralphman/ itself joins sys.path: the lock module imports ``paths``
+# src/ralphman/ itself joins sys.path: the lock module imports ``paths``
 # bare under the server-style layout, so both roots must be importable
-# (same dual-import pattern as ralphman/tests).
-_RALPHMAN_DIR = Path(__file__).resolve().parent.parent.parent / "ralphman"
+# (same dual-import pattern as src/ralphman/tests).
+_RALPHMAN_DIR = (Path(__file__).resolve().parent.parent.parent
+                 / "src" / "ralphman")
 if str(_RALPHMAN_DIR) not in sys.path:
     sys.path.insert(0, str(_RALPHMAN_DIR))
 import ralphman.data_dir_lock as lockmod  # noqa: E402

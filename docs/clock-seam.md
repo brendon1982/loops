@@ -1,7 +1,7 @@
 # The clock seam
 
 How production timing and wait behaviour routes through an injectable
-clock (`shared/clock.py`) so tests never pay for real sleeps — and the
+clock (`src/ralphman/shared/clock.py`) so tests never pay for real sleeps — and the
 guardrail that keeps the rule intact.
 
 ## Why the seam exists
@@ -13,16 +13,17 @@ patched `time.sleep` globally (a process-wide monkeypatch that leaks
 across modules and races other threads). Both approaches make timing
 untestable and uncontrolled.
 
-The fix is a minimal clock protocol in `shared/clock.py`: every
+The fix is a minimal clock protocol in `src/ralphman/shared/clock.py`: every
 production timing site takes a clock object, defaults to `RealClock`,
 and tests inject a virtual clock instead. `RealClock` is a thin
 delegation to the `time` module, so migrating a site from
 `time.sleep(x)` to `clock.sleep(x)` is byte-identical in production —
 the seam changes no observable behaviour.
 
-The protocol lives in `shared/` because the dependency direction is
-one-way (`ralphman` imports `shared`, never the reverse), so `shared`
-is the only home both halves of the codebase can use without a cycle.
+The protocol lives in `src/ralphman/shared/` (imported under the flat
+`shared` name) because the dependency direction is one-way (`ralphman`
+imports `shared`, never the reverse), so `shared` is the only home both
+halves of the codebase can use without a cycle.
 
 ## The protocol
 
@@ -49,7 +50,7 @@ Two access helpers round out the module:
 
 ## The test double: `FakeClock`
 
-`shared/testing.py` holds `FakeClock`, the test-side implementation:
+`src/ralphman/shared/testing.py` holds `FakeClock`, the test-side implementation:
 
 - **Virtual time only moves via `advance(secs)`.** `now()` and
   `monotonic()` share the same virtual base; `advance()` refuses to go
@@ -84,10 +85,10 @@ established patterns solve this:
    # ... inject `clock`, run the code under test ...
    ```
 
-   Used in `ralphman/tests/test_sse.py` and
-   `ralphman/tests/watch/test_watch_dispatcher_clock.py`.
+   Used in `src/ralphman/tests/test_sse.py` and
+   `src/ralphman/tests/watch/test_watch_dispatcher_clock.py`.
 
-2. **Cooperative fake** — `ralphman/tests/read_image_helpers.py`'s
+2. **Cooperative fake** — `src/ralphman/tests/read_image_helpers.py`'s
    `CooperativeFakeClock` sleeps a tiny real slice per virtual step, so
    a polling thread makes progress against real time a bounded number
    of times instead of millions. Time stays virtual; the test just
@@ -97,15 +98,15 @@ established patterns solve this:
 
 | Site | Seam style | What runs on it |
 |---|---|---|
-| `ralphman/consumers/watchdog.py` | module-level `_clock` + `set_clock()` | rate-limit gate for subsystem restarts (`WATCHDOG_INTERVAL`); tests inject via `set_clock()` and reset with `set_clock(None)` in cleanup |
-| `ralphman/processes.py` | `get_clock()` | consumer drain deadline |
-| `ralphman/chat_support/turns.py` | `get_clock()` | `wait_all` thread-join deadline |
-| `ralphman/sse.py` (`_pull_event`) | `clock=` parameter, default `RealClock()` | heartbeat deadline slices |
-| `ralphman/board/db.py`, `board/__init__.py`, `chats/store.py` | constructor-injected `clock`/`_clock` attribute | retry/backoff sleep loops |
-| `ralphman/chats/messages.py` | class attribute `_clock` (flush timer) | flush-interval sleep slices |
-| `ralphman/loop/progress_store.py` | constructor-injected `clock` | busy-retry deadline loop on locked databases |
-| `ralphman/watch_dispatcher/core.py` (+ `delivery.py`) | constructor-injected `self.clock` | wait-for-worker-exit poll loop |
-| `shared/anthropic_client.py`, `shared/api_client.py` | `clock=` parameter (`sleeper`) | exponential backoff sleep |
+| `src/ralphman/consumers/watchdog.py` | module-level `_clock` + `set_clock()` | rate-limit gate for subsystem restarts (`WATCHDOG_INTERVAL`); tests inject via `set_clock()` and reset with `set_clock(None)` in cleanup |
+| `src/ralphman/processes.py` | `get_clock()` | consumer drain deadline |
+| `src/ralphman/chat_support/turns.py` | `get_clock()` | `wait_all` thread-join deadline |
+| `src/ralphman/sse.py` (`_pull_event`) | `clock=` parameter, default `RealClock()` | heartbeat deadline slices |
+| `src/ralphman/board/db.py`, `board/__init__.py`, `chats/store.py` | constructor-injected `clock`/`_clock` attribute | retry/backoff sleep loops |
+| `src/ralphman/chats/messages.py` | class attribute `_clock` (flush timer) | flush-interval sleep slices |
+| `src/ralphman/loop/progress_store.py` | constructor-injected `clock` | busy-retry deadline loop on locked databases |
+| `src/ralphman/watch_dispatcher/core.py` (+ `delivery.py`) | constructor-injected `self.clock` | wait-for-worker-exit poll loop |
+| `src/ralphman/shared/anthropic_client.py`, `src/ralphman/shared/api_client.py` | `clock=` parameter (`sleeper`) | exponential backoff sleep |
 | `tools/file_tools/run_command.py`, `tools/core/dispatch.py` | `clock=` parameter forwarded through dispatch | command deadline / elapsed measurement |
 
 The rule of thumb: a constructor parameter when the object already
@@ -127,7 +128,7 @@ nothing to thread through.
   trees): test helpers deliberately poke at real time (settle windows,
   cooperative fakes) and follow their own conventions.
 - **Allowlist policy: shrink-only.** Every entry must carry a reason.
-  The only permitted entry is the seam itself (`shared/clock.py` —
+  The only permitted entry is the seam itself (`src/ralphman/shared/clock.py` —
   `RealClock`'s delegation to `time` is the module's whole purpose).
   A future legitimate timing site earns a documented allowlist entry,
   not a weakened scan.

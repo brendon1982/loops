@@ -27,8 +27,10 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 
 RALPHMAN_DIR = os.path.abspath(sys_path_hack)
-# Repository root (the parent of the ralphman/ workspace directory).
-REPO_ROOT = os.path.dirname(RALPHMAN_DIR)
+# The src/ directory that feeds the src-layout package roots, and the
+# repository root (two levels up from src/ralphman/).
+SRC_DIR = os.path.dirname(RALPHMAN_DIR)
+REPO_ROOT = os.path.dirname(SRC_DIR)
 
 
 def _cold_python_env():
@@ -133,10 +135,14 @@ class PathResolutionTest(unittest.TestCase):
             # root default resolves the source root, never a dist
             # artifact's location).
             shutil.copy(os.path.join(RALPHMAN_DIR, "source_root.py"), app_dir)
-            for pkg in ("shared", "tools"):
-                shutil.copytree(os.path.join(REPO_ROOT, pkg),
-                                os.path.join(fake_root, pkg),
-                                ignore=shutil.ignore_patterns("__pycache__"))
+            # ``shared`` lives inside the src-layout package tree;
+            # ``tools`` is a repo-root tree.
+            shutil.copytree(os.path.join(RALPHMAN_DIR, "shared"),
+                            os.path.join(fake_root, "shared"),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(os.path.join(REPO_ROOT, "tools"),
+                            os.path.join(fake_root, "tools"),
+                            ignore=shutil.ignore_patterns("__pycache__"))
             env = dict(os.environ)
             env["PYTHONPATH"] = os.pathsep.join([app_dir, fake_root])
             result = subprocess.run(
@@ -195,7 +201,7 @@ class DistArtifactPathTest(unittest.TestCase):
         """
         try:
             out = subprocess.run(
-                ["git", "ls-files", "ralphman", "shared", "tools"],
+                ["git", "ls-files", "src/ralphman", "tools"],
                 cwd=REPO_ROOT, capture_output=True, text=True,
                 timeout=30)
             if out.returncode != 0:

@@ -1,9 +1,9 @@
 # Chat Image Attachments
 
 How image attachments flow from the chat composer to the model, based on
-`ralphman/static/js/chat.js`, `ralphman/chat_api/routes.py`,
-`ralphman/chat_api/turns.py`, `ralphman/chats/messages.py`, and
-`ralphman/chat_engine/context.py`.
+`src/ralphman/static/js/chat.js`, `src/ralphman/chat_api/routes.py`,
+`src/ralphman/chat_api/turns.py`, `src/ralphman/chats/messages.py`, and
+`src/ralphman/chat_engine/context.py`.
 
 ```
  COMPOSER (chat.js)

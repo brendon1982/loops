@@ -1,7 +1,7 @@
 # Icons: usage and rendering rules
 
 Icons come from the vendored Heroicons 2.2.0 sprite files in
-`ralphman/static/svg/vendor/`. `static/js/icons.js` exposes one helper:
+`src/ralphman/static/svg/vendor/`. `static/js/icons.js` exposes one helper:
 
 ```js
 icon("paper-airplane")                       // -> HTML string
@@ -56,7 +56,7 @@ h("span", {}, icon("exclamation-triangle", { size: "sm" }));
 (`el.appendChild(document.createTextNode(child))`), so the markup shows
 up verbatim on screen. This was a real user-visible bug on the
 feature-card Stop button; the regression test lives in
-`ralphman/tests/board-render.test.js` ("icon sites render real svg
+`src/ralphman/tests/board-render.test.js` ("icon sites render real svg
 elements, never raw markup text") and asserts that icon sites contain
 a real `<svg>` element and no text node containing `<svg` or `icon-`.
 

@@ -17,11 +17,11 @@ so `--data-dir` points elsewhere.)
 Worktree `../ralphman-worktrees/platform` on branch `platform-dev`
 (based on master) booted a second server with `--data-dir`
 `C:/systems/tmp/platform-dev-data`. Verified: worktree checkout
-complete with `ralphman/data/` absent; server serves its UI on a
+complete with `src/ralphman/data/` absent; server serves its UI on a
 distinct port; chat/tool turns run with cwd inside the worktree
 (confirmed via an in-chat `pwd` probe); chat data landed only in the
 fresh data dir; `data_dir_lock` did not fire; no `.ralph/` or
-`ralphman/data/` created inside the worktree.
+`src/ralphman/data/` created inside the worktree.
 
 Friction identified (all since addressed in Phase 2):
 

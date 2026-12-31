@@ -12,6 +12,7 @@ Usage:
     python run_tests.py --python-only   # skip the JS client suite
     python run_tests.py --js-only       # only the JS client suite
     python run_tests.py ralphman        # only suites whose name matches
+                                        # (suite names are unchanged)
     python run_tests.py -v              # verbose unittest output
     python run_tests.py --list          # show the suite names and exit
 
@@ -19,20 +20,22 @@ Suites
 ------
 Each suite's ``unittest discover`` recursion picks up test modules in
 subfolders of its tree; the parallel runner's subfolder convention
-(dotted modules under an ``__init__.py`` package; ``ralphman/tests``
-per-file discover) applies here too. ``ralphman/tests`` is discovered
-from the repo root in both modes: ``-s ralphman/tests -t
-ralphman/tests``, because modules there import via ``from ralphman
-import ...`` and need the repo root on the path.
+(dotted modules under an ``__init__.py`` package; ``src/ralphman/tests``
+per-file discover) applies here too. ``src/ralphman/tests`` is discovered
+from the repo root in both modes: ``-s src/ralphman/tests -t
+src/ralphman/tests``, because modules there import via ``from ralphman
+import ...`` and need the repo root on the path. ``src/`` itself joins
+``PYTHONPATH`` for every suite subprocess, so the flat production names
+(``paths``, ``board``, ``shared``, ...) resolve under the src layout.
 ``tests``        Loop-program tests (progress, main, normalize,
                  network guard). Discovered from the repository root.
 ``tools``        ``tools/`` test modules (discovered from the repository root).
-``ralphman``     Web UI server tests (``ralphman/tests/``).
-``loop``        The v2 loop's tests (``ralphman/loop/tests/``),
+``ralphman``     Web UI server tests (``src/ralphman/tests/``).
+``loop``        The v2 loop's tests (``src/ralphman/loop/tests/``),
                  discovered from the repository root.
 ``js``           Client-side behaviour tests, run via
-                 ``node ralphman/tests/run-all.js``. Skipped automatically
-                 when ``node`` is not on PATH.
+                 ``node src/ralphman/tests/run-all.js``. Skipped
+                 automatically when ``node`` is not on PATH.
 
 Each suite is timed and reported separately, and the script exits non-zero
 if any suite fails, so it is safe to use as a pre-commit check.
@@ -47,6 +50,14 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
+#: The src-layout directory: ``src/`` itself joins ``sys.path`` for every
+#: test module, so the flat production names (``paths``, ``board``,
+#: ``shared``, ``events_log``, ...) resolve exactly as they did when the
+#: trees lived at the repository root. This is the single place the
+#: compatibility entry is added (runners own it; per-file sys.path hacks
+#: are untouched legacy and keep working on top of it).
+SRC_DIR = os.path.join(ROOT, "src")
+
 #: The parallel runner this script delegates to by default.
 PARALLEL_RUNNER = os.path.join(ROOT, "run_tests_parallel.py")
 
@@ -60,15 +71,37 @@ SUITES = [
       "-s", "tools", "-t", ".", "-p", "test_*.py"]),
     ("ralphman", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
-      "-s", os.path.join("ralphman", "tests"),
-      "-t", os.path.join("ralphman", "tests"), "-p", "test_*.py"]),
+      "-s", os.path.join("src", "ralphman", "tests"),
+      "-t", os.path.join("src", "ralphman", "tests"), "-p", "test_*.py"]),
     ("loop", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
-      "-s", os.path.join("ralphman", "loop", "tests"), "-t", ".",
+      "-s", os.path.join("src", "ralphman", "loop", "tests"), "-t", ".",
       "-p", "test_*.py"]),
     ("js", "node", ROOT,
-     ["node", os.path.join("ralphman", "tests", "run-all.js")]),
+     ["node", os.path.join("src", "ralphman", "tests", "run-all.js")]),
 ]
+
+
+def _suite_env():
+    """The child environment: the src-layout roots prepended to
+    ``PYTHONPATH``.
+
+    One place adds the compatibility entries for every suite subprocess
+    (see :data:`SRC_DIR`): ``src/`` makes the dotted ``ralphman.*``
+    names importable, and ``src/ralphman/`` makes the flat top-level
+    production names (``paths``, ``board``, ``events_log``, ``shared``,
+    ...) resolve -- the same dual-root discipline the pre-move layout
+    had (repo root + ``ralphman/``). An existing ``PYTHONPATH`` is
+    preserved after the prepended entries.
+    """
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    for entry in (SRC_DIR, os.path.join(SRC_DIR, "ralphman")):
+        if entry not in parts:
+            parts.insert(0, entry)
+    env["PYTHONPATH"] = os.pathsep.join(parts)
+    return env
 
 
 def run_suite(name, kind, cwd, argv, verbose):
@@ -83,7 +116,7 @@ def run_suite(name, kind, cwd, argv, verbose):
     start = time.monotonic()
     print("\n=== %s ===" % name, flush=True)
     try:
-        proc = subprocess.run(argv, cwd=cwd)
+        proc = subprocess.run(argv, cwd=cwd, env=_suite_env())
         ok = proc.returncode == 0
     except OSError as exc:
         print(f"[{name}] could not start: {exc}")
@@ -98,7 +131,7 @@ def delegate_to_parallel(argv):
     """
     cmd = [sys.executable, PARALLEL_RUNNER] + argv
     try:
-        proc = subprocess.run(cmd, cwd=ROOT)
+        proc = subprocess.run(cmd, cwd=ROOT, env=_suite_env())
     except OSError as exc:
         print("could not start the parallel runner: %s" % exc)
         return 1

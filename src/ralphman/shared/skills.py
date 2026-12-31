@@ -55,11 +55,12 @@ import re
 #: The frontmatter file inside a skill folder.
 SKILL_FILE = "SKILL.md"
 
-#: The built-in root: the package-adjacent ``skills/`` folder shipped
-#: with RalphMan (the dist build copies the whole ``ralphman/`` tree).
+#: The built-in root: the ``skills/`` folder beside this package under
+#: the src layout (``src/ralphman/skills``), shipped with RalphMan (the
+#: dist build copies the whole tree).
 BUILT_IN_ROOT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "ralphman", "skills")
+    "skills")
 
 #: The default workspace-relative folder holding workspace skills (the
 #: ``skillsDir`` settings key falls back to this when absent or bad).

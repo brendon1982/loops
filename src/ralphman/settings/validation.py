@@ -14,12 +14,12 @@ import os
 import sys
 from urllib.parse import urlparse
 
-# ``shared`` lives at the workspace root (the repo's dual-import
+# ``shared`` lives under ``src/ralphman/`` (the repo's dual-import
 # convention: see ``chat_engine/context.py``).
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(
+_SRC_ROOT = os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+if _SRC_ROOT not in sys.path:
+    sys.path.insert(0, _SRC_ROOT)
 
 from shared.skills import is_safe_skill_name  # noqa: E402
 

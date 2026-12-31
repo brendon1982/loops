@@ -26,10 +26,11 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-# ``paths`` (the module under test's ROOT_DIR seam) lives in ralphman/,
-# not at the repo root, so that directory must be importable too.
+# ``paths`` (the module under test's ROOT_DIR seam) lives under the
+# src layout (``src/ralphman/``), not at the repo root, so that
+# directory must be importable too.
 for _p in (str(REPO_ROOT), str(REPO_ROOT / "tools"),
-           str(REPO_ROOT / "ralphman")):
+           str(REPO_ROOT / "src" / "ralphman")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -258,12 +259,15 @@ class GuardrailScanRootTests(unittest.TestCase):
             self.assertEqual(py, ["pkg/__init__.py", "pkg/a.py"])
             # Client-side scan root too: JS under the worktree's client
             # root must be found when the worktree is the scan root.
-            (tree / "ralphman" / "static" / "js").mkdir(parents=True)
-            (tree / "ralphman" / "static" / "js" / "app.js").write_text(
+            # The client root lives under the src layout, so the
+            # fixture tree mirrors that.
+            (tree / "src" / "ralphman" / "static" / "js").mkdir(
+                parents=True)
+            (tree / "src" / "ralphman" / "static" / "js" / "app.js").write_text(
                 "// app\n", encoding="utf8")
             js = sorted(p.relative_to(tree).as_posix()
                         for p in fsg.iter_client_files(tree))
-            self.assertEqual(js, ["ralphman/static/js/app.js"])
+            self.assertEqual(js, ["src/ralphman/static/js/app.js"])
 
     def test_checkout_side_exclusion_of_nested_worktrees(self):
         # The checkout-side intent still holds: scanning a checkout

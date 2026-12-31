@@ -118,7 +118,10 @@ def default_server_root(entry: dict) -> str:
     """The directory holding the server.py used when nothing is declared.
 
     The entry's dist location when set (the distribution artifact's
-    ``ralphman/`` directory), else the control plane's own checkout.
+    ``src/ralphman/`` directory), else the control plane's own checkout:
+    under the src layout the server package lives at ``src/ralphman/``,
+    two levels up from this module's directory (``src/ralphman/
+    registry/``).
     """
     dist_dir = (entry.get("dist_dir") or "").strip()
     if dist_dir:

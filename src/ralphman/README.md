@@ -37,7 +37,7 @@ A side menu switches between six views:
 ## Source of truth
 
 **SQLite is the source of truth; `.ralph/` is a derived archive.** The loop
-engine (`ralphman/loop/`) writes its events only to the goal's SQLite database;
+engine (`src/ralphman/loop/`) writes its events only to the goal's SQLite database;
 the log exporter (`log_exporter/`) mirrors those events into the
 `.ralph/<run-id>/` filesystem tree so the Logs view keeps working and real
 file dates are preserved. Never edit `.ralph/` by hand expecting the change
@@ -46,11 +46,10 @@ to stick - the databases are authoritative.
 ## Running
 
 ```
-cd ralphman
-python server.py            # serves http://127.0.0.1:8000
-python server.py --port 9000
-python server.py --instance beta            # suffixed board/chat/settings files + server log
-python server.py --instance smoke --data-dir "%TEMP%\ralphman-smoke"
+python src/ralphman/server.py            # serves http://127.0.0.1:8000
+python src/ralphman/server.py --port 9000
+python src/ralphman/server.py --instance beta            # suffixed board/chat/settings files + server log
+python src/ralphman/server.py --instance smoke --data-dir "%TEMP%\ralphman-smoke"
 ```
 
 ### Manual smoke tests

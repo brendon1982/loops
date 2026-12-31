@@ -38,13 +38,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
-#: Production trees scanned for direct timing calls. The top-level
-#: ``loop/`` directory is absent by design (the v2 loop lives under
-#: ``ralphman/loop/``); it is listed so a future top-level tree is
-#: covered without editing this guard.
+#: Production trees scanned for direct timing calls, as root-relative
+#: paths. ``src/ralphman`` and ``src/ralphman/shared`` cover the whole
+#: src-layout production package (the v2 loop lives under
+#: ``src/ralphman/loop/``); a bare top-level ``loop/`` is absent by
+#: design and listed so a future top-level tree is covered without
+#: editing this guard.
 PROD_TREES = (
-    "ralphman",
-    "shared",
+    "src/ralphman",
     "tools",
     "loop",
 )
@@ -76,8 +77,10 @@ NEEDLE_PATTERNS = (
 ALLOWLIST = {
     # The clock seam itself: ``RealClock`` is a thin, deliberate
     # delegation layer to the ``time`` module -- migrating it away
-    # would defeat the seam's purpose.
-    "shared/clock.py": "the clock seam's own RealClock delegation to time",
+    # would defeat the seam's purpose. (The seam lives under the src
+    # layout at ``src/ralphman/shared/clock.py``.)
+    "src/ralphman/shared/clock.py": (
+        "the clock seam's own RealClock delegation to time"),
 }
 
 FAIL_MESSAGE = (

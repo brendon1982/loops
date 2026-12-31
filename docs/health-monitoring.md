@@ -3,7 +3,7 @@
 How a subsystem's liveness must be published on the health bus, and
 why the contract looks the way it does. This is the cross-cutting view
 for subsystem authors; the bus/aggregator mechanics live in
-`docs/health.md` and the modules themselves (`ralphman/health/`).
+`docs/health.md` and the modules themselves (`src/ralphman/health/`).
 
 ## The contract
 
@@ -31,7 +31,7 @@ silence into a diagnosis.
 ## Who publishes what today
 
 Verified against the current code. `ThreadedService`
-(`ralphman/threaded_service.py`) owns the shared pattern: its poll
+(`src/ralphman/threaded_service.py`) owns the shared pattern: its poll
 loop calls `_work_once` and then publishes, so publisher thread ==
 monitored thread for every consumer.
 
@@ -84,7 +84,7 @@ was tied to *someone else's* thread being free, not to the browser's
 own state.
 
 The fix was an independent ticker
-(`ralphman/browser/heartbeat.py`): its own daemon thread ticks every
+(`src/ralphman/browser/heartbeat.py`): its own daemon thread ticks every
 `tick_interval` seconds on the injected clock, publishes the
 heartbeat every tick, and runs one browser reaping pass every
 `interval` seconds. The payload always carries `scheduler_busy` (and

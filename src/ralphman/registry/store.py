@@ -18,9 +18,10 @@ to HTTP 400/409 by the route layer):
   from every other entry's);
 * ``worktree_root`` is optional; empty means the worktree feature is
   disabled for this workspace. When set it must be an absolute path;
-* ``dist_dir`` is optional (the distribution artifact whose server.py
-  launches the instance); empty means the control plane's own checkout
-  runs it. When set it must be an absolute path;
+* ``dist_dir`` is optional (the directory whose ``server.py`` launches
+  the instance — under the src layout that is the artifact's
+  ``src/ralphman/`` directory); empty means the control plane's own
+  checkout runs it. When set it must be an absolute path;
 * ``launch_command`` is optional (the argv the instance is launched
   with, as space-separated tokens); empty means the derived command is
   used (see :func:`ralphman.registry.launch.default_launch_command`).

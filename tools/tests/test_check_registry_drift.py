@@ -25,7 +25,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "ralphman"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent
+                 / "src" / "ralphman"))
 
 from shared import network_guard  # noqa: E402
 

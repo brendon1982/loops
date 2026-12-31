@@ -14,7 +14,7 @@ rules:
       include:
         - "*.py"
       exclude:
-        - "ralphman/migrations/*"
+        - "src/ralphman/migrations/*"
         - "*/tests/*"
         - "tests/*"
         - "scratch/*"

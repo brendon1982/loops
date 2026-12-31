@@ -26,11 +26,13 @@ from shared import reasoning
 from shared.clock import RealClock
 from shared.model_cache import ModelCache
 
-# The workspace root (parent of ``shared/``) holds the ``tools`` package;
-# make it importable when the module is loaded directly. ``api_spec`` is
-# a pure derivation helper, not a registry import (this module stays
-# registry-neutral — it never imports a tool registry).
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The repo root (three levels up from ``src/ralphman/shared/``) holds the
+# ``tools`` package; make it importable when the module is loaded
+# directly. ``api_spec`` is a pure derivation helper, not a registry
+# import (this module stays registry-neutral — it never imports a tool
+# registry).
+_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 if _WORKSPACE_ROOT not in sys.path:
     sys.path.insert(0, _WORKSPACE_ROOT)
 

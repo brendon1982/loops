@@ -21,14 +21,14 @@ import logging
 import os
 import sys
 
-# The workspace root must be importable (the tools registries live at
-# the repo root, one level above ``ralphman/``); the turn module
-# already performs the same sys.path setup, this mirrors it so the
-# module also works standalone.
+# The repo root (parent of ``src/``) must be importable (the tools
+# registries live there); the turn module already performs the same
+# sys.path setup, this mirrors it so the module also works standalone.
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+    os.path.dirname(os.path.abspath(__file__)))))
+for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
 
 from shared.context_stats import (
     CONTEXT_WINDOW_STATS_TOOL_NAME as _CONTEXT_WINDOW_STATS_TOOL_NAME,

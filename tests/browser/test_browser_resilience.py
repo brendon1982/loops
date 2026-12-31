@@ -37,7 +37,8 @@ from pathlib import Path
 _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
-_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent / "ralphman")
+_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent
+                 / "src" / "ralphman")
 if _RALPHMAN_DIR not in sys.path:
     sys.path.insert(0, _RALPHMAN_DIR)
 

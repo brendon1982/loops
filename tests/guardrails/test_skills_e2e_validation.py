@@ -37,7 +37,7 @@ _ROOT = str(Path(__file__).resolve().parent.parent.parent)
 sys.path.insert(0, _ROOT)
 # ``chat_engine`` lives under ``ralphman/`` (a non-package directory on
 # the import path, per the repo's dual-import convention).
-sys.path.insert(0, os.path.join(_ROOT, "ralphman"))
+sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman"))
 
 # Per-module guards (network + chat-store flush), installed below.
 from shared import chat_store_guard, network_guard  # noqa: E402

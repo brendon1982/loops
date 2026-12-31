@@ -9,8 +9,8 @@ system prompt (tool usage, work loop, promise markers); does not repeat it.
   **max 500 lines**. Enforced by `tests/guardrails/test_file_size_guardrail.py`
   (fails the suite on any over-limit file not in the allowlist). The
   guardrail walks every Python file repo-wide plus JS/CSS under the
-  client-side roots (`ralphman/static/js`, `ralphman/static/css`,
-  `ralphman/tests`).
+  client-side roots (`src/ralphman/static/js`, `src/ralphman/static/css`,
+  `src/ralphman/tests`).
 - Legacy files are in a grandfathered allowlist; it only shrinks. Never
   add entries (the test rejects it). The JS/CSS allowlist is empty.
 - Editing an over-limit file: split it as part of the change if the
@@ -85,7 +85,7 @@ Entry points: `python run_tests.py` (parallel by default) or
   message.** "Duplicate coverage" without naming the surviving test and
   showing the assertion there is not acceptable. Moving a test between
   modules requires a cohesion justification, not a line-count one.
-- **No test may read or write the real `ralphman/data/`** (`chats.db`,
+- **No test may read or write the real `src/ralphman/data/`** (`chats.db`,
   `board.db`, `settings.json`, pid/log files) — a leak interferes with
   the running server (SQLite I/O errors on shared DB files, consumer
   threads killed, events silently lost).
@@ -110,7 +110,7 @@ Entry points: `python run_tests.py` (parallel by default) or
   `pkill <pattern>`): a bulk kill takes down the user's processes, the
   running server, and other agents' work. Cleanup is scoped to the exact
   PIDs you spawned (`taskkill /PID <n>`, `kill <pid>`). The rule is
-  enforced in every agent prompt too (`shared/prompts.BULK_KILL_RULE_TEXT`).
+  enforced in every agent prompt too (`src/ralphman/shared/prompts.BULK_KILL_RULE_TEXT`).
 - **Sandbox paths with the `paths_snapshot` helpers**
   (`snapshot_paths`/`restore_paths`, `PathsSnapshotMixin`) and the
   `journal_mode="OFF"` seam; never call a bare `paths.configure()` without
@@ -123,11 +123,11 @@ Entry points: `python run_tests.py` (parallel by default) or
   — model calls (`classify_fn`/`chat_fn`/`chat=`/`agent_runner=`), HTTP,
   filesystem. A service at its production defaults is one stray event row
   or lazily-resolved `paths` lookup away from a real API call or a real
-  `ralphman/data/` read; "nothing triggers it today" is not isolation.
+  `src/ralphman/data/` read; "nothing triggers it today" is not isolation.
   When a seam is missing, add one rather than relying on the default never
   firing.
 - **Time-dependent assertions must use the clock seam** —
-  `shared/clock.py`; `FakeClock` from `shared/testing.py`. Never patch
+  `src/ralphman/shared/clock.py`; `FakeClock` from `src/ralphman/shared/testing.py`. Never patch
   `time` globally; never assert on real wall-clock values. Protocol:
   `docs/clock-seam.md`.
 - **Every test module that can reach the network must install a fail-fast
@@ -198,7 +198,7 @@ Semgrep:
   `no-raw-sqlite-connect` semgrep rule.
 - **Migrations are append-only**: never edit a shipped migration; add a
   new one at the next version number. Per-chat and catalogue databases
-  have separate schema lists in `ralphman/migrations/chat_migrations.py`
+  have separate schema lists in `src/ralphman/migrations/chat_migrations.py`
   — check which database a table belongs to before registering, and say
   so in the comment.
 - **Every schema change needs a step-up test** against an existing

@@ -37,7 +37,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for _p in (os.path.join(_ROOT, "ralphman"), os.path.join(_ROOT, "ralphman", "tests")):
+for _p in (os.path.join(_ROOT, "src", "ralphman"),
+           os.path.join(_ROOT, "src", "ralphman", "tests")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 

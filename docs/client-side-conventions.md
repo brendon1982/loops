@@ -1,8 +1,8 @@
 # Client-side conventions
 
-How client-side code — the browser JavaScript in `ralphman/static/js/`,
-the stylesheets in `ralphman/static/css/`, and the JS test suite in
-`ralphman/tests/` — is organized, sized, split, and enforced. This is the
+How client-side code — the browser JavaScript in `src/ralphman/static/js/`,
+the stylesheets in `src/ralphman/static/css/`, and the JS test suite in
+`src/ralphman/tests/` — is organized, sized, split, and enforced. This is the
 durable view; the rule statements live in AGENTS.md ("File size limit")
 and this doc cross-references rather than restates them.
 
@@ -40,7 +40,7 @@ Two script orders exist, in the foot partials:
   workspaces, control_main`. Board/chat/health modules are never
   loaded here — the control plane does not serve their endpoints.
 
-Both pages are assembled by `ralphman/server_support/index_render.py` from `<!--
+Both pages are assembled by `src/ralphman/server_support/index_render.py` from `<!--
 partial: NAME -->` markers in the skeletons `static/index.html` /
 `static/control_plane.html`; the skeletons never mention scripts, so
 **adding or reordering a JS file means editing the relevant foot
@@ -91,12 +91,12 @@ caught there; it also guards that `static/css/*.css` files other than
 
 ### JS tests: per-file child processes over a vm-loaded module set
 
-- **Discovery**: `ralphman/tests/run-all.js` globs top-level
-  `*.test.js` in `ralphman/tests/` (non-recursive, sorted) and runs each
+- **Discovery**: `src/ralphman/tests/run-all.js` globs top-level
+  `*.test.js` in `src/ralphman/tests/` (non-recursive, sorted) and runs each
   as its own `node` child process; it prints a `JS_TOTALS` line that the
   parent runner (`run_tests_parallel.py`) parses into the suite verdict.
   Machines without node skip the suite.
-- **Client code under test**: `ralphman/tests/load.js`
+- **Client code under test**: `src/ralphman/tests/load.js`
   (`loadClientModules`) executes the plain scripts **in a vm context in
   the same order as `foot.html`**, via an explicit `MODULES` array. New
   client files must be added there (and to the `CANDIDATES` export list
@@ -187,8 +187,8 @@ The rule is enforced by `tests/guardrails/test_file_size_guardrail.py`, run as a
 gate inside the test runner before any test module.
 
 - **Scope**: every Python file repo-wide, plus every `*.js` and `*.css`
-  file under the client-side roots (`ralphman/static/js`,
-  `ralphman/static/css`, `ralphman/tests`). Excluded directories
+  file under the client-side roots (`src/ralphman/static/js`,
+  `src/ralphman/static/css`, `src/ralphman/tests`). Excluded directories
   (`node_modules`, `vendor`, `dist`, ...) are skipped by path part, so
   `static/js/vendor/` is covered; `dist/` is excluded because build
   output copies sources the guardrail does not own.

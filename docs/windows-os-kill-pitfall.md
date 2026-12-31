@@ -21,7 +21,7 @@ Windows.
 
 The browser pool's heal diagnostics classify a dead connection by
 probing the driver's pid: `pid_is_alive()` in
-`ralphman/browser/connhealth.py`. Its first draft ran `os.kill(pid, 0)`
+`src/ralphman/browser/connhealth.py`. Its first draft ran `os.kill(pid, 0)`
 on every platform and fell back to a read-only ctypes `OpenProcess`
 probe only on `OSError`. On Windows the `os.kill` call never raised —
 it *succeeded* by broadcasting Ctrl-C.

@@ -13,10 +13,15 @@ What the build does
    disposable, the source checkout is never modified).
 2. Copies the *runnable code* into ``dist/`` with the checkout's
    classic flat layout preserved, because the server's imports assume
-   the repo root and ``ralphman/`` are on ``sys.path`` at runtime:
-     - ``ralphman/`` source and ``ralphman/static/`` assets, minus test
-       suites, caches, mypy artifacts and the ``data/`` folder;
-     - ``shared/`` and ``tools/`` (minus their test modules), the two
+   the repo root and ``ralphman/`` are on ``sys.path`` at runtime. The
+   source lives under ``src/`` in the checkout; the artifact restores
+   the flat layout:
+     - ``dist/ralphman/`` from ``src/ralphman/`` (server, static assets,
+       and the ``shared/`` package that lives inside the src-layout
+       tree), minus test suites, caches, mypy artifacts and the
+       ``data/`` folder;
+     - ``dist/shared/`` (re-exported copy of ``src/ralphman/shared/``)
+       and ``dist/tools/`` (minus their test modules) -- the two
        root-level packages the server's import chain pulls in.
 3. Builds a virtualenv in ``dist/.venv`` and runs ``pip install .``
    against the repo's ``pyproject.toml`` — runtime dependencies only
@@ -48,17 +53,24 @@ import venv
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DIST = os.path.join(ROOT, "dist")
 
-#: Directories copied from the checkout into dist/ with the flat layout
-#: the server's imports expect. ``ralphman/`` holds the server and its
-#: static assets; ``shared/`` and ``tools/`` are root-level packages in
-#: the server's import chain (verified by tracing server.py's imports).
-COPY_ROOTS = ("ralphman", "shared", "tools")
+#: (checkout source dir, dist destination dir) pairs. The checkout is
+#: src-layout; the artifact keeps the flat layout the server's imports
+#: expect: ``dist/ralphman/`` holds the server and its static assets
+#: (plus the ``shared/`` package inside the src tree), ``dist/shared/``
+#: is the sibling copy of that package, and ``dist/tools/`` is the
+#: root-level tools package (verified by tracing server.py's imports).
+COPY_ROOTS = (
+    (os.path.join("src", "ralphman"), "ralphman"),
+    (os.path.join("src", "ralphman", "shared"), "shared"),
+    ("tools", "tools"),
+)
 
 #: Directory names pruned anywhere inside the copied trees. ``data`` is
 #: the user's data folder (never part of the artifact); the rest are
 #: caches, tooling state, and dev-only test fixtures. ``tests`` is
 #: pruned by name: the repo's tests live in dedicated ``tests``
-#: directories (ralphman/tests, shared/tests, ralphman/loop/tests) plus
+#: directories (src/ralphman/tests, src/ralphman/shared/tests,
+#: src/ralphman/loop/tests) plus
 #: test_* modules handled separately -- there is no production ``tests``
 #: directory inside the copied trees.
 PRUNE_DIRS = {
@@ -143,15 +155,15 @@ def main() -> int:
 
     print("  copying runnable code")
     total = 0
-    for top in COPY_ROOTS:
-        src = os.path.join(ROOT, top)
+    for src_rel, dst_name in COPY_ROOTS:
+        src = os.path.join(ROOT, src_rel)
         if not os.path.isdir(src):
             print("  ERROR: expected source tree missing: %s" % src,
                   file=sys.stderr)
             return 1
-        count = copy_tree(src, os.path.join(DIST, top))
+        count = copy_tree(src, os.path.join(DIST, dst_name))
         total += count
-        print("    %s/ (%d files)" % (top, count))
+        print("    %s/ (%d files)" % (dst_name, count))
 
     build_venv()
 
@@ -166,7 +178,8 @@ def main() -> int:
     print("    dist/.venv/Scripts/python dist/ralphman/server.py \\")
     print("        --root <workspace dir> --data-dir <data dir> --port <port>")
     print("  The build emits no launcher scripts; set PYTHONPATH to")
-    print("  dist/ralphman;dist;dist/shared;dist/tools for a direct run.")
+    print("  dist/ralphman;dist for a direct run (dist/shared is a")
+    print("  re-exported copy; dist/ralphman/shared is the same tree).")
     return 0
 
 

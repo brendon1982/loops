@@ -32,12 +32,21 @@ class DiscoverTasksTest(unittest.TestCase):
                          "duplicate module labels: %s" % labels)
 
         # Cross-check against a raw walk of the known test directories
-        # (recursive: every tree is subfolderized).
+        # (recursive: every tree is subfolderized). The trees live
+        # under the src layout, but the labels stay tree-relative (the
+        # runner's documented convention), so the expected labels are
+        # the same ones the pre-move walk produced.
         expected = set()
-        for rel_dir in ("tests", "tools", os.path.join("shared", "tests"),
-                        os.path.join("ralphman", "tests"),
-                        os.path.join("ralphman", "loop", "tests")):
-            d = os.path.join(ROOT, rel_dir)
+        for rel_dir, walk_dir in (
+                ("tests", os.path.join("tests")),
+                ("tools", os.path.join("tools")),
+                (os.path.join("shared", "tests"),
+                 os.path.join("src", "ralphman", "shared", "tests")),
+                (os.path.join("ralphman", "tests"),
+                 os.path.join("src", "ralphman", "tests")),
+                (os.path.join("ralphman", "loop", "tests"),
+                 os.path.join("src", "ralphman", "loop", "tests"))):
+            d = os.path.join(ROOT, walk_dir)
             for dirpath, _dirnames, filenames in os.walk(d):
                 if "__pycache__" in dirpath.split(os.sep):
                     continue
@@ -45,7 +54,7 @@ class DiscoverTasksTest(unittest.TestCase):
                     if f.startswith("test_") and f.endswith(".py"):
                         rel = os.path.relpath(
                             os.path.join(dirpath, f[:-3]),
-                            os.path.join(ROOT, rel_dir))
+                            os.path.join(ROOT, walk_dir))
                         expected.add(rel_dir.replace(os.sep, "/") + "/" +
                                      rel.replace(os.sep, "/"))
         self.assertEqual(set(labels), expected)
@@ -67,6 +76,10 @@ class DiscoverTasksTest(unittest.TestCase):
                       "ralphman/tests/board/test_board_migrations_backfill"):
             self.assertIn(label, tasks)
             self.assertEqual(tasks[label][1], ROOT)
+            # The discovery start directory is under the src layout.
+            argv = tasks[label][2]
+            self.assertIn(os.path.join("src", "ralphman", "tests"),
+                          argv[argv.index("-s") + 1])
 
 
 class ShardTest(unittest.TestCase):

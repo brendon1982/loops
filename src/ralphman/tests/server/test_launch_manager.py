@@ -175,8 +175,10 @@ class LaunchManagerTest(unittest.TestCase):
     def test_build_launch_command_all_flags(self):
         argv = build_launch_command(ENTRY, "http://127.0.0.1:8100")
         self.assertEqual(argv[0], "python")
-        self.assertTrue(argv[1].endswith(os.path.join("ralphman", "server.py")),
-                        argv[1])
+        self.assertTrue(
+            argv[1].endswith(
+                os.path.join("src", "ralphman", "server.py")),
+            argv[1])
         self.assertEqual(argv[2:], [
             "--root", "C:/workspaces/alpha",
             "--data-dir", "C:/workspaces/alpha-data",
@@ -246,9 +248,11 @@ class LaunchManagerTest(unittest.TestCase):
 
     def test_default_server_root_falls_back_to_the_control_plane_checkout(self):
         root = launch.default_server_root(ENTRY)
-        # The control plane's own checkout: the directory holding
-        # server.py, i.e. the parent of the ralphman package.
+        # The control plane's own checkout: under the src layout the
+        # directory holding server.py is ``src/ralphman/``, two levels
+        # up from the registry package.
         self.assertTrue(os.path.isfile(os.path.join(root, "server.py")))
+        self.assertTrue(root.endswith(os.path.join("src", "ralphman")))
         self.assertEqual(
             launch.default_server_root(dict(ENTRY, dist_dir="D:/dist")),
             "D:/dist")

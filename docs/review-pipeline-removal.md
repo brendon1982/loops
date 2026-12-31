@@ -30,20 +30,20 @@ document, fix this document first (in a docs-only commit).
 
 ### D1 — `reviewing` is removed from the feature status set
 
-- `FEATURE_STATUSES` in `ralphman/board/_common.py` becomes
+- `FEATURE_STATUSES` in `src/ralphman/board/_common.py` becomes
   `("draft", "running", "complete", "attention")`.
 - A feature whose cards are all done moves `running -> complete`
   **directly**: no rollup event, no pipeline, no proposal step.
 - The completion guard in the coordinator —
   `Coordinator.set_feature_status` refusing `"complete"` over a bad
-  latest pipeline run (`ralphman/coordinator/feature_state.py`) — is
+  latest pipeline run (`src/ralphman/coordinator/feature_state.py`) — is
   **deleted along with the pipeline**. After removal, completing a
   feature is a plain status move with no pipeline precondition.
 
 ### D2 — The `reviewing` column disappears from the UI board
 
-- `board-col-reviewing` in `ralphman/static/partials/view-board.html`
-  and the column list in `ralphman/static/js/board.js`
+- `board-col-reviewing` in `src/ralphman/static/partials/view-board.html`
+  and the column list in `src/ralphman/static/js/board.js`
   (`COLUMNS`, the `columns:` map, the grouped map) lose `reviewing`.
 - **Stranded rows on live boards**: existing databases may hold
   features whose status is `reviewing` (rows stranded mid-pipeline).
@@ -60,7 +60,7 @@ document, fix this document first (in a docs-only commit).
 The coordinator package is **not** deleted. It keeps:
 
 - the **attention-flag refresh** (`refresh_attention`,
-  `ralphman/coordinator/core.py` housekeeping thread),
+  `src/ralphman/coordinator/core.py` housekeeping thread),
 - the **scheduler eligibility/ordering hooks** — `card_eligible`,
   `queue_blocked`, `feature_order_key` — with `reviewing` dropped from
   the block rules,
@@ -71,10 +71,10 @@ It loses:
 
 - rollup-to-reviewing (the `set_feature_status(feature_id, "reviewing")`
   transition in `feature_state.py`),
-- pipeline execution (`ralphman/coordinator/pipeline.py` and its
+- pipeline execution (`src/ralphman/coordinator/pipeline.py` and its
   wiring in `core.py`),
 - `recover()` of stale pipeline runs,
-- pipeline publishing (`ralphman/coordinator/publishing.py`'s
+- pipeline publishing (`src/ralphman/coordinator/publishing.py`'s
   publish-pipeline path),
 - crash-recovery of `reviewing` features — **replaced** by the
   stranded-status remap of D2.
@@ -83,7 +83,7 @@ It loses:
 
 - The `pipeline_runs` / `pipeline_steps` / `pipeline_events` /
   `goal_proposals` tables (board schema **migration 11**,
-  `ralphman/migrations/board_late_migrations.py`) **stay** in existing
+  `src/ralphman/migrations/board_late_migrations.py`) **stay** in existing
   board.db files, unused. **No migration is edited.**
 - A **comment** in `board_late_migrations.py` may note the tables are
   legacy/unused — this lands as part of the storage-removal goal and is
@@ -91,8 +91,8 @@ It loses:
 
 ### D5 — Settings: `reviewPipeline` / `maxPipelineRounds` removed, old files must not crash
 
-- Both keys are removed from `ralphman/settings/defaults.py` and from
-  the validation in `ralphman/settings/validation.py` (including
+- Both keys are removed from `src/ralphman/settings/defaults.py` and from
+  the validation in `src/ralphman/settings/validation.py` (including
   `validate_review_pipeline` and the layered `resolve_review_pipeline`
   helper).
 - **Existing `settings.json` files containing those keys must NOT crash
@@ -108,12 +108,12 @@ It loses:
   deleted outright. The survey verified **nothing outside the
   coordinator imports it** (only `coordinator/defaults.py`,
   `coordinator/pipeline.py` and their tests reference it).
-- `resolve_shell` in `ralphman/loop/state.py` **stays**: its dependency
+- `resolve_shell` in `src/ralphman/loop/state.py` **stays**: its dependency
   is inbound-only (the loop uses it; the agent package did not own it).
 
 ### D7 — ProgressStore and the progress_update tool stay
 
-- `ralphman/loop/progress_store.py` and the `progress_update` tool are
+- `src/ralphman/loop/progress_store.py` and the `progress_update` tool are
   **kept** — the loop engine uses them (via `loop/notes.py`,
   `loop/progress_notes.py`, `loop/engine.py`). The review pipeline's
   use of progress records is incidental; the machinery is loop
@@ -121,7 +121,7 @@ It loses:
 
 ### D8 — board_search FTS stops indexing pipeline data
 
-- `ralphman/board/search.py` stops indexing pipeline step errors
+- `src/ralphman/board/search.py` stops indexing pipeline step errors
   (`pipeline_steps.error`) and proposal titles (`goal_proposals`) —
   search source `pipeline` disappears entirely.
 - The `pipeline_events` transcript was **never indexed** (deliberate
@@ -142,22 +142,22 @@ one goal (except where a note says otherwise).
 
 Removes the pipeline's runtime:
 
-- `ralphman/coordinator/pipeline.py` — deleted.
-- `ralphman/coordinator/core.py` — strip pipeline wiring
+- `src/ralphman/coordinator/pipeline.py` — deleted.
+- `src/ralphman/coordinator/core.py` — strip pipeline wiring
   (`agent_runner`, `settings_provider` per-run reads, handoff
   consumption); keep D3's survivors (attention refresh, scheduler
   hooks, watch sweep).
-- `ralphman/coordinator/feature_state.py` — remove rollup-to-reviewing
+- `src/ralphman/coordinator/feature_state.py` — remove rollup-to-reviewing
   (D1) and the completion guard (D1); all-cards-done transitions
   straight to `complete`; **implement the startup stranded-status
   remap** (D2).
-- `ralphman/coordinator/defaults.py`, `constants.py`, `__init__.py` —
+- `src/ralphman/coordinator/defaults.py`, `constants.py`, `__init__.py` —
   strip pipeline defaults/exports.
-- `ralphman/coordinator/publishing.py` — remove the
+- `src/ralphman/coordinator/publishing.py` — remove the
   publish-pipeline/review-publishing path; the module itself survives
   only to the extent non-pipeline publishing remains (verify at
   implementation time; if nothing else lives there, delete).
-- `ralphman/coordinator/health.py` — strip pipeline-consumer health
+- `src/ralphman/coordinator/health.py` — strip pipeline-consumer health
   reporting.
 - `ralphman/agent/` — **entire package deleted** (D6):
   `runner.py`, `steps.py`, `sinks.py`, `tests/`.
@@ -166,13 +166,13 @@ Removes the pipeline's runtime:
   `server.py` (pipeline-consumer start, interrupted-run marking),
   `scheduler_service/` (pipeline consumer construction/getter),
   `threaded_service.py` and `watch_dispatcher/core.py` references.
-- `ralphman/events_log/constants.py`, `ralphman/events_log/contract.py`
+- `src/ralphman/events_log/constants.py`, `src/ralphman/events_log/contract.py`
   — remove `pipeline.finished` / `pipeline.interrupted` topics and
   payloads; `watch_dispatcher/` topic lists.
 - `ralphman/scheduler*.py` — drop `reviewing` from any block rules /
   ordering references (with D3's hook changes).
 
-Tests (deleted in this goal): `ralphman/tests/`
+Tests (deleted in this goal): `src/ralphman/tests/`
 `test_consumer_shutdown_pipeline.py`, `test_coordinator_rollup.py`,
 `test_coordinator_recovery.py`, `test_coordinator_progress_record.py`,
 `test_pipeline_consumer_health.py`, `test_agent_sinks.py`,
@@ -188,15 +188,15 @@ their pipeline-specific cases), not deleted wholesale.
 
 Removes the pipeline's persistence and HTTP surface:
 
-- `ralphman/board_api/pipeline.py` — deleted; the read-only pipeline
+- `src/ralphman/board_api/pipeline.py` — deleted; the read-only pipeline
   views and `_publish_pipeline` / `_feature_pipeline_payload` /
   `_pipeline_proposal_payload` re-exports in `board_api/__init__.py`.
-- `ralphman/board_api/routes.py`, `_common.py`, `features.py` — strip
+- `src/ralphman/board_api/routes.py`, `_common.py`, `features.py` — strip
   pipeline route registrations and payloads.
-- `ralphman/board/features.py` — remove pipeline-table access; keep
+- `src/ralphman/board/features.py` — remove pipeline-table access; keep
   the comment cleanup (its `ralphman.agent.sinks.PipelineEventSink`
   reference is a comment only).
-- `ralphman/migrations/board_late_migrations.py` — **comment-only**
+- `src/ralphman/migrations/board_late_migrations.py` — **comment-only**
   edit per D4 (tables legacy/unused). No schema edit; `board_migrations.py`
   / `board_core_migrations.py` / `board_schema_migrations.py` /
   `goal_migrations.py` docstring mentions may be adjusted comment-only.
@@ -214,21 +214,21 @@ in this layer, `test_events_api.py` / `test_events_contract.py` /
   `propose_goal`-style consolidation tool registration that exists only
   for the pipeline (survey at implementation time; `ask_agent_templates.py`
   mentions pipeline only if the survey shows it).
-- `ralphman/board/search.py` — **D8**: drop the `pipeline` source
+- `src/ralphman/board/search.py` — **D8**: drop the `pipeline` source
   (`_index_pipeline` and its call site).
 
 Tests (deleted/trimmed): pipeline-source cases in `test_board_search.py`.
 
 ### Goal D — Settings
 
-- `ralphman/settings/defaults.py` — remove `reviewPipeline` /
+- `src/ralphman/settings/defaults.py` — remove `reviewPipeline` /
   `maxPipelineRounds` (D5).
-- `ralphman/settings/validation.py` — remove the keys,
+- `src/ralphman/settings/validation.py` — remove the keys,
   `validate_review_pipeline`, `resolve_review_pipeline` (D5); verify
   `validate_settings` ignores unknown keys and add the leftover-keys
   tests.
-- `ralphman/loop/settings.py` — pipeline key pass-through, if any.
-- `ralphman/tests/settings/test_settings_parity.py` — `ChannelParityTest`
+- `src/ralphman/loop/settings.py` — pipeline key pass-through, if any.
+- `src/ralphman/tests/settings/test_settings_parity.py` — `ChannelParityTest`
   comments reference the pipeline keys; update.
 
 Tests (deleted/trimmed): pipeline validation cases in
@@ -238,32 +238,32 @@ Tests (deleted/trimmed): pipeline validation cases in
 
 ### Goal E — UI
 
-- `ralphman/static/partials/view-board.html` — remove `board-col-reviewing`
+- `src/ralphman/static/partials/view-board.html` — remove `board-col-reviewing`
   (D2); pipeline tab/section markup (`feature-pipeline`,
   `feature-tab-pipeline` in `board.js`).
-- `ralphman/static/js/board.js` — `COLUMNS`, column map, grouped map
+- `src/ralphman/static/js/board.js` — `COLUMNS`, column map, grouped map
   lose `reviewing`; pipeline module wiring removed.
-- `ralphman/static/js/board-pipeline.js` — deleted.
-- `ralphman/static/js/api.js`, `board-feature-dialog.js`,
+- `src/ralphman/static/js/board-pipeline.js` — deleted.
+- `src/ralphman/static/js/api.js`, `board-feature-dialog.js`,
   `board-goal-dialog.js`, `board-helpers.js`, `dom.js`, `events.js`,
   `format.js`, `log-renderer.js`, `runs.js`, `settings.js`
   (pipeline fields/editor), `tool-bubble.js` — strip pipeline
   references.
-- `ralphman/static/partials/view-settings.html`, `foot.html` —
+- `src/ralphman/static/partials/view-settings.html`, `foot.html` —
   pipeline settings markup.
-- `ralphman/static/css/board.css`, `forms.css`, `runs.css` — pipeline
+- `src/ralphman/static/css/board.css`, `forms.css`, `runs.css` — pipeline
   / reviewing-column styles.
 
-Tests (deleted): `ralphman/tests/board-pipeline.test.js`; pipeline
+Tests (deleted): `src/ralphman/tests/board-pipeline.test.js`; pipeline
 sections of `settings.test.js`, `board-render.test.js`,
 `board-feature-dialog.test.js`, `events-view.test.js`, `css.test.js`,
 `board-fixtures.js`, `load.js` (trim per inventory).
 
 ### Goal F — Docs / prompts
 
-- `ralphman/coordinator/core.py` module docstring pipeline description
+- `src/ralphman/coordinator/core.py` module docstring pipeline description
   (land with A if the file survives, else here).
-- `ralphman/board/__init__.py` docstring pipeline/search descriptions.
+- `src/ralphman/board/__init__.py` docstring pipeline/search descriptions.
 - `ralphman/consumer_loop.py` module docstring.
 - `docs/board-flow.md` — the review-pipeline flow diagram/sections.
 - `AGENTS.md` / `docs/writing-goals.md` — pipeline references, if any.

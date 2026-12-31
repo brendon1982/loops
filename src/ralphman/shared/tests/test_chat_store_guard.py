@@ -20,7 +20,7 @@ from shared import chat_store_guard
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
-_RALPHMAN = os.path.join(_ROOT, "ralphman")
+_RALPHMAN = os.path.join(_ROOT, "src", "ralphman")
 if _RALPHMAN not in sys.path:
     sys.path.insert(0, _RALPHMAN)
 

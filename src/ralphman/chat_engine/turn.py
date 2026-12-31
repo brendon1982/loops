@@ -18,12 +18,14 @@ import logging
 import os
 import sys
 
-# The Ralph loop package and the tools registries live in the workspace
-# root (the parent of ralphman/) — three levels up — for the server runs.
+# The tools registries live at the repo root (parent of ``src/``); the
+# ``shared`` package sits under ``src/ralphman/``. Both go on sys.path
+# for the server runs.
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+    os.path.dirname(os.path.abspath(__file__)))))
+for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
 
 from .cancel import TurnCancelled
 from .context import (

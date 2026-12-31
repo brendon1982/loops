@@ -1,7 +1,7 @@
 # Error surfacing: toasts vs. status lines
 
 How a failure or outcome reaches the user. The runtime channel is the
-toast host (`ralphman/static/js/toast.js`, `<toast-host>`); inline
+toast host (`src/ralphman/static/js/toast.js`, `<toast-host>`); inline
 `.status-line` elements (see `docs/css-components.md`) are the
 secondary channel.
 
@@ -44,7 +44,7 @@ while the dialog is open.
 
 ## Reference pattern
 
-`ralphman/static/js/settings.js` is the worked example: a validation
+`src/ralphman/static/js/settings.js` is the worked example: a validation
 failure answers on three channels — error toast, the offending field's
 error state, and the inline line. Workspaces mirrors it; supervision
 actions (rule 5) toast alone.

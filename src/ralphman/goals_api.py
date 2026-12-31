@@ -16,12 +16,13 @@ from urllib.parse import unquote
 
 import paths
 
-# The shared token-usage helper lives in the workspace directory root (the parent
-# of ralphman/); make it importable when the server runs with ralphman/
-# itself on sys.path (same pattern as ralphman/chat_engine.py).
-_WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+# The shared token-usage helper lives beside this module under
+# ``src/ralphman/``; make that root importable when the server runs
+# with this file's directory already on sys.path (same pattern as
+# ``chat_engine/context.py``).
+_SRC_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _SRC_ROOT not in sys.path:
+    sys.path.insert(0, _SRC_ROOT)
 
 from shared.token_usage import accumulate  # noqa: E402
 

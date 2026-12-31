@@ -36,7 +36,9 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "ralphman"))
+# The production package lives under the src layout: ``src/`` itself
+# joins sys.path so the flat names (``board``, ``paths``, ...) resolve.
+sys.path.insert(0, os.path.join(ROOT, "src", "ralphman"))
 
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import SqliteEventSink  # noqa: E402

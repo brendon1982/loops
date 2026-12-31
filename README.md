@@ -2,7 +2,7 @@
 
 A web-driven coding agent system. Work is captured as **goal cards on a
 Kanban board**; an in-server scheduler pulls the lowest-position to-do
-card and runs the **loop engine** (`ralphman/loop/`) against it, card by
+card and runs the **loop engine** (`src/ralphman/loop/`) against it, card by
 card. Each outer iteration starts a fresh model conversation; durable
 memory lives in the goal database (goal text, events, progress record)
 and the workspace itself (including `PROGRESS.md` in the workspace and
@@ -62,8 +62,7 @@ ever drift.
 2. Start the server:
 
    ```bash
-   cd ralphman
-   python server.py            # serves http://127.0.0.1:8000
+   python src/ralphman/server.py            # serves http://127.0.0.1:8000
    ```
 
 3. Open http://127.0.0.1:8000 in a browser.
@@ -78,9 +77,9 @@ ever drift.
 
 When the scheduler picks up a card, each iteration:
 
-1. Builds the system prompt (`ralphman/loop/context.py`): the base
-   prompt from `shared/prompts.py`, the workspace guidance files
-   (e.g. `AGENTS.md`, via `shared/prompt_files.py`), and the card's
+1. Builds the system prompt (`src/ralphman/loop/context.py`): the base
+   prompt from `src/ralphman/shared/prompts.py`, the workspace guidance files
+   (e.g. `AGENTS.md`, via `src/ralphman/shared/prompt_files.py`), and the card's
    goal text plus the progress record from the goal database.
 2. Starts a new conversation with the configured model endpoint.
 3. Gives the model the tools from `tools/feature_board/loop_registry_v2.py`.
@@ -97,7 +96,7 @@ Per-iteration transcripts and the exact system prompt are written to
 
 There is no duplicate-detection ladder: the engine never fingerprints
 tool calls or blocks repeated commands. A run ends on one of these
-signals (see `ralphman/loop/engine.py` and `ralphman/loop/steps.py`):
+signals (see `src/ralphman/loop/engine.py` and `src/ralphman/loop/steps.py`):
 
 - **Complete promise** - the model emits `<promise>COMPLETE</promise>`
   in a normal or forced progress phase; the run ends `complete` and the
@@ -112,14 +111,14 @@ signals (see `ralphman/loop/engine.py` and `ralphman/loop/steps.py`):
   during the inter-iteration interval.
 
 Context exhaustion is handled separately: a context-recovery ladder
-(`ralphman/loop/context_recovery.py`) tries to shrink the conversation;
+(`src/ralphman/loop/context_recovery.py`) tries to shrink the conversation;
 when no request can be sent without crossing the window, the run ends
 failed with `context_exhausted`.
 
 ## Configuration
 
-Loop settings live in `ralphman/data/settings.json` and are edited in the
-Settings view. Key fields (defaults in `ralphman/settings/defaults.py`):
+Loop settings live in `src/ralphman/data/settings.json` and are edited in the
+Settings view. Key fields (defaults in `src/ralphman/settings/defaults.py`):
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -144,16 +143,16 @@ built-in `http.server` with plain HTML, CSS and JavaScript. A side menu
 switches between six views:
 
 * **Chat** - chat with the model; each chat is a SQLite database under
-  `ralphman/data/chats/` and turns stream live over SSE.
+  `src/ralphman/data/chats/` and turns stream live over SSE.
 * **Board** - a Kanban board (backlog, to-do, wip, done, failed) backed by
-  SQLite (`ralphman/data/board.db` plus one goal database per card in
-  `ralphman/data/goals/`), with features grouping cards and tracking
+  SQLite (`src/ralphman/data/board.db` plus one goal database per card in
+  `src/ralphman/data/goals/`), with features grouping cards and tracking
   them through their lifecycle (draft, running, complete).
   The scheduler runs loops from the to-do column and moves cards to
   done/failed per the loop's exit status. Card details render the goal's
   events chat-style with live SSE.
 * **Settings** - view and edit the loop settings stored in
-  `ralphman/data/settings.json`.
+  `src/ralphman/data/settings.json`.
 * **Logs** - browse loop history from the `.ralph` folder: each run's
   config, per-iteration system prompts and the detailed JSON-L event logs,
   rendered chat-style with collapsible tool bubbles.
@@ -167,15 +166,14 @@ loop engine writes events only to SQLite; a log exporter mirrors them
 into the `.ralph/` tree so the Logs view keeps working with real file
 dates.
 
-See [ralphman/README.md](ralphman/README.md) for the full API surface
-and layout.
+See [src/ralphman/README.md](src/ralphman/README.md) for the full API
+surface and layout.
 
 ### Launching
 
 ```bash
-cd ralphman
-python server.py            # serves http://127.0.0.1:8000
-python server.py --port 9000
+python src/ralphman/server.py            # serves http://127.0.0.1:8000
+python src/ralphman/server.py --port 9000
 ```
 
 Then open http://127.0.0.1:8000 in a browser.
@@ -285,17 +283,17 @@ The suites are:
 | --- | --- |
 | `tests` | Repository-root tests (browser, code tools, guardrails, dup-lint), discovered from the repository root |
 | `tools` | The `tools/` package's own test modules (family-package suites plus `tools/tests/`), discovered from the repository root |
-| `ralphman` | Web UI server tests (`ralphman/tests/`, area subfolders), discovered from the repository root |
-| `loop` | Loop engine tests in `ralphman/loop/tests/`, discovered from the repository root |
-| `js` | Client behaviour tests via `node ralphman/tests/run-all.js`; skipped automatically when `node` is not on PATH |
+| `ralphman` | Web UI server tests (`src/ralphman/tests/`, area subfolders), discovered from the repository root |
+| `loop` | Loop engine tests in `src/ralphman/loop/tests/`, discovered from the repository root |
+| `js` | Client behaviour tests via `node src/ralphman/tests/run-all.js`; skipped automatically when `node` is not on PATH |
 
 The Python suites are `unittest`-based; `pytest` is not required and is not
-installed. `ralphman/tests/` is deliberately not a package: its modules run
+installed. `src/ralphman/tests/` is deliberately not a package: its modules run
 per-file (`unittest discover -s <dir> -t <dir> -p <file>`) from the
 repository root — `run_tests.py` handles this for you.
 
 The parallel runner does not use the suite grouping above: it discovers
-every Python test module individually (including `shared/tests/`, which
+every Python test module individually (including `src/ralphman/shared/tests/`, which
 the sequential runner does not cover) and reports results per module
 rather than per suite.
 
@@ -313,7 +311,7 @@ The client code has behavior-based tests with a small DSL test harness
 (fake DOM, fake fetch). Run them on their own with:
 
 ```bash
-node ralphman/tests/run-all.js
+node src/ralphman/tests/run-all.js
 ```
 
 Each test file prints `N passed, M failed`; the run ends with
@@ -350,10 +348,10 @@ coincidence; verify before proposing refactors. The script exits 0 by
 default (findings are data, not failure); `--fail-on-findings` flips
 that for CI-style use.
 
-The client code is split into small modules under `ralphman/static/js/`
+The client code is split into small modules under `src/ralphman/static/js/`
 (`api.js`, `nav.js`, `chat.js`, `board.js`, `settings.js`, `runs.js`,
 `events.js`, `main.js`, and friends) and stylesheets under
-`ralphman/static/css/` (`base.css`, `layout.css`, `chat.css`, `board.css`,
+`src/ralphman/static/css/` (`base.css`, `layout.css`, `chat.css`, `board.css`,
 `runs.css`, and friends).
 
 ## Documentation
@@ -379,17 +377,17 @@ Cross-cutting design documents live in `docs/`:
 
 | File | Purpose |
 | --- | --- |
-| `ralphman/` | The web UI server: board + scheduler + coordinator, loop engine, chat, settings, events, health, logs |
-| `ralphman/loop/` | The loop engine: prompt builder, iteration steps, progress store/notes, event sinks, per-card settings |
-| `shared/` | Cross-consumer shared layer: API clients and routing, prompt text, constants, normalization, token usage |
+| `src/ralphman/` | The web UI server (src-layout package tree): board + scheduler + coordinator, loop engine, chat, settings, events, health, logs |
+| `src/ralphman/loop/` | The loop engine: prompt builder, iteration steps, progress store/notes, event sinks, per-card settings |
+| `src/ralphman/shared/` | Cross-consumer shared layer (folded into the package tree; still imported as the flat ``shared`` name): API clients and routing, prompt text, constants, normalization, token usage |
 | `tools/` | Tool implementations organized into family packages — `file_tools/` (file/shell surface), `code_tools/` (Tree-sitter surface), `feature_board/` (board/goal/feature tools and `loop_registry_v2.py`), `chat_support/` (chat-scoped tools and `chat_registry.py`) — plus cross-cutting glue in `support/` (`tools_helpers.py`, `db_template.py`, `browser_tools.py`, ...), the cross-tool plumbing (`sqlite_conn.py`), the tool test tree (`tests/`), and repo tooling (`semgrep_run.py`) |
 | `tests/` | Repository-root test modules, subfolderized by area: `browser/`, `code_tools/`, `guardrails/` (incl. the network-guard re-export and dup-lint/file-size guardrails) |
-| `shared/tests/` | Tests for the shared layer, subfolderized into `clients/` (API clients) and `context/` (context/prompt utilities) |
+| `src/ralphman/shared/tests/` | Tests for the shared layer, subfolderized into `clients/` (API clients) and `context/` (context/prompt utilities) |
 | `docs/` | Cross-cutting design documentation |
 | `run_tests.py` | Test runner: runs every Python and JS suite, times each, exits non-zero on failure. Launchers: `run_tests.cmd`, `./run_tests.sh` |
 | `run_tests_parallel.py` | Parallel test runner: shards every Python test module across worker processes |
 | `dup_lint.py` | Duplication linter (tree-sitter CST + stdlib AST passes for Python, CST shape pass for JS); language handlers in `dup_lint_langs.py`; writes gitignored findings to `.dup-lint/` |
-| `ralphman/data/` | All runtime data (settings, board, chats, per-card goal databases) — created automatically, gitignored |
+| `src/ralphman/data/` | All runtime data (settings, board, chats, per-card goal databases) — created automatically, gitignored |
 | `.ralph/` | Transcripts, generated per run; a derived archive mirrored from the goal databases by the log exporter |
 
 ## Safety

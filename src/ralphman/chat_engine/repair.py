@@ -29,10 +29,13 @@ import logging
 import os
 import sys
 
+# Repo root (parent of ``src/``) holds ``tools``; ``shared`` sits under
+# ``src/ralphman/``. Mirror the turn module's setup for standalone use.
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+    os.path.dirname(os.path.abspath(__file__)))))
+for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
 
 from .park import orphan_tool_calls
 

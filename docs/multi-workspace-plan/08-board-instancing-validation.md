@@ -5,7 +5,7 @@ catalogue now carries the instance suffix: `board-<instance>.db`), run
 end to end against a **scratch server pair** on a throwaway data dir
 and scratch ports. The point of the validation is file-level board
 isolation between instances; every check passes. The user's live
-server and the live data dir (`ralphman/data/`) were not touched.
+server and the live data dir (`src/ralphman/data/`) were not touched.
 
 **Result: all 5 checks passed.** Scenario, evidence, and notes follow.
 No repository code was changed by the validation (docs only).

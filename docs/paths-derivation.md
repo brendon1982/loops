@@ -1,6 +1,6 @@
 # Path Derivation Audit: What Each Constant Anchors To
 
-Classification of every module-level path constant in `ralphman/paths.py`.
+Classification of every module-level path constant in `src/ralphman/paths.py`.
 The rule (decision 10 in `docs/multi-workspace-plan/01-decisions.md`):
 
 - **Data-derived** constants hang off `DATA_DIR`. They describe the

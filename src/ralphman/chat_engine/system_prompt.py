@@ -20,12 +20,14 @@ from __future__ import annotations
 import os
 import sys
 
-# The workspace root (parent of ``ralphman/``) holds the ``shared/``
-# package; make it importable when the module is loaded directly.
+# The repo root (parent of ``src/``) holds the ``tools`` package; the
+# ``shared`` package sits under ``src/ralphman/``. Make both importable
+# when the module is loaded directly.
 _WORKSPACE_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-if _WORKSPACE_ROOT not in sys.path:
-    sys.path.insert(0, _WORKSPACE_ROOT)
+    os.path.dirname(os.path.abspath(__file__)))))
+for _root in (_WORKSPACE_ROOT, os.path.join(_WORKSPACE_ROOT, "src")):
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
 
 from shared.prompt_composer import PromptComposer  # noqa: E402
 from shared.prompt_files import (  # noqa: E402
