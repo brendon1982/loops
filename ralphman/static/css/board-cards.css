@@ -47,8 +47,12 @@
   gap: 6px;
 }
 
-/* Cards: backlog and to-do cards are draggable; wip/done/failed are
-   read-only (no drag handle styling needed — the module sets draggable). */
+/* Cards: every feature card is draggable (the module sets draggable).
+   The drag affordance is the stronger signal, so the card shows the
+   grab cursor rather than the pointer it used to carry — the card
+   still opens the feature dialog on click. While a drag is in flight
+   the dragged card carries the .dragging class (toggled by the
+   dragstart/dragend handlers in board-cards.js) and shows grabbing. */
 .board-card {
   display: flex;
   flex-direction: column;
@@ -56,7 +60,21 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 8px;
-  cursor: pointer;
+  cursor: grab;
+}
+
+.board-card.dragging {
+  cursor: grabbing;
+}
+
+/* The drop-position placeholder: a dashed-outline slot seated at the
+   computed insertion index of the column list while a card is dragged
+   over it (board-cards.js owns the node; its inline height matches the
+   dragged card). No background — it marks the slot, not a card. */
+.board-drop-placeholder {
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  box-sizing: border-box;
 }
 
 /* The card's header row: the title left, the card's controls (the

@@ -3,9 +3,10 @@
 // The board's feature-card rendering: the keyed column reconciliation
 // (renderBoard), one feature card builder (buildFeatureCard), the
 // per-column goal summary (goalSummary), the drag-and-drop handlers
-// (onDragStart/End/Over/Drop) and the feature move (endPosition,
-// moveFeature). Extracted from board.js so the board shell keeps the
-// module state, the dialogs, the SSE wiring and the system controls.
+// (onDragStart/End/Over/Drop) with the drop-position placeholder, and
+// the feature move (endPosition, dropPosition, moveFeature). Extracted
+// from board.js so the board shell keeps the module state, the dialogs,
+// the SSE wiring and the system controls.
 //
 // Plain browser script (no modules): loaded before board.js in
 // foot.html / tests/load.js, so its top-level factory declaration is
@@ -113,9 +114,9 @@ function createBoardCardsModule(deps) {
       on: {
         dragstart: (event) => {
           onDragStart(event, findFeature(div.dataset.featureId),
-            div.dataset.column);
+            div.dataset.column, div);
         },
-        dragend: onDragEnd,
+        dragend: (event) => onDragEnd(event, div),
         // Right-click anywhere on the card opens the same flyout the
         // three-dots button opens (the native context menu is
         // suppressed), anchored AT THE CURSOR (the chat row's
@@ -185,8 +186,17 @@ function createBoardCardsModule(deps) {
 
   // -- drag and drop --------------------------------------------------------
 
-  function onDragStart(event, feature, column) {
+  function onDragStart(event, feature, column, node) {
     state.dragging = { id: feature.id, from: column };
+    // The grab cursor becomes grabbing while the drag is in flight
+    // (cleared on dragend, which receives the same node). The dragged
+    // card's measured height becomes the drop placeholder's height.
+    if (node) {
+      if (node.classList) node.classList.add("dragging");
+      const rect = typeof node.getBoundingClientRect === "function"
+        ? node.getBoundingClientRect() : null;
+      state.dragging.height = rect ? rect.height : 0;
+    }
     if (event.dataTransfer) {
       try {
         event.dataTransfer.effectAllowed = "move";
@@ -195,7 +205,77 @@ function createBoardCardsModule(deps) {
     }
   }
 
-  function onDragEnd() {
+  // -- the drop placeholder -------------------------------------------------
+
+  // One reusable placeholder node per drag: a dashed-outline slot at
+  // the computed insertion index of the column list. The node is
+  // created on first dragover into a column and removed on dragend or
+  // drop; a keyed re-render may have moved or detached the list
+  // meanwhile, so every dragover re-seats it (the scan below reads
+  // live children, so a re-rendered list computes the right index
+  // automatically).
+
+  // The column list's candidate cards in DOM order: the feature cards
+  // that occupy slots. The placeholder itself is never a candidate,
+  // and the dragged card is excluded -- it does not hold a slot of
+  // its own, so the index space matches the column's feature list
+  // (state order) minus the dragged feature, which is what drop
+  // position and the same-index no-op guard are computed against.
+  function candidateCards(list) {
+    if (!list) return [];
+    const dragged = state.dragging ? state.dragging.id : null;
+    return Array.from(list.children).filter((child) =>
+      child !== state.dropPlaceholder && child.hasClass("board-card")
+      && !(dragged !== null && child.dataset.featureId === dragged));
+  }
+
+  function placeDropPlaceholder(column, index) {
+    const list = el.boardColumns[column];
+    if (!list) return;
+    let node = state.dropPlaceholder;
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "board-drop-placeholder";
+      state.dropPlaceholder = node;
+    }
+    const height = state.dragging && state.dragging.height;
+    node.style.height = height ? height + "px" : "";
+    const cards = candidateCards(list);
+    list.insertBefore(node, cards[index] || null);
+  }
+
+  // The insertion index for a pointer at clientY: the number of
+  // candidate cards whose vertical midpoint the pointer is above.
+  function dropIndex(list, clientY) {
+    const y = typeof clientY === "number" ? clientY : 0;
+    let index = 0;
+    for (const child of candidateCards(list)) {
+      const rect = typeof child.getBoundingClientRect === "function"
+        ? child.getBoundingClientRect() : null;
+      // The harness's fake elements carry no layout (no
+      // getBoundingClientRect): a missing rect skips the card instead
+      // of counting it. A real browser always has one.
+      if (rect && y > rect.top + rect.height / 2) index++;
+    }
+    return index;
+  }
+
+  // Remove the placeholder and clear the dragging class. Every path
+  // out of a drag (dragend, drop, and drop on a different column)
+  // routes here, so no orphan can survive a cancelled drag; a dragend
+  // after a keyed re-render detached the card still cleans up via the
+  // stored node reference.
+  function clearDragArtifacts(node) {
+    if (node && node.classList) node.classList.remove("dragging");
+    const placeholder = state.dropPlaceholder;
+    state.dropPlaceholder = null;
+    if (placeholder && placeholder.parentNode) {
+      placeholder.parentNode.removeChild(placeholder);
+    }
+  }
+
+  function onDragEnd(event, node) {
+    clearDragArtifacts(node);
     state.dragging = null;
   }
 
@@ -205,30 +285,80 @@ function createBoardCardsModule(deps) {
     if (event.dataTransfer) {
       try { event.dataTransfer.dropEffect = "move"; } catch (err) { /* ignore */ }
     }
+    placeDropPlaceholder(column, dropIndex(el.boardColumns[column],
+      event.clientY));
   }
 
-  function onDrop(event, column) {
+  function onDrop(event, column, node) {
     if (!state.dragging) return;
     if (event.preventDefault) event.preventDefault();
     const drag = state.dragging;
+    const list = el.boardColumns[column];
+    let index = 0;
+    if (list && state.dropPlaceholder) {
+      // The slot index in the candidate space (the dragged card
+      // excluded): the number of candidate cards seated before the
+      // placeholder in the list -- the same space the placeholder was
+      // seated in and that dropPosition and the same-index guard
+      // compute against.
+      const candidates = candidateCards(list);
+      let seen = false;
+      for (const child of Array.from(list.children)) {
+        if (child === state.dropPlaceholder) { seen = true; break; }
+        if (candidates.includes(child)) index++;
+      }
+      if (!seen) index = candidates.length;
+    }
+    clearDragArtifacts(node);
     state.dragging = null;
     const feature = findFeature(drag.id);
-    // Dropping a feature back where it started is a no-op (no move call).
-    // A feature that moved columns mid-drag is still sent: the server is
-    // authoritative and refuses it (e.g. out of running while in flight).
-    if (feature && feature.status === column && drag.from === column) return;
-    moveFeature(drag.id, column);
+    if (!feature) {
+      moveFeature(drag.id, column);
+      return;
+    }
+    if (feature.status === column && drag.from === column) {
+      // Same column: dropping back at the card's own index changes
+      // nothing (no move call). The dragged card does not occupy a
+      // slot of its own (dropIndex excludes it), so its index is its
+      // position in the column's feature list -- the state order, not
+      // the DOM order (which still holds the dragged card's node).
+      // A feature that moved columns mid-drag is still sent: the
+      // server is authoritative and refuses it (e.g. out of running
+      // while in flight).
+      const features = state.columns[column] || [];
+      const ownIndex = features.findIndex((f) => f.id === drag.id);
+      if (ownIndex !== -1 && index === ownIndex) return;
+    }
+    moveFeature(drag.id, column, dropPosition(column, index, feature));
   }
 
   // -- moves -----------------------------------------------------------------
 
   // Position for a feature dropped at the end of `column`: past the last
-  // feature currently there. The server inserts at the midpoint between
-  // neighbours (or appends when the slot is past the end).
+  // feature currently there. The server sets the position as given; a
+  // midpoint value lands between neighbours, a larger one appends.
   function endPosition(column) {
     const features = state.columns[column] || [];
     const last = features[features.length - 1];
     return last ? last.position + 1 : 1;
+  }
+
+  // The REAL position for a feature dropping at slot `index` of
+  // `column` (the placeholder's index among the column's cards, the
+  // dragged feature excluded — it does not occupy its own slot).
+  // The server inserts at the midpoint between neighbours; past the
+  // end it appends. The column's features are taken in state order
+  // minus the dragged one, matching the rendered card order.
+  function dropPosition(column, index, feature) {
+    const features = (state.columns[column] || [])
+      .filter((f) => f.id !== feature.id);
+    const at = Math.max(0, Math.min(index, features.length));
+    const before = features[at - 1];
+    const after = features[at];
+    if (before && after) return (before.position + after.position) / 2;
+    if (after) return after.position - 1;
+    if (before) return before.position + 1;
+    return 1; // empty column: the server normalizes the position
   }
 
   // Move a feature to a status (appended at the end). The server is

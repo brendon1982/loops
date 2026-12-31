@@ -283,6 +283,28 @@ function bootBoard(routes) {
   return { dom, ctx, board, confirmDialog, fetchMock, streamStub, navStub };
 }
 
+// Give every .board-card element a fixed vertical layout rect so the
+// drag tests can compute insertion indices from clientY midpoints:
+// cards stack 50px tall with a 6px gap, in DOM order, from y=0. The
+// harness's fake elements carry no layout by default, so this installs
+// the getBoundingClientRect stand-in the drop-placeholder code guards
+// for. Call after boot and after any refresh that changes the cards.
+function layoutFeatureCards(dom) {
+  const GAP = 6;
+  const HEIGHT = 50;
+  for (const column of ["draft", "running", "complete"]) {
+    const list = dom.getElementById("board-col-" + column);
+    if (!list) continue;
+    const cards = Array.prototype.filter.call(list.children,
+      (child) => child.hasClass && child.hasClass("board-card"));
+    cards.forEach((card, i) => {
+      card.getBoundingClientRect = () => ({
+        top: i * (HEIGHT + GAP), height: HEIGHT, bottom: i * (HEIGHT + GAP) + HEIGHT,
+      });
+    });
+  }
+}
+
 // The toast cards in the host's shadow stack (oldest first) and their
 // texts -- the assertion surface for the board's action toasts.
 function toastCards(dom) {
@@ -300,5 +322,6 @@ module.exports = {
   EVENTS_DB: EVENTS, ITERATIONS, HISTORY,
   FEATURE_HISTORY, FEATURE_HISTORY_ATTENTION,
   SYSTEM_STOPPED, SYSTEM_RUNNING, SYSTEM_HALTED, eventsPage,
-  createStreamStub, createNavStub, bootBoard, toastCards, toastTexts,
+  createStreamStub, createNavStub, bootBoard, layoutFeatureCards,
+  toastCards, toastTexts,
 };

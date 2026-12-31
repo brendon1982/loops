@@ -1,8 +1,10 @@
 "use strict";
 
-// Tests for the board view: feature cards and drag-and-drop.
-// Split from the former monolithic board test file by area; shared
-// fixtures live in board-fixtures.js. Every test moved verbatim.
+// Tests for the board view's feature-card rendering (the keyed column
+// reconcile, the card builder, the goal summary) and the drag-and-drop
+// cursor decision. Split from the former monolithic board test file by
+// area; the drag-and-drop placeholder/move tests live in the sibling
+// board-dnd.test.js. Shared fixtures live in board-fixtures.js.
 
 const { describe, it, expect, flush, run } = require("./harness.js");
 const fs = require("fs");
@@ -37,7 +39,7 @@ function headerOf(card) {
     .find((c) => c.hasClass("board-card-header"));
 }
 
-describe("feature cards and drag-and-drop", () => {
+describe("feature cards", () => {
   // -- rendering -------------------------------------------------------------
   
   it("renders one feature card per status column", async () => {
@@ -148,18 +150,26 @@ describe("feature cards and drag-and-drop", () => {
     }
   });
 
-  it("board cards keep the pointer cursor (dragging does not change it)", () => {
-    // Structural CSS assertion (the css.test.js idiom): a card is a
-    // clickable action target, so it shows the pointer cursor even
-    // though it is also drag-reorderable -- the sheet must define no
-    // grab cursor for .board-card, and the base .board-card rule must
-    // carry cursor: pointer.
+  // The card's draggability is the stronger affordance than its
+  // clickability (deliberate product decision, superseding the old
+  // pointer-cursor rule): the sheet's base .board-card rule carries
+  // cursor: grab, the in-flight .dragging state carries grabbing, and
+  // the drop-position placeholder (.board-drop-placeholder) is a
+  // dashed, borderless slot (board-cards.css; the drag handlers in
+  // board-cards.js toggle the classes and seat the placeholder).
+  it("board cards show the grab cursor, grabbing while dragging", () => {
     const css = fs.readFileSync(
       path.join(__dirname, "..", "static", "css", "board-cards.css"), "utf-8");
-    expect(css).not.toMatch(/\.board-card[^{]*\{[^}]*cursor:\s*grab/);
     const base = /\.board-card\s*\{([^}]*)\}/.exec(css);
     expect(base).toBeTruthy();
-    expect(base[1]).toMatch(/cursor:\s*pointer/);
+    expect(base[1]).toMatch(/cursor:\s*grab/);
+    const dragging = /\.board-card\.dragging\s*\{([^}]*)\}/.exec(css);
+    expect(dragging).toBeTruthy();
+    expect(dragging[1]).toMatch(/cursor:\s*grabbing/);
+    const placeholder = /\.board-drop-placeholder\s*\{([^}]*)\}/.exec(css);
+    expect(placeholder).toBeTruthy();
+    expect(placeholder[1]).toMatch(/border:\s*1px\s+dashed/);
+    expect(placeholder[1]).not.toMatch(/background/);
   });
   
   it("the feature card's header carries only the title and the flyout trigger", async () => {
@@ -224,56 +234,6 @@ describe("feature cards and drag-and-drop", () => {
         expect(text.textContent).not.toContain("icon-");
       }
     }
-  });
-  
-  // -- drag and drop ----------------------------------------------------------
-  
-  it("dragging a feature onto another column calls the move endpoint", async () => {
-    setup();
-    await board.refresh();
-    const runningList = dom.getElementById("board-col-running");
-    const dragEvent = { dataTransfer: {}, preventDefault() {} };
-    featureDiv("draft", "f1").listeners.dragstart[0](dragEvent);
-    runningList.listeners.dragover[0]({ dataTransfer: {}, preventDefault() {} });
-    runningList.listeners.drop[0](dragEvent);
-    await flush();
-    const moveCalls = calls("POST", "/api/board/features/f1/move");
-    expect(moveCalls).toHaveLength(1);
-    // The position is past the last feature in the target column: f5
-    // (position 5) is last now that f3 and f5 share the running
-    // column, so f1 lands at 6.
-    expect(JSON.parse(moveCalls[0].options.body)).toEqual({ status: "running", position: 6 });
-  });
-  
-  it("dropping a feature in its own column does not call the move endpoint", async () => {
-    setup();
-    await board.refresh();
-    const draftList = dom.getElementById("board-col-draft");
-    const dragEvent = { dataTransfer: {}, preventDefault() {} };
-    featureDiv("draft", "f1").listeners.dragstart[0](dragEvent);
-    draftList.listeners.drop[0](dragEvent);
-    await flush();
-    expect(calls("POST", "/move")).toHaveLength(0);
-  });
-  
-  it("a refused move (loop in flight) toasts the error and refreshes", async () => {
-    setup([
-      { method: "GET", url: "/api/board/features", body: FEATURES },
-      { method: "POST", url: /\/move/, status: 409,
-        body: { error: "Cannot move a feature out of running while one of its goal loops is in flight; stop the feature first." } },
-    ]);
-    await board.refresh();
-    const draftList = dom.getElementById("board-col-draft");
-    const dragEvent = { dataTransfer: {}, preventDefault() {} };
-    // Simulate a drag that started from running but the drop lands on
-    // draft: the server refuses the move while the loop is in flight.
-    board.state.dragging = { id: "f2", from: "running" };
-    draftList.listeners.drop[0](dragEvent);
-    await flush();
-    expect(toastTexts(dom).join("\n"))
-      .toContain("Cannot move a feature out of running");
-    // The refresh after the failed move keeps the control flow.
-    expect(calls("GET", "/api/board/features")).toHaveLength(2);
   });
   
 });
