@@ -264,8 +264,9 @@ def run_loop(
                     comments = comments_provider() or []
                 except Exception:  # noqa: BLE001
                     logger.debug(
-                        "comments_provider failed; injecting no comments",
-                        exc_info=True)
+                        "comments_provider failed; injecting no "
+                        "comments: workspace=%s run_id=%s",
+                        workspace, state.run_id, exc_info=True)
 
             system_prompt = build_system_prompt(
                 workspace, goal_path, progress_path,

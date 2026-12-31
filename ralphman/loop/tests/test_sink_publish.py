@@ -36,7 +36,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-import events_log  # noqa: E402
+# The package-qualified binding: the same module object production
+# code binds (the bare ``import events_log`` forks a second module
+# object with its own ``_default_log`` global).
+from ralphman import events_log  # noqa: E402
 from events_log import contract  # noqa: E402
 from ralphman import migrations  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402
@@ -98,6 +101,20 @@ class PublishingSinkUnitTests(unittest.TestCase):
         # was swallowed (logged), so the call returns normally.
         sink.iteration_finish("r1", 1, "stopped", 2.0, steps=1)
         self.assertEqual(inner.iterations[0]["status"], "stopped")
+
+    def test_no_default_log_skips_publish_with_debug(self):
+        # The default publish fn must skip (not lazily create a log
+        # over the real board DB) when no default log is configured,
+        # and must say so at debug — the documented "a process without
+        # a log is fine" behavior.
+        from ralphman.loop.sink_publish import make_iteration_publish_fn
+        events_log.set_default_log(None)
+        self.addCleanup(events_log.set_default_log, None)
+        publish = make_iteration_publish_fn("card-1")
+        with self.assertLogs("ralphman.loop.sink-publish", level="DEBUG"):
+            publish("card-1", 1, "complete", 0)
+        # Nothing was written anywhere: the default log was not created.
+        self.assertIsNone(events_log.default._default_log)
 
 
 def _rmtree(path):

@@ -19,6 +19,13 @@ Design
   same discipline as the event sink), so concurrent readers (the server,
   the log exporter) never see a half-written record and two writers
   serialise on the write lock.
+* Durability caveat: the connection factory runs
+  ``synchronous=NORMAL`` (the repo-wide WAL convention — a COMMIT in
+  the default journal mode costs ~8ms per write on this platform). On
+  power loss the last committed transactions can be lost; the record
+  is never *half*-written (that is what the transaction guarantees),
+  but it can be *stale*. Accepted trade-off — the record is a
+  progress log, not a ledger.
 * :func:`read_for_prompt` caps the text at a configurable limit
   (default :data:`PROMPT_LIMIT`, 20 000 characters) with reactive
   condensation: an over-limit record is replaced in the prompt by an
@@ -31,7 +38,6 @@ Design
 from __future__ import annotations
 
 import sqlite3
-import time
 
 try:
     from ralphman import migrations as _migrations
@@ -96,7 +102,8 @@ class ProgressStore:
     def __init__(self, db_path: str, journal_mode: str = None,
                  clock=None) -> None:
         self.db_path = db_path
-        # The timing seam (see ``_mutate``): ``clock.monotonic()`` /
+        # The timing seam (see ``_mutate``): ``clock.now()`` stamps
+        # the ``updated`` column, ``clock.monotonic()`` /
         # ``clock.sleep()`` drive the busy-retry deadline loop. Tests
         # inject a fake clock; ``RealClock`` keeps production behaviour
         # byte-identical.
@@ -209,13 +216,13 @@ class ProgressStore:
                     conn.execute(
                         "INSERT INTO progress (id, text, updated) "
                         "VALUES (?, ?, ?)",
-                        (ROW_ID, new_text, time.time()),
+                        (ROW_ID, new_text, self.clock.now()),
                     )
                 else:
                     conn.execute(
                         "UPDATE progress SET text = ?, updated = ? "
                         "WHERE id = ?",
-                        (new_text, time.time(), ROW_ID),
+                        (new_text, self.clock.now(), ROW_ID),
                     )
                 conn.execute("COMMIT")
                 break

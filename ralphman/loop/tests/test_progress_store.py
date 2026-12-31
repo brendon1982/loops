@@ -250,8 +250,37 @@ class TestClockSeam(ProgressStoreTestBase):
 
     The store's ``clock`` seam (default ``RealClock``) drives the
     retry-after-lock deadline: with a :class:`FakeClock` the 60-second
-    deadline and its 0.01-second slices are consumed instantly.
+    deadline and its 0.01-second slices are consumed instantly. The
+    same seam stamps the ``updated`` column (``clock.now()``).
     """
+
+    def test_updated_stamp_uses_injected_clock(self):
+        # The ``updated`` column is stamped through the seam, not
+        # ``time.time()``: with a FakeClock the stored stamp is the
+        # virtual time of the write.
+        from shared.testing import FakeClock
+
+        clock = FakeClock(start=1000.0)
+        store = ProgressStore(self.db_path,
+                              journal_mode=self.template_journal_mode,
+                              clock=clock)
+        store.append("first")
+        clock.advance(50.0)
+        store.replace("second")
+
+        from tools.sqlite_conn import connect as _connect
+        conn = _connect(self.db_path, mode="reader")
+        try:
+            row = conn.execute(
+                "SELECT text, updated FROM progress WHERE id = 1"
+            ).fetchone()
+        finally:
+            conn.close()
+        # Single-row table: the last write's text and its virtual-time
+        # stamp survive; the first write's stamp was overwritten by the
+        # second (the seam, not ``time.time()``, produced it).
+        self.assertEqual(row[0], "second")
+        self.assertEqual(row[1], 1050.0)
 
     def test_mutate_retry_after_lock_uses_injected_clock(self):
         import sqlite3
