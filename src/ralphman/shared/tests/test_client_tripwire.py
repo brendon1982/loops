@@ -15,14 +15,9 @@ Run with:  python -m unittest shared.tests.test_client_tripwire -v
 """
 
 import importlib
-import os
-import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))))
-
-from shared import client_tripwire  # noqa: E402
+from ralphman.shared import client_tripwire
 
 _CLIENT_MODULES = (
     "shared.api_client",

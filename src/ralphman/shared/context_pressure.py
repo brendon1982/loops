@@ -77,7 +77,7 @@ contract (call order, reset per run) is documented on
 :meth:`NudgeDecision.observe`.
 """
 
-from shared.token_usage import call_usage
+from .token_usage import call_usage
 
 #: The HTTP status a provider uses for an oversized request.
 _CONTEXT_HTTP_STATUS = 400
@@ -328,7 +328,7 @@ def budget_limit(context_window, max_tokens) -> int | None:
 # shared.context_nudge imports this module's arithmetic, so a top-of-
 # file re-export would be a circular import at load time. Existing
 # ``from shared.context_pressure import ...`` call sites keep working.
-from shared.context_nudge import (  # noqa: F401,E402
+from .context_nudge import (  # noqa: F401,E402
     COLLAPSED_PLACEHOLDER,
     COMPACT_NUDGE_TEXT,
     DEFAULT_KEEP_RECENT,

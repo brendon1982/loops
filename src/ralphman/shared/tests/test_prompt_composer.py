@@ -10,14 +10,9 @@ skip, and a custom joiner.
 Run with:  python -m unittest shared.tests.test_prompt_composer -v
 """
 
-import os
-import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))))
-
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -29,7 +24,7 @@ def tearDownModule():
     """Uninstall the per-module network guard."""
     network_guard.tearDownModule()
 
-from shared.prompt_composer import (  # noqa: E402
+from ralphman.shared.prompt_composer import (  # noqa: E402
     PromptComposer,
     wrap_section,
 )

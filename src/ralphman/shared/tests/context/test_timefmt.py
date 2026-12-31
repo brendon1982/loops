@@ -8,17 +8,12 @@ the formatter is pure and never consults a clock.
 """
 
 import calendar
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/context/test_timefmt.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared.timefmt import format_utc, parse_utc
+from ralphman.shared.timefmt import format_utc, parse_utc
 
 
 def _ts(year, month, day, hour, minute, second):

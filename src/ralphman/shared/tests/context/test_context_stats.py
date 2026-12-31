@@ -9,25 +9,20 @@ zeros), the estimated-usage composition (None reported, known delta),
 and the tool spec's shape.
 """
 
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/context/test_context_stats.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 # Import the pressure parent FIRST: importing the nudge module first
 # hits the circular import documented at the end of
 # shared.context_pressure (the parent re-exports the nudge module).
-from shared.context_pressure import NudgeDecision
-from shared.context_pressure import (
+from ralphman.shared.context_pressure import NudgeDecision
+from ralphman.shared.context_pressure import (
     budget_limit,
     trigger_line,
 )
-from shared.context_stats import (
+from ralphman.shared.context_stats import (
     CONTEXT_WINDOW_STATS_TOOL_NAME,
     CONTEXT_WINDOW_STATS_TOOL_SPEC,
     build_context_stats,

@@ -12,21 +12,13 @@ executable proof, not folklore.
 """
 
 import os
-import sys
 import unittest
 from unittest import mock
 
-# Allow running this module directly
-# (`python shared/tests/context/test_message_wellformedness.py`) as well as
-# via discovery from the repository root.
-sys.path.insert(0,
-                os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                             "..", ".."))
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
-
-from shared import api_router, message_wellformedness  # noqa: E402
-from shared.message_wellformedness import (  # noqa: E402
+from ralphman.shared import api_router, message_wellformedness
+from ralphman.shared.message_wellformedness import (
     message_skeleton,
     validate_messages,
 )
@@ -264,7 +256,7 @@ class PositiveControlTests(unittest.TestCase):
     """Real producers must pass the validator on representative input."""
 
     def test_collapse_tool_results_output_is_wellformed(self):
-        from shared.context_pressure import collapse_tool_results
+        from ralphman.shared.context_pressure import collapse_tool_results
 
         messages = [
             {"role": "user", "content": "do work"},

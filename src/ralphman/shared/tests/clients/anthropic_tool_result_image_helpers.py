@@ -12,7 +12,7 @@ import io
 import json
 import unittest
 
-from shared import anthropic_client
+from ralphman.shared import anthropic_client
 
 
 class _FakeResponse(io.BytesIO):
@@ -44,7 +44,7 @@ class _CapturingChatMixin:
 
     def setUp(self):
         from unittest import mock
-        from shared.testing import FakeClock
+        from ralphman.shared.testing import FakeClock
         self.captured = {}
         self.clock = FakeClock()
 

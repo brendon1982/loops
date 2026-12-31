@@ -8,18 +8,13 @@ verbatim (or ``None`` when the response omits it).
 """
 
 import json
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly (`python shared/tests/clients/test_api_client_usage.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import api_client
+from ralphman.shared import api_client
 
 
 class _FakeResponse:

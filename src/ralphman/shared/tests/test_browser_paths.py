@@ -7,16 +7,12 @@ function so they cannot drift apart.
 """
 
 import os
-import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
-
-from shared.browser_paths import ARTIFACT_ROOT_NAME, browser_artifact_base
+from ralphman.shared.browser_paths import ARTIFACT_ROOT_NAME, browser_artifact_base
 
 
 class BrowserArtifactBaseTests(unittest.TestCase):

@@ -52,9 +52,9 @@ from threading import Lock
 import urllib.error
 import urllib.request
 
-from shared import reasoning
-from shared.clock import Clock, RealClock
-from shared.model_cache import ModelCache
+from . import reasoning
+from .clock import Clock, RealClock
+from .model_cache import ModelCache
 
 #: Current stable Anthropic API version header value.
 ANTHROPIC_VERSION = "2023-06-01"

@@ -12,19 +12,14 @@ Run with:  python -m unittest shared.tests.test_skills -v
 """
 
 import os
-import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-# Allow running this module directly as well as via discovery from the
-# repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import skills
-from shared.tests.skills_helpers import make_skill as _make_skill
+from ralphman.shared import skills
+from ralphman.shared.tests.skills_helpers import make_skill as _make_skill
 
 
 class SafeNameTests(unittest.TestCase):

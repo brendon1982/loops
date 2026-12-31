@@ -135,10 +135,10 @@ class PathResolutionTest(unittest.TestCase):
             # root default resolves the source root, never a dist
             # artifact's location).
             shutil.copy(os.path.join(RALPHMAN_DIR, "source_root.py"), app_dir)
-            # ``shared`` lives inside the src-layout package tree;
-            # ``tools`` is a repo-root tree.
+            # ``shared`` now lives inside the ``ralphman`` src-layout
+            # package (``ralphman.shared``); ``tools`` is a repo-root tree.
             shutil.copytree(os.path.join(RALPHMAN_DIR, "shared"),
-                            os.path.join(fake_root, "shared"),
+                            os.path.join(app_dir, "shared"),
                             ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copytree(os.path.join(REPO_ROOT, "tools"),
                             os.path.join(fake_root, "tools"),
@@ -252,11 +252,14 @@ class DistArtifactPathTest(unittest.TestCase):
                     os.path.join(self.DIST_RALPHMAN_DIR, pkg),
                     os.path.join(app_dir, pkg),
                     ignore=shutil.ignore_patterns("__pycache__"))
-            for pkg in ("shared", "tools"):
-                shutil.copytree(
-                    os.path.join(self.DIST_DIR, pkg),
-                    os.path.join(fake_root, pkg),
-                    ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(
+                os.path.join(self.DIST_RALPHMAN_DIR, "shared"),
+                os.path.join(app_dir, "shared"),
+                ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(
+                os.path.join(self.DIST_DIR, "tools"),
+                os.path.join(fake_root, "tools"),
+                ignore=shutil.ignore_patterns("__pycache__"))
             env = dict(os.environ)
             env["PYTHONPATH"] = os.pathsep.join([app_dir, fake_root])
             result = subprocess.run(

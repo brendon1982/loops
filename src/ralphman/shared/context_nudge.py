@@ -26,7 +26,7 @@ keep working. Import this module first when in doubt — importing the
 parent first while this module is still loading is a circular import.
 """
 
-from shared.context_pressure import (
+from .context_pressure import (
     CHARS_PER_TOKEN,
     budget_threshold,
     growth_widening,

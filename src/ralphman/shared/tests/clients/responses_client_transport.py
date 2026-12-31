@@ -7,21 +7,15 @@ attempt exhaustion) and the empty-model resolution via ``/v1/models``
 with its cache.
 """
 
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly
-# (`python shared/tests/clients/responses_client_transport.py`) as well as via
-# discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import responses_client
-from shared.testing import FakeClock
-from shared.tests.clients.responses_client_helpers import (  # noqa: F401
+from ralphman.shared import responses_client
+from ralphman.shared.testing import FakeClock
+from ralphman.shared.tests.clients.responses_client_helpers import (  # noqa: F401
     _CapturingChatMixin,
     _completed,
     _http_error,

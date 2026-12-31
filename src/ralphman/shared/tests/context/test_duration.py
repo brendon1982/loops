@@ -9,17 +9,12 @@ fixed unix floats -- the helper is pure and never consults a clock.
 """
 
 import calendar
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/context/test_duration.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared.duration import format_duration, format_waited_line
+from ralphman.shared.duration import format_duration, format_waited_line
 
 def _ts(year, month, day, hour, minute, second):
     return calendar.timegm((year, month, day, hour, minute, second, 0, 0, 0))

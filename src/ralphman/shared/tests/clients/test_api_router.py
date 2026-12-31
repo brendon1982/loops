@@ -7,19 +7,13 @@ fakes (no HTTP, no network — the shared network guard is installed on
 top of that).
 """
 
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly
-# (`python shared/tests/clients/test_api_router.py`) as well as via
-# discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import api_router
+from ralphman.shared import api_router
 
 MESSAGES = [{"role": "user", "content": "hi"}]
 

@@ -4,19 +4,13 @@ Pure lookups: no HTTP, no filesystem — but the shared network guard is
 installed anyway per suite discipline.
 """
 
-import sys
 import unittest
 from dataclasses import FrozenInstanceError
-from pathlib import Path
 
-# Allow running this module directly
-# (`python shared/tests/test_provider_capabilities.py`) as well as
-# via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared.provider_capabilities import (
+from ralphman.shared.provider_capabilities import (
     CONSERVATIVE_CAPABILITIES,
     ProviderCapabilities,
     capabilities_for,

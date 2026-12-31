@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import logging
 
-from shared import (
+from . import (
     anthropic_client,
     api_client,
     inference_trace,
@@ -54,7 +54,11 @@ from shared import (
 #: Logger for well-formedness warnings: the chokepoint tripwire.
 #: Never fires in healthy operation — see
 #: :mod:`shared.message_wellformedness` for the self-heal decision.
-logger = logging.getLogger(__name__)
+#: Explicit name (not ``__name__``): the qualified module path
+#: (``ralphman.shared.api_router``) would rename the logger away from
+#: the ``shared.*`` logger-name convention every consumer and test
+#: filters on.
+logger = logging.getLogger("shared.api_router")
 
 #: The provider value that selects the Anthropic Messages API.
 ANTHROPIC = "anthropic"

@@ -21,19 +21,13 @@ router tests patch the clients' ``chat`` directly.
 
 import json
 import logging
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly
-# (`python shared/tests/context/test_inference_trace.py`) as well as via
-# discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import anthropic_client, api_client, api_router, inference_trace
+from ralphman.shared import anthropic_client, api_client, api_router, inference_trace
 
 SECRET = "TOP-SECRET prompt content must never appear in the trace"
 

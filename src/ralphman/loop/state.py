@@ -14,7 +14,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from shared.shell_triple import resolve_shell as _resolve_shell
+from ralphman.shared.shell_triple import resolve_shell as _resolve_shell
 
 from .progress_store import ProgressStore
 from .settings import Settings

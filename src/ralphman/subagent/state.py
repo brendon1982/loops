@@ -8,7 +8,7 @@ it so the runner keeps its package-local import.
 
 from __future__ import annotations
 
-from shared.shell_triple import resolve_shell as _resolve_shell
+from ralphman.shared.shell_triple import resolve_shell as _resolve_shell
 
 
 def resolve_shell(shell: list[str] | None,

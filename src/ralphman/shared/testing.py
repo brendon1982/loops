@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import threading
 
-from shared.clock import Clock
+from .clock import Clock
 
 __all__ = ["FakeClock"]
 

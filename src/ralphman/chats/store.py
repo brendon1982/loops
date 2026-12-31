@@ -19,7 +19,7 @@ import threading
 import time
 import uuid
 
-from shared.clock import Clock, RealClock
+from ralphman.shared.clock import Clock, RealClock
 
 from .base import (
     CATALOGUE_DB,
@@ -397,7 +397,7 @@ class ChatStore(MessageOperations, CompactionOperations,
         Thin wrapper over :func:`shared.file_removal.remove_file`, which
         owns the retry-with-backoff implementation.
         """
-        from shared.file_removal import remove_file
+        from ralphman.shared.file_removal import remove_file
 
         remove_file(path, self._clock, attempts, delay)
 

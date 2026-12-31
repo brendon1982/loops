@@ -8,7 +8,7 @@ fixture lives here and the area modules import it. Extracted from
 
 import os
 
-from shared import skills
+from ralphman.shared import skills
 
 
 def make_skill(root: str, name: str, description: str) -> str:

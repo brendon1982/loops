@@ -9,16 +9,9 @@ the shared budget/incident fixtures live in
 ``context_pressure_helpers``.
 """
 
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/context/test_context_pressure.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from shared.tests.context.context_pressure_helpers import (
+from ralphman.shared.tests.context.context_pressure_helpers import (
     CAP,
     INCIDENT_CAP,
     INCIDENT_LINE,
@@ -30,7 +23,7 @@ from shared.tests.context.context_pressure_helpers import (
     setUpModule,  # noqa: F401 (per-module network guard)
     tearDownModule,  # noqa: F401
 )
-from shared.context_pressure import (
+from ralphman.shared.context_pressure import (
     COMPACT_NUDGE_TEXT,
     NudgeDecision,
     budget_threshold,

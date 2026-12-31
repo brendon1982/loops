@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import time
 
-from shared.timefmt import TIMESTAMP_PATTERN, parse_utc
+from .timefmt import TIMESTAMP_PATTERN, parse_utc
 
 
 def format_duration(seconds: float) -> str:

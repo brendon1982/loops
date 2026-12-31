@@ -9,20 +9,14 @@ reasoning is enabled) and the budget<max_tokens constraint.
 
 import io
 import json
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly
-# (`python shared/tests/clients/test_reasoning_wire.py`) as well as via
-# discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import anthropic_client, api_client, reasoning
-from shared.testing import FakeClock
+from ralphman.shared import anthropic_client, api_client, reasoning
+from ralphman.shared.testing import FakeClock
 
 
 class _FakeResponse(io.BytesIO):
@@ -197,7 +191,7 @@ class RouterPassThroughTests(unittest.TestCase):
     """``reasoning_effort`` flows through the router to both clients."""
 
     def test_kwargs_flow_to_both_dialects(self):
-        from shared import api_router
+        from ralphman.shared import api_router
 
         recorded = []
 

@@ -7,19 +7,14 @@ spot-check of the shared modules themselves (normalisation, prompt
 text, constants).
 """
 
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/test_shared_helpers.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import shared.constants as shared_constants
-import shared.normalization as shared_normalization
-import shared.prompts as shared_prompts
+import ralphman.shared.constants as shared_constants
+import ralphman.shared.normalization as shared_normalization
+import ralphman.shared.prompts as shared_prompts
 
 
 class ConstantsTests(unittest.TestCase):

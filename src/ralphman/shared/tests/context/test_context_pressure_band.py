@@ -10,16 +10,9 @@ which moved with the band-percentage reserve; shared fixtures live in
 ``context_pressure_helpers``.
 """
 
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/context/test_context_pressure_band.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from shared.tests.context.context_pressure_helpers import (
+from ralphman.shared.tests.context.context_pressure_helpers import (
     CAP,
     INCIDENT_ANCHOR,
     INCIDENT_CAP,
@@ -32,7 +25,7 @@ from shared.tests.context.context_pressure_helpers import (
     setUpModule,  # noqa: F401 (per-module network guard)
     tearDownModule,  # noqa: F401
 )
-from shared.context_pressure import (
+from ralphman.shared.context_pressure import (
     GROWTH_WIDENING_MAX_FRACTION,
     GROWTH_WIDENING_MAX_TOKENS,
     NudgeDecision,

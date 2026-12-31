@@ -13,18 +13,12 @@ live in cohesive sibling modules under the file-size guardrail.
 
 import io
 import json
-import sys
 import urllib.error
-from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly
-# (`python shared/tests/clients/responses_client_helpers.py`) as well as via
-# discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared import responses_client
-from shared.testing import FakeClock
+from ralphman.shared import responses_client
+from ralphman.shared.testing import FakeClock
 
 
 class _FakeResponse(io.BytesIO):

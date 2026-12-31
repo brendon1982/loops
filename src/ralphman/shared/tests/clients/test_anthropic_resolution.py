@@ -11,19 +11,13 @@ network guard is installed on top of that).
 import io
 import json
 import os
-import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-# Allow running this module directly
-# (`python shared/tests/clients/test_anthropic_resolution.py`) as well as via
-# discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from shared import anthropic_client, api_client
+from ralphman.shared import anthropic_client, api_client
 from tools.feature_board.board_search import TOOL_SPEC_SEARCH
 from tools.core.api_spec import api_spec
 from tools.file_tools.read_file import TOOL_SPEC as READ_FILE_SPEC
@@ -57,7 +51,7 @@ class _CapturingChatMixin:
     """
 
     def setUp(self):
-        from shared.testing import FakeClock
+        from ralphman.shared.testing import FakeClock
         self.clock = FakeClock()
         self.captured = []
 

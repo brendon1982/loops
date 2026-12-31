@@ -1,19 +1,14 @@
 """Tests for shared/prompt_files.py and the prompt-file settings keys."""
 
 import os
-import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python shared/tests/test_prompt_files.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import ralphman.settings as settings_module
-from shared.prompt_files import TRUNCATION_MARKER, guidance_sections
+from ralphman.shared.prompt_files import TRUNCATION_MARKER, guidance_sections
 
 
 class GuidanceSectionsTests(unittest.TestCase):

@@ -57,7 +57,7 @@ def default_artifact_base() -> str:
     Delegates to the shared resolver so the capture root and the
     ``read_image`` exemption root can never drift apart.
     """
-    from shared.browser_paths import browser_artifact_base
+    from ralphman.shared.browser_paths import browser_artifact_base
 
     return browser_artifact_base()
 

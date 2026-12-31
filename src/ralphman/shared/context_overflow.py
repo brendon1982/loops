@@ -34,7 +34,7 @@ for the anchor; the subagent package never imports ``ralphman.loop``).
 
 from __future__ import annotations
 
-from shared.context_pressure import (
+from .context_pressure import (
     CHARS_PER_TOKEN,
     exceeds_budget,
     message_tokens,

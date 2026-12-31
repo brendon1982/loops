@@ -15,14 +15,8 @@ import tempfile
 import threading
 import unittest
 
-from shared import network_guard  # noqa: F401 - installs the module guard
-from shared import chat_store_guard
-
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-_RALPHMAN = os.path.join(_ROOT, "src", "ralphman")
-if _RALPHMAN not in sys.path:
-    sys.path.insert(0, _RALPHMAN)
+from ralphman.shared import network_guard  # noqa: F401 - installs the module guard
+from ralphman.shared import chat_store_guard
 
 #: A module that constructs one store per test and closes it (or not).
 _MODULE_SRC = '''
@@ -33,10 +27,9 @@ import threading
 import unittest
 
 _R = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, %(root)r)
 sys.path.insert(0, _R)
 
-from shared import chat_store_guard
+from ralphman.shared import chat_store_guard
 from chats import ChatStore
 
 setUpModule = chat_store_guard.setUpModule
@@ -109,7 +102,7 @@ def _run_guard_module(src, module_name):
     d = tempfile.mkdtemp()
     path = os.path.join(d, module_name + ".py")
     with open(path, "w", encoding="utf-8") as fh:
-        fh.write(src % {"root": _RALPHMAN})
+        fh.write(src)
 
     sys.path.insert(0, d)
     try:
@@ -167,7 +160,7 @@ class ClosedButAliveTest(unittest.TestCase):
     """A store whose flush thread outlived close() is still reported."""
 
     def test_closed_but_alive_store_is_a_leak(self):
-        import shared.chat_store_guard as g
+        import ralphman.shared.chat_store_guard as g
         from chats import ChatStore
 
         class _StubThread:

@@ -38,7 +38,7 @@ window-side figures still compute, and the estimate/room/percentage
 fields resolve to ``None`` (nothing usable to estimate from).
 """
 
-from shared.context_pressure import (
+from .context_pressure import (
     budget_limit,
     effective_reserve,
     trigger_line,

@@ -77,10 +77,10 @@ import urllib.error
 import urllib.request
 from threading import Lock
 
-from shared import reasoning
-from shared import responses_translation
-from shared.clock import Clock, RealClock
-from shared.model_cache import ModelCache
+from . import reasoning
+from . import responses_translation
+from .clock import Clock, RealClock
+from .model_cache import ModelCache
 
 #: Response token cap, matching ``shared.api_client.DEFAULT_MAX_TOKENS``.
 DEFAULT_MAX_TOKENS = 16384
