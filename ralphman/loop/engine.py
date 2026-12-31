@@ -343,7 +343,37 @@ def run_loop(
         logger.error(
             "loop run failed: workspace=%s run_id=%s iteration=%d",
             workspace, state.run_id, iteration, exc_info=True)
-        state.emit(0, "error", None, {"error": f"{type(exc).__name__}: {exc}"})
+        # Every iteration row the run opened must end with a terminal
+        # status — including on error paths. ``iteration`` is the
+        # number of the iteration the failure happened in (or of the
+        # iteration in flight), so its row is finished with the same
+        # "failed" status the result carries. The finish is
+        # best-effort: when the sink write is the failing operation it
+        # must not replace the real failure.
+        if iteration >= 1:
+            try:
+                state.sink.iteration_finish(
+                    state.run_id, iteration, STATUS_FAILED, state.now(),
+                    steps=state.iteration_steps,
+                    tokens=state.iteration_tokens,
+                )
+            except Exception:  # noqa: BLE001
+                logger.debug(
+                    "iteration_finish failed on the error path: "
+                    "run_id=%s iteration=%d",
+                    state.run_id, iteration, exc_info=True)
+        # The error event is attributed to the iteration the failure
+        # happened in (0 only when the failure struck before the first
+        # iteration began — then no iteration row exists). Reporting
+        # the failure must never fail on top of it: when the sink is
+        # the broken component, the failed result is still returned.
+        try:
+            state.emit(iteration, "error", None,
+                       {"error": f"{type(exc).__name__}: {exc}"})
+        except Exception:  # noqa: BLE001
+            logger.debug(
+                "error event emit failed: run_id=%s iteration=%d",
+                state.run_id, iteration, exc_info=True)
         return LoopResult(STATUS_FAILED,
                           error=f"{type(exc).__name__}: {exc}",
                           iterations=iteration)

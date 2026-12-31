@@ -8,6 +8,7 @@ falling back to :data:`shared.prompts.DEFAULT_PROMPT` when empty.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
@@ -32,12 +33,20 @@ from tools.code.descriptions import supported_languages_text
 from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOL_SPECS
 from tools.chat_support.nudge import tool_precedence_nudge
 
+logger = logging.getLogger(__name__)
+
 
 def read_text(path: Path, limit: int = 20000) -> str | None:
     try:
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             text = handle.read(limit + 1)
     except FileNotFoundError:
+        return None
+    except OSError:
+        # A locked or otherwise unreadable file degrades to "no text"
+        # (the prompt builder treats None as an absent record) instead
+        # of escaping to the caller's error handler.
+        logger.debug("prompt text read failed: %s", path, exc_info=True)
         return None
     if len(text) > limit:
         text = text[:limit] + "\n\n... [truncated by the loop]"
@@ -152,6 +161,11 @@ def build_system_prompt(
     if progress_text is not None:
         progress = progress_text
     else:
+        # The file fallback re-reads only when the caller passed no
+        # progress text: the engine always passes ``progress_text`` (the
+        # run state degrades a failing read to ``None`` itself), so this
+        # fallback serves standalone callers — and a missing file is
+        # the normal "no record yet" case, handled inside ``read_text``.
         progress = read_text(progress_path)
 
     guidance = build_guidance_section(
