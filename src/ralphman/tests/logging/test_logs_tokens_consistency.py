@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
 import goals_api  # noqa: E402
 import paths  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402

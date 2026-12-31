@@ -10,16 +10,11 @@ from __future__ import annotations
 import os
 import sqlite3
 
-import paths
+from ralphman import paths
+from ralphman.board import resolve_goal_db
+from ralphman.events.log_events import canonical_event_row
 
 from ._common import sqlite_conn
-
-try:
-    from ralphman.board import resolve_goal_db
-    from ralphman.events.log_events import canonical_event_row
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from board import resolve_goal_db
-    from events.log_events import canonical_event_row
 
 
 def _connect_goal_db(path: str) -> sqlite3.Connection:

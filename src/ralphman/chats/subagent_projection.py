@@ -146,10 +146,7 @@ def publish_subagent_message(store, chat_id: str, run_id: str,
             message, run_id=run_id,
             iteration=_iteration_for(message.get("seq"), spine))
         try:
-            try:
-                import events as event_bus_module
-            except ImportError:  # running with ralphman/ on sys.path
-                from ralphman import events as event_bus_module
+            from ralphman import events as event_bus_module
         except ImportError:
             # Publishing is best-effort: log, do not break the append.
             logger.debug("subagent publish: event bus unavailable",
@@ -174,10 +171,7 @@ def publish_subagent_run_status(store, chat_id: str, run_id: str,
     logged at debug and never breaks the finish.
     """
     try:
-        try:
-            import events as event_bus_module
-        except ImportError:  # running with ralphman/ on sys.path
-            from ralphman import events as event_bus_module
+        from ralphman import events as event_bus_module
     except ImportError:
         # Publishing is best-effort: log, do not break the finish.
         logger.debug("subagent status publish: event bus unavailable",

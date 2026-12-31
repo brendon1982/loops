@@ -34,10 +34,7 @@ from __future__ import annotations
 
 import sqlite3
 
-try:
-    from .core import DEFAULT_TIMEOUT
-except ImportError:  # loaded as a bare top-level module (migrations/ on sys.path)
-    from core import DEFAULT_TIMEOUT
+from .core import DEFAULT_TIMEOUT
 
 #: Minimum SQLite version with native ``ALTER TABLE ... RENAME COLUMN``.
 _RENAME_COLUMN_MIN = (3, 25, 0)

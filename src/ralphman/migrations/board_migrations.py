@@ -34,17 +34,8 @@ sibling modules' docstrings.
 
 from __future__ import annotations
 
-try:
-    from . import core as migrations
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import core as migrations
-
-try:
-    from . import board_core_migrations, board_schema_migrations, goal_migrations
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import board_core_migrations  # noqa: F401  (registers board 1-8)
-    import board_schema_migrations  # noqa: F401  (registers board 9-14)
-    import goal_migrations  # noqa: F401  (registers the goal schema)
+from . import core as migrations
+from . import board_core_migrations, board_schema_migrations, goal_migrations
 
 #: The board catalogue database schema (``data/board.db``), defined in
 #: :mod:`ralphman.migrations.board_schema_migrations`.

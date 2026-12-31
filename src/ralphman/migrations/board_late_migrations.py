@@ -109,10 +109,7 @@ from __future__ import annotations
 import time
 import uuid
 
-try:
-    from . import core as migrations
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import core as migrations
+from . import core as migrations
 
 
 @migrations.migration(9, "create features table")
@@ -339,10 +336,7 @@ def _add_cancelled_status(conn):
     # is rebuilt with the extended vocabulary; existing rows copy
     # untouched (their statuses are all in the old vocabulary) and the
     # indexes are recreated under the same names.
-    try:
-        from . import helpers as _helpers
-    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-        import helpers as _helpers
+    from . import helpers as _helpers
     _helpers.rebuild_table(
         conn,
         "watch_subscriptions",

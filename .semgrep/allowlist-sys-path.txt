@@ -10,9 +10,6 @@ investigations/python-profiling/time_tools_modules.py
 investigations/repro_halt_race.py
 investigations/search-file-e2e/e2e_search_file_harness.py
 run_tests_parallel.py
-src/ralphman/board/_common.py
-src/ralphman/board/db.py
-src/ralphman/board_api/_common.py
 src/ralphman/chat_engine/context.py
 src/ralphman/chat_engine/prompt_constants.py
 src/ralphman/chat_engine/repair.py
@@ -20,13 +17,10 @@ src/ralphman/chat_engine/system_prompt.py
 src/ralphman/chat_engine/tool_batch.py
 src/ralphman/chat_engine/turn.py
 src/ralphman/chat_engine/watch_dedup.py
-src/ralphman/chats/base.py
 src/ralphman/consumers/card_link.py
 src/ralphman/consumers/chat.py
 src/ralphman/consumers/watchdog.py
 src/ralphman/control_plane.py
-src/ralphman/events_log/store.py
-src/ralphman/events_log/views.py
 src/ralphman/goals_api.py
 src/ralphman/log_exporter/__init__.py
 src/ralphman/loop/context.py

@@ -129,10 +129,7 @@ Design notes
 
 from __future__ import annotations
 
-try:
-    from . import core as migrations
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import core as migrations
+from . import core as migrations
 
 
 @migrations.migration(1, "create cards catalogue table")
@@ -246,10 +243,7 @@ def _retire_blocks_card_links(conn):
     # rows copy untouched (same rebuild pattern as the watch
     # status-vocabulary migration) and the indexes are recreated
     # under the same names.
-    try:
-        from . import helpers as _helpers
-    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-        import helpers as _helpers
+    from . import helpers as _helpers
     _helpers.rebuild_table(
         conn,
         "card_links",

@@ -38,7 +38,7 @@ def tearDownModule():
 
 from unittest import mock  # noqa: E402
 
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 from tools.support.test_db import inspect_connect  # noqa: F401,E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402

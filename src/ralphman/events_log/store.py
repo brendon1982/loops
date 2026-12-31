@@ -18,23 +18,8 @@ import sqlite3
 import threading
 import time
 
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace root is not on sys.path in server mode; add it so
-    # ``tools`` (which must stay importable without ralphman/) resolves.
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
-    from tools import sqlite_conn
-
-try:
-    import events as event_bus_module
-except ImportError:  # running with ralphman/ itself on sys.path
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    import events as event_bus_module
+from ralphman import events as event_bus_module
+from tools import sqlite_conn
 
 from . import views as _views
 from .constants import (
@@ -57,7 +42,7 @@ _last_prune = 0.0
 def _default_db_path() -> str:
     """Resolve the board database path (``paths.BOARD_DB_FILE``)."""
     try:
-        import paths
+        from ralphman import paths
         return paths.BOARD_DB_FILE
     except ImportError:
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

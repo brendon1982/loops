@@ -20,23 +20,8 @@ import json
 import logging
 import time
 
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import os
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
-    from tools import sqlite_conn
-
-try:
-    import events as event_bus_module
-except ImportError:  # running with ralphman/ itself on sys.path
-    import os
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.abspath(__file__))))
-    import events as event_bus_module
+from ralphman import events as event_bus_module
+from tools import sqlite_conn
 
 from .constants import BOARD_CHANNEL, EVENTS_CHANNEL
 

@@ -62,10 +62,7 @@ Design notes
 
 from __future__ import annotations
 
-try:
-    from . import core as migrations
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import core as migrations
+from . import core as migrations
 
 
 @migrations.migration(21, "add features.branch and features.base_sha")
@@ -134,10 +131,7 @@ def _retire_blocks_feature_links(conn):
     # in place, so the table is rebuilt with the tightened vocabulary
     # (same rebuild pattern as the card_links rebuild) and the
     # indexes are recreated under the same names.
-    try:
-        from . import helpers as _helpers
-    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-        import helpers as _helpers
+    from . import helpers as _helpers
     _helpers.rebuild_table(
         conn,
         "feature_links",
@@ -177,10 +171,7 @@ def _add_archived_feature_status(conn):
     # the coordinator's startup remap rewrites them — those rows
     # must survive the rebuild without a CHECK violation. Every
     # other column keeps its migration-9/21 definition.
-    try:
-        from . import helpers as _helpers
-    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-        import helpers as _helpers
+    from . import helpers as _helpers
     _helpers.rebuild_table(
         conn,
         "features",
@@ -241,10 +232,7 @@ def _retire_attention_feature_status(conn):
     # must survive the rebuild without a CHECK violation.
     conn.execute(
         "UPDATE features SET status = 'running' WHERE status = 'attention'")
-    try:
-        from . import helpers as _helpers
-    except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-        import helpers as _helpers
+    from . import helpers as _helpers
     _helpers.rebuild_table(
         conn,
         "features",

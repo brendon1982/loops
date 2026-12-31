@@ -58,17 +58,12 @@ class BranchCutInvalidError(ValueError):
 
 
 def _import_park():
-    """Import the park registry, tolerating both import layouts.
+    """Import the park registry (``ralphman.chat_engine.park``).
 
-    Workspace-root layout imports ``ralphman.chat_engine.park``; the
-    server/tests put ``ralphman/`` itself on sys.path, where the same
-    module is ``chat_engine.park``. ``park`` has no imports of its own
-    (beyond ``__future__``), so either path is cycle-free.
+    ``park`` has no imports of its own (beyond ``__future__``), so
+    importing it here is cycle-free.
     """
-    try:
-        from ralphman.chat_engine import park
-    except ImportError:
-        from chat_engine import park
+    from ralphman.chat_engine import park
     return park
 
 

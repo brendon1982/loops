@@ -33,10 +33,7 @@ import logging
 import threading
 from typing import Optional, Protocol
 
-try:  # package-qualified import (parent dir on sys.path)
-    from shared.clock import Clock, RealClock
-except ImportError:  # running with shared/ itself on sys.path
-    from clock import Clock, RealClock
+from ralphman.shared.clock import Clock, RealClock
 
 logger = logging.getLogger(__name__)
 
@@ -221,10 +218,7 @@ class BrowserHeartbeatTicker:
             return
         try:
             from ralphman.browser import runtime
-            try:  # package-qualified import (server path)
-                from ralphman.health.bus import HealthPublisher
-            except ImportError:  # running with ralphman/ on sys.path
-                from health.bus import HealthPublisher
+            from ralphman.health.bus import HealthPublisher
             data = runtime.get_browser_health_data()
             if data is None:
                 # Nothing built yet: the pool exists lazily, so report

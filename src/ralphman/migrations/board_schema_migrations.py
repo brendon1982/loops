@@ -113,86 +113,47 @@ for the ``features`` worktree columns (migration 21) lives in
 
 from __future__ import annotations
 
-try:
-    from . import core as migrations
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import core as migrations
+from . import core as migrations
 
 # The early board migrations (1-8) live in the sibling module; importing
 # it here keeps the ``BOARD_SCHEMA`` list below complete in this module.
-try:
-    from . import board_core_migrations as _board_core
-    from .board_core_migrations import _retire_blocks_card_links
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import board_core_migrations as _board_core  # noqa: F401
-    from board_core_migrations import _retire_blocks_card_links  # noqa: F401
+from . import board_core_migrations as _board_core
+from .board_core_migrations import _retire_blocks_card_links
 
 # The later board migrations (9-20) live in the sibling module (extracted
 # when this module grew past the repo's 500-line limit); importing it
 # here keeps the ``BOARD_SCHEMA`` list complete and re-exports its
 # public names so existing importers keep working.
-try:
-    from . import board_feature_migrations as _board_feature
-    from .board_feature_migrations import (
-        _add_archived_feature_status,
-        _add_feature_worktree_columns,
-        _add_history_detail_column,
-        _create_feature_links_table,
-        _retire_attention_feature_status,
-        _retire_blocks_feature_links,
-    )
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import board_feature_migrations as _board_feature  # noqa: F401
-    from board_feature_migrations import (  # noqa: F401  (re-export)
-        _add_archived_feature_status,
-        _add_feature_worktree_columns,
-        _add_history_detail_column,
-        _create_feature_links_table,
-        _retire_attention_feature_status,
-        _retire_blocks_feature_links,
-    )
+from . import board_feature_migrations as _board_feature
+from .board_feature_migrations import (  # noqa: F401  (re-export)
+    _add_archived_feature_status,
+    _add_feature_worktree_columns,
+    _add_history_detail_column,
+    _create_feature_links_table,
+    _retire_attention_feature_status,
+    _retire_blocks_feature_links,
+)
 
 # The table-drop migrations live in their own sibling module; importing
 # it here keeps the ``BOARD_SCHEMA`` list below complete.
-try:
-    from . import board_drop_migrations as _board_drop
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import board_drop_migrations as _board_drop  # noqa: F401
+from . import board_drop_migrations as _board_drop
 
-try:
-    from . import board_late_migrations as _board_late
-    from .board_late_migrations import (  # noqa: F401  (re-export)
-        UNFILED_FEATURE_TITLE,
-        _add_cancelled_status,
-        _add_cards_feature_id,
-        _add_comment_send_to_loop,
-        _add_event_type_and_dead_letter,
-        _add_watch_delivery_columns,
-        _backfill_parentless_cards,
-        _create_event_queue_tables,
-        _create_features_table,
-        _create_pipeline_tables,
-        _create_watch_subscriptions_table,
-        _refresh_stale_loop_prompt,
-        _reject_parentless_card_inserts,
-    )
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import board_late_migrations as _board_late  # noqa: F401
-    from board_late_migrations import (  # noqa: F401  (re-export)
-        UNFILED_FEATURE_TITLE,
-        _add_cancelled_status,
-        _add_cards_feature_id,
-        _add_comment_send_to_loop,
-        _add_event_type_and_dead_letter,
-        _add_watch_delivery_columns,
-        _backfill_parentless_cards,
-        _create_event_queue_tables,
-        _create_features_table,
-        _create_pipeline_tables,
-        _create_watch_subscriptions_table,
-        _refresh_stale_loop_prompt,
-        _reject_parentless_card_inserts,
-    )
+from . import board_late_migrations as _board_late
+from .board_late_migrations import (  # noqa: F401  (re-export)
+    UNFILED_FEATURE_TITLE,
+    _add_cancelled_status,
+    _add_cards_feature_id,
+    _add_comment_send_to_loop,
+    _add_event_type_and_dead_letter,
+    _add_watch_delivery_columns,
+    _backfill_parentless_cards,
+    _create_event_queue_tables,
+    _create_features_table,
+    _create_pipeline_tables,
+    _create_watch_subscriptions_table,
+    _refresh_stale_loop_prompt,
+    _reject_parentless_card_inserts,
+)
 
 
 #: The board catalogue database schema (``data/board.db``).

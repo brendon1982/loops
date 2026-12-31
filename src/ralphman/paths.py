@@ -10,27 +10,12 @@ which recomputes them all. Other modules read these values through
 from __future__ import annotations
 
 import os
+import sys
 
 import settings as loop_settings
+from ralphman import board as board_module
+from ralphman import source_root
 from chats import ChatStore
-
-try:
-    from ralphman import board as board_module
-    from ralphman import source_root
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import board as board_module
-    import source_root
-
-# ``board`` may already be imported under its plain name (the server runs
-# with ralphman/ itself on sys.path); prefer that module object so the
-# exception classes raised by the store are the ones caught here.
-if board_module is not globals().get("board"):
-    try:
-        import board as _plain_board
-        if _plain_board is not board_module:
-            board_module = _plain_board
-    except ImportError:
-        pass
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
@@ -410,3 +395,36 @@ def configure(root=None, instance=None, data_dir=None,
     # remembered for the lazily built stores.
     board_store = None
     board_journal_mode = journal_mode
+
+# --------------------------------------------------------------------------
+# Bare-import alias (both roots are on sys.path: ``src/`` and ``src/ralphman/``).
+# --------------------------------------------------------------------------
+#
+# ``ralphman.paths`` and a bare ``import paths`` are otherwise two
+# distinct module objects, each with its own module-level path
+# constants and lazy store slots: a test that configures one identity
+# while production (``board_api``, ``chat_api``) reads the other would
+# serve requests against the wrong data dir (or the real one). Alias
+# the two names to the same module object so ``configure()`` and every
+# lazily built store stay single per process, mirroring the ``board``,
+# ``events``, ``events_log``, and ``migrations`` packages' aliasing.
+_self = sys.modules[__name__]
+if _self.__name__ == "ralphman.paths":
+    # Loaded as ``ralphman.paths``: alias the bare name to the same
+    # object. ``setdefault`` so a bare ``paths`` module already loaded
+    # first is never replaced (the reverse direction aliases below).
+    sys.modules.setdefault("paths", _self)
+elif _self.__name__ == "paths":
+    # Loaded bare (``ralphman/`` on sys.path). The import machinery has
+    # already registered ``ralphman.paths`` in ``sys.modules`` before
+    # this module's code runs (the parent attribute import happens
+    # first), so a plain ``not in`` guard can never fire; check whether
+    # the registered entry is *this* module instead. It is not (the
+    # parent import executed this same file under the qualified name
+    # and stored that separate object), so replace it with the bare
+    # module — every later ``from ralphman import paths`` binds this
+    # object, keeping the path constants and store slots single.
+    sys.modules["ralphman.paths"] = _self
+    _pkg = sys.modules.get("ralphman")
+    if _pkg is not None and getattr(_pkg, "paths", None) is not _self:
+        _pkg.paths = _self

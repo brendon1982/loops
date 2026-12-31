@@ -16,7 +16,7 @@ import sqlite3
 import threading
 import time
 
-from shared.clock import Clock, RealClock
+from ralphman.shared.clock import Clock, RealClock
 
 from .base import (
     ChatNotFoundError,

@@ -20,15 +20,8 @@ silently duplicating an entry.
 
 from __future__ import annotations
 
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations
-
-try:
-    from ralphman.migrations.helpers import add_column
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from migrations.helpers import add_column
+from ralphman import migrations
+from ralphman.migrations.helpers import add_column
 
 
 @migrations.migration(1, "create workspaces registry table")

@@ -108,12 +108,12 @@ API change — everything below is re-exported here):
 
 Usage::
 
-    import events
+    from ralphman import events_log
 
-    seq = events.publish("board", "card_moved", {"card": card})
-    for row in events.read_events("consumer-a"):
+    seq = events_log.publish("board", "card_moved", {"card": card})
+    for row in events_log.read_events("consumer-a"):
         ...
-    events.ack("consumer-a", row["seq"])
+    events_log.ack("consumer-a", row["seq"])
 """
 
 from __future__ import annotations
@@ -214,3 +214,38 @@ __all__ = [
     "make_goal_iteration",
     "make_goal_transition",
 ]
+# --------------------------------------------------------------------------
+# Bare-import alias (both roots are on sys.path: ``src/`` and ``src/ralphman/``).
+# --------------------------------------------------------------------------
+#
+# ``ralphman.events_log`` and a bare ``import events_log`` are otherwise
+# two distinct module objects, and each drags a *second copy* of the
+# ``default`` submodule along with it (loaded once as
+# ``ralphman.events_log.default``, once as ``events_log.default``), so
+# the two identities have separate ``_default_log`` globals: a test
+# setting the default log on one would miss the producer reaching the
+# other. Alias the two package names to the same module object so
+# ``_default_log`` and every re-exported name stay single per process,
+# mirroring the ``events`` and ``migrations`` packages' aliasing.
+import sys as _sys
+
+_self = _sys.modules[__name__]
+if _self.__name__ == "ralphman.events_log":
+    # Loaded as ``ralphman.events_log``: alias the bare name to the same
+    # object. ``setdefault`` so a bare ``events_log`` module already
+    # loaded first is never replaced (the reverse direction aliases below).
+    _sys.modules.setdefault("events_log", _self)
+elif _self.__name__ == "events_log":
+    # Loaded bare (``ralphman/`` on sys.path). The import machinery has
+    # already registered ``ralphman.events_log`` in ``sys.modules``
+    # before this module's code runs (the parent attribute import
+    # happens first), so a plain ``not in`` guard can never fire; check
+    # whether the registered entry is *this* module instead. It is not
+    # (the parent import executed this same file under the qualified
+    # name and stored that separate object), so replace it with the
+    # bare module — every later ``from ralphman import events_log``
+    # binds this object, keeping ``_default_log`` single.
+    _sys.modules["ralphman.events_log"] = _self
+    _pkg = _sys.modules.get("ralphman")
+    if _pkg is not None and getattr(_pkg, "events_log", None) is not _self:
+        _pkg.events_log = _self

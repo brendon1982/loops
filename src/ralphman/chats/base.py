@@ -26,26 +26,8 @@ import json
 import os
 import sqlite3
 
-try:
-    from ralphman.migrations import chat_migrations
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # ``chat_migrations`` lives in the migrations package, not directly on
-    # sys.path, so import the package (which aliases the schema modules
-    # under their bare names) and pull the module out of it.
-    import migrations
-    chat_migrations = migrations.chat_migrations
-
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace root is not on sys.path in server mode; add it so
-    # ``tools`` (which must stay importable without ralphman/) resolves.
-    import sys as _sys
-    # ``chats/`` is one level deeper than the former single module, so the
-    # workspace root is three levels up from this file.
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
-    from tools import sqlite_conn
+from ralphman.migrations import chat_migrations
+from tools import sqlite_conn
 
 __all__ = [
     "CATALOGUE_DB",

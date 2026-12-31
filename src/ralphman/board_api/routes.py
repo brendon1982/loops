@@ -119,6 +119,31 @@ def handle_feature_get(handler, path: str, parsed) -> None:
         return handler._send_error_json(message, 400)
 
 
+def _serve_card_action(handler, card_id: str, serve) -> None:
+    """Serve a card action returning ``(ok, message)`` (stop, force-progress).
+
+    The documented contract for both endpoints: 404 for an unknown
+    card, 409 for any other refusal, 200 with ``{"ok": true}`` on
+    success. ``stop_goal_loop`` degrades an unknown card into a
+    ``(False, "Card not found: ...")`` tuple, so the message prefix is
+    mapped like the sibling branches.
+    """
+    try:
+        ok, message = serve(card_id)
+    except board_module.CardNotFoundError as exc:
+        return handler._send_error_json(str(exc), 404)
+    except ValueError as exc:
+        message = str(exc)
+        if message.startswith("Card not found"):
+            return handler._send_error_json(message, 404)
+        return handler._send_json({"ok": False, "message": message}, 409)
+    if ok:
+        return handler._send_json({"ok": True, "message": message}, 200)
+    if message.startswith("Card not found"):
+        return handler._send_error_json(message, 404)
+    return handler._send_json({"ok": False, "message": message}, 409)
+
+
 def handle_board_post(handler, path: str, parsed) -> None:
     """Serve POST /api/board/cards, .../move, .../stop,
     .../force-progress, .../tags, .../comments."""
@@ -261,17 +286,7 @@ def handle_board_post(handler, path: str, parsed) -> None:
                 and path.endswith(suffix):
             card_id = unquote(
                 path[len("/api/board/cards/"):-len(suffix)])
-            try:
-                ok, message = serve(card_id)
-            except board_module.CardNotFoundError as exc:
-                return handler._send_error_json(str(exc), 404)
-            except ValueError as exc:
-                message = str(exc)
-                if message.startswith("Card not found"):
-                    return handler._send_error_json(message, 404)
-                return handler._send_error_json(message, 409)
-            return handler._send_json({"ok": ok, "message": message},
-                                      200 if ok else 409)
+            return _serve_card_action(handler, card_id, serve)
     if path.startswith("/api/board/cards/") \
             and path.endswith("/tags"):
         card_id = unquote(path[len("/api/board/cards/"):-len("/tags")])

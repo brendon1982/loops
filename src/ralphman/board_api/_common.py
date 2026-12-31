@@ -12,35 +12,11 @@ import os
 import re
 from typing import Any
 
-import events_log
-from events_log import contract
-import paths
-
-try:
-    from ralphman import board as board_module
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import board as board_module
-
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace root is not on sys.path in server mode; add it so
-    # ``tools`` (which must stay importable without ralphman/) resolves.
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
-    from tools import sqlite_conn
-
-# ``board`` may already be imported under its plain name (the server runs
-# with ralphman/ itself on sys.path); prefer that module object so the
-# exception classes raised by the store are the ones caught here.
-if board_module is not globals().get("board"):
-    try:
-        import board as _plain_board
-        if _plain_board is not board_module:
-            board_module = _plain_board
-    except ImportError:
-        pass
+from ralphman import board as board_module
+from ralphman import events_log
+from ralphman import paths
+from ralphman.events_log import contract
+from tools import sqlite_conn
 
 #: Card ids are uuid4 hex (see board.create_card); anything else is a 404.
 _CARD_ID_RE = re.compile(r"^[0-9a-f]{32}$")

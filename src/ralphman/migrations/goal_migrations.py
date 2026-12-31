@@ -128,10 +128,7 @@ Design notes
 
 from __future__ import annotations
 
-try:
-    from . import core as migrations
-except ImportError:  # loaded as a bare top-level module (ralphman/ on sys.path)
-    import core as migrations
+from . import core as migrations
 
 
 @migrations.migration(1, "create goal table")

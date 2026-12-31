@@ -12,13 +12,7 @@ import os
 import sqlite3
 import sys
 
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace root is not on sys.path in server mode; add it so
-    # ``tools`` (which must stay importable without ralphman/) resolves.
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tools import sqlite_conn
+from tools import sqlite_conn
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 BOARD_DB = os.path.join(DATA_DIR, "board.db")
@@ -26,8 +20,8 @@ BOARD_DB = os.path.join(DATA_DIR, "board.db")
 #: ``paths`` module objects whose ``DATA_DIR`` the canonical goal-DB
 #: locations follow, in preference order. Bare and package-qualified
 #: ``paths`` are distinct module objects with separate ``DATA_DIR``
-#: globals (server mode vs. ralphman/-on-sys.path mode); whichever the
-#: process actually configured wins (see :func:`goal_db_path`).
+#: globals; whichever the process actually configured wins (see
+#: :func:`goal_db_path`).
 _DATA_DIR_CANDIDATES = ("paths", "ralphman.paths")
 
 #: The five allowed columns, in board order.
@@ -157,9 +151,9 @@ def goal_db_path(card_id: str, directory: str = None) -> str:
     """
     if directory is None:
         # Pick whichever ``paths`` module object is already imported in
-        # this process (they are distinct copies in server mode: bare
-        # vs. package-qualified); ``configure(data_dir=...)`` may have
-        # been applied to either. ``_DATA_DIR_CANDIDATES`` preserves
+        # this process (bare and package-qualified copies can coexist);
+        # ``configure(data_dir=...)`` may have been applied to either.
+        # ``_DATA_DIR_CANDIDATES`` preserves
         # that preference order; the import-failure fallback constant is
         # only the last resort.
         for module_name in _DATA_DIR_CANDIDATES:
@@ -192,10 +186,7 @@ def publish_created(event_type: str, payload: dict, chat_id: str = None) -> None
     if chat_id is not None:
         stamped["chatId"] = chat_id
     try:
-        try:
-            import events_log
-        except ImportError:
-            from ralphman import events_log
+        from ralphman import events_log
         events_log.publish("board", event_type, stamped)
     except Exception:  # noqa: BLE001 - publishing is best-effort
         # Creation still succeeded; the durable publish failed, so log

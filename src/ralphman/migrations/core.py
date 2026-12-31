@@ -298,23 +298,12 @@ def get_schema(name: str) -> Schema:
 # re-export them here so ``core.<helper>`` keeps working for importers
 # that used the pre-split monolith (e.g. the schema modules, which call
 # ``migrations.create_index`` through this module).
-try:
-    from .helpers import (  # noqa: E402  (circular-safe: helpers imports
-        add_column,      # DEFAULT_TIMEOUT from core, which is defined
-        connect,         # above this import).
-        create_index,
-        drop_column,
-        rebuild_table,
-        rename_column,
-        rename_table,
-    )
-except ImportError:  # loaded as a bare top-level module (migrations/ on sys.path)
-    from helpers import (  # noqa: F401
-        add_column,
-        connect,
-        create_index,
-        drop_column,
-        rebuild_table,
-        rename_column,
-        rename_table,
-    )
+from .helpers import (  # noqa: E402  (circular-safe: helpers imports
+    add_column,      # DEFAULT_TIMEOUT from core, which is defined
+    connect,         # above this import).
+    create_index,
+    drop_column,
+    rebuild_table,
+    rename_column,
+    rename_table,
+)
