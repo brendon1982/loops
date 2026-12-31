@@ -64,7 +64,7 @@ class GoalRunBackfillTests(BoardMigrationsTestCase):
             conn.commit()
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("run_id", _columns(conn, "events"))
             self.assertEqual(_run_ids(conn),
                              ["run-1", "run-1", "run-1", "run-2", "run-2"])
@@ -162,7 +162,7 @@ class GoalRunBackfillTests(BoardMigrationsTestCase):
         conn = self._connect()
         try:
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("run_id", _columns(conn, "events"))
             self.assertIn("run_id", _columns(conn, "iterations"))
         finally:
@@ -193,7 +193,7 @@ class GoalRunBackfillTests(BoardMigrationsTestCase):
             conn.commit()
 
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             got = list(conn.execute(
                 "SELECT run_id, number, status FROM iterations "
                 "ORDER BY number"))

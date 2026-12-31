@@ -38,7 +38,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
         try:
             self.assertEqual(schema.current_version(conn), 0)
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertEqual(_tables(conn),
                              ["events", "exported", "goal", "iterations",
                               "progress"])
@@ -54,7 +54,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
                 "run_id"])
             self.assertEqual(_columns(conn, "exported"), ["id", "last_seq"])
             self.assertEqual(_columns(conn, "progress"),
-                             ["id", "round", "text", "updated"])
+                             ["id", "text", "updated"])
         finally:
             conn.close()
 
@@ -71,10 +71,10 @@ class GoalSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: the pending migrations run.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertIn("progress", _tables(conn))
             self.assertEqual(_columns(conn, "progress"),
-                             ["id", "round", "text", "updated"])
+                             ["id", "text", "updated"])
             # The table is usable: the single-row progress record.
             conn.execute(
                 "INSERT INTO progress (id, text, updated) "
@@ -98,7 +98,7 @@ class GoalSchemaTests(BoardMigrationsTestCase):
 
             # Step up with the full schema: migration 6 drops the column.
             schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            self.assertEqual(schema.current_version(conn), 11)
             self.assertEqual(_columns(conn, "goal"),
                              ["id", "title", "body"])
             # The table is still usable after the drop.
@@ -123,11 +123,16 @@ class GoalSchemaTests(BoardMigrationsTestCase):
             conn.close()
 
     def test_step_up_from_version_6_adds_round_column(self):
-        """A database at v6 (pre-round) steps up and gains the round column.
+        """A database at v6 (pre-round) steps up to v7 — the round dimension.
 
-        The progress record gains a ``round`` dimension. The
-        step-up is lossless — an existing single-row record keeps its
-        text and reads back identically (its round defaults to 1).
+        Migration 7 rebuilds the progress table as
+        ``progress(id, round, text, updated)`` with the composite
+        key: the step-up is lossless — an existing single-row record
+        keeps its text and reads back identically (its round defaults
+        to 1). Migration 11 later drops the dimension again; the
+        end-to-end v6 → v11 path is covered by
+        ``test_step_up_from_version_10_drops_round_column`` (the v7
+        state) and the fresh-DB test.
         """
         schema = board_migrations.GOAL_SCHEMA
         conn = self._connect()
@@ -144,9 +149,9 @@ class GoalSchemaTests(BoardMigrationsTestCase):
                 "VALUES (1, 'did the thing', 1.0)")
             conn.commit()
 
-            # Step up with the full schema: the pending migrations run.
-            schema.migrate(conn)
-            self.assertEqual(schema.current_version(conn), 10)
+            # Step up to v7 only: the round-column migration runs.
+            migrations.Schema("goal", schema.migrations[:7]).migrate(conn)
+            self.assertEqual(schema.current_version(conn), 7)
             self.assertEqual(_columns(conn, "progress"),
                              ["id", "round", "text", "updated"])
             # The existing row is lossless: same text, round defaults
@@ -166,6 +171,107 @@ class GoalSchemaTests(BoardMigrationsTestCase):
                     "INSERT INTO progress (id, round, text, updated) "
                     "VALUES (1, 1, 'dup', 3.0)")
                 conn.commit()
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_6_end_to_end_drops_round_again(self):
+        """A v6 database that runs the full chain ends where it started.
+
+        Migrations 7 and 11 sandwich the round dimension: a v6
+        database (pre-round) that steps up to the latest version has
+        its round column added and later dropped again — the record
+        ends as ``progress(id, text, updated)`` with the original text
+        and ``updated`` intact.
+        """
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            partial = migrations.Schema("goal", schema.migrations[:6])
+            partial.migrate(conn)
+            conn.execute(
+                "INSERT INTO progress (id, text, updated) "
+                "VALUES (1, 'did the thing', 1.0)")
+            conn.commit()
+
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 11)
+            self.assertEqual(_columns(conn, "progress"),
+                             ["id", "text", "updated"])
+            row = conn.execute(
+                "SELECT id, text, updated FROM progress "
+                "WHERE id = 1").fetchone()
+            self.assertEqual(row, (1, "did the thing", 1.0))
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_10_drops_round_column(self):
+        """A database at v10 (progress with a round column) steps up to v11.
+
+        The progress record drops the round dimension: the table is
+        rebuilt as ``progress(id, text, updated)`` with ``id`` alone
+        as the primary key. The step-up is lossless for the
+        production shape (a lone round-1 row keeps its text and
+        ``updated`` verbatim); a stray extra-round row is folded into
+        the round-1 text under a ``## Round N`` header, never dropped.
+        """
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            # Simulate an older version: apply only migrations 1-10.
+            partial = migrations.Schema("goal", schema.migrations[:10])
+            partial.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 10)
+            self.assertIn("round", _columns(conn, "progress"))
+            # The production shape: a lone round-1 record; plus a
+            # stray extra-round row the fold must preserve.
+            conn.execute(
+                "INSERT INTO progress (id, round, text, updated) "
+                "VALUES (1, 1, 'did the thing', 1.0)")
+            conn.execute(
+                "INSERT INTO progress (id, round, text, updated) "
+                "VALUES (1, 2, 'stray round two', 2.0)")
+            conn.commit()
+
+            # Step up with the full schema: migration 11 drops the column.
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 11)
+            self.assertEqual(_columns(conn, "progress"),
+                             ["id", "text", "updated"])
+            row = conn.execute(
+                "SELECT text, updated FROM progress WHERE id = 1").fetchone()
+            self.assertEqual(row,
+                             ("did the thing\n\n## Round 2\n\n"
+                              "stray round two", 2.0))
+            # ``id`` alone is the primary key again: a second row with
+            # the same id fails, and the store's shape works.
+            with self.assertRaises(sqlite3.IntegrityError):
+                conn.execute(
+                    "INSERT INTO progress (id, text, updated) "
+                    "VALUES (1, 'dup', 3.0)")
+                conn.commit()
+        finally:
+            conn.close()
+
+    def test_step_up_from_version_10_lossless_for_lone_round1(self):
+        """The production shape: a lone round-1 row survives byte-verbatim."""
+        schema = board_migrations.GOAL_SCHEMA
+        conn = self._connect()
+        try:
+            partial = migrations.Schema("goal", schema.migrations[:10])
+            partial.migrate(conn)
+            conn.execute(
+                "INSERT INTO progress (id, round, text, updated) "
+                "VALUES (1, 1, 'did the thing', 1.0)")
+            conn.commit()
+
+            schema.migrate(conn)
+            self.assertEqual(schema.current_version(conn), 11)
+            self.assertEqual(_columns(conn, "progress"),
+                             ["id", "text", "updated"])
+            row = conn.execute(
+                "SELECT id, text, updated FROM progress "
+                "WHERE id = 1").fetchone()
+            self.assertEqual(row, (1, "did the thing", 1.0))
         finally:
             conn.close()
 

@@ -31,7 +31,7 @@ FILE_SENTINEL = "(PROGRESS.md is missing or empty)"
 class _FailingStore:
     """A progress store whose prompt read raises."""
 
-    def read_for_prompt(self, limit=None, round=None):
+    def read_for_prompt(self, limit=None):
         raise OSError("progress database is locked")
 
 

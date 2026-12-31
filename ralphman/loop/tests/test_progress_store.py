@@ -170,119 +170,37 @@ class TestReplace(ProgressStoreTestBase):
         self.assertEqual(store.read(), "")
 
 
-class TestRounds(ProgressStoreTestBase):
-    """Round-scoped reads and writes.
+class TestReplace(ProgressStoreTestBase):
+    """Wholesale rewrite semantics (the record is a single row)."""
 
-    ``round=None`` keeps the compatibility contract: the concatenated
-    view of all rounds under ``## Round N`` headers, byte-identical to
-    the pre-round-dimension blob for a lone round-1 record.
-    """
-
-    def test_append_round2_does_not_touch_round1(self):
+    def test_replace_rewrites_wholesale(self):
         store = self.store()
-        store.append("round one section")
-        store.append("round two section", round=2)
-        self.assertEqual(store.read(round=1), "round one section\n")
-        self.assertEqual(store.read(round=2), "round two section\n")
+        store.append("first")
+        store.replace("rewritten")
+        self.assertEqual(store.read(), "rewritten")
 
-    def test_read_round_returns_only_that_round(self):
+    def test_read_for_prompt_over_limit_yields_notice_stored_intact(self):
+        """An over-limit record yields the condensation notice on the
+        prompt copy; the stored record is untouched."""
         store = self.store()
-        store.append("alpha")
-        store.append("beta", round=2)
-        store.append("gamma", round=3)
-        self.assertEqual(store.read(round=2), "beta\n")
-        self.assertNotIn("alpha", store.read(round=2))
-        self.assertNotIn("gamma", store.read(round=2))
-
-    def test_read_none_returns_concatenated_view_with_headers(self):
-        store = self.store()
-        store.append("alpha")
-        store.append("beta", round=2)
-        view = store.read()
-        self.assertIn("## Round 1", view)
-        self.assertIn("alpha", view)
-        self.assertIn("## Round 2", view)
-        self.assertIn("beta", view)
-        self.assertLess(view.index("## Round 1"), view.index("## Round 2"))
-
-    def test_lone_round1_record_renders_bare(self):
-        """The compatibility contract: a no-round record reads back
-        byte-identically, without a ``## Round 1`` header of its own."""
-        store = self.store()
-        store.append("plain section")
-        self.assertEqual(store.read(), "plain section\n")
-        self.assertNotIn("## Round", store.read())
-
-    def test_replace_round2_rewrites_only_round2(self):
-        store = self.store()
-        store.append("round one section")
-        store.append("round two section", round=2)
-        store.replace("rewritten two", round=2)
-        self.assertEqual(store.read(round=1), "round one section\n")
-        self.assertEqual(store.read(round=2), "rewritten two")
-
-    def test_append_none_lands_in_default_round(self):
-        store = self.store()
-        store.append("two", round=2)
-        store.append("one")  # no round: the default round
-        self.assertEqual(store.read(round=1), "one\n")
-        self.assertEqual(store.read(round=2), "two\n")
-
-    def test_read_for_prompt_over_limit_multi_round_yields_notice(self):
-        """A multi-round record over the limit yields the condensation
-        notice on the concatenated view; the stored rounds are intact."""
-        store = self.store()
-        store.append("## Round 1\n\n" + "A" * 3000)
-        store.append("## Round 2\n\n" + "B" * 3000, round=2)
+        store.replace("A" * 1500)
+        store.append("B" * 1500)
         text = store.read_for_prompt(limit=1000)
         self.assertEqual(text, condensation_notice(len(store.read()), 1000))
         self.assertNotIn("A", text)
         self.assertNotIn("B", text)
-        # Both rounds survive in the stored record.
-        self.assertIn("A", store.read(round=1))
-        self.assertIn("B", store.read(round=2))
+        # Both sections survive in the stored record.
+        self.assertIn("A", store.read())
+        self.assertIn("B", store.read())
 
-    def test_delete_round_removes_only_that_round(self):
-        """The record is a ledger, not an audit log — the
-        coordinator may delete old round rows to bound the record."""
+    def test_append_note_appends_to_the_record(self):
         store = self.store()
-        store.append("round one section")
-        store.append("round two section", round=2)
-        store.append("round three section", round=3)
-        store.delete_round(2)
-        self.assertEqual(store.read(round=1), "round one section\n")
-        self.assertEqual(store.read(round=3), "round three section\n")
-        self.assertEqual(store.read(round=2), "")
-        view = store.read()
-        self.assertNotIn("round two section", view)
-        self.assertIn("## Round 1", view)
-        self.assertIn("## Round 3", view)
-
-    def test_delete_missing_round_is_noop(self):
-        store = self.store()
-        store.append("only round")
-        store.delete_round(7)  # no row: no-op, no error
-        self.assertEqual(store.read(), "only round\n")
-
-    def test_list_rounds_returns_rounds_with_lengths(self):
-        store = self.store()
-        store.append("alpha")
-        store.append("beta", round=2)
-        store.append("gamma", round=3)
-        self.assertEqual(store.list_rounds(),
-                         [(1, len("alpha\n")), (2, len("beta\n")),
-                          (3, len("gamma\n"))])
-
-    def test_list_rounds_empty_store(self):
-        store = self.store()
-        self.assertEqual(store.list_rounds(), [])
-
-    def test_append_note_goes_to_default_round(self):
-        store = self.store()
-        store.append("two", round=2)
+        store.append("a working section")
         store.append_note("a diagnostic note")
-        self.assertEqual(store.read(round=1), "a diagnostic note\n")
-        self.assertEqual(store.read(round=2), "two\n")
+        text = store.read()
+        # Blank-line-joined append: the note lands after the existing
+        # section, mirroring the ``append`` semantics.
+        self.assertEqual(text, "a working section\n\na diagnostic note\n")
 
 
 class TestConcurrency(ProgressStoreTestBase):
@@ -304,9 +222,9 @@ class TestConcurrency(ProgressStoreTestBase):
             thread_store = self.store()
             try:
                 barrier.wait(timeout=10)
-                for round_index in range(10):
+                for note_index in range(10):
                     thread_store.append(
-                        f"writer {index} round {round_index}")
+                        f"writer {index} note {note_index}")
             except BaseException as exc:  # noqa: BLE001 - report to test
                 errors.append(exc)
 
@@ -320,11 +238,11 @@ class TestConcurrency(ProgressStoreTestBase):
         self.assertEqual(errors, [])
         text = store.read()
         sections = [line for line in text.splitlines() if line]
-        # 4 writers x 10 rounds, each section on one line.
+        # 4 writers x 10 sections, each section on one line.
         self.assertEqual(len(sections), 40)
         for index in range(4):
-            for round_index in range(10):
-                self.assertIn(f"writer {index} round {round_index}", text)
+            for note_index in range(10):
+                self.assertIn(f"writer {index} note {note_index}", text)
 
 
 class TestClockSeam(ProgressStoreTestBase):

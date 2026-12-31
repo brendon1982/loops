@@ -54,12 +54,12 @@ def _write_iterations(goal_db: str, rows: list[tuple],
             [(run_id,) + row for row in rows])
 
 
-def _write_progress(goal_db: str, text: str, row_id: int = 1, round: int = 1,
+def _write_progress(goal_db: str, text: str, row_id: int = 1,
                     updated: float = 0.0) -> None:
     with test_connection(goal_db) as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO progress (id, round, text, updated) "
-            "VALUES (?, ?, ?, ?)", (row_id, round, text, updated))
+            "INSERT OR REPLACE INTO progress (id, text, updated) "
+            "VALUES (?, ?, ?)", (row_id, text, updated))
 
 
 class IterationsSummaryTestCase(BoardToolTemplateMixin, unittest.TestCase):
@@ -187,31 +187,26 @@ class GoalReadIterationsTests(IterationsSummaryTestCase):
         self.assertNotIn("truncated", result)
 
     def test_summary_selects_latest_updated_record(self):
-        # ``updated`` decides, not ``round``: a later-written round-1
-        # review note (the production writer appends to the default
-        # round) must win over an older round-2 record.
+        # ``updated`` decides recency: the most recently written row
+        # wins over an older one.
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_db = _goal_db(self.store, goal)
         _write_iterations(goal_db, [(1, "complete", 1.0, 2.0, 3)])
-        _write_progress(goal_db, "round 2 record", row_id=1, round=2,
-                        updated=100.0)
-        _write_progress(goal_db, "round 1 note", row_id=1, round=1,
-                        updated=200.0)
+        _write_progress(goal_db, "older record", row_id=1, updated=100.0)
+        _write_progress(goal_db, "newer note", row_id=2, updated=200.0)
         summary = read_iterations_summary(goal_db)
-        self.assertEqual(summary["progress"], "round 1 note")
+        self.assertEqual(summary["progress"], "newer note")
         self.assertEqual(len(summary["iterations"]), 1)
 
     def test_summary_selects_latest_updated_other_direction(self):
-        # The reverse ordering: the round-2 record written later wins.
+        # The reverse ordering: the newer-written row wins.
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_db = _goal_db(self.store, goal)
         _write_iterations(goal_db, [(1, "complete", 1.0, 2.0, 3)])
-        _write_progress(goal_db, "round 1 note", row_id=1, round=1,
-                        updated=100.0)
-        _write_progress(goal_db, "round 2 record", row_id=1, round=2,
-                        updated=200.0)
+        _write_progress(goal_db, "newer record", row_id=1, updated=200.0)
+        _write_progress(goal_db, "older note", row_id=2, updated=100.0)
         summary = read_iterations_summary(goal_db)
-        self.assertEqual(summary["progress"], "round 2 record")
+        self.assertEqual(summary["progress"], "newer record")
 
     def test_summary_missing_db_is_empty_without_error(self):
         # Never ran: an empty summary with no error marker.
