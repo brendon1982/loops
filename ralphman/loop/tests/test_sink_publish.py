@@ -81,6 +81,14 @@ class PublishingSinkUnitTests(unittest.TestCase):
         self.assertEqual(inner.iterations[0]["tokens"], 9)
         self.assertEqual(publish.calls, [("card-1", 1, "complete", 3)])
 
+    def test_missing_card_id_raises_at_construction(self):
+        # A None or empty card id is rejected up front: every durable
+        # publish would otherwise dead-letter silently forever.
+        with self.assertRaises(ValueError):
+            PublishingSink(MemorySink(), None)
+        with self.assertRaises(ValueError):
+            PublishingSink(MemorySink(), "")
+
     def test_publish_failure_never_propagates(self):
         inner = MemorySink()
         sink = PublishingSink(inner, "card-1",

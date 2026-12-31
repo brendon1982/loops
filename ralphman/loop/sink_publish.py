@@ -62,7 +62,9 @@ class PublishingSink:
 
     Every protocol method is forwarded unchanged; ``iteration_finish``
     additionally publishes the durable ``goal.iteration`` row for the
-    card the loop runs (the card id is fixed at construction). The
+    card the loop runs (the card id is fixed at construction; a missing
+    card id is rejected at construction rather than letting every
+    durable publish dead-letter silently). The
     publish happens AFTER the wrapped sink recorded the iteration, so
     a failed sink write still fails the run as before. The publish
     itself never propagates a failure: the default callable is
@@ -72,6 +74,11 @@ class PublishingSink:
     """
 
     def __init__(self, inner, card_id, publish_fn=None):
+        if not card_id:
+            raise ValueError(
+                "PublishingSink requires a non-empty card id: the "
+                "durable goal.iteration publish needs it to identify "
+                "the card")
         self._inner = inner
         self._card_id = card_id
         self._publish = (publish_fn if publish_fn is not None
