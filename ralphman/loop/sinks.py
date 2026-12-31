@@ -16,12 +16,15 @@ the memory sink guards its list with a lock.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import sys
 import threading
 import time
 from typing import Protocol, runtime_checkable
+
+logger = logging.getLogger(__name__)
 
 try:
     from ralphman import migrations as _migrations
@@ -127,7 +130,13 @@ class MemorySink:
                          tokens: int | None = None) -> None:
         """Record the iteration's finish; ``tokens`` is the summed
         completion tokens across the iteration's calls, or
-        ``None`` when no call reported usage."""
+        ``None`` when no call reported usage.
+
+        Aligned with :class:`SqliteEventSink`: a finish without a
+        matching start row is a no-op (the SQLite UPDATE would match
+        zero rows) and is logged, so tests reproduce the sink's drop
+        path here too.
+        """
         with self._lock:
             for row in reversed(self.iterations):
                 if row["run_id"] == run_id and row["number"] == number:
@@ -136,15 +145,9 @@ class MemorySink:
                     row["steps"] = steps
                     row["tokens"] = tokens
                     return
-            self.iterations.append({
-                "run_id": run_id,
-                "number": number,
-                "status": status,
-                "started": None,
-                "finished": created,
-                "steps": steps,
-                "tokens": tokens,
-            })
+            logger.warning(
+                "iteration_finish without a start row: run_id=%s "
+                "number=%d", run_id, number)
 
     # -- test helpers ------------------------------------------------------
 
@@ -185,8 +188,12 @@ class SqliteEventSink:
         finally:
             conn.close()
 
-    def _write(self, statements: list[tuple[str, tuple]]) -> None:
-        """Run one or more statements in a single transaction."""
+    def _write(self, statements: list[tuple[str, tuple]]) -> int:
+        """Run one or more statements in a single transaction.
+
+        Returns the rowcount of the last statement (the count the
+        caller can check; ``-1`` when the statement reports none).
+        """
         # WAL + synchronous=NORMAL (set by the factory): a COMMIT in the
         # default journal mode costs ~8ms (fsync per commit) on this
         # platform; in WAL/NORMAL it costs ~0.03ms. The engine emits an
@@ -196,9 +203,11 @@ class SqliteEventSink:
         conn = sqlite_conn.connect(self.db_path)
         try:
             conn.execute("BEGIN IMMEDIATE")
+            cursor = None
             for sql, params in statements:
-                conn.execute(sql, params)
+                cursor = conn.execute(sql, params)
             conn.execute("COMMIT")
+            return cursor.rowcount if cursor is not None else -1
         except BaseException:
             try:
                 conn.execute("ROLLBACK")
@@ -239,13 +248,24 @@ class SqliteEventSink:
                          tokens: int | None = None) -> None:
         """Persist the iteration's finish; ``tokens`` is the summed
         completion tokens across the iteration's calls, or
-        ``None`` when no call reported usage."""
-        self._write([(
+        ``None`` when no call reported usage.
+
+        The UPDATE is keyed on ``(run_id, number)``: when no start
+        row exists the finish matches zero rows and the write is a
+        no-op. That is a data-integrity signal (the engine always
+        starts an iteration before finishing it), so it is logged at
+        warning and never raises — logging never changes control flow.
+        """
+        rowcount = self._write([(
             "UPDATE iterations SET status = ?, finished = ?, "
             "steps = COALESCE(?, steps), tokens = COALESCE(?, tokens) "
             "WHERE run_id = ? AND number = ?",
             (status, created, steps, tokens, run_id, number),
         )])
+        if rowcount == 0:
+            logger.warning(
+                "iteration_finish matched no start row: run_id=%s "
+                "number=%d", run_id, number)
 
     # -- read helpers (used by tests and, later, the API) ------------------
 

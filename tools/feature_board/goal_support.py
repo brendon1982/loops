@@ -91,10 +91,9 @@ def read_iterations_summary(goal_db: str) -> dict:
                 "steps": row["steps"],
                 "run_id": row["run_id"],
             })
-        # The latest progress record: the most recently *written* row.
-        # ``round`` is not a recency signal — the production writer
-        # appends review notes to the default round even after later
-        # rounds exist — but ``updated`` is stamped on every write.
+        # The latest progress record: the most recently *written* one.
+        # ``updated`` is stamped on every write, so it is the recency
+        # signal.
         row = conn.execute(
             "SELECT text, updated FROM progress ORDER BY updated DESC LIMIT 1"
         ).fetchone()

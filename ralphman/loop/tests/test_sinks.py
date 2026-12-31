@@ -125,6 +125,19 @@ class SqliteEventSinkTest(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.sink.iteration_start("run-a", 1, 12.0)
 
+    def test_iteration_finish_without_start_row_logs_warning(self):
+        # A finish whose (run_id, number) has no start row matches zero
+        # rows: the finish is a no-op (nothing written) and the drop is
+        # logged at warning — never raised (logging never changes
+        # control flow).
+        with self.assertLogs("ralphman.loop.sinks", level="WARNING") as cap:
+            self.sink.iteration_finish("ghost-run", 7, "complete", 12.0,
+                                       steps=3)
+        self.assertIn("run_id=ghost-run", cap.output[0])
+        self.assertIn("number=7", cap.output[0])
+        # No row was created or modified: the iterations table is empty.
+        self.assertEqual(self.sink.iterations(), [])
+
 
 class MemorySinkTest(unittest.TestCase):
     def test_memory_sink_records_events_and_iterations(self):
@@ -156,6 +169,17 @@ class MemorySinkTest(unittest.TestCase):
         self.assertEqual(by_run["run-a"]["status"], "failed")
         self.assertEqual(by_run["run-b"]["status"], "complete")
         self.assertEqual([e["run_id"] for e in sink.events], ["run-b"])
+
+    def test_finish_without_start_row_is_noop_like_sqlite(self):
+        # Aligned with the SQLite sink: a finish without a matching
+        # start row is a no-op (no row appended) and is logged at
+        # warning — the memory sink reproduces the SQLite drop path.
+        sink = MemorySink()
+        with self.assertLogs("ralphman.loop.sinks", level="WARNING") as cap:
+            sink.iteration_finish("ghost-run", 7, "complete", 12.0,
+                                  steps=3)
+        self.assertIn("run_id=ghost-run", cap.output[0])
+        self.assertEqual(sink.iterations, [])
 
 
 if __name__ == "__main__":

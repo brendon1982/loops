@@ -24,7 +24,10 @@ around each ``chat(messages)`` call:
 The loop's message list is disposable — the engine's contract: previous
 iterations persist only through files, git, and the progress record. A
 rewind therefore drops conversation history the model can re-derive from
-the worktree; nothing in the store is touched.
+the worktree; nothing in the store is touched. A rewind lands on a
+checkpoint index, which is a safe pop point by construction: checkpoints
+are recorded only right before an assistant append (the seed and every
+tool-calling turn), never mid-turn.
 
 Why estimation instead of a tokenizer: the estimate only has to answer
 "is this request clearly over budget?". The last call's reported prompt
@@ -46,6 +49,7 @@ import logging
 import re
 
 from shared.context_pressure import (
+    COLLAPSED_PLACEHOLDER,
     DEFAULT_KEEP_RECENT,
     CHARS_PER_TOKEN,
     NudgeDecision,
@@ -96,7 +100,10 @@ class ContextRecovery:
     points where the message list is safe to pop back to: before an
     assistant message is appended, and after the seed. A checkpoint
     taken mid-turn could leave the popped list ending on an unanswered
-    ``tool_calls`` entry, which breaks the next call.
+    ``tool_calls`` entry, which breaks the next call. Under this
+    contract a raw pop to the checkpoint index is always turn-safe —
+    the only content appended after a checkpoint belongs to the turn
+    the checkpoint opened.
 
     The estimate only fires once a usage observation exists: before
     the first model call there is no anchor, and the first request
@@ -108,17 +115,23 @@ class ContextRecovery:
     prefix the anchor already tokenised, so the collapse accumulator
     subtracts the collapsed content until the next usable observation
     re-anchors; a rewind drops content past the anchor, which the
-    shrinking counted slice already excludes.
+    shrinking counted slice already excludes. A rewind deliberately
+    does *not* reconcile the collapse accumulator with the deleted
+    span: savings recorded for rows the rewind deleted keep being
+    subtracted, so when a collapse ran before the rewind the estimate
+    can over-count by up to those savings. The error direction is
+    conservative (an over-estimate triggers more rewind, the intended
+    behavior); under-count is prevented by the ``max(0, ...)`` floor
+    and the reactive backstop, and the next usable observation resets
+    the accumulator. Reconciling exactly would require per-row savings
+    bookkeeping the coarse estimate does not need.
     """
 
     def __init__(self, messages: list[dict], *, context_window: int,
-                 max_tokens: int, reserve: int | None = None) -> None:
+                 max_tokens: int) -> None:
         self.messages = messages
         self.context_window = context_window
         self.max_tokens = max_tokens
-        # ``None`` (the default) resolves to the shared band-percentage
-        # reserve via effective_reserve; an explicit reserve overrides it.
-        self.reserve = reserve
         self.nudge = NudgeDecision()
         #: The message-list length at the last usable usage
         #: observation: the content past it (by list position) is what
@@ -219,26 +232,45 @@ class ContextRecovery:
         collapsed = collapse_tool_results(
             before, keep_recent=DEFAULT_KEEP_RECENT)
         self.messages[:] = collapsed
+        if len(collapsed) != len(before):
+            # Not a crash path today (collapse_tool_results preserves
+            # length), but the per-row accounting below pairs rows by
+            # position and a length change would silently pair the
+            # wrong rows.
+            raise AssertionError(
+                f"collapse_tool_results changed the message length: "
+                f"{len(before)} before, {len(collapsed)} after")
         count = total - DEFAULT_KEEP_RECENT
         # The anchor the estimate carries was tokenised before the
         # collapse: record the shrinkage so the next estimate stops
         # counting collapsed content (reset on the next usable
-        # observation — see observe_usage).
-        self._collapse_savings += sum(
-            message_tokens(old) - message_tokens(new)
-            for old, new in zip(before, collapsed, strict=True)
-            if old is not new)
+        # observation — see observe_usage). Only rows whose content
+        # changed are counted, and rows already carrying the
+        # placeholder are excluded: a tool result an earlier collapse
+        # already shrunk must not be subtracted a second time.
+        stripped_tokens = 0
+        stripped_chars = 0
+        for old, new in zip(before, collapsed, strict=False):
+            if old is new:
+                continue
+            old_content = old.get("content") or ""
+            new_content = new.get("content") or ""
+            if old_content == new_content:
+                continue
+            if old_content == COLLAPSED_PLACEHOLDER:
+                # Already collapsed by an earlier collapse: its
+                # shrinkage was recorded then, not now.
+                continue
+            stripped_tokens += message_tokens(old) - message_tokens(new)
+            stripped_chars += len(old_content) - len(new_content)
+        self._collapse_savings += stripped_tokens
         logger.debug("engine-driven context collapse: %d tool result(s) "
                      "collapsed to the placeholder (keep_recent=%d)",
                      count, DEFAULT_KEEP_RECENT)
         emit("context_collapse_forced", {
             "collapsed": count,
             "keep_recent": DEFAULT_KEEP_RECENT,
-            "stripped_chars": sum(
-                len(old.get("content") or "")
-                - len(new.get("content") or "")
-                for old, new in zip(before, collapsed, strict=True)
-                if old is not new),
+            "stripped_chars": stripped_chars,
         })
         return count
 
@@ -247,17 +279,26 @@ class ContextRecovery:
 
         Model-independent recovery step 2: rewind one turn boundary at
         a time (callers re-estimate between rewinds). Estimate
-        accounting: the popped content is excluded from the estimate by
-        the shrinking slice, so no separate adjustment is needed.
+        accounting: the popped span is exactly the checkpoint-to-now
+        range, so the shrinking counted slice excludes every dropped
+        byte and no separate adjustment is needed. The collapse
+        accumulator is deliberately not reconciled with the deleted
+        span — a rewind below the marker can leave the estimate
+        over-counting by up to the savings (conservative direction;
+        see the class docstring).
 
-        The popped span is aligned to turn boundaries before removal: a
-        checkpoint can sit just before an assistant message whose turn
-        grew past it (its tool results were appended after the
-        checkpoint), so a raw pop could leave the list ending on a
-        ``tool_calls`` entry with its results already gone. The turn
-        start — the earliest assistant message inside the popped span —
-        is used instead; it is itself a checkpoint (every turn start
-        is one), so the popped list always ends on a complete turn.
+        The pop lands on the checkpoint index itself. Under the
+        checkpoint contract (only ever recorded right before an
+        assistant append — the seed and every tool-calling turn) a raw
+        pop is turn-safe by construction: everything appended after
+        the checkpoint belongs to the turn the checkpoint opened, so
+        the list after the pop ends where the turn was safe to drop.
+        Aligning forward to the earliest assistant message in the span
+        instead would keep that message's turn intact but silently
+        delete any non-assistant messages that precede it inside the
+        span (the progress-phase and nudge user messages), and the
+        anchor would still tokenise their content — the estimate would
+        over-count the deleted tokens.
 
         Returns ``False`` only when the checkpoint list ran out — the
         seed checkpoint (system + brief) always remains, so exhaustion
@@ -267,15 +308,10 @@ class ContextRecovery:
         if not self._checkpoints:
             return False
         target = self._checkpoints.pop()
-        turn_start = next(
-            (i for i in range(target, len(self.messages))
-             if isinstance(self.messages[i], dict)
-             and self.messages[i].get("role") == "assistant"),
-            target)
-        popped = messages_delta_tokens(self.messages[turn_start:])
-        del self.messages[turn_start:]
+        popped = messages_delta_tokens(self.messages[target:])
+        del self.messages[target:]
         emit("context_rewind", {
-            "checkpoint": turn_start,
+            "checkpoint": target,
             "length": len(self.messages),
             "popped_tokens": popped,
         })

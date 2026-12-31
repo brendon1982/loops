@@ -329,6 +329,43 @@ def _rekey_iterations_by_run(conn):
         "FROM iterations ORDER BY number")
 
 
+@migrations.migration(11, "drop round column from progress table")
+def _drop_progress_round_column(conn):
+    # The review pipeline (the progress record's only round writer) is
+    # gone, so the ``round`` dimension is dropped: the table is rebuilt
+    # as ``progress(id, text, updated)`` with ``id`` alone as the
+    # primary key again — one row per record, the shape migration 5
+    # created. The rebuild is lossless: every round-1 text carries over
+    # verbatim. A stray extra-round row (round > 1) would collide on
+    # the single-``id`` key, so its text is appended under a
+    # ``## Round N`` header to the round-1 text — never silently
+    # dropped. No production database is expected to hold such rows:
+    # the review pipeline never wrote past round 1 in production.
+    # Stray extra-round rows are folded into their record first, then
+    # the round-1 rows copy over verbatim.
+    conn.execute(
+        """UPDATE progress
+           SET text = text || char(10) || char(10) || (
+                   SELECT GROUP_CONCAT(
+                              '## Round ' || round || char(10) || char(10)
+                              || text, char(10) || char(10))
+                   FROM progress extra
+                   WHERE extra.round <> 1 AND extra.id = progress.id
+                   ORDER BY round),
+               updated = (SELECT MAX(updated) FROM progress
+                          WHERE id = progress.id)
+           WHERE id IN (SELECT id FROM progress WHERE round <> 1)"""
+    )
+    migrations.rebuild_table(
+        conn, "progress",
+        "CREATE TABLE _rebuild_progress ("
+        "  id INTEGER PRIMARY KEY,"
+        "  text TEXT NOT NULL DEFAULT '',"
+        "  updated REAL)",
+        "INSERT INTO _rebuild_progress (id, text, updated) "
+        "SELECT id, text, updated FROM progress WHERE round = 1")
+
+
 #: The per-card goal database schema (``data/goals/goal-<id>.db``).
 GOAL_SCHEMA = migrations.Schema("goal", [
     _create_goal_table,
@@ -341,6 +378,7 @@ GOAL_SCHEMA = migrations.Schema("goal", [
     _add_events_run_id_column,
     _add_iterations_run_id_column,
     _rekey_iterations_by_run,
+    _drop_progress_round_column,
 ])
 
 migrations.register(GOAL_SCHEMA)

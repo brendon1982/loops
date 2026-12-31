@@ -7,6 +7,7 @@ shared with the agent runner.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
@@ -18,6 +19,8 @@ from shared.shell_triple import resolve_shell as _resolve_shell
 from .progress_store import ProgressStore
 from .settings import Settings
 from .sinks import EventSink
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -95,13 +98,24 @@ class _RunState:
 
         With a store, the record comes from the goal database; without
         one, the file fallback reads ``progress_path`` (``None`` when
-        missing).
+        missing). The prompt is a best-effort input (the same
+        discipline as the comments provider): a failing read — a store
+        error or an unreadable file — is logged at debug with the
+        traceback and degrades to no progress section instead of
+        killing the run.
         """
-        if self.progress_store is not None:
-            return self.progress_store.read_for_prompt(
-                limit=self.settings.progress_limit)
-        from .context import read_text
-        return read_text(progress_path)
+        try:
+            if self.progress_store is not None:
+                return self.progress_store.read_for_prompt(
+                    limit=self.settings.progress_limit)
+            from .context import read_text
+            return read_text(progress_path)
+        except Exception:  # noqa: BLE001
+            logger.debug(
+                "progress record read failed; injecting no progress "
+                "section",
+                exc_info=True)
+            return None
 
     def now(self) -> float:
         return time.time()

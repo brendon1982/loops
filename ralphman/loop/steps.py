@@ -187,8 +187,10 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
             # was wrong and the provider still rejects the request as
             # context-exceeded, run the FORCED recovery path once (collapse
             # unconditionally — the rejection disproves the estimate — then
-            # the usual rewind loop) and retry. A second failure — or any
-            # non-context error — propagates untouched.
+            # the usual rewind loop) and retry. When the ladder runs out of
+            # checkpoints the request provably cannot fit: the iteration
+            # reports ``context_exhausted`` instead of sending the doomed
+            # retry. Any other failure of the retry propagates untouched.
             #
             # The ``goal_phase`` thinking event fires just before the call
             # (and once per attempt: a forced-recovery retry is still a
@@ -203,9 +205,21 @@ def run_iteration(state: _RunState, iteration: int, system_prompt: str,
                     "model call rejected as context-exceeded; running the "
                     "forced recovery path once (iteration=%d step=%d)",
                     iteration, step, exc_info=True)
-                recovery.recover_after_rejection(
-                    lambda kind, payload, step=step: _emit_recovery_event(
-                        state, iteration, step, kind, payload))
+                if not recovery.recover_after_rejection(
+                        lambda kind, payload, step=step: _emit_recovery_event(
+                            state, iteration, step, kind, payload)):
+                    logger.error(
+                        "forced context recovery exhausted: iteration=%d "
+                        "step=%d window=%d max_tokens=%d",
+                        iteration, step, settings.context_window,
+                        settings.max_tokens)
+                    state.emit(iteration, "context_exhausted", step, {
+                        "estimate": recovery.estimate(),
+                        "context_window": settings.context_window,
+                        "max_tokens": settings.max_tokens,
+                    })
+                    return {"status": "context_exhausted",
+                            "error": CONTEXT_EXHAUSTED_ERROR}
                 state.emit(iteration, "goal_phase", step, {"mode": "thinking"})
                 message = chat(messages)
 
