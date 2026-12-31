@@ -24,10 +24,20 @@ from ._common import (
 
 
 def _feature_cards_payload(store, feature_id: str) -> list[dict]:
-    """The feature's cards as {id, title, column} dicts, board order."""
+    """The feature's cards as {id, title, column, blocked} dicts.
+
+    Ordered by predicted run order (the store's
+    ``run_order_for_feature``): the wip card first, then ready todo
+    cards in the scheduler's pick order, then blocked todo chains sunk
+    as a unit, then done/failed, and unlinked backlog goals last. The
+    ``blocked`` flag is the scheduler's blocked rule (a todo card with
+    an unmet ``depends_on`` target). The client renders the list in
+    payload order; it never sorts.
+    """
     return [
-        {"id": card["id"], "title": card["title"], "column": card["column"]}
-        for card in store.cards_for_feature(feature_id)
+        {"id": card["id"], "title": card["title"], "column": card["column"],
+         "blocked": bool(card["blocked"])}
+        for card in store.run_order_for_feature(feature_id)
     ]
 
 

@@ -58,6 +58,77 @@ describe("feature dialog", () => {
       .toBe(true);
   });
 
+  // The goals tab renders the payload verbatim: the server delivers
+  // predicted run order (the store's run_order_for_feature) and the
+  // dialog never sorts locally.
+  it("the goals tab renders goals in payload order", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: { features: [
+        feature("f1", "draft", "Order feature", 1, {
+          cards: [
+            { id: "g2", title: "Todo first", column: "todo", blocked: true },
+            { id: "g1", title: "Backlog last", column: "backlog",
+              blocked: false },
+          ],
+        }),
+      ] } },
+      { method: "GET", url: "/api/board/features/f1",
+        body: feature("f1", "draft", "Order feature", 1, {
+          cards: [
+            { id: "g2", title: "Todo first", column: "todo", blocked: true },
+            { id: "g1", title: "Backlog last", column: "backlog",
+              blocked: false },
+          ],
+        }) },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: [] } },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    const rows = dom.getElementById("feature-goals").children;
+    expect(rows).toHaveLength(2);
+    expect(rows[0].dataset.goalId).toBe("g2");
+    expect(rows[1].dataset.goalId).toBe("g1");
+  });
+
+  it("the goals tab shows the blocked indicator on a blocked todo", async () => {
+    setup([
+      { method: "GET", url: "/api/board/features", body: { features: [
+        feature("f1", "draft", "Blocked feature", 1, {
+          cards: [
+            { id: "g1", title: "Blocked todo", column: "todo", blocked: true },
+            { id: "g2", title: "Backlog goal", column: "backlog",
+              blocked: false },
+          ],
+        }),
+      ] } },
+      { method: "GET", url: "/api/board/features/f1",
+        body: feature("f1", "draft", "Blocked feature", 1, {
+          cards: [
+            { id: "g1", title: "Blocked todo", column: "todo", blocked: true },
+            { id: "g2", title: "Backlog goal", column: "backlog",
+              blocked: false },
+          ],
+        }) },
+      { method: "GET", url: "/api/board/features/f1/history",
+        body: { history: [] } },
+      { method: "GET", url: "/api/scheduler/status", body: SYSTEM_STOPPED },
+    ]);
+    await board.refresh();
+    await board.openFeature("f1");
+    const goals = dom.getElementById("feature-goals");
+    const blocked = Array.from(goalRow(goals, "g1").children)
+      .find((c) => c.hasClass("board-goal-blocked"));
+    expect(blocked).toBeTruthy();
+    expect(blocked.textContent).toContain("blocked");
+    expect(blocked.hidden).toBe(false);
+    // A backlog goal never shows it, even with the flag on the payload.
+    const free = Array.from(goalRow(goals, "g2").children)
+      .find((c) => c.hasClass("board-goal-blocked"));
+    expect(free.hidden).toBe(true);
+  });
+
   it("clicking a feature dialog goal row opens the goal dialog", async () => {
     setup();
     await board.refresh();

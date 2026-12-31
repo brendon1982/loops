@@ -56,8 +56,8 @@ function wireTabs({ tabs, onSelect }) {
   };
 }
 
-// One nested goal row: title, column state, failed indicator. Built
-// once per goal id; later renders call `update` to mutate it in place
+// One nested goal row: title, column state, failed indicator, and
+// blocked indicator. Built once per goal id; later renders call `update` to mutate it in place
 // (the renderList keyed contract in dom.js). `options` carries the
 // view-specific extras:
 //   onRowClick(goalId) — row click handler (both dialogs open the goal
@@ -67,6 +67,9 @@ function wireTabs({ tabs, onSelect }) {
 //   onContextMenuStop — true swallows the row's contextmenu (no
 //     preventDefault) so the card's flyout handler never sees it —
 //     goal-row context menus are reserved for future work.
+// The `blocked` flag (payload-provided, todo goals only) drives the
+// blocked indicator; the payload arrives in predicted run order and
+// renderList renders it verbatim — the row never sorts.
 function buildGoalRow(goal, options) {
   const opts = options || {};
   const title = h("span", { class: "board-goal-title" });
@@ -78,6 +81,16 @@ function buildGoalRow(goal, options) {
     class: "board-goal-failed",
   }, h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
     " failed");
+  // Blocked state: same indicator idiom as failed, warning paint (the
+  // goal is waiting on a dependency, not broken — calmer than the
+  // failed treatment). The row itself carries board-goal-blocked-row
+  // so a blocked chain scans as a group (faint row tint, CSS). The
+  // icon is aria-hidden decorative — the visible " blocked" label
+  // names the state, mirroring the failed span.
+  const blocked = h("span", {
+    class: "board-goal-blocked",
+  }, h("span", { html: icon("pause-circle", { size: "sm" }) }),
+    " blocked");
   let moveButton = null;
   if (opts.onMove) {
     // Move: the caller's `canMove` rule decides visibility (the
@@ -113,13 +126,18 @@ function buildGoalRow(goal, options) {
     class: "board-goal-row board-goal-" + (goal.column || "?"),
     dataset: { goalId: goal.id },
     on: rowHandlers,
-  }, title, column, failed, moveButton);
+  }, title, column, failed, blocked, moveButton);
 
   function update(next) {
     row.className = "board-goal-row board-goal-" + (next.column || "?");
     title.textContent = displayName(next);
     column.textContent = GOAL_COLUMN_LABELS[next.column] || next.column || "?";
     failed.hidden = next.column !== "failed";
+    // The flag only means something on a todo goal; other columns
+    // never show it (the server may carry it, the display ignores it).
+    const showBlocked = next.column === "todo" && next.blocked;
+    blocked.hidden = !showBlocked;
+    row.classList.toggle("board-goal-blocked-row", showBlocked);
     if (moveButton) {
       moveButton.hidden = !opts.canMove(next.column);
     }
