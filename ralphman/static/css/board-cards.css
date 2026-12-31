@@ -226,9 +226,15 @@
 
 .board-goal-failed { color: var(--danger); }
 
-/* Blocked state (todo goal with an unmet dependency): muted, not
-   alarming — it is waiting, not broken (failed stays --danger). */
-.board-goal-blocked { color: var(--muted); }
+/* Blocked state (todo goal with an unmet dependency): the warning
+   paint plus a faint row tint keep a blocked chain scannable as a
+   group; it stays calmer than the failed treatment (--danger).
+   The low-alpha tint follows the .chat-watch-pending idiom. */
+.board-goal-blocked { color: var(--warn); }
+
+.board-goal-blocked-row {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
 
 .board-goal-wip { border-left-color: var(--accent); }
 .board-goal-done { border-left-color: var(--ok); }

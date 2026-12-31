@@ -56,9 +56,8 @@ function wireTabs({ tabs, onSelect }) {
   };
 }
 
-// One nested goal row: title, column state, failed indicator, blocked
-// indicator. Built
-// once per goal id; later renders call `update` to mutate it in place
+// One nested goal row: title, column state, failed indicator, and
+// blocked indicator. Built once per goal id; later renders call `update` to mutate it in place
 // (the renderList keyed contract in dom.js). `options` carries the
 // view-specific extras:
 //   onRowClick(goalId) — row click handler (both dialogs open the goal
@@ -82,10 +81,12 @@ function buildGoalRow(goal, options) {
     class: "board-goal-failed",
   }, h("span", { html: icon("exclamation-triangle", { size: "sm" }) }),
     " failed");
-  // Blocked state: same indicator idiom as failed, muted paint (the
-  // goal is waiting on a dependency, not broken). The icon is
-  // aria-hidden decorative — the visible " blocked" label names the
-  // state, mirroring the failed span.
+  // Blocked state: same indicator idiom as failed, warning paint (the
+  // goal is waiting on a dependency, not broken — calmer than the
+  // failed treatment). The row itself carries board-goal-blocked-row
+  // so a blocked chain scans as a group (faint row tint, CSS). The
+  // icon is aria-hidden decorative — the visible " blocked" label
+  // names the state, mirroring the failed span.
   const blocked = h("span", {
     class: "board-goal-blocked",
   }, h("span", { html: icon("pause-circle", { size: "sm" }) }),
@@ -134,7 +135,9 @@ function buildGoalRow(goal, options) {
     failed.hidden = next.column !== "failed";
     // The flag only means something on a todo goal; other columns
     // never show it (the server may carry it, the display ignores it).
-    blocked.hidden = !(next.column === "todo" && next.blocked);
+    const showBlocked = next.column === "todo" && next.blocked;
+    blocked.hidden = !showBlocked;
+    row.classList.toggle("board-goal-blocked-row", showBlocked);
     if (moveButton) {
       moveButton.hidden = !opts.canMove(next.column);
     }

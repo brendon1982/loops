@@ -196,6 +196,42 @@ describe("feature cards", () => {
     expect(doneIndicator.hidden).toBe(true);
   });
 
+  // The flag only means something on a todo goal: a reused keyed row
+  // moved off todo must drop both the indicator and the row treatment
+  // even while the payload still carries blocked: true.
+  it("hides the blocked indicator when a blocked todo moves to wip", async () => {
+    // installFetch matches the first matching route, so the list
+    // route is stateful: flip the payload after the first refresh.
+    let column = "todo";
+    setup([
+      { method: "GET", url: "/api/board/features", body: () => ({
+        features: [
+          feature("f1", "running", "Blocked feature", 1, {
+            cards: [
+              { id: "g1", title: "Blocked todo", column, blocked: true },
+            ],
+          }),
+        ],
+      }) },
+    ]);
+    await board.refresh();
+    let goals = Array.from(featureDiv("running", "f1").children)
+      .find((c) => c.hasClass("board-feature-goals"));
+    const row = goals.children[0];
+    expect(row.hasClass("board-goal-blocked-row")).toBe(true);
+    // Keyed reuse: the same node is updated for the next payload.
+    const indicator = Array.from(row.children)
+      .find((c) => c.hasClass("board-goal-blocked"));
+    expect(indicator.hidden).toBe(false);
+    column = "wip";
+    await board.refresh();
+    goals = Array.from(featureDiv("running", "f1").children)
+      .find((c) => c.hasClass("board-feature-goals"));
+    expect(goals.children[0]).toBe(row);
+    expect(indicator.hidden).toBe(true);
+    expect(row.hasClass("board-goal-blocked-row")).toBe(false);
+  });
+
   it("every feature card is draggable", async () => {
     setup();
     await board.refresh();
@@ -266,17 +302,23 @@ describe("feature cards", () => {
       .find((c) => c.hasClass("board-feature-goals"));
     const failed = Array.from(goals.children[0].children)
       .find((c) => c.hasClass("board-goal-failed"));
-    for (const site of [stop, attention, failed]) {
+    // The blocked indicator site (built the same way as failed):
+    // the fixture's todo goal is blocked, so the indicator is visible.
+    const draftGoals = Array.from(featureDiv("draft", "f1").children)
+      .find((c) => c.hasClass("board-feature-goals"));
+    const blocked = Array.from(draftGoals.children[1].children)
+      .find((c) => c.hasClass("board-goal-blocked"));
+    for (const site of [stop, attention, failed, blocked]) {
       expect(site).toBeTruthy();
       // The icon position holds a real <svg> element (innerHTML-built),
       // not a text node of raw markup.
       const svg = site.find((node) => node.tagName === "SVG");
       expect(svg).toBeTruthy();
       expect(svg.hasClass("icon")).toBe(true);
-      // The labeled sites (attention, failed) carry visible text, and
-      // the icon-only Stop button carries none. Either way, no visible
-      // text node may contain raw markup ("<svg" would be the leak;
-      // "icon-" catches attribute fragments).
+      // The labeled sites (attention, failed, blocked) carry visible
+      // text, and the icon-only Stop button carries none. Either way,
+      // no visible text node may contain raw markup ("<svg" would be
+      // the leak; "icon-" catches attribute fragments).
       const textNodes = site.findAll((node) => node.tagName === "#TEXT");
       if (site === stop) {
         expect(textNodes).toHaveLength(0);
