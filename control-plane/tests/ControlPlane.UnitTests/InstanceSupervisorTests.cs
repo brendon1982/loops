@@ -52,6 +52,22 @@ public class InstanceSupervisorTests
     }
 
     [Test]
+    public void Derived_command_spawns_the_resolved_interpreter_not_the_python_name()
+    {
+        // The resolved interpreter is argv[0]: on a stub machine the
+        // bare "python" PATH name forks into a different,
+        // short-lived process, so the tracked pid would not be the
+        // pid actually serving.
+        using var fx = SupervisionFakes.CreateSupervisor(
+            interpreter: new SupervisionFakes.FixedInterpreter("C:/py/real.exe"));
+        SpawnAlive(fx);
+
+        fx.Supervisor.Launch(fx.Entry());
+
+        Assert.That(fx.Spawner.Argvs.Single()[0], Is.EqualTo("C:/py/real.exe"));
+    }
+
+    [Test]
     public void Derived_command_omits_control_plane_url_when_address_unknown()
     {
         using var fx = SupervisionFakes.CreateSupervisor();

@@ -37,6 +37,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
     private readonly IStopwatchClock _clock;
     private readonly ISleeper _sleeper;
     private readonly ILog _log;
+    private readonly IInterpreterResolver _interpreter;
     private readonly object _lock = new();
 
     // entry id -> spawned handle (started, not necessarily alive;
@@ -49,13 +50,15 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
         IProcessLivenessProbe liveness,
         IStopwatchClock clock,
         ISleeper sleeper,
-        ILog log)
+        ILog log,
+        IInterpreterResolver interpreter)
     {
         _spawner = spawner;
         _liveness = liveness;
         _clock = clock;
         _sleeper = sleeper;
         _log = log;
+        _interpreter = interpreter;
     }
 
     /// <summary>
@@ -93,6 +96,17 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
     public IProcessSpawner? TestSpawnOverride { get; set; }
 
     /// <summary>
+    /// Test-only seam: a spawn replacement for the pid-parity contract
+    /// test (a real interpreter running a listening stub — the derived
+    /// argv's port is preserved so the stub binds the entry's port).
+    /// Returns null for spawns the seam does not claim (other ports,
+    /// served by the ordinary stub seam), which fall through to
+    /// <see cref="TestSpawnOverride"/> then the production spawner.
+    /// Always null in production — only the test fixture assigns it.
+    /// </summary>
+    public Func<IReadOnlyList<string>, SupervisedProcess?>? TestSpawn { get; set; }
+
+    /// <summary>
     /// Launches the instance for one registry entry; returns its
     /// status. Refuses a double launch of a running instance
     /// (<see cref="InstanceAlreadyRunningError"/>); a spawn failure
@@ -124,7 +138,8 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
 
             var argv = DerivedArgv(entry);
             AppendLaunchLog(entry, $"launching: {string.Join(' ', argv)}");
-            var spawned = (TestSpawnOverride ?? _spawner).Spawn(argv);
+            var spawned = TestSpawn?.Invoke(argv)
+                ?? (TestSpawnOverride ?? _spawner).Spawn(argv);
             _procs[entry.Id] = spawned;
             // The pid evidence carries the "launching:" prefix too, the
             // shape the Python plane records (parity: the launcher-log
@@ -246,6 +261,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
             entry.DataDir,
             entry.Port,
             LaunchCommandBuilder.ResolveServerDirectory(entry.DistDir, DefaultServerDirectory),
+            _interpreter.Resolve(),
             ControlPlaneBase);
 
     private SupervisedProcess? RunningProc(string entryId)

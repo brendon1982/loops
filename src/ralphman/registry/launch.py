@@ -33,6 +33,7 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import sys
 import threading
 import time
 
@@ -52,6 +53,35 @@ _STOP_POLL_SECONDS = 0.1
 #: Launcher log file name pattern inside the control plane's data dir.
 LAUNCH_LOG_TEMPLATE = "%s-launch.log"
 
+#: Optional environment override for the interpreter that launches
+#: workspace servers (parity with the C# plane's resolution order).
+PYTHON_ENV_OVERRIDE = "RALPHMAN_PYTHON"
+
+
+def resolve_python_interpreter() -> str:
+    """The interpreter that launches workspace servers.
+
+    The derived command must spawn the REAL interpreter, never the
+    bare ``python`` PATH name: on a machine whose PATH ``python`` is a
+    launcher stub (e.g. the Microsoft Store / Python Manager stub),
+    the stub forks into a different process that then exits, so the
+    pid the plane tracks is a dead stub while the server runs under a
+    pid the plane never saw. Resolution order:
+
+    1. ``RALPHMAN_PYTHON`` when set and the file exists (the escape
+       hatch, mirroring the C# plane's order);
+    2. ``sys.executable`` when it is a real file (this plane's own
+       interpreter — it can serve its workspaces);
+    3. ``"python"`` as the last resort, keeping the old behavior when
+       neither resolves.
+    """
+    override = os.environ.get(PYTHON_ENV_OVERRIDE, "").strip()
+    if override and os.path.isfile(override):
+        return override
+    if sys.executable and os.path.isfile(sys.executable):
+        return sys.executable
+    return "python"
+
 
 def _timestamp() -> str:
     """Current wall-clock time formatted for launcher log lines."""
@@ -68,8 +98,10 @@ def derive_launch_command(entry: dict, control_plane_base: str = None) -> list:
     on top of a template. Empty (the default for entries created
     before the field existed) falls back to the derived final-layout
     command:
-    ``python <server.py> --root <workspace directory> --data-dir <data
-    location> --port <port>``. The server script comes from the entry's
+    ``<resolved interpreter> <server.py> --root <workspace directory>
+    --data-dir <data location> --port <port>`` (see
+    :func:`resolve_python_interpreter`: the real interpreter, never
+    the bare ``python`` stub). The server script comes from the entry's
     dist location when set, else from the control plane's own checkout
     (the directory holding ``server.py``).
 
@@ -94,7 +126,7 @@ def derive_launch_command(entry: dict, control_plane_base: str = None) -> list:
         return shlex.split(declared)
     server_py = os.path.join(default_server_root(entry), "server.py")
     argv = [
-        "python", server_py,
+        resolve_python_interpreter(), server_py,
         "--root", entry["workspace_directory"],
         "--data-dir", entry["data_dir"],
         "--port", str(entry["port"]),
