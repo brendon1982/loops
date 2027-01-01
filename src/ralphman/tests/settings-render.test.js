@@ -39,12 +39,14 @@ describe("Settings view: rendering", () => {
       "Agent",
       "Prompt injection",
       "Skills",
-      "Tool limits",
-      "Tool policy",
+      "Tool output policies",
+      "Command tool",
       "Compact Tool",
       "Search Tool",
       "Code tools",
-      "Command tool",
+      "File tools",
+      "Image tools",
+      "Board tools",
       "Display options",
     ];
   
@@ -55,7 +57,7 @@ describe("Settings view: rendering", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(13);
+    expect(sections).toHaveLength(15);
     const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);

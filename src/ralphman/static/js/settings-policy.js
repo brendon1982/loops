@@ -1,7 +1,7 @@
 "use strict";
 
 // The toolPolicy settings-block surface for the settings view: flat
-// <stylized-field> elements in the "Tool policy" section mapped to the
+// <stylized-field> elements in the "Tool output policies" section mapped to the
 // nested ``toolPolicy`` settings path (the minimal
 // flat-fields-mapping pattern — deliberately no generic nested-form
 // renderer). The read-side contract mirrors the server's chain

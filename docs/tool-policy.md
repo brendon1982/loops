@@ -374,7 +374,7 @@ out inline above):
 
 ## 9. Settings UI: the flat-fields-mapping pattern
 
-The settings view surfaces the block as a "Tool policy" section of
+The settings view surfaces the block as a "Tool output policies" section of
 flat `<stylized-field>` elements mapped to nested block paths — the
 minimal pattern, deliberately NOT a generic nested-form renderer:
 

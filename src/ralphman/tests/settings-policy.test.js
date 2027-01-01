@@ -1,7 +1,7 @@
 "use strict";
 
 // Tests for the toolPolicy settings-block surface of the settings
-// view: the flat "Tool policy" fields render from and save back to
+// view: the flat "Tool output policies" fields render from and save back to
 // the nested block (empty field = null = the flat-key fallback the
 // server's chain reads), the client validation mirrors the server's
 // _clean_tool_policy rules, and the superseded flat fields' hints
