@@ -162,6 +162,24 @@ _FEATURE_DISPATCH = {
 }
 
 
+def truncate_board_result(result, max_chars):
+    """Cut an over-long board/feature tool result at the char ceiling.
+
+    Results at or under ``max_chars`` are returned unchanged; longer
+    ones are cut to the ceiling with an explicit marker line naming
+    the cap (the same style the row-limit markers use). The cut is a
+    plain char cut — a partially cut JSON line stays readable up to
+    the marker; the marker is what tells the model content was lost.
+    """
+    if max_chars is None or result is None:
+        return result
+    if len(result) <= max_chars:
+        return result
+    marker = ("\n... truncated: result exceeds boardToolMaxChars=%d "
+              "(showing %d chars)" % (max_chars, max_chars))
+    return result[:max_chars] + marker
+
+
 def _board_dispatch_with_limits(name: str, query_limit, search_limit):
     """Return the dispatch callable for ``name`` with injected row limits.
 

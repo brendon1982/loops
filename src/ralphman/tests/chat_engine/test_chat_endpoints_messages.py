@@ -105,7 +105,7 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
     def test_send_forwards_board_limit_settings_to_turn(self):
         # chat_api must read boardQueryLimit / boardSearchLimit from the
         # settings and pass them into run_chat_turn as query_limit /
-        # search_limit.
+        # search_limit, and boardToolMaxChars as max_board_tool_chars.
         captured = {}
 
         def fake_turn(*, store, chat_id, user_text, **kwargs):
@@ -124,6 +124,7 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         self.assertTrue(self._wait_turn(chat_id))
         self.assertEqual(captured.get("query_limit"), 100)
         self.assertEqual(captured.get("search_limit"), 20)
+        self.assertEqual(captured.get("max_board_tool_chars"), 32000)
 
     def test_send_with_attachments_and_no_text_is_accepted(self):
         # The composer allows a send carrying attachments but no text:

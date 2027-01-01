@@ -62,6 +62,12 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
         read_image_max_size=int(settings["readImageMaxSizeMB"]) * 1024 * 1024,
         query_limit=int(settings["boardQueryLimit"]),
         search_limit=int(settings["boardSearchLimit"]),
+        # The board/feature tool total-char ceiling; ``None``
+        # (explicitly unconfigured) disables it — resolved tolerant
+        # like the compactSummaryMaxChars value below.
+        max_board_tool_chars=(
+            int(settings["boardToolMaxChars"])
+            if settings.get("boardToolMaxChars") is not None else None),
         search_skip_dirs=list(settings["searchSkipDirs"]),
         search_context_lines=int(settings["searchContextLines"]),
         search_max_matches=int(settings["searchMaxMatches"]),

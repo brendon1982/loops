@@ -82,6 +82,7 @@ describe("Settings view: rendering", () => {
       "setting-anthropic-thinking-budget-medium",
       "setting-anthropic-thinking-budget-high",
       "setting-board-query-limit", "setting-board-search-limit",
+      "setting-board-tool-max-chars",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
       "setting-code-tools-max-file-size",
@@ -93,7 +94,7 @@ describe("Settings view: rendering", () => {
       "setting-compact-mode",
       "setting-date-format",
     ];
-    expect(fieldIds).toHaveLength(41);
+    expect(fieldIds).toHaveLength(42);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -217,6 +218,7 @@ describe("Settings view: rendering", () => {
     expect(el.settingMaxEditHunks.value).toBe("50");
     expect(el.settingBoardQueryLimit.value).toBe("100");
     expect(el.settingBoardSearchLimit.value).toBe("20");
+    expect(el.settingBoardToolMaxChars.value).toBe("32000");
     expect(el.settingSearchSkipDirs.value).toBe(".git, __pycache__, node_modules, .ralph");
     expect(el.settingSearchContextLines.value).toBe("5");
     expect(el.settingSearchMaxMatches.value).toBe("20");
@@ -457,6 +459,7 @@ describe("Settings view: rendering", () => {
     el.settingReadImageMaxSizeMB.value = "8";
     el.settingBoardQueryLimit.value = "25";
     el.settingBoardSearchLimit.value = "5";
+    el.settingBoardToolMaxChars.value = "2000";
     el.settingProgressPromptLimit.value = "30000";
     el.btnSaveSettings.click();
     await flush();
@@ -470,6 +473,7 @@ describe("Settings view: rendering", () => {
     expect(fetchMock.lastBody.readImageMaxSizeMB).toBe(8);
     expect(fetchMock.lastBody.boardQueryLimit).toBe(25);
     expect(fetchMock.lastBody.boardSearchLimit).toBe(5);
+    expect(fetchMock.lastBody.boardToolMaxChars).toBe(2000);
     expect(fetchMock.lastBody.progressPromptLimit).toBe(30000);
   });
 
