@@ -163,7 +163,8 @@ class GoalCreateTests(GoalToolTestCase):
         goal = self.store.list_cards()[0]
         text = read_goal_text(goal["goal_db"])
         self.assertEqual(text, {"title": "GT", "body": "BODY"})
-        self.assertIn("BODY", result)
+        # The goal text is written but not echoed back into the result.
+        self.assertNotIn("BODY", result)
 
     def test_todo_column_allowed(self):
         goal_create(self.store, title="Queued", column="todo",
