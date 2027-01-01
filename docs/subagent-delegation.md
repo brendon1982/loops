@@ -97,6 +97,13 @@ when delegation is actually about to happen.
   siblings from the same message — has a tool result.
 - **Durability**: runs persist and are recovered after a restart by
   resuming from their transcript (`src/ralphman/subagent/recovery.py`).
+- **Bounded give-up**: a job the worker keeps failing is retried up to
+  the consumer loop's bound and then dead-lettered — and on that pass
+  the worker drives the run to terminal `failed` (the error names the
+  give-up) and fires the delivery hook, so the parked parent chat still
+  gets an explicit failure tool result. The parent is never left
+  waiting on a job that will never execute; manual cancel remains the
+  control for deliberately long runs (there is no wall-clock timeout).
 - **The report channel**: the subagent's REQUIRED final act is filing
   `subagent_report` (summary, status, files_touched, test_results,
   open_questions); a run that ends without filing is treated as failed.
