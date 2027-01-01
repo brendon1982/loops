@@ -17,12 +17,11 @@ import tempfile
 import threading
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -37,15 +36,15 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.events as event_bus_module  # noqa: E402
-events = event_bus_module  # noqa: F811  # noqa: E402
-import ralphman.paths  # noqa: E402
+import ralphman.events as event_bus_module
+events = event_bus_module  # noqa: F811  # noqa
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.server  # noqa: E402
+import ralphman.server
 server = ralphman.server  # noqa: F811
-import ralphman.sse  # noqa: E402
+import ralphman.sse
 sse = ralphman.sse  # noqa: F811
-from ralphman.chats import ChatStore  # noqa: E402
+from ralphman.chats import ChatStore
 
 class FakeWFile(io.BytesIO):
     """A wfile that can be made to fail on write (client gone)."""

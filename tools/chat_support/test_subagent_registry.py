@@ -12,11 +12,10 @@ tools (including ``subagent_transcript`` — the parent that spawned a
 run reads its transcript, not sibling runs).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
@@ -76,7 +75,6 @@ ROUTABLE_BUT_UNOFFERED = [
     "goal_watch",
 ]
 
-
 class SubagentMembershipTests(unittest.TestCase):
     """The subagent list contains exactly the intended specs."""
 
@@ -98,7 +96,6 @@ class SubagentMembershipTests(unittest.TestCase):
 
     def test_no_duplicate_names(self):
         self.assertEqual(len(self.names), len(set(self.names)))
-
 
 class SubagentGatingTests(unittest.TestCase):
     """``tools_for(capabilities)`` gates the ``read_image`` slot."""
@@ -134,7 +131,6 @@ class SubagentGatingTests(unittest.TestCase):
         self.assertIsNot(first, second)
         self.assertNotIn("read_image",
                          {spec["function"]["name"] for spec in TOOLS})
-
 
 class SubagentDispatchIsolationTests(unittest.TestCase):
     """The pair dispatches here and nowhere else."""
@@ -212,7 +208,6 @@ class SubagentDispatchIsolationTests(unittest.TestCase):
             chat_metadata("subagent_transcript",
                           {"run_id": "run-7"})["label"],
             "subagent_transcript run-7")
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,19 +18,15 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-sys.path.insert(0, os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from ralphman.tests.paths_snapshot import PathsSnapshotMixin  # noqa: E402
+from ralphman.tests.paths_snapshot import PathsSnapshotMixin
 
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.settings as loop_settings  # noqa: E402
+import ralphman.settings as loop_settings
 settings = ralphman.settings  # noqa: F811
 
 

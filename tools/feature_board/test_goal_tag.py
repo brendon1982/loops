@@ -6,12 +6,11 @@ through the chat registry, the ``goal_list`` tag filter, and proof
 that the tool is chat-only (never dispatchable in the loop registry).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
@@ -22,12 +21,9 @@ from tools.feature_board.goal_tools import goal_list  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class TagToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -48,7 +44,6 @@ class TagToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Test
             board_path=self.board_path,
         )
 
-
 class GoalTagListTests(TagToolTestCase):
     def test_listing_untagged_goal(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -61,7 +56,6 @@ class GoalTagListTests(TagToolTestCase):
         self.store.add_tags(goal["id"], ["urgent", "bug"])
         result = goal_tag(self.store, goal_id=goal["id"])
         self.assertIn("bug, urgent", result)
-
 
 class GoalTagAddTests(TagToolTestCase):
     def test_add_single_tag(self):
@@ -91,7 +85,6 @@ class GoalTagAddTests(TagToolTestCase):
         result = goal_tag(self.store, goal_id=goal["id"], add="urgent")
         self.assertEqual(result, "goal %s tags: urgent" % goal["id"])
 
-
 class GoalTagRemoveTests(TagToolTestCase):
     def test_remove_tag(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -120,7 +113,6 @@ class GoalTagRemoveTests(TagToolTestCase):
         result = goal_tag(self.store, goal_id=goal["id"], remove="nope")
         self.assertIn("urgent", result)
 
-
 class GoalTagErrorTests(TagToolTestCase):
     def test_missing_goal_id_is_error(self):
         result = goal_tag(self.store, goal_id="")
@@ -136,7 +128,6 @@ class GoalTagErrorTests(TagToolTestCase):
                           add="urgent, bug", remove="bug")
         self.assertIn("urgent", result)
         self.assertNotIn("bug", result)
-
 
 class GoalTagDispatchTests(TagToolTestCase):
     def test_dispatch_through_chat_registry(self):
@@ -169,7 +160,6 @@ class GoalTagDispatchTests(TagToolTestCase):
         outcome = self.dispatch("goal_tag", {"goal_id": "x"},
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
-
 
 class GoalListTagFilterTests(TagToolTestCase):
     def test_tag_filter_limits_the_listing(self):
@@ -207,7 +197,6 @@ class GoalListTagFilterTests(TagToolTestCase):
         self.store.add_tags(a["id"], ["urgent"])
         outcome = self.dispatch("goal_list", {"tag": "urgent"})
         self.assertIn(a["id"], outcome.result)
-
 
 if __name__ == "__main__":
     unittest.main()

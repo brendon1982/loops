@@ -13,20 +13,10 @@ a real in-memory ``HealthBus`` + ``HealthAggregator``. No browser, no
 network, no filesystem access happens in this module.
 """
 
-import sys
 import time
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-# ralphman/ itself joins sys.path: the health modules import their
-# siblings bare under the server-style layout, so both roots must be
-# importable (same dual-import pattern as src/ralphman/tests).
-_RALPHMAN_DIR = (Path(__file__).resolve().parent.parent.parent
-                 / "src" / "ralphman")
-if str(_RALPHMAN_DIR) not in sys.path:
-    sys.path.insert(0, str(_RALPHMAN_DIR))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser import runtime  # noqa: E402
 from ralphman.browser.heartbeat import BrowserHeartbeatTicker  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402

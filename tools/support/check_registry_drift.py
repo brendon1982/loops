@@ -31,10 +31,23 @@ import argparse
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+# Standalone entry point: ``python tools/support/check_registry_drift.py``
+# from a bare checkout has no ``src/`` on the path, so the bootstrap's
+# dotted import cannot resolve yet. Load the bootstrap module by file
+# location first (no sys.path mutation here -- the bootstrap is the
+# sanctioned seam); it then puts ``src/`` and the repo root on the path
+# and the dotted import below resolves.
+_REPO_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))
+import importlib.util
 
+_bootstrap_spec = importlib.util.spec_from_file_location(
+    "ralphman_testing_bootstrap",
+    os.path.join(_REPO_ROOT, "src", "ralphman", "testing", "bootstrap.py"))
+_bootstrap_module = importlib.util.module_from_spec(_bootstrap_spec)
+_bootstrap_spec.loader.exec_module(_bootstrap_module)
+
+from ralphman.testing import bootstrap  # noqa: F401,E402
 from ralphman.registry.drift import check_registry_drift  # noqa: E402
 from ralphman.registry.store import (  # noqa: E402
     DEFAULT_DB_FILENAME,

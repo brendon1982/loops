@@ -16,12 +16,10 @@ import os
 import sys
 import unittest
 
-_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
-sys.path.insert(0, _HERE)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -34,21 +32,18 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from ralphman.subagent.runner import (  # noqa: E402
+from ralphman.subagent.runner import (
     STATUS_FAILED,
 )
-from ralphman.subagent.settings import SubagentSettings  # noqa: E402
+from ralphman.subagent.settings import SubagentSettings
 
-_LOOP_TESTS = os.path.join(_HERE, "..", "loop", "tests")
-if _LOOP_TESTS not in sys.path:
-    sys.path.insert(0, _LOOP_TESTS)
-from fakes import FakeChat, tool_call  # noqa: E402
+from ralphman.loop.tests.fakes import FakeChat, tool_call
 
-from ralphman.shared.context_overflow import (  # noqa: E402
+from ralphman.shared.context_overflow import (
     SUBAGENT_CONTEXT_OVERFLOW_ERROR,
 )
 
-from subagent_runner_helpers import (  # noqa: E402
+from ralphman.tests.subagent_runner_helpers import (
     REPORT_ARGS,
     SubagentRunnerTemplateMixin,
 )

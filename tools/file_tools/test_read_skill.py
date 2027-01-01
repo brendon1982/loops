@@ -11,6 +11,7 @@ Run with:  python -m unittest tools.file_tools.test_read_skill -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import os
 import shutil
@@ -19,17 +20,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 # Per-module guards (network), installed below.
 from ralphman.shared import network_guard  # noqa: E402
 from ralphman.shared import skills  # noqa: E402
 
-
 def setUpModule():
     """Install the per-module network guard."""
     network_guard.setUpModule()
-
 
 def tearDownModule():
     """Uninstall the per-module network guard."""
@@ -43,7 +40,6 @@ from tools.file_tools.read_skill import TOOL_NAME, TOOL_SPEC, read_skill_tool
 
 BUILT_IN = "goal-drafting"
 
-
 def _make_skill(root: str, name: str, description: str) -> str:
     """Write ``root/name/SKILL.md``; return the folder path."""
     folder = os.path.join(root, name)
@@ -53,7 +49,6 @@ def _make_skill(root: str, name: str, description: str) -> str:
         handle.write("---\nname: %s\ndescription: %s\n---\n\n"
                      "Body instructions.\n" % (name, description))
     return folder
-
 
 class ToolFunctionTests(unittest.TestCase):
     def test_built_in_skill_reads_with_origin_header(self):
@@ -102,7 +97,6 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertEqual(TOOL_SPEC["function"]["name"], TOOL_NAME)
         self.assertEqual(TOOL_SPEC["function"]["parameters"]["required"],
                          ["name"])
-
 
 class RegistryExecuteTests(unittest.TestCase):
     """Dispatch through the chat registry's execute_tool."""
@@ -168,7 +162,6 @@ class RegistryExecuteTests(unittest.TestCase):
             workspace=Path(tempfile.mkdtemp()), shell=["/bin/sh"],
             shell_kind="posix", timeout=5, max_output=1000, **kwargs)
 
-
 class RegistryIsolationTests(unittest.TestCase):
     def test_chat_registry_offers_read_skill(self):
         names = {spec["function"]["name"] for spec in CHAT_TOOLS}
@@ -177,7 +170,6 @@ class RegistryIsolationTests(unittest.TestCase):
     def test_v2_loop_registry_offers_read_skill(self):
         names = {spec["function"]["name"] for spec in V2_TOOLS}
         self.assertIn(TOOL_NAME, names)
-
 
 if __name__ == "__main__":
     unittest.main()

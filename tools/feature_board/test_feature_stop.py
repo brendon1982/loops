@@ -8,18 +8,16 @@ injected at the boundary (never the production scheduler).
 Run with:  python -m unittest tools.feature_board.test_feature_stop -v
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.feature_tools import feature_stop  # noqa: E402
 from tools.feature_board.goal_tools_helpers import (  # noqa: E402
     FakeScheduler,
     GoalToolTestCase,
 )
-
 
 class FeatureStopTests(GoalToolTestCase):
     def _running_feature(self, title="Running Feature"):
@@ -99,7 +97,6 @@ class FeatureStopTests(GoalToolTestCase):
         self.assertTrue(result.startswith("error:"))
         self.assertIn("No loop is running", result)
 
-
 class FeatureStopRegistryTests(GoalToolTestCase):
     """The tool is dispatchable in the chat registry only."""
 
@@ -128,7 +125,6 @@ class FeatureStopRegistryTests(GoalToolTestCase):
         from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool
         outcome = self.dispatch("feature_stop", {}, execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
-
 
 if __name__ == "__main__":
     unittest.main()

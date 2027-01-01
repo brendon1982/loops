@@ -11,13 +11,11 @@ the release/reap outcome.
 
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser.artifacts import lease_artifact_dir  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
 from ralphman.shared.testing import FakeClock  # noqa: E402

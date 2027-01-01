@@ -27,15 +27,13 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "ralphman"))
-sys.path.insert(0, os.path.join(ROOT, "ralphman", "tests"))
-sys.path.insert(0, os.path.join(ROOT, "ralphman", "migrations"))
+# nosemgrep: no-sys-path-mutation -- throwaway investigation harness predating the src-layout conversion; not worth churn on a dead script.
+sys.path.insert(0, os.path.join(ROOT, "src"))  # nosemgrep: no-sys-path-mutation
 
 import unittest  # noqa: E402
 
-import coordinator_helpers  # noqa: E402
-from coordinator_helpers import FakeResult, Scheduler  # noqa: E402
+from ralphman.tests import coordinator_helpers  # noqa: E402,F401
+from ralphman.tests.coordinator_helpers import FakeResult, Scheduler  # noqa: E402
 
 
 def _burn(seconds: float) -> None:

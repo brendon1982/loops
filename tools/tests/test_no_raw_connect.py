@@ -11,13 +11,12 @@ Run with:  python -m unittest tools.tests.test_no_raw_connect -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -48,7 +47,6 @@ ALLOWLIST = {
 
 NEEDLE = "sqlite3.connect("
 
-
 def _scan():
     """Yield ``(relative_path, line_number, line)`` for every hit."""
     for tree in TEST_TREES:
@@ -66,7 +64,6 @@ def _scan():
                     if NEEDLE in line:
                         yield rel, lineno, line
 
-
 class NoRawConnectTest(unittest.TestCase):
     def test_no_raw_sqlite3_connect_in_test_files(self):
         hits = list(_scan())
@@ -77,7 +74,6 @@ class NoRawConnectTest(unittest.TestCase):
                 "throwaway databases through tools/support/test_db.py "
                 "(inspect_connect/connection) or the template "
                 "harnesses instead:\n" + detail)
-
 
 if __name__ == "__main__":
     unittest.main()

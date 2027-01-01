@@ -21,28 +21,23 @@ import os
 import sys
 import unittest
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(_HERE, ".."))
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman import migrations  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
+from ralphman.migrations import board_migrations  # (registers the schemas)
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-
-import ralphman.events  # noqa: E402
+import ralphman.events
 events = ralphman.events  # noqa: F811
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.events_log as events_log_pkg  # noqa: E402
+import ralphman.events_log as events_log_pkg
 events_log = ralphman.events_log  # noqa: F811
 
-from ralphman.board import BoardStore  # noqa: E402
-sys.path.insert(0, _HERE)
-from db_template import BoardTemplateMixin  # noqa: E402
+from ralphman.board import BoardStore
+from ralphman.tests.db_template import BoardTemplateMixin
 
 #: Every ``events_log`` module object the board store can bind through:
 #: the top-level module and its package-qualified twin. They are

@@ -12,14 +12,13 @@ Run with:  python -m unittest ralphman.tests.board.test_board_migrations_goal_up
 import sqlite3
 import unittest
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from board_migrations_helpers import (  # noqa: F401
+from ralphman.tests.board_migrations_helpers import (  # noqa: F401
     BoardMigrationsTestCase,
     migrations,
     board_migrations,

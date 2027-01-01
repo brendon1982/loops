@@ -23,9 +23,9 @@ import queue
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Importing the helper first sets up sys.path for the ralphman modules.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -40,12 +40,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.events as event_bus_module  # noqa: E402
-events = event_bus_module  # noqa: F811  # noqa: E402
-import ralphman.paths  # noqa: E402,F401
+from ralphman.tests.chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+import ralphman.events as event_bus_module
+events = event_bus_module  # noqa: F811  # noqa
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
 
 #: Projection wire-model keys every event row carries.

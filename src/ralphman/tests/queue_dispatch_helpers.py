@@ -18,16 +18,15 @@ import sys
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Per-module guards (network + chat-store flush), installed below.
 # The client tripwire is installed per test by ``QueueDispatchTest``
 # itself (a helper module's setUpModule never runs — unittest runs the
 # test module's hooks), and idempotently by the consumer modules that
 # also install it in their own setUpModule.
-from ralphman.shared import chat_store_guard, client_tripwire, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, client_tripwire, network_guard
 
 
 def setUpModule():
@@ -42,13 +41,13 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-from ralphman.chat_support import chat_classifier  # noqa: E402
-import ralphman.paths as paths  # noqa: E402
-from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
-from db_template import ChatTemplateMixin  # noqa: E402
-from ralphman.queue_dispatch import arm_queue_dispatch  # noqa: E402
+from ralphman.chat_support import chat_classifier
+import ralphman.paths as paths
+from ralphman.chat_support import turns as turn_manager_module
+from ralphman.tests.db_template import ChatTemplateMixin
+from ralphman.queue_dispatch import arm_queue_dispatch
 
 def wait_until(predicate, timeout=5.0, interval=0.01):
     deadline = time.time() + timeout

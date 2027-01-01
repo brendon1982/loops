@@ -21,8 +21,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from tools import sqlite_conn  # noqa: E402
 
 # Import the migrations package the same way board.py does, so both refer
@@ -35,7 +34,6 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 from ralphman.migrations import board_migrations, chat_migrations  # noqa: E402,F401
-
 
 class WriterModeTest(unittest.TestCase):
     """A writer connection sets WAL + synchronous=NORMAL."""
@@ -80,7 +78,6 @@ class WriterModeTest(unittest.TestCase):
     def test_invalid_mode_rejected(self):
         with self.assertRaises(ValueError):
             sqlite_conn.connect(self.db_path, mode="nonsense")
-
 
 class JournalModeSeamTest(unittest.TestCase):
     """The ``journal_mode`` test-only seam overrides WAL when requested.
@@ -128,7 +125,6 @@ class JournalModeSeamTest(unittest.TestCase):
         self.assertFalse(os.path.exists(self.db_path + "-wal"))
         self.assertFalse(os.path.exists(self.db_path + "-shm"))
 
-
 class BoardDatabaseTest(unittest.TestCase):
     """The board database opened through the factory is in WAL mode."""
 
@@ -151,7 +147,6 @@ class BoardDatabaseTest(unittest.TestCase):
             self.assertEqual(mode.lower(), "wal")
         finally:
             conn.close()
-
 
 class ChatCatalogueDatabaseTest(unittest.TestCase):
     """The chat catalogue opened through the factory is in WAL mode."""
@@ -176,7 +171,6 @@ class ChatCatalogueDatabaseTest(unittest.TestCase):
         finally:
             conn.close()
 
-
 class GoalDatabaseTest(unittest.TestCase):
     """A goal database opened through the factory is in WAL mode."""
 
@@ -199,7 +193,6 @@ class GoalDatabaseTest(unittest.TestCase):
             self.assertEqual(mode.lower(), "wal")
         finally:
             conn.close()
-
 
 class ReadOnlyModeTest(unittest.TestCase):
     """A readonly connection cannot write, at the connection level."""
@@ -232,7 +225,6 @@ class ReadOnlyModeTest(unittest.TestCase):
         missing = os.path.join(self.temp.name, "nope.db")
         with self.assertRaises(sqlite3.OperationalError):
             sqlite_conn.connect(missing, mode="readonly")
-
 
 class ConnectionContextManagerTest(unittest.TestCase):
     """The context manager commits, rolls back, and always closes."""
@@ -279,7 +271,6 @@ class ConnectionContextManagerTest(unittest.TestCase):
             self.assertEqual(count, 0)
         finally:
             check.close()
-
 
 if __name__ == "__main__":
     unittest.main()

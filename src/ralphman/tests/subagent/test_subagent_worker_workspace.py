@@ -28,15 +28,10 @@ import sys
 import unittest
 from unittest import mock
 
-_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
-sys.path.insert(0, os.path.join(_HERE, "..", "ralphman"))
-# The tree root hosts the shared helper modules
-# (subagent_worker_helpers).
-sys.path.insert(0, _HERE)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -48,10 +43,10 @@ def tearDownModule():
     """Restore the real ``socket.create_connection``."""
     network_guard.tearDownModule()
 
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from subagent_worker_helpers import SubagentWorkerFixtureMixin  # noqa: E402
-from ralphman.subagent.worker import SubagentWorker  # noqa: E402
+from ralphman.tests.subagent_worker_helpers import SubagentWorkerFixtureMixin
+from ralphman.subagent.worker import SubagentWorker
 
 
 class SubagentWorkerWorkspaceTest(SubagentWorkerFixtureMixin,

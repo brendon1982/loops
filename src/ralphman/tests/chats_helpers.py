@@ -11,25 +11,19 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from tools.support.test_db import inspect_connect, journal_mode_of
 
-from tools.support.test_db import inspect_connect, journal_mode_of  # noqa: E402,F401
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
 # Import the migrations package the same way chats.py does, so both refer
 # to the same module object (and the same schema registry). Importing the
 # package also imports chat_migrations, registering its schemas.
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
 
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from db_template import ChatTemplateMixin  # noqa: E402,F401
-from ralphman.chats import (  # noqa: E402,F401
+from ralphman import migrations
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+from ralphman.tests.db_template import ChatTemplateMixin
+from ralphman.chats import (
     CHAT_STATUSES,
     ChatNotFoundError,
     ChatStore,

@@ -21,20 +21,15 @@ import sys
 import tempfile
 import unittest
 
-_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-# The tree root hosts the shared helper modules (chats_helpers).
-sys.path.insert(0, _HERE)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
+from ralphman import migrations  # noqa: F401
 
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from chats_helpers import ChatNotFoundError, ChatStore, ChatTemplateMixin  # noqa: E402
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+from ralphman.tests.chats_helpers import ChatNotFoundError, ChatStore, ChatTemplateMixin
 
-from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -46,7 +41,7 @@ def tearDownModule():
     """Restore the real ``socket.create_connection``."""
     network_guard.tearDownModule()
 
-from ralphman.subagent.parking import deliver_if_batch_settled  # noqa: E402
+from ralphman.subagent.parking import deliver_if_batch_settled
 
 
 def _assistant_call(call_id: str, name: str = "subagent") -> dict:

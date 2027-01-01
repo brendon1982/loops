@@ -5,18 +5,16 @@ behaviour: known duplicates are found, distinct code is not, and the
 output contract (schema_version, ordering, files written) holds.
 """
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(REPO_ROOT))
+from ralphman.testing import bootstrap  # noqa: F401
 
 # Fail-fast network guard: block non-loopback egress for this module.
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import dup_lint as ds
+import dup_lint as ds  # noqa: E402
 
 
 DUP_A = '''

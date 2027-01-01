@@ -19,12 +19,11 @@ The old blocking-mode tests (polling loop, timeout, cancellation) are
 replaced, not extended: the blocking mode is gone.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
@@ -40,12 +39,9 @@ from tools.feature_board.watch_support import (  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -88,7 +84,6 @@ class WatchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
             return [dict(row) for row in rows]
         finally:
             conn.close()
-
 
 class GoalWatchSurfaceTests(WatchToolTestCase):
     """The tool spec surfaces ``any`` + ``iteration_completed`` only.
@@ -136,7 +131,6 @@ class GoalWatchSurfaceTests(WatchToolTestCase):
                             chat_id="chat-1")
         self.assertFalse(result.startswith("error:"))
         self.assertEqual(self.subscriptions()[0]["condition"], "done")
-
 
 class GoalWatchRegistrationTests(WatchToolTestCase):
     def test_registration_returns_immediately_with_subscription_id(self):
@@ -259,7 +253,6 @@ class GoalWatchRegistrationTests(WatchToolTestCase):
         self.assertEqual(rows[0]["target_id"], goal["id"])
         self.assertIsNotNone(fresh)
 
-
 class GoalWatchErrorTests(WatchToolTestCase):
     def test_missing_goal_id_is_error(self):
         result = goal_watch(self.store, goal_id="", chat_id="chat-1")
@@ -285,7 +278,6 @@ class GoalWatchErrorTests(WatchToolTestCase):
         self.assertTrue(result.startswith("error:"))
         self.assertIn("invalid condition", result)
         self.assertEqual(self.subscriptions(), [])
-
 
 class GoalWatchExpiryTests(WatchToolTestCase):
     def test_deleting_the_goal_expires_pending_subscriptions(self):
@@ -317,7 +309,6 @@ class GoalWatchExpiryTests(WatchToolTestCase):
                                             goal["id"]), 0)
         rows = self.subscriptions()
         self.assertEqual(rows[0]["status"], "pending")
-
 
 class SharedContractTests(WatchToolTestCase):
     """The shared registration helper is reusable by a second tool
@@ -432,7 +423,6 @@ class SharedContractTests(WatchToolTestCase):
         self.assertEqual(sub_id, 2)
         self.assertEqual(len(self.subscriptions()), 2)
 
-
 class GoalWatchDispatchTests(WatchToolTestCase):
     def test_dispatch_through_chat_registry(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -479,7 +469,6 @@ class GoalWatchDispatchTests(WatchToolTestCase):
         outcome = self.dispatch("goal_watch", {"goal_id": "x"},
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
-
 
 if __name__ == "__main__":
     unittest.main()

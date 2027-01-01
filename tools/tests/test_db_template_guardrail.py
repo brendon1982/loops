@@ -26,14 +26,13 @@ Run with:  python -m unittest tools.tests.test_db_template_guardrail -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import os
 import re
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -141,7 +140,6 @@ FAIL_MESSAGE = (
     "PathsTemplateMixin) or tools/support/db_template.py "
     "(BoardToolTemplateMixin/PathsTemplateMixin) instead:\n{detail}")
 
-
 def _code_lines(text):
     """The module's text with full-line comments removed.
 
@@ -150,7 +148,6 @@ def _code_lines(text):
     """
     return [line for line in text.splitlines()
             if not line.lstrip().startswith("#")]
-
 
 def _scan_texts(sources):
     """Yield ``(relative_path, needles)`` for every violating module.
@@ -169,7 +166,6 @@ def _scan_texts(sources):
         if needles:
             yield rel, needles
 
-
 def _iter_sources():
     """Yield ``(relative_path, text)`` for every scanned test file."""
     for tree in TEST_TREES:
@@ -184,7 +180,6 @@ def _iter_sources():
                     rel = path.relative_to(ROOT).as_posix()
                     yield rel, path.read_text(encoding="utf-8")
 
-
 class DbTemplateGuardrailTest(unittest.TestCase):
     def test_no_per_test_database_remigration(self):
         hits = list(_scan_texts(_iter_sources()))
@@ -195,7 +190,6 @@ class DbTemplateGuardrailTest(unittest.TestCase):
                 "%s: %s" % (rel, ", ".join(needles))
                 for rel, needles in offending)
             self.fail(FAIL_MESSAGE.format(detail=detail))
-
 
 class ScannerSyntheticTest(unittest.TestCase):
     """The scanner itself: a synthetic violator is caught, a
@@ -232,7 +226,6 @@ class ScannerSyntheticTest(unittest.TestCase):
              "# no database touches at all\n"),
         ]))
         self.assertEqual(hits, [])
-
 
 if __name__ == "__main__":
     unittest.main()

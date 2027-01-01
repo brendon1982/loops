@@ -7,14 +7,13 @@ registry/dispatch tests in ``test_goal_registry.py``; shared fixtures
 live in ``tools/feature_board/goal_tools_helpers.py``.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.goal_tools import (  # noqa: E402
     goal_create,
@@ -30,12 +29,9 @@ from tools.feature_board.goal_tools_helpers import FakeScheduler  # noqa: E402
 from tools.feature_board.goal_tools_helpers import FakeStore  # noqa: E402
 from tools.feature_board.goal_tools_helpers import GoalToolTestCase  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class GoalListTests(GoalToolTestCase):
     def test_empty_board_lists_all_columns(self):
@@ -92,7 +88,6 @@ class GoalListTests(GoalToolTestCase):
         self.assertTrue(goal_list(self.store, limit=0).startswith("error:"))
         self.assertTrue(goal_list(self.store, limit="x").startswith("error:"))
 
-
 class GoalReadTests(GoalToolTestCase):
     def test_happy_path_by_goal_id(self):
         goal = self.store.create_card("Alpha", "a description", feature_id=_fid(self.store))
@@ -146,7 +141,6 @@ class GoalReadTests(GoalToolTestCase):
         result = goal_read(self.store, goal_id=goal["id"], history_limit=1)
         # create + 2 moves = 3 rows; only the most recent one is shown.
         self.assertIn("most recent 1 of 3", result)
-
 
 class GoalCreateTests(GoalToolTestCase):
     def test_happy_path_defaults_to_backlog(self):
@@ -208,7 +202,6 @@ class GoalCreateTests(GoalToolTestCase):
         self.assertIn("feature_id is required", result)
         self.assertEqual(self.store.list_cards(), [])
 
-
 class GoalCreateChatIdTests(unittest.TestCase):
     """``goal_create`` forwards its optional ``chat_id`` to the store.
 
@@ -248,7 +241,6 @@ class GoalCreateChatIdTests(unittest.TestCase):
         goal_create(store, "G", "desc", feature_id="f-1")
         self.assertEqual(store.card_kwargs["title"], "G")
         self.assertIsNone(store.card_kwargs["chat_id"])
-
 
 class GoalUpdateTests(GoalToolTestCase):
     def test_happy_path_backlog_goal(self):
@@ -293,7 +285,6 @@ class GoalUpdateTests(GoalToolTestCase):
     def test_missing_goal_id_is_error(self):
         result = goal_update(self.store, goal_id="")
         self.assertTrue(result.startswith("error:"))
-
 
 class GoalDeleteTests(GoalToolTestCase):
     def test_happy_path_removes_goal_and_goal_db(self):
@@ -381,7 +372,6 @@ class GoalDeleteTests(GoalToolTestCase):
         result = goal_delete(self.store, goal_id="")
         self.assertTrue(result.startswith("error:"))
 
-
 class GoalMoveTests(GoalToolTestCase):
     def test_happy_path_records_user_reason(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -433,7 +423,6 @@ class GoalMoveTests(GoalToolTestCase):
         self.assertIn("goal_stop", result)
         # The card must still be in wip: the move was refused.
         self.assertEqual(self.store.get_card(goal["id"])["column"], "wip")
-
 
 if __name__ == "__main__":
     unittest.main()

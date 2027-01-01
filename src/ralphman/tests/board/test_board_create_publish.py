@@ -22,15 +22,16 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from board_create_publish_helpers import (  # noqa: F401,E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.tests.board_create_publish_helpers import (  # noqa: F401,E402
     BoardCreatePublishTest,
 )
 
-import ralphman.events  # noqa: E402
+import ralphman.events
 events = ralphman.events  # noqa: F811
-from ralphman.events_log import contract  # noqa: E402
-from ralphman.watch_dispatcher.core import (  # noqa: E402
+from ralphman.events_log import contract
+from ralphman.watch_dispatcher.core import (
     HANDLED,
     WatchDispatcher,
 )

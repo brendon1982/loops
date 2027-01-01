@@ -12,6 +12,7 @@ Run with:  python -m unittest tools.chat_support.test_compact_store -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import os
 import shutil
@@ -20,18 +21,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]
-                 / "src" / "ralphman"))
-
 from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
-
 
 def setUpModule():
     """Install both per-module guards (network + chat-store flush)."""
     network_guard.setUpModule()
     chat_store_guard.setUpModule()
-
 
 def tearDownModule():
     """Uninstall both per-module guards; the store guard reports leaks."""
@@ -48,7 +43,6 @@ _PATH_ATTRS = ("ROOT_DIR", "RUNS_DIR",
                "DATA_DIR", "CHAT_DB_FILE", "chat_store",
                "settings_store")
 
-
 def _execute(name, arguments, **kwargs):
     """Call the chat registry's execute_tool with the required kwargs."""
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -58,7 +52,6 @@ def _execute(name, arguments, **kwargs):
             shell_kind="posix", timeout=5, max_output=1000,
             **kwargs,
         )
-
 
 class StoreWiredCompactTestCase(PathsTemplateMixin, unittest.TestCase):
     """Shared harness: template-copied paths, a fresh chat, the wired fn.
@@ -98,7 +91,6 @@ class StoreWiredCompactTestCase(PathsTemplateMixin, unittest.TestCase):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
         # Per-test template-copy cleanup (PathsTemplateMixin).
         super().tearDown()
-
 
 class CompactFnTests(StoreWiredCompactTestCase):
     """The engine-built callable: eligible-id collection + recording."""
@@ -171,7 +163,7 @@ class CompactFnTests(StoreWiredCompactTestCase):
         # The record tells the tool function which mode's confirmation
         # line to render: the default (unset) resolves to strip, and an
         # explicit mode rides through verbatim.
-        import chat_engine
+        from ralphman import chat_engine
         self._seed()
         self.assertEqual(self.compact_fn("the summary")["compact_mode"],
                          "strip")
@@ -209,7 +201,7 @@ class CompactFnTests(StoreWiredCompactTestCase):
         # The same-batch sibling result lands after the cutoff message.
         self.store.add_message(self.chat_id, "tool", "result two",
                                tool_call_id="call2")
-        import chat_engine
+        from ralphman import chat_engine
         fn = chat_engine._make_compact_fn(
             self.store, self.chat_id, compact_mode="truncate")
         record = fn("the summary")
@@ -246,7 +238,6 @@ class CompactFnTests(StoreWiredCompactTestCase):
         self.assertEqual(record["stripped_chars"],
                          len("result A1") + len("result A2")
                          + len("result C"))
-
 
 class ChatRegistryDispatchTests(StoreWiredCompactTestCase):
     """The registry dispatch path: kwargs threading + confirmation."""
@@ -305,7 +296,6 @@ class ChatRegistryDispatchTests(StoreWiredCompactTestCase):
     def test_metadata_labels_the_call(self):
         metadata = chat_tool_metadata(TOOL_NAME, {"summary": "s"})
         self.assertEqual(metadata["label"], "compact")
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,17 +29,15 @@ import sys
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
 
 # Load the package first so the alias finder unifies the flat names the
 # production modules import below onto the ``ralphman.*`` objects.
-import ralphman  # noqa: E402,F401
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+import ralphman
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -54,21 +52,21 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from ralphman.chats import ChatStore  # noqa: E402
-from ralphman.loop.engine import run_loop  # noqa: E402
-from ralphman.loop.settings import Settings  # noqa: E402
-from ralphman.loop.sinks import MemorySink  # noqa: E402
+from ralphman.chats import ChatStore
+from ralphman.loop.engine import run_loop
+from ralphman.loop.settings import Settings
+from ralphman.loop.sinks import MemorySink
 
-from chat_engine_helpers import SETTINGS, TEST_POLL_INTERVAL  # noqa: E402
+from ralphman.tests.chat_engine_helpers import SETTINGS, TEST_POLL_INTERVAL
 
-from ralphman.chat_support import chat_classifier  # noqa: E402
-from ralphman.shared import anthropic_client, api_client, responses_client  # noqa: E402
+from ralphman.chat_support import chat_classifier
+from ralphman.shared import anthropic_client, api_client, responses_client
 
 _REPLY = {"content": "ok", "tool_calls": []}
 

@@ -6,7 +6,7 @@ asserts the exported event/JSONL/config shape against the ``ralph/``
 loop's format. They share the base helpers with the flush/lifecycle
 tests via ``test_log_exporter.ExporterTestBase``.
 
-Run with:  python -m unittest ralphman.tests.logging.test_log_exporter_shape -v
+Run with:  python -m unittest ralphman.tests.log_exporter.test_log_exporter_shape -v
 """
 
 from __future__ import annotations
@@ -15,17 +15,12 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ralphman.log_exporter import format_run_id  # noqa: E402
-from test_log_exporter import ExporterTestBase, read_jsonl  # noqa: E402
+from ralphman.log_exporter import format_run_id
+from ralphman.tests.log_exporter.test_log_exporter import ExporterTestBase, read_jsonl
 
 
 class ShapeTest(ExporterTestBase):

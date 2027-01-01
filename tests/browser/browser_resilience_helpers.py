@@ -9,14 +9,7 @@ classifier path is exercised without importing Playwright (which is
 optional at import time).
 """
 
-import sys
-from pathlib import Path
-
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-if str(REPO_ROOT / "src" / "ralphman") not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT / "src" / "ralphman"))
+from ralphman.testing import bootstrap  # noqa: F401
 
 from ralphman.shared.testing import FakeClock
 

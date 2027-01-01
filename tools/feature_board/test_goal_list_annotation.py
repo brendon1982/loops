@@ -9,28 +9,24 @@ passed to the line formatter instead of being stamped onto the
 store's card dicts.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ralphman.board import resolve_goal_db  # noqa: E402
 from tools.support.test_db import connection as test_connection  # noqa: E402
 from tools.feature_board.goal_tools import goal_list  # noqa: E402
 from tools.feature_board.goal_tools_helpers import GoalToolTestCase  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
 
-
 def _goal_db(store, goal):
     """The card's live goal DB path (same resolution goal_read uses)."""
     return resolve_goal_db(goal.get("goal_db"), goal.get("id"))
-
 
 def _write_iterations(goal_db: str, rows: list[tuple]) -> None:
     """Insert iteration rows ``(number, status, started, finished, steps)``."""
@@ -39,7 +35,6 @@ def _write_iterations(goal_db: str, rows: list[tuple]) -> None:
             "INSERT INTO iterations "
             "(run_id, number, status, started, finished, steps, tokens) "
             "VALUES ('run-1', ?, ?, ?, ?, ?, NULL)", rows)
-
 
 class GoalListRunAnnotationTests(GoalToolTestCase):
     """The compact run annotation on goal_list rows for run goals."""
@@ -123,7 +118,6 @@ class GoalListRunAnnotationTests(GoalToolTestCase):
         self.assertIn("title='Ran'", result)
         self.assertIn("title='Rookie'", result)
         self.assertIn("1 iter / 5 steps", result)
-
 
 if __name__ == "__main__":
     unittest.main()

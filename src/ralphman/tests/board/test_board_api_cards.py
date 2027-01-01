@@ -12,13 +12,12 @@ Run with:  python -m unittest ralphman.tests.board.test_board_api_cards -v
 import os
 import unittest
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from board_api_helpers import (  # noqa: F401
+from ralphman.tests.board_api_helpers import (  # noqa: F401
     BoardApiTestCase,
     UNKNOWN_ID,
     _request,
@@ -212,7 +211,7 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertNotIn(MSG_DELETE_RUNNING_LOOP, body.get("error", ""))
 
     def test_delete_running_loop_card_is_409(self):
-        import ralphman.paths as paths  # noqa: F401  (re-exported by board_api_helpers)
+        import ralphman.paths as paths  # noqa: F401 (re-exported by board_api_helpers)
         card = self._create_card()
         self._move(card["id"], column="todo")
         try:
@@ -235,7 +234,7 @@ class BoardApiCardsTest(BoardApiTestCase):
     def test_delete_wrong_current_card_is_not_blocked(self):
         # The running loop belongs to another card: deleting this wip
         # card does not touch the running loop, so it proceeds.
-        import ralphman.paths as paths  # noqa: F401  (re-exported by board_api_helpers)
+        import ralphman.paths as paths  # noqa: F401 (re-exported by board_api_helpers)
         doomed = self._create_card("Doomed")
         other = self._create_card("Other")
         self._move(doomed["id"], column="todo")
@@ -324,7 +323,7 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertFalse(body["ok"])
 
     def test_stop_running_loop_is_200(self):
-        import ralphman.paths as paths  # noqa: F401  (re-exported by board_api_helpers)
+        import ralphman.paths as paths  # noqa: F401 (re-exported by board_api_helpers)
         card = self._create_card()
         self._move(card["id"], column="todo")
         try:
@@ -338,7 +337,7 @@ class BoardApiCardsTest(BoardApiTestCase):
             paths.scheduler = None
 
     def test_stop_wrong_card_is_409(self):
-        import ralphman.paths as paths  # noqa: F401  (re-exported by board_api_helpers)
+        import ralphman.paths as paths  # noqa: F401 (re-exported by board_api_helpers)
         card = self._create_card()
         other = self._create_card()
         self._move(card["id"], column="todo")
@@ -378,7 +377,7 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertIn("Scheduler is not running", body["message"])
 
     def test_force_progress_running_loop_is_200(self):
-        import ralphman.paths as paths  # noqa: F401  (re-exported by board_api_helpers)
+        import ralphman.paths as paths  # noqa: F401 (re-exported by board_api_helpers)
         card = self._create_card()
         self._move(card["id"], column="todo")
         try:
@@ -398,7 +397,7 @@ class BoardApiCardsTest(BoardApiTestCase):
             paths.scheduler = None
 
     def test_force_progress_wrong_card_is_409(self):
-        import ralphman.paths as paths  # noqa: F401  (re-exported by board_api_helpers)
+        import ralphman.paths as paths  # noqa: F401 (re-exported by board_api_helpers)
         card = self._create_card()
         other = self._create_card()
         self._move(card["id"], column="todo")
@@ -422,7 +421,7 @@ class BoardApiCardsTest(BoardApiTestCase):
         self.assertEqual(status, 404)
 
     def test_force_progress_publishes_durable_board_event(self):
-        import ralphman.paths as paths  # noqa: F401  (re-exported by board_api_helpers)
+        import ralphman.paths as paths  # noqa: F401 (re-exported by board_api_helpers)
         card = self._create_card()
         self._move(card["id"], column="todo")
         try:

@@ -23,16 +23,14 @@ import sys
 import tempfile
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
-from ralphman.shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.testing import FakeClock
 
-from ralphman import migrations  # noqa: E402
-from ralphman.migrations import registry_migrations  # noqa: E402,F401
-from ralphman.registry.store import (  # noqa: E402
+from ralphman import migrations
+from ralphman.migrations import registry_migrations
+from ralphman.registry.store import (
     DEFAULT_DB_FILENAME,
     RegistryStore,
 )

@@ -14,17 +14,13 @@ import sys
 import unittest
 from dataclasses import fields
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-sys.path.insert(0, os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.settings as loop_settings  # noqa: E402
-settings = loop_settings  # noqa: F811  # noqa: E402
-from ralphman.loop.settings import Settings  # noqa: E402
+import ralphman.settings as loop_settings
+settings = loop_settings  # noqa: F811  # noqa
+from ralphman.loop.settings import Settings
 
 #: settings key -> (Settings field, CLI flag, env var, default).
 CODE_SETTINGS = {

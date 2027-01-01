@@ -6,7 +6,7 @@ Logs view reads. These tests use a real board store and goal databases
 in a tempdir, with events written directly via sqlite (no engine, no
 network, no subprocesses).
 
-Run with:  python -m unittest ralphman.tests.logging.test_log_exporter -v
+Run with:  python -m unittest ralphman.tests.log_exporter.test_log_exporter -v
 """
 
 from __future__ import annotations
@@ -19,30 +19,18 @@ import tempfile
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-# The workspace root hosts the ``ralph`` package and the ``ralphman``
-# package the exporter's config builder reads constants and settings
-# from (the server runs from the workspace root, so this mirrors
-# production).
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import BoardTemplateMixin  # noqa: E402
-from ralphman.log_exporter import LogExporter, format_run_id  # noqa: E402
+from ralphman import migrations
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.log_exporter import LogExporter, format_run_id
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 def read_jsonl(path: str) -> list[dict]:

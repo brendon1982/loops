@@ -15,14 +15,9 @@ behavioural assertions are made against the contract constructors in
 network, no filesystem, no database.
 """
 
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly as well as via discovery from the
-# repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser import (  # noqa: E402
     DEFAULT_LEASE_TTL_SECONDS,
     LEASE_EXPIRED_ERROR,

@@ -15,9 +15,10 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -32,7 +33,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chats_helpers import (  # noqa: E402
+from ralphman.tests.chats_helpers import (
     OLD_CATALOGUE_DDL,
     OLD_MESSAGES_DDL,
     ChatNotFoundError,

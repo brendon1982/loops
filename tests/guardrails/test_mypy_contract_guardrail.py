@@ -43,9 +43,12 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 #: The production package tree lives under the src layout.
 RALPHMAN_DIR = REPO_ROOT / "src" / "ralphman"
-sys.path.insert(0, str(REPO_ROOT / "tests" / "guardrails"))
 
-from mypy_contract_scope import CONTRACT_RELPATH, derive_scope  # noqa: E402
+from ralphman.testing import bootstrap  # noqa: F401
+from tests.guardrails.mypy_contract_scope import (  # noqa: E402
+    CONTRACT_RELPATH,
+    derive_scope,
+)
 
 MYPY_INSTALL_HINT = (
     "mypy is a declared project dependency but is not installed. "

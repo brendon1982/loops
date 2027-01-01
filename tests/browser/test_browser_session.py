@@ -7,12 +7,9 @@ No Playwright, no browser, no network, no filesystem here; the
 real-browser path is covered by ``tests/browser/test_browser_session_integration.py``.
 """
 
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser.pool import PoolExhausted  # noqa: E402
 from ralphman.browser.session import (  # noqa: E402
     LeaseExpiredError,

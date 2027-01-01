@@ -15,23 +15,17 @@ Two layers:
 Run with:  python -m pytest tools/chat_support/test_subagent_spawn.py
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, _ROOT)
-sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman", "tests"))
-sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman", "migrations"))
-
 from ralphman.shared import network_guard  # noqa: E402
-
 
 def setUpModule():
     network_guard.setUpModule()
-
 
 def tearDownModule():
     network_guard.tearDownModule()
@@ -39,7 +33,7 @@ def tearDownModule():
 from unittest import mock  # noqa: E402
 
 from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from chats_helpers import ChatTemplateMixin  # noqa: E402
+from ralphman.tests.chats_helpers import ChatTemplateMixin  # noqa: E402
 from tools.support.test_db import inspect_connect  # noqa: F401,E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.subagent.spawn import spawn_subagent  # noqa: E402
@@ -48,9 +42,7 @@ from tools.support.tools_helpers import detect_test_shell  # noqa: E402
 from ralphman import events_log, migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
 
-
 TOPIC = events_log.SUBAGENT_JOB_TOPIC
-
 
 def _make_log(tmpdir):
     """A durable log riding the board schema (the queue tables)."""
@@ -62,13 +54,11 @@ def _make_log(tmpdir):
         conn.close()
     return events_log.EventLog(board_path, journal_mode="OFF")
 
-
 def _queued_payloads(log):
     """Every row published on the job topic (channel or event type)."""
     rows = log.recent_rows(limit=500)
     return [row for row in rows
             if TOPIC in (row.get("channel"), row.get("event_type"))]
-
 
 class SpawnLogicTests(ChatTemplateMixin, unittest.TestCase):
     """``spawn_subagent`` with injected store and log."""
@@ -195,7 +185,6 @@ class SpawnLogicTests(ChatTemplateMixin, unittest.TestCase):
         run = self.store.list_subagent_runs(self.chat_id)[1]
         self.assertIsNone(run["label"])
 
-
 class SpawnDispatchTests(ChatTemplateMixin, unittest.TestCase):
     """The chat registry's dispatch branch for ``subagent``."""
 
@@ -278,7 +267,6 @@ class SpawnDispatchTests(ChatTemplateMixin, unittest.TestCase):
                                     "workspace": str(self.workspace)})
         self.assertIn("error: RuntimeError: db down", outcome.result)
         self.assertEqual(self.store.list_subagent_runs(self.chat_id), [])
-
 
 if __name__ == "__main__":
     unittest.main()

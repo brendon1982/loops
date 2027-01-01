@@ -7,12 +7,11 @@ proof that the tool is chat-only (never dispatchable in the loop
 registry). Mirrors tools/feature_board/test_goal_link.py for the feature namespace.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.feature_link import feature_link  # noqa: E402
 from tools.support.db_template import (  # noqa: E402
@@ -22,11 +21,9 @@ from tools.support.db_template import (  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
-
 def _fid(store, title="Feature"):
     """Create a feature and return its id."""
     return store.create_feature(title)["id"]
-
 
 class FeatureLinkToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -46,7 +43,6 @@ class FeatureLinkToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unitt
             max_output=8000,
             board_path=self.board_path,
         )
-
 
 class FeatureLinkListTests(FeatureLinkToolTestCase):
     def test_listing_unlinked_feature(self):
@@ -85,7 +81,6 @@ class FeatureLinkListTests(FeatureLinkToolTestCase):
         result = feature_link(self.store, feature_id=a)
         self.assertIn("(deleted)", result)
         self.assertNotIn("Beta", result)
-
 
 class FeatureLinkAddTests(FeatureLinkToolTestCase):
     def test_add_link(self):
@@ -128,7 +123,6 @@ class FeatureLinkAddTests(FeatureLinkToolTestCase):
                               link_to="nope", kind="depends_on")
         self.assertTrue(result.startswith("error:"))
 
-
 class FeatureLinkRemoveTests(FeatureLinkToolTestCase):
     def test_remove_specific_link(self):
         a = _fid(self.store, "Alpha")
@@ -158,7 +152,6 @@ class FeatureLinkRemoveTests(FeatureLinkToolTestCase):
         result = feature_link(self.store, feature_id=a, link_to=b,
                               kind="depends_on", remove=True)
         self.assertIn("no links", result)
-
 
 class FeatureLinkErrorTests(FeatureLinkToolTestCase):
     def test_missing_feature_id_is_error(self):
@@ -196,7 +189,6 @@ class FeatureLinkErrorTests(FeatureLinkToolTestCase):
         result = feature_link(self.store, feature_id=a, remove=True)
         self.assertTrue(result.startswith("error:"))
         self.assertIn("kind is required", result)
-
 
 class FeatureLinkDispatchTests(FeatureLinkToolTestCase):
     def test_dispatch_through_chat_registry(self):
@@ -241,7 +233,6 @@ class FeatureLinkDispatchTests(FeatureLinkToolTestCase):
         outcome = self.dispatch("feature_link", {"feature_id": "x"},
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
-
 
 if __name__ == "__main__":
     unittest.main()

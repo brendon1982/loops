@@ -11,18 +11,12 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
-
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.coordinator as coordinator_module  # noqa: E402
-coordinator = coordinator_module  # noqa: F811  # noqa: E402
-from ralphman.scheduler import Scheduler  # noqa: E402,F401
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.migrations import board_migrations  # (registers the schemas)
+import ralphman.coordinator as coordinator_module
+coordinator = coordinator_module  # noqa: F811  # noqa
+from ralphman.scheduler import Scheduler
 
 class FakeResult:
     """Stand-in for ralphman.loop.engine.LoopResult."""
@@ -38,19 +32,18 @@ class FakeResult:
 # distinct module objects with separate ``_default_log`` globals.
 # The test base must set the default on every module object that
 # production code can bind.
-events_log = coordinator_module.events_log  # noqa: E402
-_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+events_log = coordinator_module.events_log
+_pkg_events_log = sys.modules.get("ralphman.events_log")
 # ``board_api._common`` does a plain ``import events_log`` and always
 # binds the *top-level* module object — the one whose lazily-created
 # default log points at the real ``ralphman/data/board.db``. Set the
 # default on it too, or any board_api publish made from these tests
 # leaks a durable row into the real database.
-import ralphman.events_log as _top_events_log  # noqa: E402
-events_log = _top_events_log  # noqa: F811  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from db_template import BoardTemplateMixin  # noqa: E402
-from waiting import poll_until  # noqa: E402
-from ralphman.coordinator import Coordinator  # noqa: E402
+import ralphman.events_log as _top_events_log
+events_log = _top_events_log  # noqa: F811  # noqa
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.tests.waiting import poll_until
+from ralphman.coordinator import Coordinator
 
 class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
     template_journal_mode = None

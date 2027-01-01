@@ -21,11 +21,11 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guard (network): installed below.
-from ralphman.shared import network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -36,7 +36,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from ralphman.chat_engine.compaction_flags import (  # noqa: E402
+from ralphman.chat_engine.compaction_flags import (
     compaction_recorded_payload,
     compacted_dropped_view,
 )

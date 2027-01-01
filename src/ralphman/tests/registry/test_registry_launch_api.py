@@ -34,26 +34,23 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.control_plane  # noqa: E402
+import ralphman.control_plane
 control_plane = ralphman.control_plane  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.registry.launch as launch  # noqa: E402
-from ralphman.registry.launch import LaunchManager  # noqa: E402
+import ralphman.registry.launch as launch
+from ralphman.registry.launch import LaunchManager
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import PathsTemplateMixin  # noqa: E402
-from paths_snapshot import (  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
+from ralphman.tests.paths_snapshot import (
     restore_paths,
     snapshot_paths,
 )
-from server_helpers import TEST_POLL_INTERVAL  # noqa: E402
+from ralphman.tests.server_helpers import TEST_POLL_INTERVAL
 
 
 def _request(url, method="GET", body=None):

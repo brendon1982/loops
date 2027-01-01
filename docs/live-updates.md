@@ -315,7 +315,7 @@ refetches.
   a flush can land while the user is reading a run. The subscription
   is attached/detached per view-show like the other two; the old 10s
   poll was replaced, not kept.
-- **Tested:** `src/ralphman/tests/logging/test_log_exporter_publish.py` (one publish per
+- **Tested:** `src/ralphman/tests/log_exporter/test_log_exporter_publish.py` (one publish per
   non-empty pass, none on empty passes, failure isolation) and
   `src/ralphman/tests/runs.test.js` (attach on show, scroll-preserving
   refetch, per-key close).

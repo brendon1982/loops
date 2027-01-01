@@ -16,24 +16,19 @@ import os
 import sys
 import threading
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "ralphman"))
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
-
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.paths  # noqa: E402
+from ralphman import migrations  # noqa: F401
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from chats_helpers import ChatTemplateMixin  # noqa: E402
+from ralphman.tests.chats_helpers import ChatTemplateMixin
 
-from ralphman import consumers as consumer_loop, events_log  # noqa: E402
-from ralphman.consumers import MAX_FAILURES  # noqa: E402
-from ralphman.subagent.queue import publish_subagent_job  # noqa: E402
-from ralphman.subagent.worker import (  # noqa: E402
+from ralphman import consumers as consumer_loop, events_log
+from ralphman.consumers import MAX_FAILURES
+from ralphman.subagent.queue import publish_subagent_job
+from ralphman.subagent.worker import (
     CONSUMER_NAME,
     SubagentWorker,
     _CompositeCancelEvent,

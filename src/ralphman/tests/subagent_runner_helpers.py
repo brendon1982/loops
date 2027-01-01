@@ -10,28 +10,14 @@ import os
 import sys
 from pathlib import Path
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-import ralphman.migrations  # noqa: F401,E402  (the ralphman-qualified twin
-# import registers the schemas no matter which import flavour the caller
-# used to reach this module)
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+from ralphman.tests.chats_helpers import ChatTemplateMixin
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
-
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from chats_helpers import ChatTemplateMixin  # noqa: E402
-
-from ralphman.subagent.runner import run_subagent  # noqa: E402
-from ralphman.subagent.settings import SubagentSettings  # noqa: E402
-
-_LOOP_TESTS = os.path.join(_HERE, "..", "loop", "tests")
-if _LOOP_TESTS not in sys.path:
-    sys.path.insert(0, _LOOP_TESTS)
+from ralphman.subagent.runner import run_subagent
+from ralphman.subagent.settings import SubagentSettings
 
 BRIEF = ("Context: the parent chat is refactoring the parser.\n\n"
          "## Task\nFix the failing parser tests and report the outcome.")

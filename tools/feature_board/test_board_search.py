@@ -7,12 +7,11 @@ proof that the tool is chat-only (never dispatchable in the loop
 registry).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.board_search import (  # noqa: E402
     DEFAULT_SEARCH_LIMIT,
@@ -28,12 +27,9 @@ from tools.support.test_db import inspect_connect  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class SearchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -65,7 +61,6 @@ class SearchToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.T
         finally:
             conn.close()
         self.store.refresh_card_search(card["id"])
-
 
 class BoardSearchMatchTests(SearchToolTestCase):
     def test_matches_card_title(self):
@@ -196,7 +191,6 @@ class BoardSearchMatchTests(SearchToolTestCase):
         self.assertTrue(board_search(self.store, "alpha",
                                      limit="x").startswith("error:"))
 
-
 class BoardSearchLimitTests(SearchToolTestCase):
     def _seed_cards(self, count):
         for i in range(count):
@@ -224,7 +218,6 @@ class BoardSearchLimitTests(SearchToolTestCase):
         result = board_search(self.store, "widget")
         self.assertIn("3 goal(s)", result)
         self.assertNotIn("truncated", result)
-
 
 class BoardSearchDispatchTests(SearchToolTestCase):
     def test_dispatchable_through_chat_registry(self):
@@ -261,7 +254,6 @@ class BoardSearchDispatchTests(SearchToolTestCase):
         outcome = self.dispatch("board_search", {"query": "alpha"},
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
-
 
 class BoardSearchInjectedLimitTests(SearchToolTestCase):
     """The ``search_limit`` knob injected through ``make_execute_tool``."""
@@ -324,7 +316,6 @@ class BoardSearchInjectedLimitTests(SearchToolTestCase):
         self.assertIn("2 goal(s), truncated", result)
         self.assertIn("... truncated: more matches exist (limit=2)",
                       result)
-
 
 if __name__ == "__main__":
     unittest.main()

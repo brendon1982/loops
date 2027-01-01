@@ -32,12 +32,11 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -52,25 +51,25 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
 # The tool-batch module must be the ONE object the engine's turn
 # reaches: the engine binds it package-qualified (context.py imports
 # ``ralphman.chat_engine``), so a flat ``chat_engine`` binding would be
 # a distinct twin module whose patch never takes effect. Package-
 # qualified import only, same discipline as the shim-free production tree.
-import ralphman.chat_engine.tool_batch as tool_batch  # noqa: E402
+import ralphman.chat_engine.tool_batch as tool_batch
 # The exception class must be the ONE object the engine raises: the
 # engine's ``except`` clauses are keyed on ``ralphman.chat_engine.cancel``
 # (context.py imports it package-qualified), so importing through the
 # sys.path-relative alias would give a distinct class the engine's
 # handler never matches. Same dual-import discipline as db_template.
-from ralphman.chat_engine.cancel import TurnCancelled  # noqa: E402
-from ralphman.chat_engine.repair import (  # noqa: E402
+from ralphman.chat_engine.cancel import TurnCancelled
+from ralphman.chat_engine.repair import (
     INTERRUPTED_CALL_RESULT,
     ORPHAN_CALL_RESULT,
 )
-from db_template import ChatTemplateMixin  # noqa: E402
+from ralphman.tests.db_template import ChatTemplateMixin
 
 SETTINGS = {
     "model": "test-model",

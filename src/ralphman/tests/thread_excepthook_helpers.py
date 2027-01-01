@@ -42,7 +42,8 @@ import logging
 import threading
 from contextlib import contextmanager
 
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 class RecordedThreadException:
     """One escape captured by :func:`recording_excepthook`."""
 

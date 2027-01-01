@@ -28,20 +28,15 @@ import tempfile
 import threading
 import unittest
 
-_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-# The tree root hosts the shared helper modules (chats_helpers).
-sys.path.insert(0, _HERE)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
+from ralphman import migrations  # noqa: F401
 
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from chats_helpers import ChatTemplateMixin  # noqa: E402
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+from ralphman.tests.chats_helpers import ChatTemplateMixin
 
-from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -53,17 +48,14 @@ def tearDownModule():
     """Restore the real ``socket.create_connection``."""
     network_guard.tearDownModule()
 
-from ralphman.subagent.compaction import (  # noqa: E402
+from ralphman.subagent.compaction import (
     SUBAGENT_INTERRUPT_RESULT,
 )
-from ralphman.subagent.recovery import resume_subagent_run  # noqa: E402
-from ralphman.subagent.settings import SubagentSettings  # noqa: E402
-from ralphman.subagent.worker import SubagentWorker  # noqa: E402
+from ralphman.subagent.recovery import resume_subagent_run
+from ralphman.subagent.settings import SubagentSettings
+from ralphman.subagent.worker import SubagentWorker
 
-_LOOP_TESTS = os.path.join(_HERE, "..", "loop", "tests")
-if _LOOP_TESTS not in sys.path:
-    sys.path.insert(0, _LOOP_TESTS)
-from fakes import FakeChat, tool_call  # noqa: E402
+from ralphman.loop.tests.fakes import FakeChat, tool_call
 
 BRIEF = ("Context: parent chat.\n\n## Task\nFix the failing parser "
          "tests and report the outcome.")

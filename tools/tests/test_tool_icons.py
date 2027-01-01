@@ -6,11 +6,10 @@ expose must be either deliberately mapped in ``TOOL_ICONS`` or
 deliberately covered by ``DEFAULT_ICONS``.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from tools.support.tool_icons import (
     DEFAULT_ICON,
@@ -20,7 +19,6 @@ from tools.support.tool_icons import (
     registered_tool_names,
     tool_icon_catalog,
 )
-
 
 class RegistryDriftGuardTests(unittest.TestCase):
     """Every registered tool is deliberately mapped or deliberately
@@ -58,7 +56,6 @@ class RegistryDriftGuardTests(unittest.TestCase):
         stale = sorted(set(TOOL_ICONS) - registered_tool_names())
         self.assertEqual(stale, [], "stale icon entries: %s" % stale)
 
-
 class IconLookupTests(unittest.TestCase):
     """``icon_for`` resolution: own entry first, prefix fallback next,
     wrench catch-all last."""
@@ -90,7 +87,6 @@ class IconLookupTests(unittest.TestCase):
             del DEFAULT_ICONS["aa_"]
             del DEFAULT_ICONS["aa_bb_"]
 
-
 class CatalogTests(unittest.TestCase):
     """``tool_icon_catalog`` is the endpoint payload: complete, sorted,
     registry-keyed."""
@@ -103,7 +99,6 @@ class CatalogTests(unittest.TestCase):
         for name, icon in tool_icon_catalog().items():
             self.assertIsInstance(icon, str, name)
             self.assertTrue(icon, name)
-
 
 if __name__ == "__main__":
     unittest.main()

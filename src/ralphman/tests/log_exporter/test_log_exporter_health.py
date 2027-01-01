@@ -14,7 +14,7 @@ The shared loop's cadence (publish after every pass, silence is
 detectable) is covered by the chat consumer's health tests; this module
 covers the log exporter's payload hook and wiring only.
 
-Run with:  python -m unittest ralphman.tests.logging.test_log_exporter_health -v
+Run with:  python -m unittest ralphman.tests.log_exporter.test_log_exporter_health -v
 """
 
 from __future__ import annotations
@@ -27,18 +27,14 @@ import tempfile
 import time
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from ralphman import migrations  # noqa: E402
-from ralphman.migrations import board_migrations  # noqa: E402,F401
-from ralphman.log_exporter import LogExporter  # noqa: E402
-from ralphman.health.report import (  # noqa: E402
+from ralphman import migrations
+from ralphman.migrations import board_migrations
+from ralphman.log_exporter import LogExporter
+from ralphman.health.report import (
     STATUS_DEGRADED,
     STATUS_HEALTHY,
 )

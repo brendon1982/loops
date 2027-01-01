@@ -18,16 +18,12 @@ import os
 import sys
 import unittest
 
-_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
+from ralphman import migrations  # noqa: F401
 
-from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -39,7 +35,7 @@ def tearDownModule():
     """Restore the real ``socket.create_connection``."""
     network_guard.tearDownModule()
 
-from ralphman.subagent.digest import (BRIEF_MAX_CHARS,  # noqa: E402
+from ralphman.subagent.digest import (BRIEF_MAX_CHARS,
                                       format_digest)
 
 #: Two fixed anchors on the same UTC day, 6m 33s apart.

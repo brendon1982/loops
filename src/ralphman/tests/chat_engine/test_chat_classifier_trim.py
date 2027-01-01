@@ -27,19 +27,15 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guards (network + client tripwire), installed below. The
 # tripwire is the invariant "nothing in a service-layer test reaches a
 # real model call": the classifier runs against the ``_test_chat_fn``
 # seam, so a seam miss must fail loudly instead of issuing an HTTP call
 # to a real inference engine.
-from ralphman.shared import client_tripwire, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import client_tripwire, network_guard
 
 
 def setUpModule():
@@ -54,7 +50,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from ralphman.chat_support import chat_classifier  # noqa: E402
+from ralphman.chat_support import chat_classifier
 
 class BuildClassifyMessagesTrimTest(unittest.TestCase):
     def test_trim_drops_tool_messages_and_is_wellformed(self):

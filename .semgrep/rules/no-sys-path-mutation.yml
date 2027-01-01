@@ -3,17 +3,20 @@ rules:
     languages: [python]
     severity: ERROR
     message: >
-      New sys.path mutations (insert/append/remove) are gated: the
-      legacy set is frozen in .semgrep/allowlist-sys-path.txt and the
-      allowlist only shrinks. Test modules get src/ and src/ralphman/
-      on PYTHONPATH from the runner (run_tests_parallel.py
-      _task_env), and production code resolves its imports relative to
-      __file__ — neither needs a per-file path hack. If you believe a
-      new mutation is unavoidable, fix the import strategy instead;
-      do not add an allowlist entry. (Semgrep cannot diff, so files
-      already on the allowlist keep matching silently; the wrapper
-      filters them out of the repo scan and a guardrail test keeps the
-      allowlist from growing.)
+      No sys.path mutations (insert/append/remove), period — there is
+      no allowlist anymore. The ONE sanctioned seam is the shared test
+      bootstrap (src/ralphman/testing/bootstrap.py), excluded from
+      this rule; test modules get src/ on PYTHONPATH from the runner
+      (run_tests_parallel.py _task_env), and production code resolves
+      its imports relative to __file__ — neither needs a per-file path
+      hack. A standalone entry-point script that must import the repo
+      package by file location loads the bootstrap module itself via
+      importlib.util.spec_from_file_location (see
+      tools/support/check_registry_drift.py) — that is not a mutation.
+      If you believe a mutation is unavoidable, fix the import
+      strategy instead; a genuine exception takes a trailing
+      `# nosemgrep: no-sys-path-mutation` with a rationale, per the
+      AGENTS.md suppression convention.
     paths:
       include:
         - "*.py"
@@ -21,6 +24,10 @@ rules:
         - ".semgrep/tests/*"
         - "build/*"
         - "dist/*"
+        # The shared test bootstrap IS the sanctioned path-setup
+        # mechanism (see its module docstring); it is the one place a
+        # sys.path mutation is legitimate, so the rule excludes it.
+        - "src/ralphman/testing/bootstrap.py"
     pattern-either:
       - pattern: sys.path.insert(...)
       - pattern: sys.path.append(...)

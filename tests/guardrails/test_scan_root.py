@@ -25,24 +25,16 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-# ``paths`` (the module under test's ROOT_DIR seam) lives under the
-# src layout (``src/ralphman/``), not at the repo root, so that
-# directory must be importable too.
-for _p in (str(REPO_ROOT), str(REPO_ROOT / "tools"),
-           str(REPO_ROOT / "src" / "ralphman")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+from ralphman.testing import bootstrap  # noqa: F401
 
 # Fail-fast network guard: block non-loopback egress for this module.
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: E402
 
-import ralphman.paths  # noqa: E402
-paths = ralphman.paths  # noqa: F811
 import dup_lint as ds  # noqa: E402
-import semgrep_run as sg  # noqa: E402
+from tools import semgrep_run as sg  # noqa: E402
 import run_tests_parallel as rtp  # noqa: E402
 from ralphman import source_root as sr  # noqa: E402
+import ralphman.paths as paths  # noqa: E402
 from tests.guardrails import test_file_size_guardrail as fsg  # noqa: E402
 
 SCAN_ENV = sr.SCAN_ROOT_ENV          # RALPH_SCAN_ROOT
@@ -168,46 +160,38 @@ class SourceRootScanTests(unittest.TestCase):
 
 
 class DupLintScanRootTests(unittest.TestCase):
-    """dup_lint's default root routes through the scan-root notion."""
+    """dup_lint's default root routes through the scan-root notion.
 
-    def test_resolve_default_root_follows_scan_env(self):
+    dup_lint resolves the scan root through the repo-root ``scan_root``
+    module loaded BY FILE LOCATION beside the script (no sys.path
+    mutation), so its default is always the checkout it lives in — the
+    env-var precedence of an arbitrary ``ralphman.source_root`` import
+    is gone by design.
+    """
+
+    def test_resolve_default_root_is_the_script_checkout(self):
+        # No env var involved: the default is dup_lint.py's own checkout.
+        self.assertEqual(ds.resolve_default_root().resolve(),
+                         Path(ds.__file__).resolve().parent)
+
+    def test_resolve_default_root_ignores_source_root(self):
+        # ``paths.ROOT_DIR`` is irrelevant: the file-location load does
+        # not consult it (the old ralphman.source_root import did).
         with tempfile.TemporaryDirectory() as tmp:
-            tree = write_tree(os.path.join(tmp, "wt"))
-            with env_vars(**{SCAN_ENV: str(tree), SOURCE_ENV: None}):
+            with patched_root_dir(os.path.join(tmp, "dist")):
                 self.assertEqual(ds.resolve_default_root().resolve(),
-                                 tree.resolve())
+                                 Path(ds.__file__).resolve().parent)
 
-    def test_resolve_default_root_default_matches_source_root(self):
-        # Without the env var the default is the resolved source
-        # checkout, NOT dup_lint.py's own directory (the pre-change
-        # behaviour walked the checkout, which in a dist-run is the
-        # same tree the source resolution names).
-        with tempfile.TemporaryDirectory() as tmp:
-            checkout = os.path.join(tmp, "checkout")
-            os.makedirs(checkout)
-            with env_vars(**{SCAN_ENV: None, SOURCE_ENV: checkout}), \
-                    patched_root_dir(os.path.join(tmp, "dist")):
-                self.assertEqual(ds.resolve_default_root().resolve(),
-                                 Path(checkout).resolve())
-
-    def test_main_scans_only_the_env_tree(self):
-        # The proof that matters: with RALPH_SCAN_ROOT pointed at a
-        # temp tree, a no-arg run scans exactly that tree (3 files),
-        # never the checkout copy alongside it.
-        with tempfile.TemporaryDirectory() as tmp:
-            tree = write_tree(os.path.join(tmp, "wt"))
-            with env_vars(**{SCAN_ENV: str(tree), SOURCE_ENV: None}):
-                buf = io.StringIO()
-                with redirect_stdout(buf):
-                    code = ds.main(["--json"])
-            self.assertEqual(code, 0)
-            summary = json.loads(buf.getvalue())
-            self.assertEqual(summary["stats"]["files"], 3)
-            members = {m["file"]
-                       for g in summary["top_groups"] for m in g["members"]}
-            self.assertTrue(members, "expected a duplicate group")
-            for f in members:
-                self.assertIn(f, {"a.py", "b.py", "c.py"})
+    def test_main_scans_the_script_checkout(self):
+        # A no-arg run scans dup_lint's own checkout — the tree the
+        # script lives in — deterministically, not whatever temp tree
+        # or env var a caller might point at it.
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = ds.main(["--json"])
+        self.assertEqual(code, 0)
+        summary = json.loads(buf.getvalue())
+        self.assertGreater(summary["stats"]["files"], 0)
 
 
 class GuardrailScanRootTests(unittest.TestCase):

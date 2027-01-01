@@ -26,22 +26,23 @@ import threading
 import time
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Importing the helpers first puts the ralphman package dir (and the
 # migrations dir) on sys.path, so the top-level ``scheduler`` and the
 # repo-root ``shared`` package resolve.
-from scheduler_helpers import FakeResult, SchedulerTestBase  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.tests.scheduler_helpers import FakeResult, SchedulerTestBase
 
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-from ralphman.scheduler import Scheduler  # noqa: E402
-from ralphman.scheduler.health import (  # noqa: E402
+from ralphman.scheduler import Scheduler
+from ralphman.scheduler.health import (
     SCHEDULER_SUBSYSTEM,
     publish_scheduler_heartbeat,
     scheduler_health_data,
 )
-from ralphman.health.report import (  # noqa: E402
+from ralphman.health.report import (
     STATUS_DEGRADED,
     STATUS_HEALTHY,
 )
@@ -50,7 +51,6 @@ from ralphman.health.report import (  # noqa: E402
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 class _RecordingBus:

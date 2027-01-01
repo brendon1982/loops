@@ -32,11 +32,11 @@ import pathlib
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -50,9 +50,9 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-import ralphman.chat_engine.tool_batch as tool_batch  # noqa: E402
-from db_template import BoardTemplateMixin  # noqa: E402
-from tools.feature_board import watch_support  # noqa: E402
+import ralphman.chat_engine.tool_batch as tool_batch
+from ralphman.tests.db_template import BoardTemplateMixin
+from tools.feature_board import watch_support
 
 
 def _fid(store):

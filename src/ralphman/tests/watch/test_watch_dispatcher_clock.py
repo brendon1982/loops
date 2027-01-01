@@ -3,6 +3,8 @@
 
 ``DeliveryMixin._spawn_wait_drain`` waits for the completing worker to
 exit before draining the queue: a deadline loop that takes its time
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from the dispatcher's injected ``clock`` (default ``RealClock``). This
 test drives the loop with a :class:`FakeClock` whose ``sleep`` advances
 virtual time, so the 5-second deadline is consumed instantly and the
@@ -16,13 +18,10 @@ import sys
 import threading
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared.testing import FakeClock  # noqa: E402
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared.testing import FakeClock
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -37,10 +36,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from watch_dispatcher_helpers import WatchDispatcherFixtureMixin  # noqa: E402
+from ralphman.tests.watch_dispatcher_helpers import WatchDispatcherFixtureMixin
 
 
 def capture_thread_target(spawn):
@@ -67,8 +63,6 @@ def capture_thread_target(spawn):
     assert len(captured) == 1, "expected exactly one drain thread"
     thread = captured[0]
     thread._target(*thread._args, **thread._kwargs)
-
-
 
 
 class WatchDispatcherClockTest(WatchDispatcherFixtureMixin, unittest.TestCase):

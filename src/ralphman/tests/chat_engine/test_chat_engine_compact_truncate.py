@@ -3,6 +3,8 @@
 
 The ``compactMode`` setting's third variant: ``"truncate"`` drops
 EVERYTHING before the latest compact tool call's assistant message
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from the API view — user messages, assistant text, tool results, and
 image parts all included (the newest-attachment keep exemption does
 NOT apply in truncate mode). The compact call's assistant message,
@@ -22,11 +24,9 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -41,15 +41,15 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-from chat_engine_helpers import (  # noqa: E402
+from ralphman.tests.chat_engine_helpers import (
     SETTINGS,
     ChatEngineTestCase,
     fake_chat_fn,
 )
-from db_template import ChatTemplateMixin  # noqa: E402
-from test_chat_engine_api_view import _wellformed_errors  # noqa: E402
+from ralphman.tests.db_template import ChatTemplateMixin
+from ralphman.tests.chat_engine.test_chat_engine_api_view import _wellformed_errors
 
 
 def _attachment(name="a.png", mime="image/png", data=b"aaaa"):

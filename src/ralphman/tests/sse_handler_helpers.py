@@ -10,18 +10,16 @@ Extracted from ``test_board_sse.py`` into a shared helper module because
 both the board-SSE tests and the board live-update tests attach these
 doubles to a real ``sse.serve_sse`` handler thread.
 
-Callers must have ``server`` importable (the sys.path bootstrap used by
-the test modules that import this helper).
+Callers import the shared test bootstrap first (guarantees ``server``
+is importable).
 """
 
 import io
 import os
-import sys
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path.insert(0, sys_path_hack)
-
-import ralphman.server  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+import ralphman.server
 server = ralphman.server  # noqa: F811
 
 

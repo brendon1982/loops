@@ -7,14 +7,13 @@ truncation marker, and proof that the connection itself is read-only
 (a write attempt fails at the connection level, not just the parser).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import json
 import os
 import sqlite3
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.board_query import (  # noqa: E402
     DEFAULT_QUERY_LIMIT,
@@ -29,12 +28,9 @@ from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 from tools.support.test_db import inspect_connect  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class QueryToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -61,7 +57,6 @@ class QueryToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Te
             return None
         with open(path, "rb") as handle:
             return handle.read()
-
 
 class BoardQuerySelectTests(QueryToolTestCase):
     def test_select_on_board_db(self):
@@ -133,7 +128,6 @@ class BoardQuerySelectTests(QueryToolTestCase):
         self.assertTrue(board_query(self.store, db="goal:",
                                     sql="SELECT 1").startswith("error:"))
 
-
 class BoardQueryRejectionTests(QueryToolTestCase):
     def test_write_statements_are_rejected(self):
         self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -194,7 +188,6 @@ class BoardQueryRejectionTests(QueryToolTestCase):
         self.assertTrue(board_query(self.store, db="board", sql="SELECT 1",
                                     limit="x").startswith("error:"))
 
-
 class BoardQueryLimitTests(QueryToolTestCase):
     def _seed_cards(self, count):
         for i in range(count):
@@ -241,7 +234,6 @@ class BoardQueryLimitTests(QueryToolTestCase):
                              sql="SELECT id FROM cards")
         self.assertIn("3 row(s)", result)
         self.assertNotIn("truncated", result)
-
 
 class BoardQueryReadOnlyTests(QueryToolTestCase):
     def test_connection_is_read_only_at_connection_level(self):
@@ -292,7 +284,6 @@ class BoardQueryReadOnlyTests(QueryToolTestCase):
         self.assertIn("1 row(s)", result)
         self.assertEqual(self.snapshot(self.board_path), before)
 
-
 class BoardQueryDispatchTests(QueryToolTestCase):
     def test_dispatchable_through_chat_registry(self):
         self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -323,7 +314,6 @@ class BoardQueryDispatchTests(QueryToolTestCase):
     def test_not_dispatchable_in_loop_registry(self):
         outcome = self.dispatch("board_query", {}, execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
-
 
 class BoardQueryInjectedLimitTests(QueryToolTestCase):
     """The ``query_limit`` knob injected through ``make_execute_tool``."""
@@ -387,7 +377,6 @@ class BoardQueryInjectedLimitTests(QueryToolTestCase):
                              sql="SELECT id FROM cards", default_limit=2)
         self.assertIn("2 row(s), truncated", result)
         self.assertIn("... truncated: more rows exist (limit=2)", result)
-
 
 if __name__ == "__main__":
     unittest.main()

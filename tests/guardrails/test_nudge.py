@@ -10,13 +10,9 @@ Run with:  python -m unittest tests.guardrails.test_nudge -v
 
 from __future__ import annotations
 
-import os
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from tools.chat_support.nudge import tool_precedence_nudge  # noqa: E402
 
 #: The full loop/chat tool set (the specs the loop registry offers).

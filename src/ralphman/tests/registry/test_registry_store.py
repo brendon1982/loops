@@ -29,15 +29,13 @@ import os
 import sys
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from ralphman.registry import defaults as registry_defaults  # noqa: E402
-from ralphman.registry import store as store_module  # noqa: E402
-from ralphman.registry.store import (  # noqa: E402
+from ralphman.registry import defaults as registry_defaults
+from ralphman.registry import store as store_module
+from ralphman.registry.store import (
     DuplicateEntryError,
     RegistryError,
     RegistryStore,
@@ -47,7 +45,7 @@ from ralphman.registry.store import (  # noqa: E402
 #: A syntactically valid but nonexistent registry entry id.
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"
 
-from registry_store_helpers import RegistryStoreTestCase  # noqa: E402
+from ralphman.tests.registry_store_helpers import RegistryStoreTestCase
 
 
 class RegistryStorePublicCRUDTestCase(RegistryStoreTestCase):

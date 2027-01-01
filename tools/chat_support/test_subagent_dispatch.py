@@ -8,13 +8,12 @@ no-store-wired error) via the chat registry (the transcript reader is
 chat-only: the parent that spawned a run reads it).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import tempfile
 import types
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
@@ -22,7 +21,6 @@ import tools.subagent.transcript as transcript_module
 from tools.chat_support.chat_registry import execute_tool as chat_execute_tool
 from tools.chat_support.subagent_registry import TOOLS, execute_tool
 from tools.support.tools_helpers import detect_test_shell
-
 
 class FakeTranscriptStore:
     """An in-memory ``run_transcripts(run_id)`` stand-in."""
@@ -35,7 +33,6 @@ class FakeTranscriptStore:
         self.requested.append(run_id)
         return list(self.rows_by_run.get(run_id, []))
 
-
 def _rows(count=5):
     """A deterministic seq-ordered fake transcript."""
     return [
@@ -44,7 +41,6 @@ def _rows(count=5):
          "created": 1700000000 + i}
         for i in range(count)
     ]
-
 
 class SubagentReportTests(unittest.TestCase):
     """``subagent_report`` validates and confirms."""
@@ -114,7 +110,6 @@ class SubagentReportTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 outcome = self.execute(arguments)
                 self.assertIn("error: %s" % expected, outcome.result)
-
 
 class SubagentTranscriptTests(unittest.TestCase):
     """``subagent_transcript`` filters through the store seam
@@ -207,7 +202,6 @@ class SubagentTranscriptTests(unittest.TestCase):
         self.assertIn("error: no transcript store is wired",
                       outcome.result)
 
-
 class TranscriptStoreResolutionTests(unittest.TestCase):
     """The default binding reads the canonical ``ralphman.paths`` slot.
 
@@ -257,7 +251,6 @@ class TranscriptStoreResolutionTests(unittest.TestCase):
         sys.modules.pop("ralphman.paths", None)
         rows = transcript_module._default_run_transcripts("run-1")
         self.assertIsNone(rows)
-
 
 if __name__ == "__main__":
     unittest.main()

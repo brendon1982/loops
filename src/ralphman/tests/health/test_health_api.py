@@ -18,24 +18,22 @@ from __future__ import annotations
 import ast
 import json
 import os
-import sys
 import threading
 import unittest
 import urllib.request
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
+# Shared test bootstrap: the sanctioned path setup (src/, repo root,
+# and the test-tree root on sys.path). No per-file sys.path hacks.
+from ralphman.testing import bootstrap  # noqa: F401
 
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.server  # noqa: E402
+import ralphman.server
 server = ralphman.server  # noqa: F811
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from server_helpers import TEST_POLL_INTERVAL  # noqa: E402
+from ralphman.tests.server_helpers import TEST_POLL_INTERVAL
 
 from ralphman.health.aggregator import HealthAggregator
 from ralphman.health.bus import HealthBus
@@ -159,7 +157,7 @@ class EndpointImportConstraintTest(unittest.TestCase):
     }
 
     def test_no_consumer_module_imports(self):
-        module_path = os.path.join(sys_path_hack, "health_api.py")
+        module_path = os.path.join(paths.APP_DIR, "health_api.py")
         with open(module_path, encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
         imported = set()

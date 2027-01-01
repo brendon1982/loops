@@ -1,15 +1,17 @@
-"""Repo-wide guardrail: no NEW sys.path mutations or flat production imports.
+"""Repo-wide guardrail: no NEW flat production imports.
 
-Two related conventions are gated here (see AGENTS.md, "Static
-analysis"):
+Two related conventions exist (see AGENTS.md, "Static analysis").
+This module gates only the second one:
 
 1. ``sys.path.insert``/``append``/``remove`` — enforced by the semgrep
-   rule ``no-sys-path-mutation`` (``.semgrep/rules/``) with the
-   grandfathered file set frozen in ``.semgrep/allowlist-sys-path.txt``.
-   Test modules get ``src/`` and ``src/ralphman/`` on PYTHONPATH from
-   the runner (``run_tests_parallel.py`` ``_task_env``); production
-   code resolves its imports relative to ``__file__``. Neither needs a
-   per-file path hack, so no new mutation is ever legitimate.
+   rule ``no-sys-path-mutation`` (``.semgrep/rules/``). There is no
+   allowlist anymore: the one sanctioned mutation is the shared test
+   bootstrap (``src/ralphman/testing/bootstrap.py``, excluded from the
+   rule); test modules get ``src/`` on PYTHONPATH from the runner
+   (``run_tests_parallel.py`` ``_task_env``), and production code
+   resolves its imports relative to ``__file__``. This module therefore
+   only gates convention 2 (the allowlisted one); a sys.path probe is
+   the rule fixture tests' job (``.semgrep/tests/``).
 
 2. Flat production imports (``import board_api``, ``from paths
    import ...`` — top-level ``src/ralphman`` module names) — enforced
@@ -22,14 +24,12 @@ analysis"):
    mechanism that does not exist. The grandfathered file set is frozen
    in ``.semgrep/allowlist-flat-imports.txt``.
 
-Allowlist policy (both lists)
------------------------------
-* Entries may be DELETED as files stop violating (the lists only
-  shrink); a stale entry — a listed file that no longer violates —
-  fails this test.
-* NEW entries are NOT allowed: the frozen counts below are the
-  ceilings. Adding an entry (or growing past a count) means the gate
-  is being bypassed, not used.
+Allowlist policy
+----------------
+The flat-import list may only shrink: a stale entry — a listed file
+that no longer violates — fails this test, and the frozen count below
+is the ceiling. Adding an entry (or growing past a count) means the
+gate is being bypassed, not used.
 """
 
 import os
@@ -39,11 +39,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
-#: Frozen ceilings on the grandfathered sets: the exact allowlist line
-#: counts. Lower them (and the allowlists) as violations are fixed; never
-#: raise them. (The guardrail only enforces ``<= ceiling``, so a ratchet
-#: needs the constants updated alongside each shrink.)
-FROZEN_SYS_PATH_FILES = 331
+#: Frozen ceiling on the grandfathered flat-import set: the exact
+#: allowlist line count. Lower it (and the allowlist) as violations are
+#: fixed; never raise it. (The guardrail only enforces ``<= ceiling``,
+#: so a ratchet needs the constant updated alongside each shrink.)
 FROZEN_FLAT_IMPORT_FILES = 0
 
 
@@ -200,27 +199,6 @@ class _AllowlistHygieneTests(unittest.TestCase):
         raise NotImplementedError
 
 
-class SysPathAllowlistTests(_AllowlistHygieneTests):
-    list_name = "allowlist-sys-path.txt"
-    frozen_count = FROZEN_SYS_PATH_FILES
-
-    def _violates(self, rel):
-        import re
-        pattern = re.compile(r"sys\.path\.(insert|append|remove)\b")
-        try:
-            text = (resolve_scan_root() / rel).read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            return False
-        return bool(pattern.search(text))
-
-    def test_no_stale_entries(self):
-        stale = [e for e in self.entries() if not self._violates(e)]
-        self.assertEqual(
-            stale, [],
-            "stale sys.path allowlist entries (file no longer "
-            "mutates sys.path — remove it): %s" % stale)
-
-
 class FlatImportAllowlistTests(_AllowlistHygieneTests):
     list_name = "allowlist-flat-imports.txt"
     frozen_count = FROZEN_FLAT_IMPORT_FILES
@@ -246,8 +224,7 @@ class NoNewFlatImportsTests(unittest.TestCase):
         for rel in tracked_python_files():
             # Scope: production code only. Test trees keep their
             # runtime flat-import idiom (see module docstring); tools/
-            # scripts are dev harnesses whose sys.path wiring is part
-            # of their allowlisted legacy set, not production imports.
+            # scripts are dev harnesses, not production imports.
             if _is_test_file(rel) or rel.startswith("tools/"):
                 continue
             # An untracked scratch file still violates the convention

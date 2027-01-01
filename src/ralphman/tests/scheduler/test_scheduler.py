@@ -15,18 +15,18 @@ import os
 import time
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from scheduler_helpers import FakeResult, FakeRunner, SchedulerTestBase  # noqa: E402
-import ralphman.events_log  # noqa: E402
+from ralphman.tests.scheduler_helpers import FakeResult, FakeRunner, SchedulerTestBase
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-from ralphman.scheduler import Scheduler  # noqa: E402
+from ralphman.scheduler import Scheduler
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 class SelectionTest(SchedulerTestBase):

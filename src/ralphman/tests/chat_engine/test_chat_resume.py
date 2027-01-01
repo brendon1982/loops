@@ -33,15 +33,11 @@ import tempfile
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -56,19 +52,19 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-from ralphman.chat_support import chat_classifier  # noqa: E402
-import ralphman.chat_engine as chat_engine  # noqa: E402
-import ralphman.paths  # noqa: E402
+from ralphman.chat_support import chat_classifier
+import ralphman.chat_engine as chat_engine
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
-from db_template import BoardTemplateMixin  # noqa: E402
-from paths_snapshot import (  # noqa: E402
+from ralphman.chat_support import turns as turn_manager_module
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.tests.paths_snapshot import (
     restore_paths,
     snapshot_paths,
 )
-from tools.feature_board import watch_support  # noqa: E402
+from tools.feature_board import watch_support
 
 SETTINGS = {
     "model": "test-model",
@@ -89,7 +85,6 @@ SETTINGS = {
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 def fake_chat_fn(responses):

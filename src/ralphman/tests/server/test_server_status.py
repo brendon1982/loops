@@ -28,7 +28,9 @@ from contextlib import redirect_stderr
 from unittest import mock
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -42,24 +44,21 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from server_helpers import (  # noqa: E402
+from ralphman.tests.server_helpers import (
     TEST_POLL_INTERVAL,
     logging_setup,
     paths,
     processes,
     server,
 )
-from db_template import PathsTemplateMixin  # noqa: E402
-from paths_snapshot import (  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
+from ralphman.tests.paths_snapshot import (
     PATH_ATTRS,
     snapshot_paths,
     restore_paths,
 )
-import ralphman.scheduler_service as scheduler_service  # noqa: E402
-import ralphman.status_api  # noqa: E402
+import ralphman.scheduler_service as scheduler_service
+import ralphman.status_api
 status_api = ralphman.status_api  # noqa: F811
 
 

@@ -3,22 +3,25 @@
 Recurses into subfolders of each test tree. The convention (every
 later test-reorg goal depends on it):
 
-* ``tests/``, ``tools/``, ``src/ralphman/shared/tests/`` and
-  ``src/ralphman/loop/tests/`` are packages (each has ``__init__.py``).
-  A test subfolder inside them must also contain an ``__init__.py``;
-  modules are then run as dotted modules from the repo root
-  (``python -m unittest tests.browser.test_foo``).
-* ``src/ralphman/tests/`` is deliberately NOT a package. Its modules run
-  per-file with ``unittest discover -s <dir> -t <dir> -p <file>`` from
-  the repo root, recursed into subfolders; test subfolders there do
-  NOT need ``__init__.py``.
+* ``tests/``, ``tools/``, ``src/ralphman/tests/``,
+  ``src/ralphman/shared/tests/`` and ``src/ralphman/loop/tests/`` are
+  packages (each has ``__init__.py``). A test subfolder inside them
+  must also contain an ``__init__.py``; modules are then run as dotted
+  modules from the repo root (``python -m unittest tests.browser.test_foo``).
+  ``src/ralphman/tests/`` used to run per-file with
+  ``unittest discover -s <dir> -t <dir> -p <file>``; the per-file
+  convention existed only because its modules carried per-file
+  ``sys.path`` hacks. Now that every module there imports the shared
+  test bootstrap and package-qualified names, the tree is a real
+  package like the rest.
 
 The ``src/`` prefix in the paths above is the src-layout location of the
 production tree (and of the test trees that live inside it). Every task
 subprocess gets ``src/`` on ``PYTHONPATH`` once (the parallel runner's
 ``_task_env``), which is what makes the ``ralphman.*`` package names
-resolve. Test modules still importing flat legacy names (``shared``,
-``paths``, ...) rely on their own per-file ``sys.path`` hacks.
+resolve -- and what lets a module import the shared test bootstrap
+(``ralphman.testing.bootstrap``), the only sanctioned import setup for
+test modules: every test module imports the bootstrap and nothing else.
 """
 
 import os
@@ -91,31 +94,12 @@ def discover_tasks(root):
                                          f[:-3]).replace(os.sep, "/")
                     add(label, [py, "-m", "unittest", dotted + "." + f[:-3]])
 
-    def add_ralphman_tests():
-        """``src/ralphman/tests/``: per-file discover, recursed into
-        subfolders (the tree is not a package; see the module
-        docstring). ``-s``/``-t`` point at the subfolder holding the
-        file; ``-p`` names the single file so only it runs.
-        """
-        abs_dir = os.path.join(root, "src", "ralphman", "tests")
-        for dirpath, _dirnames, filenames in os.walk(abs_dir):
-            if "__pycache__" in dirpath.split(os.sep):
-                continue
-            parts = rel_parts(dirpath, abs_dir)
-            s_arg = os.path.join("src", "ralphman", "tests", *parts)
-            for f in sorted(filenames):
-                if f.startswith("test_") and f.endswith(".py"):
-                    label = os.path.join("ralphman", "tests", *parts,
-                                         f[:-3])
-                    add(label.replace(os.sep, "/"),
-                        [py, "-m", "unittest", "discover",
-                         "-s", s_arg, "-t", s_arg, "-p", f])
-
     add_package_tree(("tests",), "tests", "tests")
     add_package_tree(("tools",), "tools", "tools")
     add_package_tree(("src", "ralphman", "shared", "tests"),
                      "ralphman.shared.tests", os.path.join("shared", "tests"))
-    add_ralphman_tests()
+    add_package_tree(("src", "ralphman", "tests"), "ralphman.tests",
+                     os.path.join("ralphman", "tests"))
     add_package_tree(("src", "ralphman", "loop", "tests"),
                      "ralphman.loop.tests",
                      os.path.join("ralphman", "loop", "tests"))

@@ -18,12 +18,9 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 
-# Repo root: this module lives in ``tests/``, so the root is one level
-# up. It goes on ``sys.path`` so ``run_tests_parallel`` (a root-level
-# script, not an installed module) imports.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
 
+from ralphman.testing import bootstrap  # noqa: F401
 import run_tests_parallel as rtp  # noqa: E402
 
 
@@ -79,10 +76,11 @@ class DiscoverTasksTest(unittest.TestCase):
                       "ralphman/tests/board/test_board_migrations_backfill"):
             self.assertIn(label, tasks)
             self.assertEqual(tasks[label][1], ROOT)
-            # The discovery start directory is under the src layout.
+            # Package-tree convention: the task runs the module as a
+            # dotted module name from the repo root.
             argv = tasks[label][2]
-            self.assertIn(os.path.join("src", "ralphman", "tests"),
-                          argv[argv.index("-s") + 1])
+            dotted = argv[argv.index("-m") + 2]
+            self.assertTrue(dotted.startswith("ralphman.tests."), dotted)
 
 
 class ShardTest(unittest.TestCase):

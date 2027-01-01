@@ -34,9 +34,23 @@ import tempfile
 import threading
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+# Standalone entry point: ``python tools/support/verify_log_exporter.py``
+# from a bare checkout has no ``src/`` on the path, so the bootstrap's
+# dotted import cannot resolve yet. Load the bootstrap module by file
+# location first (no sys.path mutation here -- the bootstrap is the
+# sanctioned seam); it then puts ``src/`` and the repo root on the path
+# and the dotted import below resolves.
+_REPO_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))
+import importlib.util
 
+_bootstrap_spec = importlib.util.spec_from_file_location(
+    "ralphman_testing_bootstrap",
+    os.path.join(_REPO_ROOT, "src", "ralphman", "testing", "bootstrap.py"))
+_bootstrap_module = importlib.util.module_from_spec(_bootstrap_spec)
+_bootstrap_spec.loader.exec_module(_bootstrap_module)
+
+from ralphman.testing import bootstrap  # noqa: F401,E402
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import SqliteEventSink  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402

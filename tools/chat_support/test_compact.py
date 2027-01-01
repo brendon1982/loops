@@ -15,24 +15,19 @@ Run with:  python -m unittest tools.chat_support.test_compact -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]
-                 / "src" / "ralphman"))
-
 from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
-
 
 def setUpModule():
     """Install both per-module guards (network + chat-store flush)."""
     network_guard.setUpModule()
     chat_store_guard.setUpModule()
-
 
 def tearDownModule():
     """Uninstall both per-module guards; the store guard reports leaks."""
@@ -46,7 +41,6 @@ from tools.chat_support.compact import (
 )
 from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.feature_board.loop_registry_v2 import execute_tool as v2_execute_tool
-
 
 class ToolFunctionTests(unittest.TestCase):
     """The pure tool function: summary shape, cap, confirmation text."""
@@ -214,7 +208,6 @@ class ToolFunctionTests(unittest.TestCase):
         self.assertIn("error", result)
         self.assertIn(str(MAX_SUMMARY_CHARS), result)
 
-
 class LoopCompactSpecTests(unittest.TestCase):
     """The per-turn loop spec builder: cap interpolation."""
 
@@ -237,7 +230,6 @@ class LoopCompactSpecTests(unittest.TestCase):
         description = LOOP_COMPACT_TOOL_SPEC["function"][
             "parameters"]["properties"]["summary"]["description"]
         self.assertIn("a few KB max", description)
-
 
 class RegistryIsolationTests(unittest.TestCase):
     def test_chat_registry_offers_compact(self):
@@ -266,7 +258,6 @@ class RegistryIsolationTests(unittest.TestCase):
         spec = next(spec for spec in V2_TOOLS
                     if spec["function"]["name"] == TOOL_NAME)
         self.assertIn("iteration", spec["function"]["description"])
-
 
 if __name__ == "__main__":
     unittest.main()

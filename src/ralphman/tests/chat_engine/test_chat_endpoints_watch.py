@@ -19,10 +19,10 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Importing the helper first sets up sys.path for the ralphman modules.
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -37,22 +37,18 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.chat_api  # noqa: E402,F401
+from ralphman.tests.chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-import ralphman.paths  # noqa: E402,F401
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from ralphman.board import BoardStore  # noqa: E402
-from tools.feature_board import watch_support  # noqa: E402
+from ralphman.board import BoardStore
+from tools.feature_board import watch_support
 
-try:
-    from ralphman.subagent.cancellation import (
-        cancellation as production_cancellation)
-except ImportError:  # ralphman/ itself on sys.path (server layout)
-    from subagent.cancellation import (  # type: ignore
-        cancellation as production_cancellation)
+from ralphman.subagent.cancellation import (
+    cancellation as production_cancellation)
 
 
 def _subagent_call(call_id, brief="Do the thing."):
@@ -76,7 +72,6 @@ def _park_subagent_call(store, chat_id, call_id, brief="Do the thing."):
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 def _watch_call(call_id, name="goal_watch", arguments=None):

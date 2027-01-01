@@ -13,11 +13,11 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-
-import ralphman.chat_engine  # noqa: E402,F401  (re-exported for the test modules)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+import ralphman.chat_engine  # (re-exported for the test modules)
 chat_engine = ralphman.chat_engine  # noqa: F811
-from ralphman.chats import ChatStore  # noqa: E402,F401  (re-exported for the test modules)
+from ralphman.chats import ChatStore  # (re-exported for the test modules)
 import ralphman.paths as paths  # sandboxable runtime paths (tests redirect the store)
 
 

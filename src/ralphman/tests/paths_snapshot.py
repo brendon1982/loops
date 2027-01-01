@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import os
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman import paths
 
 

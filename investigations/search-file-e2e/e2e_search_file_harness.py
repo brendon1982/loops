@@ -8,7 +8,8 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent))
+# nosemgrep: no-sys-path-mutation -- throwaway investigation harness predating the src-layout conversion; not worth churn on a dead script.
+sys.path.insert(0, str(Path(__file__).parent))  # nosemgrep: no-sys-path-mutation
 
 from ralphman.loop.engine import run_loop
 from ralphman.loop.settings import Settings

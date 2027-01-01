@@ -1,12 +1,11 @@
 """Unit tests for the `search_file` tool."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.file_tools.search_file import (
     DEFAULT_MAX_BYTES,
@@ -14,10 +13,8 @@ from tools.file_tools.search_file import (
     search_file,
 )
 
-
 def _line_marker(length: int) -> str:
     return f"... [line truncated: {length} chars] ..."
-
 
 class SearchFileTests(unittest.TestCase):
     def setUp(self):
@@ -377,7 +374,6 @@ class SearchFileTests(unittest.TestCase):
         self.assertIn(_line_marker(length), result)
         # The middle content is not printed.
         self.assertNotIn("HIDDEN" + "q" * (MAX_LINE_CHARS // 3 + 1), result)
-
 
 if __name__ == "__main__":
     unittest.main()

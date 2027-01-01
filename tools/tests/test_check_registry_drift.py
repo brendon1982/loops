@@ -14,6 +14,7 @@ Run with:  python -m unittest tools.tests.test_check_registry_drift -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import contextlib
 import io
@@ -24,23 +25,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent
-                 / "src" / "ralphman"))
-
 from ralphman.shared import network_guard  # noqa: E402
 
 from tools.support import check_registry_drift  # noqa: E402
 from ralphman.registry.store import RegistryStore  # noqa: E402
 
-
 def setUpModule():
     network_guard.setUpModule()
 
-
 def tearDownModule():
     network_guard.tearDownModule()
-
 
 def _make_store(path: str, **overrides) -> dict:
     """Create a registry entry with fully-declared, absolute paths."""
@@ -54,7 +48,6 @@ def _make_store(path: str, **overrides) -> dict:
     store = RegistryStore(path)
     store.create_entry(**entry)
     return store
-
 
 class CheckRegistryDriftTest(unittest.TestCase):
     def setUp(self):
@@ -140,7 +133,6 @@ class CheckRegistryDriftTest(unittest.TestCase):
         code, out, _ = self._run(["--registry-path", self.db], set())
         self.assertEqual(code, 0)
         self.assertIn("Checked 0 entries", out)
-
 
 if __name__ == "__main__":
     unittest.main()

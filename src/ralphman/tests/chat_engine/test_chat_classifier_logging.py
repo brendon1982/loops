@@ -20,17 +20,15 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 
 # Per-module guards (network + chat-store flush + client tripwire),
 # installed below. The tripwire is the invariant "nothing in a
 # service-layer test reaches a real model call": the classifier runs
 # against the ``_test_chat_fn`` seam, so a seam miss must fail loudly
 # instead of issuing an HTTP call to a real inference engine.
-from ralphman.shared import (  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import (
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -51,29 +49,28 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
 
-from ralphman.consumers import chat as chat_consumer  # noqa: E402
+from ralphman.consumers import chat as chat_consumer
 # ``consumers.chat`` imports the package-qualified
 # ``ralphman.chat_support.chat_classifier``
 # (the same dual-import pattern ``test_chat_classifier.py`` documents);
 # alias it so the ``_test_chat_fn`` seam below reaches the module under
 # test.
-chat_classifier = chat_consumer.chat_classifier  # noqa: E402
+chat_classifier = chat_consumer.chat_classifier
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.paths_snapshot import PATH_ATTRS as _PATH_ATTRS
+from ralphman.tests.db_template import PathsTemplateMixin
 
 # ``chat_classifier`` publishes via the dual-import pattern (prefer the
 # package-qualified ``ralphman.events_log``); the two module objects have
 # separate ``_default_log`` globals, so the guard must set both.
-_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+_pkg_events_log = sys.modules.get("ralphman.events_log")
 
 
 def _capture_records(fn):

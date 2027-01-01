@@ -30,24 +30,21 @@ import sys
 import tempfile
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-import ralphman.events as event_bus_module  # noqa: E402
-events = event_bus_module  # noqa: F811  # noqa: E402
-import ralphman.events_log  # noqa: E402
+import ralphman.events as event_bus_module
+events = event_bus_module  # noqa: F811  # noqa
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.sse  # noqa: E402
+import ralphman.sse
 sse = ralphman.sse  # noqa: F811
 
-from ralphman import migrations  # noqa: E402
-from ralphman.migrations import board_migrations  # noqa: E402,F401
+from ralphman import migrations
+from ralphman.migrations import board_migrations
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sse_handler_helpers import FakeHandler  # noqa: E402
+from ralphman.tests.sse_handler_helpers import FakeHandler
 
 
 class BrokenEventsBus:

@@ -7,12 +7,11 @@ missing-argument errors, dispatch through the chat registry, the
 (never dispatchable in the loop registry).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.goal_link import goal_link  # noqa: E402
 from tools.support.db_template import (  # noqa: E402
@@ -23,12 +22,9 @@ from tools.feature_board.goal_tools import goal_read  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class LinkToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -48,7 +44,6 @@ class LinkToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Tes
             max_output=8000,
             board_path=self.board_path,
         )
-
 
 class GoalLinkListTests(LinkToolTestCase):
     def test_listing_unlinked_goal(self):
@@ -93,7 +88,6 @@ class GoalLinkListTests(LinkToolTestCase):
         self.assertIn("(deleted)", result)
         self.assertNotIn("Beta", result)
 
-
 class GoalLinkAddTests(LinkToolTestCase):
     def test_add_link(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -135,7 +129,6 @@ class GoalLinkAddTests(LinkToolTestCase):
                            link_to="nope", kind="depends_on")
         self.assertTrue(result.startswith("error:"))
 
-
 class GoalLinkRemoveTests(LinkToolTestCase):
     def test_remove_specific_link(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -167,7 +160,6 @@ class GoalLinkRemoveTests(LinkToolTestCase):
                            link_to=b["id"], kind="depends_on",
                            remove=True)
         self.assertIn("no links", result)
-
 
 class GoalLinkErrorTests(LinkToolTestCase):
     def test_missing_goal_id_is_error(self):
@@ -206,7 +198,6 @@ class GoalLinkErrorTests(LinkToolTestCase):
         result = goal_link(self.store, goal_id=a["id"], remove=True)
         self.assertTrue(result.startswith("error:"))
         self.assertIn("kind is required", result)
-
 
 class GoalLinkDispatchTests(LinkToolTestCase):
     def test_dispatch_through_chat_registry(self):
@@ -252,7 +243,6 @@ class GoalLinkDispatchTests(LinkToolTestCase):
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
 
-
 class GoalReadLinksTests(LinkToolTestCase):
     def test_goal_read_shows_links_section(self):
         a = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -284,7 +274,6 @@ class GoalReadLinksTests(LinkToolTestCase):
                 "VALUES (?, ?, 'depends_on', 0)", (a["id"], b["id"]))
         result = goal_read(self.store, goal_id=a["id"])
         self.assertIn("(deleted)", result)
-
 
 class GoalReadBlockedByTests(LinkToolTestCase):
     def test_goal_read_blocked_by_lists_unmet_dependency_titles(self):
@@ -319,7 +308,6 @@ class GoalReadBlockedByTests(LinkToolTestCase):
             conn.execute("DELETE FROM cards WHERE id = ?", (dep["id"],))
         result = goal_read(self.store, goal_id=dependent["id"])
         self.assertIn("blocked_by: (deleted)", result)
-
 
 if __name__ == "__main__":
     unittest.main()

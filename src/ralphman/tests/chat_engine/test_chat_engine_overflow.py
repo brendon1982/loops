@@ -17,11 +17,11 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -36,16 +36,16 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-from ralphman.chat_engine.overflow_guard import ContextOverflow  # noqa: E402
-from chat_engine_helpers import (  # noqa: E402
+from ralphman.chat_engine.overflow_guard import ContextOverflow
+from ralphman.tests.chat_engine_helpers import (
     SETTINGS,
     ChatEngineTestCase,
     fake_chat_fn,
 )
 
-from ralphman.shared.context_overflow import CONTEXT_EXCEEDED_FAILURE_TEXT  # noqa: E402
+from ralphman.shared.context_overflow import CONTEXT_EXCEEDED_FAILURE_TEXT
 
 #: The turn's response cap and the resulting budget arithmetic:
 #: the nudge line is 128000 - 16384 - 512 = 111104 and the hard cliff

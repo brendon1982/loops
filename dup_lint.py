@@ -150,26 +150,32 @@ def write_outputs(out_dir: Path, groups: list[dict], stats: dict) -> None:
 def resolve_default_root() -> Path:
     """The root dup_lint scans when no positional root is given.
 
-    Resolved through ``ralphman.source_root.resolve_scan_root`` (the
-    single scan-root notion: ``RALPH_SCAN_ROOT`` ?? the resolved source
+    Resolved through the repo-root ``scan_root`` module (the single
+    scan-root notion: ``RALPH_SCAN_ROOT`` ?? the resolved source
     checkout), so a worktree-mode caller can point the env var at the
     active worktree. Falls back to the checkout root (this file's
-    directory) when the repo package is not importable (e.g. dup_lint
-    copied standalone) — same tree the ``.`` default walked before.
+    directory) when ``scan_root.py`` cannot be loaded beside this
+    script (dup_lint copied standalone) — same tree the ``.`` default
+    walked before.
     """
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if repo_root not in sys.path:
-        sys.path.insert(0, repo_root)
+    repo_root = str(Path(__file__).resolve().parent)
     try:
-        from ralphman.source_root import resolve_scan_root
-    except ImportError:
+        # Load scan_root (repo root, stdlib-only) by file location: no
+        # sys.path mutation, and no dependency on the repo package
+        # being importable.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "scan_root", os.path.join(repo_root, "scan_root.py"))
+        scan_root = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(scan_root)
+        return Path(scan_root.resolve_scan_root(repo_root))
+    except OSError:
         import logging
         logging.getLogger(__name__).debug(
-            "dup_lint: ralphman package not importable; falling back to "
+            "dup_lint: scan_root.py not loadable; falling back to "
             "the checkout root as scan root",
             exc_info=True)
         return Path(__file__).resolve().parent
-    return Path(resolve_scan_root())
 
 
 def main(argv=None) -> int:

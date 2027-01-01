@@ -9,14 +9,13 @@ never ran (no section), missing goal DB (no section), and unreadable
 goal DB (an explicit unavailable marker).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from ralphman.board import resolve_goal_db
 from tools.support.test_db import connection as test_connection
@@ -27,16 +26,13 @@ from tools.feature_board.goal_support import (  # noqa: E402
 )
 from tools.feature_board.goal_tools import goal_read  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
 
-
 def _goal_db(store, goal):
     """The card's live goal DB path (same resolution goal_read uses)."""
     return resolve_goal_db(goal.get("goal_db"), goal.get("id"))
-
 
 def _write_iterations(goal_db: str, rows: list[tuple],
                       run_id: str = "run-1") -> None:
@@ -53,7 +49,6 @@ def _write_iterations(goal_db: str, rows: list[tuple],
             "VALUES (?, ?, ?, ?, ?, ?, NULL)",
             [(run_id,) + row for row in rows])
 
-
 def _write_progress(goal_db: str, text: str, row_id: int = 1,
                     updated: float = 0.0) -> None:
     with test_connection(goal_db) as conn:
@@ -61,10 +56,8 @@ def _write_progress(goal_db: str, text: str, row_id: int = 1,
             "INSERT OR REPLACE INTO progress (id, text, updated) "
             "VALUES (?, ?, ?)", (row_id, text, updated))
 
-
 class IterationsSummaryTestCase(BoardToolTemplateMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
-
 
 class GoalReadIterationsTests(IterationsSummaryTestCase):
     def test_completed_goal_shows_iterations_section(self):
@@ -228,7 +221,6 @@ class GoalReadIterationsTests(IterationsSummaryTestCase):
         summary = read_iterations_summary(path)
         self.assertEqual(summary["iterations"], [])
         self.assertEqual(summary["error"], "unavailable")
-
 
 if __name__ == "__main__":
     unittest.main()

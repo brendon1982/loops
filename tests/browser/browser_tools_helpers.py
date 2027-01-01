@@ -21,12 +21,9 @@ happens here; the real-browser path is covered by
 """
 
 import os
-import sys
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser.pool import PoolExhausted  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
 from ralphman.browser.tools import BrowserTools  # noqa: E402

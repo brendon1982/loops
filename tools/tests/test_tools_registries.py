@@ -1,11 +1,10 @@
 """Tests for the split chat/loop tool registries."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from tools.chat_support.chat_registry import TOOLS, execute_tool
 from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_TOOLS
@@ -21,7 +20,6 @@ BROWSER_NAMES = [
     "browser_evaluate", "browser_screenshot", "browser_release",
     "browser_status",
 ]
-
 
 class RegistrySplitTests(unittest.TestCase):
     """The chat and loop registries expose the same API but different sets."""
@@ -119,7 +117,6 @@ class RegistrySplitTests(unittest.TestCase):
             )
             self.assertIn("error", outcome.result)
 
-
 class ToolGatingTests(unittest.TestCase):
     """``tools_for(capabilities)`` gates the ``read_image`` slot."""
 
@@ -208,7 +205,6 @@ class ToolGatingTests(unittest.TestCase):
         first = tools_for(capabilities_for("anthropic"))
         second = tools_for(capabilities_for("anthropic"))
         self.assertIsNot(first, second)
-
 
 if __name__ == "__main__":
     unittest.main()

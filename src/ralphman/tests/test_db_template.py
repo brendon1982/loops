@@ -16,29 +16,24 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from db_template import (  # noqa: E402
+from ralphman.tests.db_template import (
     BoardTemplateMixin,
     ChatTemplateMixin,
     PathsTemplateMixin,
     configure_paths_with_template,
 )
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", ".."))
-from tools.support.test_db import (  # noqa: E402
+from tools.support.test_db import (
     inspect_connect,
     journal_mode_of as _journal_mode,
 )
 
 # Canonical snapshot list of every mutable ``paths`` attribute.
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths_snapshot import (  # noqa: E402
+from ralphman.tests.paths_snapshot import (
     snapshot_paths,
     restore_paths,
 )
@@ -58,7 +53,6 @@ def _user_version(path):
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 class _BoardTemplateConsumer(BoardTemplateMixin, unittest.TestCase):

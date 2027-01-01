@@ -4,6 +4,8 @@
 The payload carries the current settings merged over the built-in
 defaults plus a ``defaults`` key holding the bare built-in defaults
 (the client's Settings screen drives its modified-marker baselines
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from it). These tests prove the ``defaults`` key is present, matches
 ``default_settings()``, and — after saving different values — still
 reports the built-in defaults rather than the saved values.
@@ -26,7 +28,7 @@ import unittest
 import urllib.request
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -40,21 +42,18 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from server_helpers import (  # noqa: E402
+from ralphman.tests.server_helpers import (
     TEST_POLL_INTERVAL,
     paths,
     server,
 )
-from db_template import PathsTemplateMixin  # noqa: E402
-from paths_snapshot import (  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
+from ralphman.tests.paths_snapshot import (
     snapshot_paths,
     restore_paths,
 )
-import ralphman.settings as settings_pkg  # noqa: E402
-settings = settings_pkg  # noqa: F811  # noqa: E402
+import ralphman.settings as settings_pkg
+settings = settings_pkg  # noqa: F811  # noqa
 
 
 class SettingsApiTest(PathsTemplateMixin, unittest.TestCase):

@@ -8,15 +8,12 @@ Usage:
     python run_tests_parallel.py -k board   # only modules matching a filter
     python run_tests_parallel.py --js       # also run the JS suite (node)
 
-Every Python test module in the repository is discovered (recursing
-into subfolders of each test tree; see ``run_tests_discovery`` for the
-subfolder convention), sorted, and sharded across worker processes.
-Each module runs in its own fresh subprocess (``multiprocessing`` with
-the ``spawn`` start method) with the same ``cwd``/``sys.path``
-conventions the sequential ``run_tests.py`` suites use, so imports
-behave identically. Per-module pass/fail and timing are collected and
-printed as a summary table; the script exits non-zero if any module
-fails.
+Every Python test module is discovered (see ``run_tests_discovery``),
+sorted, and sharded across worker processes; each runs in its own
+fresh subprocess (``multiprocessing``, ``spawn``) with the same
+conventions the sequential ``run_tests.py`` suites use. Per-module
+pass/fail and timing are collected into a summary table; the script
+exits non-zero if any module fails.
 """
 
 import argparse
@@ -31,16 +28,25 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
-#: The src-layout directory: ``src/`` joins ``sys.path``/``PYTHONPATH``
-#: for every test-module subprocess (see ``_task_env``), making the
-#: package-qualified ``ralphman.*`` names importable. The per-file
-#: sys.path hacks in test modules are untouched legacy and keep
-#: working on top of it.
+#: The src-layout directory: ``src/`` joins ``PYTHONPATH`` for every
+#: test-module subprocess (see ``_task_env``).
 SRC_DIR = os.path.join(ROOT, "src")
 
-sys.path.insert(0, ROOT)
-import run_tests_discovery  # noqa: E402
-import scan_root  # noqa: E402
+import importlib.util  # noqa: E402
+
+
+def _load_root_module(name):
+    """Load a repo-root stdlib-only module by file location — no
+    sys.path mutation (the repo convention for root scripts)."""
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(ROOT, name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+run_tests_discovery = _load_root_module("run_tests_discovery")
+scan_root = _load_root_module("scan_root")
 
 #: Failed runs are persisted here so an agent can read the actual
 #: failure output instead of re-running the suite to see it again.
@@ -100,8 +106,10 @@ def _task_env():
 
     One place adds the src-layout root for every test subprocess (see
     :data:`SRC_DIR`), making the dotted ``ralphman.*`` names
-    importable. An existing ``PYTHONPATH`` is preserved after the
-    prepended entry.
+    importable -- which is what lets a module import the shared test
+    bootstrap (``ralphman.testing.bootstrap``) at all. Beyond that the
+    bootstrap guarantees the repo root. An existing ``PYTHONPATH`` is
+    preserved after the prepended entry.
     """
     env = dict(os.environ)
     existing = env.get("PYTHONPATH", "")
