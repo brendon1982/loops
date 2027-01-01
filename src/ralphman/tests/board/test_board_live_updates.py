@@ -36,33 +36,30 @@ import threading
 import time
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.board_api  # noqa: E402
+import ralphman.board_api
 board_api = ralphman.board_api  # noqa: F811
-import ralphman.events as event_bus_module  # noqa: E402
+import ralphman.events as event_bus_module
 events = ralphman.events  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.events_log as events_log_pkg  # noqa: E402
+import ralphman.events_log as events_log_pkg
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.scheduler as scheduler_module  # noqa: E402
+import ralphman.scheduler as scheduler_module
 scheduler = ralphman.scheduler  # noqa: F811
-import ralphman.sse  # noqa: E402
+import ralphman.sse
 sse = ralphman.sse  # noqa: F811
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from board_api_helpers import BoardApiTestCase, _FakeResult  # noqa: E402
-from event_wait_helpers import (  # noqa: E402
+from ralphman.tests.board_api_helpers import BoardApiTestCase, _FakeResult
+from ralphman.tests.event_wait_helpers import (
     collect_events_until,
     subscribe_with_queue,
     wait_for_frames,
 )
-from sse_handler_helpers import FakeHandler, FakeWFile  # noqa: E402
+from ralphman.tests.sse_handler_helpers import FakeHandler, FakeWFile
 
 
 def _parse_frames(raw):

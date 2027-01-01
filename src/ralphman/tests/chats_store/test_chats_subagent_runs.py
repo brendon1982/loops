@@ -15,9 +15,10 @@ Run with:  python -m unittest ralphman.tests.chats_store.test_chats_subagent_run
 import sys
 import unittest
 
-sys.path.insert(0, sys.path[0])
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -33,18 +34,15 @@ def tearDownModule():
 
 
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from chats_helpers import (  # noqa: E402
+from ralphman.tests.chats_helpers import (
     ChatNotFoundError,
     ChatStore,
     ChatTemplateMixin,
 )
-from ralphman.chats.subagent_projection import (  # noqa: E402
+from ralphman.chats.subagent_projection import (
     SUBAGENT_RUN_STATUS_EVENT,
 )
-from ralphman.chats.subagent_runs import RUN_STATUSES  # noqa: E402
+from ralphman.chats.subagent_runs import RUN_STATUSES
 
 
 class SubagentRunRecordTests(ChatTemplateMixin, unittest.TestCase):
@@ -331,13 +329,7 @@ class SubagentRunStatusPublishTests(ChatTemplateMixin, unittest.TestCase):
         self._install_capture()
 
     def _install_capture(self):
-        # Same lazy import the production publisher uses: the bus
-        # module may be top-level ``events`` or the ``ralphman`` twin
-        # depending on sys.path layout (see subagent_projection).
-        try:
-            import ralphman.events as event_bus_module
-        except ImportError:  # running with ralphman/ on sys.path
-            from ralphman import events as event_bus_module
+        import ralphman.events as event_bus_module
         store = self.store
         published = self.published
 
@@ -353,10 +345,7 @@ class SubagentRunStatusPublishTests(ChatTemplateMixin, unittest.TestCase):
         self.addCleanup(self._restore_publish)
 
     def _restore_publish(self):
-        try:
-            import ralphman.events as event_bus_module
-        except ImportError:  # running with ralphman/ on sys.path
-            from ralphman import events as event_bus_module
+        import ralphman.events as event_bus_module
         event_bus_module.bus.publish = self._orig_publish
 
     def test_every_terminal_status_publishes_once_after_commit(self):
@@ -393,10 +382,7 @@ class SubagentRunStatusPublishTests(ChatTemplateMixin, unittest.TestCase):
         def _explode(chat_id, event_type, payload):
             raise RuntimeError("bus is down")
 
-        try:
-            import ralphman.events as event_bus_module
-        except ImportError:  # running with ralphman/ on sys.path
-            from ralphman import events as event_bus_module
+        import ralphman.events as event_bus_module
         event_bus_module.bus.publish = _explode
         run = self.store.create_subagent_run(self.chat_id, "brief")
         finished = self.store.finish_subagent_run(

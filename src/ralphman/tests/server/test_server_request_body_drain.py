@@ -20,11 +20,9 @@ import os
 import sys
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
-
-from server_support.server_handler import RalphManHandler  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.server_support.server_handler import RalphManHandler
 
 #: Logger channel the drain diagnostics are emitted on.
 DRAIN_LOGGER = "ralphman.server.request"

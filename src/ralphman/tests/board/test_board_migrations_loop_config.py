@@ -10,22 +10,13 @@ rows) gone, and a fully migrated database never carries it.
 Run with:  python run_tests_parallel.py -k test_board_migrations_loop_config
 """
 
-import os
-import sys
 import unittest
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-# The tree root hosts the shared helper modules (board_migrations_helpers,
-# plus the migrations package the helper imports); the per-file discover
-# run only puts this subfolder on sys.path.
-_TESTS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-for _root in (_TESTS_DIR,
-              os.path.join(_TESTS_DIR, "migrations")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
-
-from board_migrations_helpers import (  # noqa: E402
+from ralphman.tests.board_migrations_helpers import (
     BoardMigrationsTestCase,
     migrations,
     board_migrations,

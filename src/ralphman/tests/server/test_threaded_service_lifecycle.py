@@ -32,15 +32,12 @@ import time
 import unittest
 from contextlib import redirect_stderr
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman import migrations  # noqa: F401
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -55,18 +52,17 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.consumers import chat as chat_consumer  # noqa: E402
-import ralphman.events_log as events_log  # noqa: E402
-import ralphman.log_exporter  # noqa: E402
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.consumers import chat as chat_consumer
+import ralphman.events_log as events_log
+import ralphman.log_exporter
 log_exporter = ralphman.log_exporter  # noqa: F811
-from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
-import ralphman.watch_dispatcher as watch_dispatcher  # noqa: E402
-from ralphman.chats import ChatStore  # noqa: E402
-from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.chat_support import turns as turn_manager_module
+import ralphman.watch_dispatcher as watch_dispatcher
+from ralphman.chats import ChatStore
+from ralphman.watch_dispatcher import WatchDispatcher
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import BoardTemplateMixin  # noqa: E402
+from ralphman.tests.db_template import BoardTemplateMixin
 
 
 def _wait_until(predicate, timeout=5.0, interval=0.01):

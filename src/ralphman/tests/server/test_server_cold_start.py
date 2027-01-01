@@ -21,12 +21,13 @@ import sys
 import tempfile
 import unittest
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
 
-RALPHMAN_DIR = os.path.abspath(sys_path_hack)
+RALPHMAN_DIR = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The src/ directory that feeds the src-layout package roots, and the
 # repository root (two levels up from src/ralphman/).
 SRC_DIR = os.path.dirname(RALPHMAN_DIR)

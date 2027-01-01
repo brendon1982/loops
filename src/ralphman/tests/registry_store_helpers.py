@@ -17,13 +17,12 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared.testing import FakeClock
 
-from ralphman.shared.testing import FakeClock  # noqa: E402
-
-from ralphman.registry import defaults as registry_defaults  # noqa: E402
-from ralphman.registry.store import (  # noqa: E402
+from ralphman.registry import defaults as registry_defaults
+from ralphman.registry.store import (
     DEFAULT_DB_FILENAME,
     RegistryStore,
 )

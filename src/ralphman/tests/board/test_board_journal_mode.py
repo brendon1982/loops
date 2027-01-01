@@ -15,22 +15,18 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from tools.support.test_db import journal_mode_of  # noqa: E402
+from tools.support.test_db import journal_mode_of
 
 # Import the migrations package the same way board.py does, so both refer
 # to the same module object (and the same schema registry). Importing the
 # package also imports board_migrations, registering its schemas.
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.board import BoardStore  # noqa: E402
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.board import BoardStore
 
 class JournalModeSeamTest(unittest.TestCase):
     """The ``journal_mode`` seam on ``BoardStore`` is test-only.

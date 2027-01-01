@@ -14,12 +14,11 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -34,10 +33,9 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from watch_dispatcher_helpers import WatchDispatcherFixtureMixin  # noqa: E402
-from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
-from tools.feature_board import watch_support  # noqa: E402
+from ralphman.tests.watch_dispatcher_helpers import WatchDispatcherFixtureMixin
+from ralphman.watch_dispatcher import WatchDispatcher
+from tools.feature_board import watch_support
 
 
 class WatchDispatcherSchedulerHookTest(WatchDispatcherFixtureMixin, unittest.TestCase):
@@ -49,7 +47,7 @@ class WatchDispatcherSchedulerHookTest(WatchDispatcherFixtureMixin, unittest.Tes
         # lifecycle publish (board card_moved + goal.transition) fires
         # the pending subscription through the hook path — no sweep.
         from ralphman.scheduler import Scheduler
-        from scheduler_helpers import FakeResult, FakeRunner
+        from ralphman.tests.scheduler_helpers import FakeResult, FakeRunner
 
         chat_id = self.make_chat()
         card = self.make_card()

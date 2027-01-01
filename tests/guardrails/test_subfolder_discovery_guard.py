@@ -5,12 +5,8 @@ recurses into subfolders of every test tree (``tests/``, ``tools/``,
 ``src/ralphman/shared/tests/``, ``src/ralphman/tests/``,
 ``src/ralphman/loop/tests/``). This test proves discovery with
 synthetic trees in a temp dir -- no permanent probe subfolders live in
-the repo -- for both conventions:
-
-* package trees (dotted module labels; subfolder must have
-  ``__init__.py``), and
-* ``src/ralphman/tests/`` (per-file ``unittest discover`` labels, no
-  ``__init__.py`` required).
+the repo. Every tree follows one convention: a package tree (dotted
+module labels; a subfolder must have ``__init__.py`` to be discovered).
 
 The synthetic trees mirror the real layout, so the ``src/`` prefix in
 the discovery directories is exercised here too; the task labels stay
@@ -79,18 +75,19 @@ class SubfolderDiscoveryTests(unittest.TestCase):
         self.assertNotIn("tools/loose/test_orphan", self._labels())
 
     def test_ralphman_tests_tree_finds_nested_module(self):
-        # src/ralphman/tests/ is NOT a package: per-file discover tasks,
-        # recursed, no __init__.py needed.
+        # src/ralphman/tests/ is a real package like every other tree:
+        # dotted-module tasks with stable tree-relative labels; the
+        # subfolder needs __init__.py to be discovered.
         rm_sub = os.path.join(self._tmp.name, "src", "ralphman", "tests",
                               "sub")
+        _write(os.path.join(rm_sub, "__init__.py"))
         _write(os.path.join(rm_sub, "test_nested.py"))
         tasks = self._labels()
         self.assertIn("ralphman/tests/sub/test_nested", tasks)
-        _label, _cwd, argv = tasks["ralphman/tests/sub/test_nested"]
-        self.assertIn("discover", argv)
-        s_arg = argv[argv.index("-s") + 1]
-        self.assertIn("sub", s_arg)
-        self.assertEqual(argv[argv.index("-p") + 1], "test_nested.py")
+        _label, cwd, argv = tasks["ralphman/tests/sub/test_nested"]
+        self.assertEqual(cwd, self._tmp.name)
+        self.assertIn("ralphman.tests.sub.test_nested", argv)
+        self.assertEqual(argv[:2], [sys.executable, "-m"])
 
     def test_non_test_files_ignored(self):
         _write(os.path.join(self._tmp.name, "src", "ralphman", "shared",

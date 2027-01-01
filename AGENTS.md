@@ -69,11 +69,12 @@ Entry points: `python run_tests.py` (parallel by default) or
   converted test module starts with `from ralphman.testing import
   bootstrap` (see `src/ralphman/testing/bootstrap.py`) and never
   mutates `sys.path` itself; the bootstrap guarantees `src/` and the
-  repo root on `sys.path` plus the test-tree root for sibling helper
-  imports, idempotently. `tests/test_bootstrap.py` is its permanent
-  proof. Per-file `sys.path` inserts in existing modules are
-  grandfathered (frozen allowlist) and are being removed tree by tree;
-  never add one.
+  repo root on `sys.path`, idempotently. Test trees are real packages
+  (`__init__.py` everywhere); sibling helpers import package-qualified
+  (`from ralphman.tests import helper`), never flat. `tests/test_bootstrap.py`
+  is its permanent proof. Per-file `sys.path` inserts in existing
+  modules are grandfathered (frozen allowlist) and are being removed
+  tree by tree; never add one.
 - Run the **narrowest useful test first** for fast feedback; run the
   **full suite before completing the goal** (parallel runner, ~30s wall
   including the JS client suite).
@@ -184,7 +185,7 @@ Semgrep:
   (`durable-publish-typed-payload`), `sys.path` mutations
   (`no-sys-path-mutation`).
 - **Allowlist-gated rules only shrink.** `no-sys-path-mutation` freezes
-  the ~401 legacy `sys.path.insert`/`append`/`remove` sites in
+  the legacy `sys.path.insert`/`append`/`remove` sites in
   `.semgrep/allowlist-sys-path.txt` (semgrep cannot diff); the wrapper
   (`tools/semgrep_run.py`) filters allowlisted findings out of the repo
   scan. Entries may be deleted, never added — a guardrail test

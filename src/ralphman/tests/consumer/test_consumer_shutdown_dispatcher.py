@@ -15,12 +15,11 @@ import threading
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -35,11 +34,10 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from consumer_shutdown_helpers import ConsumerShutdownTestBase  # noqa: E402
+from ralphman.chat_support import turns as turn_manager_module
+from ralphman.tests.consumer_shutdown_helpers import ConsumerShutdownTestBase
 
 
 # ---------------------------------------------------------------------------

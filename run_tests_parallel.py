@@ -33,9 +33,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 #: The src-layout directory: ``src/`` joins ``sys.path``/``PYTHONPATH``
 #: for every test-module subprocess (see ``_task_env``), making the
-#: package-qualified ``ralphman.*`` names importable. The per-file
-#: sys.path hacks in test modules are untouched legacy and keep
-#: working on top of it.
+#: package-qualified ``ralphman.*`` names importable.
 SRC_DIR = os.path.join(ROOT, "src")
 
 sys.path.insert(0, ROOT)
@@ -102,10 +100,8 @@ def _task_env():
     :data:`SRC_DIR`), making the dotted ``ralphman.*`` names
     importable -- which is what lets a module import the shared test
     bootstrap (``ralphman.testing.bootstrap``) at all. Beyond that the
-    bootstrap guarantees the repo root and the test-tree root; per-file
-    sys.path hacks in not-yet-converted modules are untouched legacy and
-    keep working on top of it. An existing ``PYTHONPATH`` is preserved
-    after the prepended entry.
+    bootstrap guarantees the repo root. An existing ``PYTHONPATH`` is
+    preserved after the prepended entry.
     """
     env = dict(os.environ)
     existing = env.get("PYTHONPATH", "")

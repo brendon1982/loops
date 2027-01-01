@@ -13,11 +13,11 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -32,9 +32,9 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-from chat_engine_helpers import (  # noqa: E402
+from ralphman.tests.chat_engine_helpers import (
     SETTINGS,
     TEST_POLL_INTERVAL,
     ChatEngineTestCase,
@@ -330,7 +330,7 @@ class ChatEngineTurnTest(ChatEngineTestCase):
 
     def test_api_key_defaults_to_environment(self):
         """Only ``RALPH_API_KEY`` is read; empty when unset."""
-        from chat_engine.context import api_key_from_env
+        from ralphman.chat_engine.context import api_key_from_env
         os.environ["RALPH_API_KEY"] = "env-key"
         try:
             self.assertEqual(api_key_from_env(), "env-key")

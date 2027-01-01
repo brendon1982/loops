@@ -8,7 +8,7 @@ appended rows, so the logs view can refetch instead of polling. These
 tests swap the bus module attribute for a fake so the publish is
 observable without any real subscribers.
 
-Run with:  python -m pytest ralphman/tests/logging/test_log_exporter_publish.py
+Run with:  python -m pytest ralphman/tests/log_exporter/test_log_exporter_publish.py
 """
 
 from __future__ import annotations
@@ -18,22 +18,14 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from ralphman.log_exporter import RUNS_CHANNEL, RUNS_UPDATED_EVENT, format_run_id  # noqa: E402
-from ralphman import log_exporter as log_exporter_module  # noqa: E402
-from test_log_exporter import (  # noqa: E402
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.log_exporter import RUNS_CHANNEL, RUNS_UPDATED_EVENT, format_run_id
+from ralphman import log_exporter as log_exporter_module
+from ralphman.tests.log_exporter.test_log_exporter import (
     ExporterTestBase,
     read_jsonl,
 )

@@ -21,25 +21,20 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from tools.support.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect
 
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
 
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths_snapshot import (  # noqa: E402
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.tests.paths_snapshot import (
     restore_paths,
     snapshot_paths,
 )
@@ -47,11 +42,8 @@ from paths_snapshot import (  # noqa: E402
 # twin (bare ``board``) would load a second copy of the package (and of
 # ``_common``), whose ``goal_db_path`` could consult a ``paths`` copy
 # the test never configured.
-try:
-    from ralphman import board as board_module
-except ImportError:  # running with ralphman/ itself on sys.path
-    import ralphman.board as board_module
-from ralphman.board_api import goal_db as goal_db_api  # noqa: E402
+from ralphman import board as board_module
+from ralphman.board_api import goal_db as goal_db_api
 BoardStore = board_module.BoardStore
 goal_db_path = board_module.goal_db_path
 resolve_goal_db = board_module.resolve_goal_db

@@ -28,25 +28,18 @@ import tempfile
 import unittest
 from unittest import mock
 
-_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "ralphman"))
-# The tree root hosts the shared helper modules (chats_helpers,
-# subagent_worker_helpers).
-sys.path.insert(0, _HERE)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
+from ralphman import migrations  # noqa: F401
 
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.paths  # noqa: E402
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from chats_helpers import ChatTemplateMixin  # noqa: E402
-from ralphman.settings.store import SettingsStore  # noqa: E402
+from ralphman.tests.chats_helpers import ChatTemplateMixin
+from ralphman.settings.store import SettingsStore
 
-from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -58,20 +51,20 @@ def tearDownModule():
     """Restore the real ``socket.create_connection``."""
     network_guard.tearDownModule()
 
-import threading  # noqa: E402
+import threading
 
-from subagent_worker_helpers import (  # noqa: E402
+from ralphman.tests.subagent_worker_helpers import (
     CONSUMER_NAME,
     TOPIC,
     SubagentWorkerFixtureMixin,
 )
 
-from ralphman import consumers as consumer_loop  # noqa: E402
-from ralphman.consumers import MAX_FAILURES  # noqa: E402
-from ralphman.subagent.cancellation import SubagentCancellation  # noqa: E402
-from ralphman.subagent.runner_state import _RunContext  # noqa: E402
-from ralphman.subagent.settings import SubagentSettings  # noqa: E402
-from ralphman.subagent.worker import (  # noqa: E402
+from ralphman import consumers as consumer_loop
+from ralphman.consumers import MAX_FAILURES
+from ralphman.subagent.cancellation import SubagentCancellation
+from ralphman.subagent.runner_state import _RunContext
+from ralphman.subagent.settings import SubagentSettings
+from ralphman.subagent.worker import (
     SubagentWorker,
     _CompositeCancelEvent,
 )

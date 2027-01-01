@@ -27,31 +27,26 @@ import sys
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman import migrations  # noqa: F401
 
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.events as event_bus_module  # noqa: E402
-events = event_bus_module  # noqa: F811  # noqa: E402
-import ralphman.events_log  # noqa: E402
+from ralphman.migrations import board_migrations  # (registers the schemas)
+import ralphman.events as event_bus_module
+events = event_bus_module  # noqa: F811  # noqa
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-from ralphman.scheduler import Scheduler  # noqa: E402
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import BoardTemplateMixin  # noqa: E402
-from event_wait_helpers import collect_events_until  # noqa: E402
-from thread_excepthook_helpers import recording_excepthook  # noqa: E402
+from ralphman.scheduler import Scheduler
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.tests.event_wait_helpers import collect_events_until
+from ralphman.tests.thread_excepthook_helpers import recording_excepthook
 
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 def _wait_until(predicate, timeout=5.0, interval=0.01):

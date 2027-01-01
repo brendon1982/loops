@@ -26,6 +26,8 @@ from __future__ import annotations
 import queue
 import time
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 import ralphman.events as event_bus_module
 events = event_bus_module  # noqa: F811
 

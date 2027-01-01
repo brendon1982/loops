@@ -38,7 +38,9 @@ import time
 import unittest
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -53,17 +55,13 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-# The tree root hosts the shared helper modules (server_helpers,
-# db_template); the per-file discover run only puts this subfolder on
-# sys.path.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from server_helpers import (  # noqa: F401
+from ralphman.tests.server_helpers import (  # noqa: F401
     _PATH_ATTRS,
     paths,
     processes,
     server,
 )
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
 
 
 class SettingsEndpointTemplateTest(PathsTemplateMixin, unittest.TestCase):

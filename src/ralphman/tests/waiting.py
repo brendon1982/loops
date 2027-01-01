@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import time
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 DEFAULT_INTERVAL = 0.01
 
 

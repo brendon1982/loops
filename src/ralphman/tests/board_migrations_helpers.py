@@ -10,27 +10,19 @@ the shared temp-dir database lifecycle (``BoardMigrationsTestCase``).
 
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 
 # Import both modules through the ralphman package. Importing them bare
-# (via a sys.path entry pointing at ralphman/) would load a *second copy*
-# of each module under a different name; the copy would re-register its
-# Schema objects in the shared registry, breaking identity comparisons
-# depending on which test module ran first in the process.
-# Make the workspace root importable so ``from ralphman import ...``
-# works no matter where the test runner is started from. The runner may
-# start inside ralphman/ (``discover -s tests -t tests``), where the
-# package root is two levels up; ``..`` from this file is ralphman/.
-_TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
-for _root in (os.path.join(_TESTS_DIR, "..", ".."),
-              os.path.join(_TESTS_DIR, "..")):
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
+# (as a top-level module) would load a *second copy* of each module under
+# a different name; the copy would re-register its Schema objects in the
+# shared registry, breaking identity comparisons depending on which test
+# module ran first in the process.
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-from ralphman import migrations  # noqa: E402,F401
-from ralphman.migrations import board_migrations  # noqa: E402,F401
+from ralphman import migrations
+from ralphman.migrations import board_migrations
 
 get_schema = migrations.get_schema
 

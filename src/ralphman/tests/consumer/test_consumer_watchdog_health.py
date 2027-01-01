@@ -22,12 +22,11 @@ import tempfile
 import time
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -42,34 +41,33 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
 # The watchdog's stuck-chat sweep publishes through the dual-import
 # pattern (``from ralphman import events_log``), so the package-qualified
 # twin module is a distinct object with its own ``_default_log`` global.
 # The test base must set the default on both aliases.
-_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+_pkg_events_log = sys.modules.get("ralphman.events_log")
 
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths_snapshot import PathsSnapshotMixin  # noqa: E402
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.paths_snapshot import PathsSnapshotMixin
+from ralphman.tests.db_template import PathsTemplateMixin
 
-from ralphman.consumers import chat as chat_consumer  # noqa: E402# Import the watchdog through the canonical package name: the liveness
+from ralphman.consumers import chat as chat_consumer  # noqa: the liveness
 # registry lives in ``ralphman.consumers.watchdog``, and a bare import
 # would create a second module object with a separate registry.
-from ralphman.consumers import watchdog as consumer_watchdog  # noqa: E402
-from ralphman.consumers.watchdog import (  # noqa: E402
+from ralphman.consumers import watchdog as consumer_watchdog
+from ralphman.consumers.watchdog import (
     ConsumerWatchdog,
     reset_watchdog_state,
     run_watchdog_pass,
 )
-from ralphman.health.report import (  # noqa: E402
+from ralphman.health.report import (
     STATUS_DEGRADED,
     STATUS_HEALTHY,
 )
-from ralphman.events_log.contract import make_chat_classify  # noqa: E402
+from ralphman.events_log.contract import make_chat_classify
 
 
 class _RecordingBus:

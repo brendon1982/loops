@@ -28,12 +28,11 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guard (network), installed below.
-from ralphman.shared import network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -43,8 +42,8 @@ def setUpModule():
 def tearDownModule():
     network_guard.tearDownModule()
 
-from ralphman.shared.duration import format_waited_line  # noqa: E402
-from ralphman.watch_dispatcher import message_text  # noqa: E402
+from ralphman.shared.duration import format_waited_line
+from ralphman.watch_dispatcher import message_text
 
 
 def _ts(year, month, day, hour, minute, second):

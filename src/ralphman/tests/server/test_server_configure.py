@@ -31,7 +31,9 @@ import unittest
 from unittest import mock
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -46,10 +48,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from server_helpers import (  # noqa: F401
+from ralphman.tests.server_helpers import (  # noqa: F401
     _PATH_ATTRS,
     goals_api,
     logging_setup,
@@ -58,7 +57,7 @@ from server_helpers import (  # noqa: F401
     server,
     journal_mode_of,
 )
-import ralphman.scheduler_service as scheduler_service  # noqa: E402
+import ralphman.scheduler_service as scheduler_service
 
 
 class _Noop:
@@ -158,10 +157,7 @@ class ConfigureTest(unittest.TestCase):
         # instances sharing a data dir.
         # Import the board package through the ralphman package so its
         # ``_common`` consults the same ``paths`` copy this test configures.
-        try:
-            from ralphman import board as board_module
-        except ImportError:  # running with ralphman/ itself on sys.path
-            import ralphman.board as board_module
+        from ralphman import board as board_module
         data_dir = os.path.join(self.tmpdir, "data")
         paths.configure(root=self.tmpdir, instance="beta", data_dir=data_dir)
         # ``goal_db_path`` resolves DATA_DIR at call time through the

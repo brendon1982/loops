@@ -32,7 +32,7 @@ TESTS_DIR = os.path.join("src", "ralphman", "tests")
 
 
 class GuaranteedEntriesTest(unittest.TestCase):
-    """The bootstrap guarantees the three path entries, idempotently."""
+    """The bootstrap guarantees its path entries, idempotently."""
 
     def test_all_guaranteed_entries_are_on_sys_path(self):
         for entry in bootstrap.GUARANTEED_ENTRIES:
@@ -65,7 +65,9 @@ class GuaranteedEntriesTest(unittest.TestCase):
         self.assertTrue(hasattr(paths, "ROOT_DIR"))
 
     def test_sibling_test_helper_import_resolves(self):
-        import chats_helpers  # sibling helper under src/ralphman/tests
+        # Test trees are real packages: sibling helpers import
+        # package-qualified, not as flat top-level names.
+        from ralphman.tests import chats_helpers
         self.assertTrue(callable(chats_helpers.ChatStore))
 
 
@@ -85,8 +87,8 @@ class DirectInvocationTest(unittest.TestCase):
         # (observed: 8 MB of nested tracebacks, 20+ min wall, OOM). Every
         # test it spawns would itself spawn, exponentially. The target
         # proves the same guarantees (src/-only PYTHONPATH resolves
-        # production imports and sibling helpers) without re-entering
-        # the spawn path.
+        # production imports and package-qualified test helpers) without
+        # re-entering the spawn path.
         proc = subprocess.run(
             [sys.executable, "-m", "unittest", "-v",
              "tests.test_bootstrap.GuaranteedEntriesTest"],

@@ -32,7 +32,7 @@ depend on test execution order.
 
 Usage (board store, the common case)::
 
-    from db_template import BoardTemplateMixin
+    from ralphman.tests.db_template import BoardTemplateMixin
 
     class MyTest(BoardTemplateMixin, unittest.TestCase):
         def setUp(self):
@@ -62,32 +62,15 @@ import unittest
 # both refer to the same module object (and the same schema registry).
 # Importing the package also imports board_migrations/chat_migrations,
 # registering their schemas.
-# ``db_template`` may be imported from anywhere (e.g. the loop tests),
-# so make sure the directories holding these modules are on sys.path.
-import os as _os
-import sys as _sys
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-_HERE = _os.path.dirname(_os.path.abspath(__file__))
-for _p in (_HERE,
-           _os.path.dirname(_HERE),
-           _os.path.join(_os.path.dirname(_HERE), "migrations")):
-    if _p not in _sys.path:
-        _sys.path.insert(0, _p)
-
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations  # noqa: F401
-
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.board import BoardStore  # noqa: E402
-from ralphman.chats import ChatStore  # noqa: E402
-try:
-    from ralphman.loop.progress_store import ProgressStore  # noqa: E402
-except ImportError:  # running with ralphman/ itself on sys.path
-    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_HERE)))
-    from ralphman.loop.progress_store import ProgressStore  # noqa: E402
+from ralphman import migrations  # noqa: F401
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+from ralphman.board import BoardStore
+from ralphman.chats import ChatStore
+from ralphman.loop.progress_store import ProgressStore
 
 
 class BoardTemplateMixin:

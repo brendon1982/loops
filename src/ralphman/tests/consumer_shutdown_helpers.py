@@ -32,33 +32,27 @@ import sys
 import threading
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
-
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from ralphman.chat_support import chat_classifier  # noqa: E402,F401
-from ralphman.consumers import chat as chat_consumer  # noqa: E402
-import ralphman.chat_engine  # noqa: E402,F401
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+from ralphman.chat_support import chat_classifier
+from ralphman.consumers import chat as chat_consumer
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-import ralphman.coordinator as coordinator_module  # noqa: E402
+import ralphman.coordinator as coordinator_module
 coordinator = ralphman.coordinator  # noqa: F811
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.paths  # noqa: E402,F401
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.processes  # noqa: E402,F401
+import ralphman.processes
 processes = ralphman.processes  # noqa: F811
-from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
-import ralphman.watch_dispatcher as watch_dispatcher  # noqa: E402
-from ralphman.chats import ChatStore  # noqa: E402
-from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
-from tools.feature_board import watch_support  # noqa: E402
+from ralphman.chat_support import turns as turn_manager_module
+import ralphman.watch_dispatcher as watch_dispatcher
+from ralphman.chats import ChatStore
+from ralphman.watch_dispatcher import WatchDispatcher
+from tools.feature_board import watch_support
 
 # ``coordinator`` imports the package-qualified ``ralphman.events_log``
 # (its try-branch succeeds whenever the parent dir is importable), so
@@ -66,26 +60,25 @@ from tools.feature_board import watch_support  # noqa: E402
 # distinct module objects with separate ``_default_log`` globals (the
 # dual-import pattern ``test_coordinator.py`` documents). Alias the
 # objects the shutdown path's consumers actually use.
-coord_events_log = coordinator_module.events_log  # noqa: E402
-dispatcher_events_log = watch_dispatcher.events_log  # noqa: E402
-chat_consumer_classifier = chat_consumer.chat_classifier  # noqa: E402
-chat_consumer_events_log = chat_consumer.events_log  # noqa: E402
+coord_events_log = coordinator_module.events_log
+dispatcher_events_log = watch_dispatcher.events_log
+chat_consumer_classifier = chat_consumer.chat_classifier
+chat_consumer_events_log = chat_consumer.events_log
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from db_template import BoardTemplateMixin  # noqa: E402
-from waiting import wait_until  # noqa: E402
-from ralphman.coordinator import Coordinator  # noqa: E402
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.tests.waiting import wait_until
+from ralphman.coordinator import Coordinator
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-from paths_snapshot import (  # noqa: E402
+from ralphman.tests.paths_snapshot import (
     PATH_ATTRS as _PATH_ATTRS,
     restore_paths,
     snapshot_paths,
 )
 
 
-from waiting import wait_until as _wait_until  # noqa: E402
-from ralphman.shared import chat_store_guard  # noqa: E402
+from ralphman.tests.waiting import wait_until as _wait_until
+from ralphman.shared import chat_store_guard
 
 
 class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):

@@ -18,20 +18,14 @@ Usage:
 
 Suites
 ------
-Each suite's ``unittest discover`` recursion picks up test modules in
-subfolders of its tree; the parallel runner's subfolder convention
-(dotted modules under an ``__init__.py`` package; ``src/ralphman/tests``
-per-file discover) applies here too. ``src/ralphman/tests`` is discovered
-from the repo root in both modes: ``-s src/ralphman/tests -t
-src/ralphman/tests``, because modules there import via ``from ralphman
-import ...`` and need the repo root on the path. ``src/`` joins
-``PYTHONPATH`` for every suite subprocess (``_suite_env``); the test
-modules' own import setup goes through the shared test bootstrap
+Every test tree is a package (each test folder has an ``__init__.py``),
+so both the sequential and parallel runners discover modules as dotted
+modules from the repo root -- ``src/ralphman/tests`` included. Test
+modules' import setup goes through the shared test bootstrap
 (``ralphman/testing/bootstrap.py``), the only sanctioned path setup
 (see AGENTS.md, "Test discipline") -- it guarantees ``src/`` and the
-repo root on ``sys.path`` plus the test-tree root for sibling helper
-imports. Legacy per-file ``sys.path`` hacks in not-yet-converted
-modules keep working on top of it.
+repo root on ``sys.path``. ``src/`` joins ``PYTHONPATH`` for every
+suite subprocess (``_suite_env``).
 ``tests``        Loop-program tests (progress, main, normalize,
                  network guard). Discovered from the repository root.
                  ``test_bootstrap.py`` there is the permanent proof of
@@ -59,9 +53,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 #: The src-layout directory: ``src/`` joins ``sys.path``/``PYTHONPATH``
 #: for every test module and suite subprocess, making the
-#: package-qualified ``ralphman.*`` names importable. The per-file
-#: sys.path hacks in test modules are untouched legacy and keep working
-#: on top of it.
+#: package-qualified ``ralphman.*`` names importable.
 SRC_DIR = os.path.join(ROOT, "src")
 
 #: The parallel runner this script delegates to by default.
@@ -77,8 +69,8 @@ SUITES = [
       "-s", "tools", "-t", ".", "-p", "test_*.py"]),
     ("ralphman", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
-      "-s", os.path.join("src", "ralphman", "tests"),
-      "-t", os.path.join("src", "ralphman", "tests"), "-p", "test_*.py"]),
+      "-s", os.path.join("src", "ralphman", "tests"), "-t", ".",
+      "-p", "test_*.py"]),
     ("loop", "unittest", ROOT,
      [sys.executable, "-m", "unittest", "discover",
       "-s", os.path.join("src", "ralphman", "loop", "tests"), "-t", ".",

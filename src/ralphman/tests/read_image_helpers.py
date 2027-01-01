@@ -16,9 +16,11 @@ Contents
   recording clock double, it cooperates with real time so a polling
   thread never busy-spins while the test body runs.
 
-The integration module imports from here via the ``tests/`` sys.path
-entry it installs; the helpers module itself never imports the test
-module, so there is no import cycle.
+The integration module imports from here package-qualified; the
+helpers module itself never imports the test module, so there is no
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+import cycle.
 """
 
 import base64

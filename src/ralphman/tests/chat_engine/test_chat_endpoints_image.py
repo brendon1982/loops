@@ -28,9 +28,9 @@ import unittest
 import urllib.error
 import urllib.request
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Importing the helper first sets up sys.path for the ralphman modules.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -44,9 +44,9 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.paths  # noqa: E402,F401
+from ralphman.tests.chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
+from ralphman.migrations import chat_migrations  # (registers the schemas)
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
 
 #: The tiny PNG every success case writes (same bytes the read_image

@@ -26,17 +26,15 @@ import sys
 import os
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush + client tripwire),
 # installed below. The tripwire is the invariant "nothing in a
 # service-layer test reaches a real model call": the harness's fake
 # engine turn must serve every dispatch, so a seam miss fails loudly
 # instead of issuing an HTTP call to a real inference engine.
-from ralphman.shared import (  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import (
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -57,12 +55,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from ralphman.queue_dispatch import (  # noqa: E402
+from ralphman.queue_dispatch import (
     _spawn_queued,
     arm_queue_dispatch,
     dispatch_queued,
 )
-from queue_dispatch_helpers import (  # noqa: E402
+from ralphman.tests.queue_dispatch_helpers import (
     QueueDispatchTest,
     settle,
     wait_until,

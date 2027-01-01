@@ -26,20 +26,16 @@ import os
 import sys
 import unittest
 
-_HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, _HERE)
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 
-try:
-    from ralphman import migrations  # noqa: F401
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations  # noqa: F401
+from ralphman import migrations  # noqa: F401
 
-from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # (registers the schemas)
 
-from ralphman.shared import network_guard  # noqa: E402
-from ralphman.shared.context_pressure import nudge_text  # noqa: E402
-from ralphman.chat_engine.context import (  # noqa: E402
+from ralphman.shared import network_guard
+from ralphman.shared.context_pressure import nudge_text
+from ralphman.chat_engine.context import (
     COMPACT_TOOL_NOTE,
     COMPACT_TOOL_NOTE_PLACEHOLDER,
     PLACEHOLDER_CONTENT,
@@ -55,20 +51,17 @@ def tearDownModule():
     """Restore the real ``socket.create_connection``."""
     network_guard.tearDownModule()
 
-from ralphman.subagent.compaction import (  # noqa: E402
+from ralphman.subagent.compaction import (
     build_run_api_view,
 )
-from ralphman.subagent.runner import (  # noqa: E402
+from ralphman.subagent.runner import (
     STATUS_COMPLETE,
 )
-from ralphman.subagent.settings import SubagentSettings  # noqa: E402
+from ralphman.subagent.settings import SubagentSettings
 
-_LOOP_TESTS = os.path.join(_HERE, "..", "loop", "tests")
-if _LOOP_TESTS not in sys.path:
-    sys.path.insert(0, _LOOP_TESTS)
-from fakes import FakeChat, tool_call  # noqa: E402
+from ralphman.loop.tests.fakes import FakeChat, tool_call
 
-from subagent_runner_helpers import (  # noqa: E402
+from ralphman.tests.subagent_runner_helpers import (
     REPORT_ARGS,
     SubagentRunnerTemplateMixin,
 )

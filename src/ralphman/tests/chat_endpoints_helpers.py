@@ -24,24 +24,22 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
-
-import ralphman.chat_api  # noqa: E402,F401
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-import ralphman.chat_api.watch as watch_module  # noqa: E402
-import ralphman.events_log  # noqa: E402,F401
+import ralphman.chat_api.watch as watch_module
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.queue_dispatch  # noqa: E402,F401
+import ralphman.queue_dispatch
 queue_dispatch = ralphman.queue_dispatch  # noqa: F811
-import ralphman.paths  # noqa: E402,F401
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.server  # noqa: E402,F401
+import ralphman.server
 server = ralphman.server  # noqa: F811
-import ralphman.chat_engine  # noqa: E402,F401
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-from ralphman.chats import ChatNotFoundError, ChatStore  # noqa: E402,F401
+from ralphman.chats import ChatNotFoundError, ChatStore
 #: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
 TEST_POLL_INTERVAL = 0.01
@@ -52,13 +50,12 @@ TEST_POLL_INTERVAL = 0.01
 # model call — the turn is faked through ``run_chat_turn``, so a seam
 # miss must fail loudly instead of issuing an HTTP call to a real
 # inference engine.
-from ralphman.shared import client_tripwire  # noqa: E402
+from ralphman.shared import client_tripwire
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.paths_snapshot import PATH_ATTRS as _PATH_ATTRS
+from ralphman.tests.db_template import PathsTemplateMixin
 
 # ``chat_classifier.maybe_classify_chat`` (reached on turn completion)
 # publishes on the default log via the dual-import pattern: prefer the
@@ -66,7 +63,7 @@ from db_template import PathsTemplateMixin  # noqa: E402
 # top-level ``events_log``. The two module objects have separate
 # ``_default_log`` globals, so the test base must set the default on
 # both (same pattern as ``coordinator_helpers.py``).
-_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+_pkg_events_log = sys.modules.get("ralphman.events_log")
 
 
 def _request(url, method="GET", body=None):

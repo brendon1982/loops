@@ -14,23 +14,16 @@ import threading
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
-
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
-
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.events as event_bus_module  # noqa: E402
-events = event_bus_module  # noqa: F811  # noqa: E402
-import ralphman.events_log  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.migrations import board_migrations  # (registers the schemas)
+import ralphman.events as event_bus_module
+events = event_bus_module  # noqa: F811  # noqa
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from db_template import BoardTemplateMixin  # noqa: E402
-from event_wait_helpers import collect_events_until  # noqa: E402
-from waiting import poll_until  # noqa: E402
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.tests.event_wait_helpers import collect_events_until
+from ralphman.tests.waiting import poll_until
 
 
 class FakeResult:

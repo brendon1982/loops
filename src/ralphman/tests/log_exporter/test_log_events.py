@@ -10,7 +10,7 @@ the two log surfaces:
   ``goals_api.read_run_iteration`` folds JSONL lines through
   ``log_events.canonical_jsonl_event``.
 
-Run with:  python -m unittest ralphman.tests.logging.test_log_events -v
+Run with:  python -m unittest ralphman.tests.log_exporter.test_log_events -v
 """
 
 import json
@@ -19,19 +19,18 @@ import shutil
 import tempfile
 import unittest
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from server_helpers import goals_api, paths  # noqa: F401
-from board_api_helpers import BoardApiTestCase, _request  # noqa: F401
+from ralphman.tests.server_helpers import goals_api, paths  # noqa: F401
+from ralphman.tests.board_api_helpers import BoardApiTestCase, _request  # noqa: F401
 
 # The events package resolves once the helper modules have put the
 # repo root and ralphman/ on sys.path (they carry the test-suite path
 # setup).
-from ralphman.events import log_events  # noqa: E402,F401
+from ralphman.events import log_events
 
 class FlatToolCallTest(unittest.TestCase):
 

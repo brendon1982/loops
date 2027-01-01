@@ -15,17 +15,10 @@ import re
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))))
-
-import ask_agent_templates  # noqa: E402
-
-try:
-    from ralphman import board as board_module
-except ImportError:  # pragma: no cover - fallback for flat sys.path
-    import ralphman.board as board_module
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+import ralphman.ask_agent_templates as ask_agent_templates
+import ralphman.board as board_module
 
 
 #: ``{name}``-shaped substrings of a template (str.format's field

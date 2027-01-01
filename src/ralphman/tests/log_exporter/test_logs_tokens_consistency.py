@@ -13,7 +13,7 @@ the run with the real LogExporter, and assert the engine-recorded
 ``iterations.tokens`` equals the Logs screen's recomputed
 ``goals_api.read_run`` total.
 
-Run with:  python -m unittest ralphman.tests.logging.test_logs_tokens_consistency -v
+Run with:  python -m unittest ralphman.tests.log_exporter.test_logs_tokens_consistency -v
 """
 
 from __future__ import annotations
@@ -25,27 +25,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-import ralphman.goals_api  # noqa: E402
+from ralphman.migrations import board_migrations  # (registers the schemas)
+import ralphman.goals_api
 goals_api = ralphman.goals_api  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from db_template import BoardTemplateMixin  # noqa: E402
-from ralphman.log_exporter import LogExporter  # noqa: E402
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.log_exporter import LogExporter
 
-from ralphman.loop.engine import run_loop  # noqa: E402
-from ralphman.loop.settings import Settings  # noqa: E402
-from ralphman.loop.sinks import SqliteEventSink  # noqa: E402
-from ralphman.loop.tests.fakes import FakeChat, tool_call  # noqa: E402
+from ralphman.loop.engine import run_loop
+from ralphman.loop.settings import Settings
+from ralphman.loop.sinks import SqliteEventSink
+from ralphman.loop.tests.fakes import FakeChat, tool_call
 
 GOAL = "Goal: do the thing."
 
@@ -53,7 +48,6 @@ GOAL = "Goal: do the thing."
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 class EngineLogsTokenConsistencyTest(BoardTemplateMixin, unittest.TestCase):
@@ -98,7 +92,7 @@ class EngineLogsTokenConsistencyTest(BoardTemplateMixin, unittest.TestCase):
 
     def iteration_tokens_from_db(self, goal_db):
         """The engine-recorded ``iterations.tokens`` rows, by number."""
-        import migrations
+        from ralphman import migrations
         conn = migrations.connect(goal_db)
         try:
             rows = conn.execute(

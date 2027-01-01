@@ -12,9 +12,10 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -29,7 +30,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chats_helpers import (  # noqa: E402
+from ralphman.tests.chats_helpers import (
     ChatNotFoundError,
     ChatStore,
     ChatTemplateMixin,
@@ -42,7 +43,7 @@ from chats_helpers import (  # noqa: E402
 # Package-qualified: the store built by ``chats_helpers`` is
 # ``ralphman.chats``; its ``QueueFullError`` is the one ``assertRaises``
 # must catch (a flat ``chats`` twin would be a distinct class object).
-from ralphman.chats.queued import QUEUE_DEPTH_CAP, QueueFullError  # noqa: E402
+from ralphman.chats.queued import QUEUE_DEPTH_CAP, QueueFullError
 
 
 class QueuedMessageStorageTest(ChatTemplateMixin, unittest.TestCase):

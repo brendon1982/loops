@@ -15,9 +15,10 @@ Run with:  python -m unittest ralphman.tests.chats_store.test_chats_branch -v
 import sys
 import unittest
 
-sys.path.insert(0, sys.path[0])
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -33,10 +34,7 @@ def tearDownModule():
 
 
 import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from chats_helpers import (  # noqa: E402
+from ralphman.tests.chats_helpers import (
     ChatNotFoundError,
     ChatTemplateMixin,
     chat_db_path,
@@ -46,7 +44,7 @@ from chats_helpers import (  # noqa: E402
 # ``ralphman.chats``, whose ``branch`` submodule raises the one
 # ``BranchCutInvalidError`` class object; a flat ``chats`` twin would be
 # a distinct class and ``assertRaises`` compares by identity.
-from ralphman.chats.branch import BranchCutInvalidError, BranchOperations  # noqa: E402
+from ralphman.chats.branch import BranchCutInvalidError, BranchOperations
 
 
 def _tool_calls(*names_ids):

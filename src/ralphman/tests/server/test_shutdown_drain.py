@@ -30,10 +30,11 @@ import threading
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -48,27 +49,21 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-# The tree root hosts the shared helper modules (db_template,
-# chat_support, paths_snapshot); the per-file discover run only puts
-# this subfolder on sys.path.
-_TREE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _TREE_ROOT)
-
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.processes  # noqa: E402
+import ralphman.processes
 processes = ralphman.processes  # noqa: F811
-from ralphman.chat_support import turns  # noqa: E402
-from ralphman.chats import (ChatNotFoundError, ChatStore,  # noqa: E402
+from ralphman.chat_support import turns
+from ralphman.chats import (ChatNotFoundError, ChatStore,
                    ChatStoreClosedError, chat_db_path)
-from db_template import PathsTemplateMixin  # noqa: E402
-from tools.support.test_db import inspect_connect  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
+from tools.support.test_db import inspect_connect
 
 SETTINGS = {
     "model": "test-model",
@@ -79,11 +74,10 @@ SETTINGS = {
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
+from ralphman.tests.paths_snapshot import PATH_ATTRS as _PATH_ATTRS
 # ``chat_classifier`` publishes via the dual-import pattern; set the
 # default log on both module objects.
-_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+_pkg_events_log = sys.modules.get("ralphman.events_log")
 
 
 class ShutdownDrainTest(PathsTemplateMixin, unittest.TestCase):

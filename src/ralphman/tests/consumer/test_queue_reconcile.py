@@ -37,10 +37,6 @@ import sys
 import threading
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush + client tripwire),
 # installed below. The tripwire is the invariant "nothing in a
@@ -48,7 +44,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # REAL engine with the model faked through its ``chat_fn`` seam, so a
 # seam miss fails loudly instead of issuing an HTTP call to a real
 # inference engine (the setUp neutralises the harness fake on top).
-from ralphman.shared import (  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import (
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -69,13 +67,13 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from queue_dispatch_helpers import (  # noqa: E402
+from ralphman.tests.queue_dispatch_helpers import (
     QueueDispatchTest,
     settle,
     wait_until,

@@ -12,36 +12,34 @@ import os
 import sys
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.board_api  # noqa: E402
+import ralphman.board_api
 board_api = ralphman.board_api  # noqa: F811
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-from ralphman.chat_api import routes as chat_api_routes  # noqa: E402
-from ralphman.chat_support import chat_classifier  # noqa: E402
-from ralphman.consumers import chat as chat_consumer  # noqa: E402
-import ralphman.consumers as consumer_loop  # noqa: E402
-import ralphman.coordinator  # noqa: E402
+from ralphman.chat_api import routes as chat_api_routes
+from ralphman.chat_support import chat_classifier
+from ralphman.consumers import chat as chat_consumer
+import ralphman.consumers as consumer_loop
+import ralphman.coordinator
 coordinator = ralphman.coordinator  # noqa: F811
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.goals_api  # noqa: E402
+import ralphman.goals_api
 goals_api = ralphman.goals_api  # noqa: F811
-from ralphman.server_support import index_render  # noqa: E402
-import ralphman.paths  # noqa: E402
+from ralphman.server_support import index_render
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.processes  # noqa: E402
+import ralphman.processes
 processes = ralphman.processes  # noqa: F811
-import ralphman.scheduler_service as scheduler_service  # noqa: E402
-import ralphman.server  # noqa: E402
+import ralphman.scheduler_service as scheduler_service
+import ralphman.server
 server = ralphman.server  # noqa: F811
-import ralphman.watch_dispatcher as watch_dispatcher  # noqa: E402
-import ralphman.sse  # noqa: E402
+import ralphman.watch_dispatcher as watch_dispatcher
+import ralphman.sse
 sse = ralphman.sse  # noqa: F811
 
 

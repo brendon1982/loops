@@ -32,23 +32,20 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "migrations"))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from coordinator_helpers import (  # noqa: E402
+from ralphman.tests.coordinator_helpers import (
     CoordinatorTestBase,
     FakeResult,
     Scheduler,
 )
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.source_root  # noqa: E402
+import ralphman.source_root
 source_root = ralphman.source_root  # noqa: F811
-from ralphman.scheduler_service import loop_runner  # noqa: E402
+from ralphman.scheduler_service import loop_runner
 
 FAKE_BASE_SHA = "a" * 40
 
@@ -370,7 +367,7 @@ class LoopRunnerWorkspaceTest(CoordinatorTestBase):
         # must never silently run in the stale checkout. The stored
         # row is NOT rewritten — resolution is read-side only.
         feature = self.make_feature()
-        branch = __import__("worktree").branch_name_for(feature["id"])
+        branch = ralphman.worktree.branch_name_for(feature["id"])
         self.store.update_feature(feature["id"], branch=branch)
         old_root = os.path.join(self.tmpdir, "old-checkout", ".worktrees")
         worktree = os.path.join(old_root, *branch.split("/"))

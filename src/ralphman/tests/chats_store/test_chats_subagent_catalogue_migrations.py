@@ -17,12 +17,12 @@ Per-chat database step-up tests live in
 Run with:  python -m unittest ralphman.tests.chats_store.test_chats_subagent_catalogue_migrations -v
 """
 
-import sys
 import unittest
 
-sys.path.insert(0, sys.path[0])
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -37,11 +37,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# The tree root hosts the shared helper modules; the per-file
-# discover run only puts this subfolder on sys.path.
-from chats_helpers import (  # noqa: E402
+from ralphman.tests.chats_helpers import (
     ChatStore,
     ChatTemplateMixin,
     _table_ddl,

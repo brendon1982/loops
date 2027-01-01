@@ -17,10 +17,10 @@ import sys
 import time
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# Importing the helper first sets up sys.path for the ralphman modules.
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -35,15 +35,15 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chat_endpoints_helpers import (  # noqa: E402
+from ralphman.tests.chat_endpoints_helpers import (
     ChatEndpointsTest, _request, stop_and_settle)
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from ralphman.chats.queued import QUEUE_DEPTH_CAP  # noqa: E402
+from ralphman.chats.queued import QUEUE_DEPTH_CAP
 
 
 class ChatQueuedEndpointsTest(ChatEndpointsTest):

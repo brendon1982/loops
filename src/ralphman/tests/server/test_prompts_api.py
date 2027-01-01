@@ -32,28 +32,25 @@ import unittest
 import urllib.error
 import urllib.request
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import tools.sqlite_conn as sqlite_conn  # noqa: E402
-import ralphman.paths  # noqa: E402
+import tools.sqlite_conn as sqlite_conn
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.server  # noqa: E402
+import ralphman.server
 server = ralphman.server  # noqa: F811
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from server_helpers import TEST_POLL_INTERVAL  # noqa: E402
-from paths_snapshot import (  # noqa: E402
+from ralphman.tests.server_helpers import TEST_POLL_INTERVAL
+from ralphman.tests.paths_snapshot import (
     restore_paths,
     snapshot_paths,
 )
-from db_template import PathsTemplateMixin  # noqa: E402
-from ralphman.shared.prompt_composer import wrap_section  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
+from ralphman.shared.prompt_composer import wrap_section
 
 ALL_KINDS = ("chat", "loop", "subagent", "classifier")
 

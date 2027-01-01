@@ -18,7 +18,7 @@ Covers:
 * ``server.main()`` (as invoked by ``MainArgsTest``) leaves no root
   file handler pointing at the production log.
 
-Run with:  python -m unittest ralphman.tests.logging.test_logging_isolation -v
+Run with:  python -m unittest ralphman.tests.log_exporter.test_logging_isolation -v
 
 DB-template classification (per test):
 * ``ProductionLogUntouchedTest`` — ``configure()`` is incidental setup
@@ -44,18 +44,15 @@ import threading
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.logging_setup  # noqa: E402
+import ralphman.logging_setup
 logging_setup = ralphman.logging_setup  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
 
 #: The production log path, captured at import time before any test
 #: reconfigures ``paths``. This is the file the isolation protects.

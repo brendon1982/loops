@@ -39,31 +39,28 @@ import unittest
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.events  # noqa: E402
+import ralphman.events
 events = ralphman.events  # noqa: F811
-import ralphman.control_plane  # noqa: E402
+import ralphman.control_plane
 control_plane = ralphman.control_plane  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-import ralphman.registry.backchannel as backchannel  # noqa: E402
-import ralphman.registry.launch as launch  # noqa: E402
-from ralphman.registry.launch import LaunchManager  # noqa: E402
+import ralphman.registry.backchannel as backchannel
+import ralphman.registry.launch as launch
+from ralphman.registry.launch import LaunchManager
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import PathsTemplateMixin  # noqa: E402
-from paths_snapshot import (  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
+from ralphman.tests.paths_snapshot import (
     restore_paths,
     snapshot_paths,
 )
-from server_helpers import TEST_POLL_INTERVAL  # noqa: E402
+from ralphman.tests.server_helpers import TEST_POLL_INTERVAL
 
-from test_control_plane import (  # noqa: E402  (sibling test module)
+from ralphman.tests.server.test_control_plane import (
     _FakeProc,
     _RecordingSpawner,
     _request,
@@ -330,7 +327,6 @@ class PeersEndpointTest(_ControlPlaneLoopbackBase):
         self.assertIn("error", parsed)
 
 
-
 class PeersStreamServeLoopTest(PathsTemplateMixin, unittest.TestCase):
     """Serve-loop tests for ``registry.backchannel`` (no HTTP server).
 
@@ -343,7 +339,7 @@ class PeersStreamServeLoopTest(PathsTemplateMixin, unittest.TestCase):
         self._saved_shutdown = backchannel.peers_shutdown
         backchannel.peers_shutdown = threading.Event()
         self._saved_bus = backchannel.bus
-        backchannel.bus = __import__("events").EventBus()
+        backchannel.bus = ralphman.events.EventBus()
 
     def tearDown(self):
         backchannel.peers_shutdown.set()
@@ -468,7 +464,6 @@ class PeersStreamHttpTest(_ControlPlaneLoopbackBase):
             "/api/workspaces/0000000000000000000000000000/events")
         self.assertEqual(status, 404)
         self.assertIn("error", parsed)
-
 
 
 if __name__ == "__main__":

@@ -14,9 +14,11 @@ it returns:
   (``from ralphman.chats import ChatStore``) resolve;
 * the repo root is on ``sys.path``, so root-level packages (``tools``)
   resolve;
-* this test tree's own root directory is on ``sys.path``, so sibling
-  test helpers import cleanly by their file names (the per-file
-  discovery convention of ``src/ralphman/tests`` and friends).
+Nothing else: test trees are real packages, and sibling helpers are
+imported package-qualified (``from ralphman.tests import helper``),
+so no test-tree directory is added to ``sys.path`` -- a bare
+subdirectory there (e.g. ``logging/``) would otherwise shadow a
+stdlib module of the same name.
 
 How to reach it
 ---------------
@@ -47,12 +49,6 @@ _SRC_DIR = os.path.dirname(os.path.dirname(os.path.dirname(
 #: The repository root (one level above ``src/``).
 _REPO_ROOT = os.path.dirname(_SRC_DIR)
 
-#: The "test tree root": ``src/ralphman/tests`` for modules under that
-#: tree (where sibling helpers like ``chats_helpers`` live, and what
-#: per-file discovery puts on ``sys.path``). The bootstrap lives under
-#: ``src/ralphman/testing``, two levels below ``src/``, so the tree
-#: root is fixed relative to this file.
-_TREE_ROOT = os.path.join(_SRC_DIR, "ralphman", "tests")
 
 
 def _prepend(entry):
@@ -64,8 +60,7 @@ def _prepend(entry):
 #: The entries the bootstrap guarantees, in order (first = highest
 #: priority). Module-level so tests and runners can introspect it.
 GUARANTEED_ENTRIES = tuple(
-    e for e in (_SRC_DIR, _TREE_ROOT, _REPO_ROOT) if e and
-    os.path.isdir(e))
+    e for e in (_SRC_DIR, _REPO_ROOT) if e and os.path.isdir(e))
 
 for _entry in GUARANTEED_ENTRIES:
     _prepend(_entry)

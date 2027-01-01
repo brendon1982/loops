@@ -35,11 +35,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -54,10 +54,10 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from ralphman.chats import ChatStore  # noqa: E402
-import ralphman.chat_engine as chat_engine  # noqa: E402
+from ralphman.chats import ChatStore
+import ralphman.chat_engine as chat_engine
 
-from read_image_helpers import (  # noqa: E402
+from ralphman.tests.read_image_helpers import (
     PNG,
     PNG_B64,
     SETTINGS,

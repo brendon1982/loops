@@ -20,41 +20,37 @@ import threading
 import time
 import unittest
 
-sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
 import sys
-sys.path.insert(0, sys_path_hack)
-sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import ralphman.board_api  # noqa: E402
+import ralphman.board_api
 board_api = ralphman.board_api  # noqa: F811
-from ralphman import events as event_bus_module  # noqa: E402
-import ralphman.events_log  # noqa: E402
+from ralphman import events as event_bus_module
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.paths  # noqa: E402
-import ralphman.scheduler_service as scheduler_service  # noqa: E402
+import ralphman.paths
+import ralphman.scheduler_service as scheduler_service
 paths = ralphman.paths  # noqa: F811
-import ralphman.server  # noqa: E402
+import ralphman.server
 server = ralphman.server  # noqa: F811
-import ralphman.sse  # noqa: E402
+import ralphman.sse
 sse = ralphman.sse  # noqa: F811
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.db_template import PathsTemplateMixin
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-from tools.support.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect
 
 # Every mutable ``paths`` attribute (see ``paths_snapshot.py``).
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-from event_wait_helpers import (  # noqa: E402
+from ralphman.tests.paths_snapshot import PATH_ATTRS as _PATH_ATTRS
+from ralphman.tests.event_wait_helpers import (
     collect_events_until,
     subscribe_with_queue,
     wait_for_frames,
 )
-from sse_handler_helpers import FakeHandler, FakeWFile  # noqa: E402,F401
+from ralphman.tests.sse_handler_helpers import FakeHandler, FakeWFile
 
 #: A syntactically valid but nonexistent card id (32 hex chars).
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"

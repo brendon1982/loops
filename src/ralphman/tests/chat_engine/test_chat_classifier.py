@@ -27,16 +27,12 @@ import tempfile
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guards (network + chat-store flush + client tripwire —
 # no service-layer test may reach a real model call), installed below.
-from ralphman.shared import (  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import (
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -57,14 +53,14 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-from ralphman.chat_support import chat_classifier  # noqa: E402
-from ralphman.consumers import chat as chat_consumer  # noqa: E402
-import ralphman.events as event_bus_module  # noqa: E402
-import ralphman.events_log  # noqa: E402
+from ralphman.chat_support import chat_classifier
+from ralphman.consumers import chat as chat_consumer
+import ralphman.events as event_bus_module
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
 
 # ``consumers.chat`` imports the package-qualified
@@ -73,12 +69,11 @@ paths = ralphman.paths  # noqa: F811
 # objects with separate globals (dual-import pattern documented in
 # ``test_coordinator.py``). Alias the consumer's objects so the
 # ``_test_chat_fn`` seam and ``set_default_log`` below reach it.
-chat_classifier = chat_consumer.chat_classifier  # noqa: E402
-events_log = chat_consumer.events_log  # noqa: E402
+chat_classifier = chat_consumer.chat_classifier
+events_log = chat_consumer.events_log
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.paths_snapshot import PATH_ATTRS as _PATH_ATTRS
+from ralphman.tests.db_template import PathsTemplateMixin
 
 
 def _wait_until(predicate, timeout=5.0, interval=0.01):

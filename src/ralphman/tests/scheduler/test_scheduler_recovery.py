@@ -19,31 +19,24 @@ Run with:  python -m unittest ralphman.tests.scheduler.test_scheduler_recovery -
 
 from __future__ import annotations
 
-import sys
-import os
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from scheduler_helpers import FakeRunner, SchedulerTestBase  # noqa: E402
-from ralphman.shared.testing import FakeClock  # noqa: E402
-from ralphman.health.bus import HealthBus  # noqa: E402
-from ralphman.health.report import HealthReport  # noqa: E402
-from ralphman.scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
-from ralphman.scheduler.recovery import (  # noqa: E402
+from ralphman.tests.scheduler_helpers import FakeRunner, SchedulerTestBase
+from ralphman.shared.testing import FakeClock
+from ralphman.health.bus import HealthBus
+from ralphman.health.report import HealthReport
+from ralphman.scheduler import RECOVERY_ERROR, Scheduler
+from ralphman.scheduler.recovery import (
     LivenessChecker,
     RecoverySweep,
     sweep_deferred,
 )
 
-try:
-    from tools import sqlite_conn
-except ImportError:  # server layout
-    _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
-    from tools import sqlite_conn
+from tools import sqlite_conn
 
 
 #: The window every test constructs the checker with.

@@ -19,10 +19,9 @@ import tempfile
 from pathlib import Path
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from ralphman.shared import network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import network_guard
 
 
 def setUpModule():
@@ -34,12 +33,12 @@ def tearDownModule():
     """Uninstall the per-module network guard."""
     network_guard.tearDownModule()
 
-from ralphman.subagent.prompt import (  # noqa: E402
+from ralphman.subagent.prompt import (
     COMPACT_GUIDANCE_NOTE,
     build_subagent_prompt,
 )
-from ralphman.subagent.settings import SubagentSettings  # noqa: E402
-from ralphman.shared.prompt_composer import wrap_section  # noqa: E402
+from ralphman.subagent.settings import SubagentSettings
+from ralphman.shared.prompt_composer import wrap_section
 
 BRIEF = ("STANDINGS MARKER: keep the board tidy.\n\n"
          "## Task\n\nDo the actual thing.\n")

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Tests for the in-memory health bus, report model, and publisher base."""
 
-import os
-import sys
 import threading
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
+# Shared test bootstrap: the sanctioned path setup. No per-file
+# sys.path hacks.
+from ralphman.testing import bootstrap  # noqa: F401
 
 from ralphman.health.bus import HealthBus, HealthPublisher
 from ralphman.health.report import HealthReport

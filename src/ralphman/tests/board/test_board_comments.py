@@ -13,29 +13,23 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from tools.support.test_db import inspect_connect  # noqa: E402
+from tools.support.test_db import inspect_connect
 
 # Import the migrations package the same way board.py does, so both refer
 # to the same module object (and the same schema registry). Importing the
 # package also imports board_migrations, registering its schemas.
-try:
-    from ralphman import migrations
-except ImportError:  # running with ralphman/ itself on sys.path
-    import migrations
 
-from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_template import BoardTemplateMixin  # noqa: E402
-from ralphman.board import CardNotFoundError  # noqa: E402
+from ralphman.migrations import board_migrations  # (registers the schemas)
+from ralphman.tests.db_template import BoardTemplateMixin
+from ralphman.board import CardNotFoundError
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
 
 
 class BoardCommentsTest(BoardTemplateMixin, unittest.TestCase):

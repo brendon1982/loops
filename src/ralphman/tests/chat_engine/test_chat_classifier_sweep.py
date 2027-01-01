@@ -28,19 +28,15 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guards (network + chat-store flush + client tripwire),
 # installed below. The tripwire is the invariant "nothing in a
 # service-layer test reaches a real model call": the classifier runs
 # against the ``_test_chat_fn`` seam, so a seam miss must fail loudly
 # instead of issuing an HTTP call to a real inference engine.
-from ralphman.shared import (  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import (
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -61,13 +57,13 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_api  # noqa: E402,F401  (imported for its side effects only)
+import ralphman.chat_api  # (imported for its side effects only)
 chat_api = ralphman.chat_api  # noqa: F811
-from ralphman.chat_support import chat_classifier  # noqa: E402
-from ralphman.consumers import chat as chat_consumer  # noqa: E402
-from ralphman.consumers import watchdog as consumer_watchdog  # noqa: E402
-import ralphman.events_log  # noqa: E402
-import ralphman.paths  # noqa: E402
+from ralphman.chat_support import chat_classifier
+from ralphman.consumers import chat as chat_consumer
+from ralphman.consumers import watchdog as consumer_watchdog
+import ralphman.events_log
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
 
 # ``consumers.chat`` imports the package-qualified
@@ -78,14 +74,13 @@ paths = ralphman.paths  # noqa: F811
 # dual-import pattern ``test_chat_classifier.py`` documents). Alias the
 # consumer's objects so the ``_test_chat_fn`` seam and
 # ``set_default_log`` below reach the consumer's calls.
-chat_classifier = chat_consumer.chat_classifier  # noqa: E402
-events_log = chat_consumer.events_log  # noqa: E402
+chat_classifier = chat_consumer.chat_classifier
+events_log = chat_consumer.events_log
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.paths_snapshot import PATH_ATTRS as _PATH_ATTRS
+from ralphman.tests.db_template import PathsTemplateMixin
 
 
 class StuckChatSweepTest(PathsTemplateMixin, unittest.TestCase):

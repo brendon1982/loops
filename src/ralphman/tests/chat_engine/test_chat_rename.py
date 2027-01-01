@@ -15,15 +15,11 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", ".."))
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+# Shared test bootstrap: the sanctioned path setup.
+from ralphman.testing import bootstrap  # noqa: F401
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -38,25 +34,24 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_api  # noqa: E402
+import ralphman.chat_api
 chat_api = ralphman.chat_api  # noqa: F811
-import ralphman.events as event_bus_module  # noqa: E402
+import ralphman.events as event_bus_module
 events = ralphman.events  # noqa: F811
-import ralphman.events_log  # noqa: E402
+import ralphman.events_log
 events_log = ralphman.events_log  # noqa: F811
-import ralphman.paths  # noqa: E402
+import ralphman.paths
 paths = ralphman.paths  # noqa: F811
-from ralphman.chats.base import ChatNotFoundError  # noqa: E402
+from ralphman.chats.base import ChatNotFoundError
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-from db_template import PathsTemplateMixin  # noqa: E402
+from ralphman.tests.paths_snapshot import PATH_ATTRS as _PATH_ATTRS
+from ralphman.tests.db_template import PathsTemplateMixin
 
 # ``chat_classifier`` (the auto-rename path) publishes via the
 # dual-import pattern; set the default log on both module objects.
-_pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
+_pkg_events_log = sys.modules.get("ralphman.events_log")
 
 
 class ChatRenameTest(PathsTemplateMixin, unittest.TestCase):
