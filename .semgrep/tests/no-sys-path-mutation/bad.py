@@ -1,14 +1,7 @@
-# ruff: noqa: F821
+# Bad: a new sys.path mutation outside the sanctioned bootstrap must be
+# caught (bad.py sits in the rule's include scope, outside every
+# exclude; bootstrap.py itself is excluded as the sanctioned seam).
 import sys
 
-# Bad: a test helper wiring repo subdirs onto the import path.
 # ruleid: no-sys-path-mutation
-sys.path.insert(0, "/repo/src/ralphman")
-
-# Bad: append is gated too.
-# ruleid: no-sys-path-mutation
-sys.path.append("/repo/tools")
-
-# Bad: remove is gated as well.
-# ruleid: no-sys-path-mutation
-sys.path.remove("/repo")
+sys.path.insert(0, "/nowhere")

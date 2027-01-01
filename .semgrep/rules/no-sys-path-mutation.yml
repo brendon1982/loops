@@ -21,6 +21,10 @@ rules:
         - ".semgrep/tests/*"
         - "build/*"
         - "dist/*"
+        # The shared test bootstrap IS the sanctioned path-setup
+        # mechanism (see its module docstring); it is the one place a
+        # sys.path mutation is legitimate, so the rule excludes it.
+        - "src/ralphman/testing/bootstrap.py"
     pattern-either:
       - pattern: sys.path.insert(...)
       - pattern: sys.path.append(...)

@@ -13,3 +13,6 @@ ralphman-launch.log*
 
 # Windows reserved device name (stray shell redirection artifact)
 nul
+
+# goal-draft staging dir (system-internal, not repo content)
+goals/

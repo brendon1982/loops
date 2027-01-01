@@ -65,6 +65,15 @@ tests you expect to be affected.
 Entry points: `python run_tests.py` (parallel by default) or
 `run_tests_parallel.py` directly. All rules apply either way.
 
+- **The shared test bootstrap is the sanctioned path setup.** A new or
+  converted test module starts with `from ralphman.testing import
+  bootstrap` (see `src/ralphman/testing/bootstrap.py`) and never
+  mutates `sys.path` itself; the bootstrap guarantees `src/` and the
+  repo root on `sys.path` plus the test-tree root for sibling helper
+  imports, idempotently. `tests/test_bootstrap.py` is its permanent
+  proof. Per-file `sys.path` inserts in existing modules are
+  grandfathered (frozen allowlist) and are being removed tree by tree;
+  never add one.
 - Run the **narrowest useful test first** for fast feedback; run the
   **full suite before completing the goal** (parallel runner, ~30s wall
   including the JS client suite).

@@ -24,11 +24,18 @@ subfolders of its tree; the parallel runner's subfolder convention
 per-file discover) applies here too. ``src/ralphman/tests`` is discovered
 from the repo root in both modes: ``-s src/ralphman/tests -t
 src/ralphman/tests``, because modules there import via ``from ralphman
-import ...`` and need the repo root on the path. ``src/`` itself joins
-``PYTHONPATH`` for every suite subprocess, so the flat production names
-(``paths``, ``board``, ``shared``, ...) resolve under the src layout.
+import ...`` and need the repo root on the path. ``src/`` joins
+``PYTHONPATH`` for every suite subprocess (``_suite_env``); the test
+modules' own import setup goes through the shared test bootstrap
+(``ralphman/testing/bootstrap.py``), the only sanctioned path setup
+(see AGENTS.md, "Test discipline") -- it guarantees ``src/`` and the
+repo root on ``sys.path`` plus the test-tree root for sibling helper
+imports. Legacy per-file ``sys.path`` hacks in not-yet-converted
+modules keep working on top of it.
 ``tests``        Loop-program tests (progress, main, normalize,
                  network guard). Discovered from the repository root.
+                 ``test_bootstrap.py`` there is the permanent proof of
+                 the shared test bootstrap (``ralphman/testing/``).
 ``tools``        ``tools/`` test modules (discovered from the repository root).
 ``ralphman``     Web UI server tests (``src/ralphman/tests/``).
 ``loop``        The v2 loop's tests (``src/ralphman/loop/tests/``),

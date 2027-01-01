@@ -8,16 +8,17 @@ Run with:  python -m unittest ralphman.tests.test_turns -v
 
 import os
 import shutil
-import sys
 import tempfile
 import threading
 import time
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+# Shared test bootstrap: the sanctioned path setup (src/, repo root,
+# and the test-tree root on sys.path). No per-file sys.path hacks.
+from ralphman.testing import bootstrap  # noqa: F401
 
 # Per-module guards (network + chat-store flush), installed below.
-from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard
 
 
 def setUpModule():
@@ -32,10 +33,10 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import ralphman.chat_engine  # noqa: E402
+import ralphman.chat_engine
 chat_engine = ralphman.chat_engine  # noqa: F811
-from ralphman.chat_support import turns  # noqa: E402
-from ralphman.chats import ChatStore  # noqa: E402
+from ralphman.chat_support import turns
+from ralphman.chats import ChatStore
 SETTINGS = {
     "model": "test-model",
     "baseUrl": "http://127.0.0.1:8080/v1",

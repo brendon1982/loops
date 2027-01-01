@@ -100,8 +100,12 @@ def _task_env():
 
     One place adds the src-layout root for every test subprocess (see
     :data:`SRC_DIR`), making the dotted ``ralphman.*`` names
-    importable. An existing ``PYTHONPATH`` is preserved after the
-    prepended entry.
+    importable -- which is what lets a module import the shared test
+    bootstrap (``ralphman.testing.bootstrap``) at all. Beyond that the
+    bootstrap guarantees the repo root and the test-tree root; per-file
+    sys.path hacks in not-yet-converted modules are untouched legacy and
+    keep working on top of it. An existing ``PYTHONPATH`` is preserved
+    after the prepended entry.
     """
     env = dict(os.environ)
     existing = env.get("PYTHONPATH", "")

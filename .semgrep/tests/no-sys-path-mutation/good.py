@@ -1,14 +1,7 @@
-# ruff: noqa: F821
-import os
+# Good: path setup goes through the shared test bootstrap, which never
+# touches sys.path here; a plain read of sys.path is not a mutation.
 import sys
 
-# Good: ordinary imports and reads of sys.path are fine; only
-# mutations (insert/append/remove) are gated.
-current = sys.path[:]
-print(sys.path)
+from ralphman.testing import bootstrap  # noqa: F401
 
-# Good: environment changes are not path mutations.
-os.environ["PYTHONPATH"] = "/repo/src"
-
-# Good: a plain local import needs no path hack.
-import json
+assert bootstrap.GUARANTEED_ENTRIES

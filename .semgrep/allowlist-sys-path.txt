@@ -241,7 +241,6 @@ src/ralphman/tests/test_paths_snapshot.py
 src/ralphman/tests/test_read_image_integration.py
 src/ralphman/tests/test_sse.py
 src/ralphman/tests/test_turn_orphan_guard.py
-src/ralphman/tests/test_turns.py
 src/ralphman/tests/watch/test_batch_settle_mixed.py
 src/ralphman/tests/watch/test_watch_dispatcher.py
 src/ralphman/tests/watch/test_watch_dispatcher_attention_flag.py

@@ -17,8 +17,11 @@ The ``src/`` prefix in the paths above is the src-layout location of the
 production tree (and of the test trees that live inside it). Every task
 subprocess gets ``src/`` on ``PYTHONPATH`` once (the parallel runner's
 ``_task_env``), which is what makes the ``ralphman.*`` package names
-resolve. Test modules still importing flat legacy names (``shared``,
-``paths``, ...) rely on their own per-file ``sys.path`` hacks.
+resolve -- and what lets a module import the shared test bootstrap
+(``ralphman.testing.bootstrap``), the only sanctioned import setup for
+test modules. Converted modules import the bootstrap and nothing
+else; not-yet-converted modules importing flat legacy names (``shared``,
+``paths``, ...) still rely on their own per-file ``sys.path`` hacks.
 """
 
 import os

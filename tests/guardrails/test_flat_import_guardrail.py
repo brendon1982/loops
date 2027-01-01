@@ -43,7 +43,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 #: counts. Lower them (and the allowlists) as violations are fixed; never
 #: raise them. (The guardrail only enforces ``<= ceiling``, so a ratchet
 #: needs the constants updated alongside each shrink.)
-FROZEN_SYS_PATH_FILES = 331
+FROZEN_SYS_PATH_FILES = 330
 FROZEN_FLAT_IMPORT_FILES = 0
 
 
