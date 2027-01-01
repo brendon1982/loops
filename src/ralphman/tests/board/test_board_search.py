@@ -122,6 +122,9 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("new title", goal_rows[0][2])
         self.assertNotIn("old body", goal_rows[0][2])
 
+    def test_refresh_of_unknown_card_is_noop(self):
+        self.store.refresh_card_search("nope")  # must not raise
+
     def test_unreadable_goal_db_is_logged_and_degrades(self):
         """A goal db that cannot be read logs at debug; the read still None.
 
