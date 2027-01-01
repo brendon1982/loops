@@ -22,9 +22,11 @@ var port = int.Parse(ArgValue(args, "--port") ?? "8100");
 var dataDir = ArgValue(args, "--data-dir");
 
 // Static root resolution: CONTROL_PLANE_STATIC_ROOT wins; otherwise
-// walk up from the executable's directory to the repo root (the build
-// output sits under <repo>/control-plane/src/<project>/bin/<config>)
-// and use <repo>/src/ralphman/static.
+// walk up from the executable's directory to a directory that holds
+// the static tree, in either layout: the checkout (<repo>/src/ralphman/
+// static) or the distribution (dist/ralphman/static, flat). The build
+// output sits under <repo>/control-plane/src/<project>/bin/<config>,
+// so the walk-up reaches the repo root in the checkout case.
 var staticRoot = ArgValue(args, "--static-root")
     ?? Environment.GetEnvironmentVariable("CONTROL_PLANE_STATIC_ROOT")
     ?? FindStaticRoot(AppContext.BaseDirectory);
@@ -137,10 +139,18 @@ static string? FindStaticRoot(string startDirectory)
          directory is not null;
          directory = directory.Parent)
     {
-        var candidate = Path.Combine(directory.FullName, "src", "ralphman", "static");
-        if (Directory.Exists(candidate))
+        // Checkout layout: <repo>/src/ralphman/static.
+        var checkout = Path.Combine(directory.FullName, "src", "ralphman", "static");
+        if (Directory.Exists(checkout))
         {
-            return candidate;
+            return checkout;
+        }
+
+        // Distribution layout: dist/ralphman/static (flat, no src/).
+        var dist = Path.Combine(directory.FullName, "ralphman", "static");
+        if (Directory.Exists(dist))
+        {
+            return dist;
         }
     }
 
@@ -158,10 +168,18 @@ static string? FindServerDirectory(string startDirectory)
          directory is not null;
          directory = directory.Parent)
     {
-        var candidate = Path.Combine(directory.FullName, "src", "ralphman");
-        if (Directory.Exists(candidate) && File.Exists(Path.Combine(candidate, "server.py")))
+        // Checkout layout: <repo>/src/ralphman/server.py.
+        var checkout = Path.Combine(directory.FullName, "src", "ralphman");
+        if (Directory.Exists(checkout) && File.Exists(Path.Combine(checkout, "server.py")))
         {
-            return candidate;
+            return checkout;
+        }
+
+        // Distribution layout: dist/ralphman/server.py (flat, no src/).
+        var dist = Path.Combine(directory.FullName, "ralphman");
+        if (Directory.Exists(dist) && File.Exists(Path.Combine(dist, "server.py")))
+        {
+            return dist;
         }
     }
 

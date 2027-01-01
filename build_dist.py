@@ -23,6 +23,13 @@ What the build does
      - ``dist/shared/`` (re-exported copy of ``src/ralphman/shared/``)
        and ``dist/tools/`` (minus their test modules) -- the two
        root-level packages the server's import chain pulls in.
+   It also publishes the C# control plane (``control-plane/``) into
+   ``dist/control-plane/`` so a single drop-in folder carries both
+   implementations; the host resolves its static shell and launch
+   server from the dist's flat ``ralphman/`` tree (see
+   ``ControlPlane.Host/Program.cs``). The publish is skipped with a
+   warning when the ``dotnet`` SDK is absent, so a Python-only machine
+   still builds.
 3. Builds a virtualenv in ``dist/.venv`` and installs the runtime
    dependencies (``[project].dependencies``) read from ``pyproject.toml``
    via tomllib. Dev tooling (``[dev]`` extra: ruff, semgrep, mypy,
@@ -122,6 +129,45 @@ def copy_tree(src: str, dst: str) -> int:
     return copied
 
 
+def publish_control_plane() -> bool:
+    """Publish the C# control plane host into ``dist/control-plane/``.
+
+    Runs ``dotnet publish`` on the Host project (which pulls in the
+    Application/Infrastructure/Kernel projects via project references)
+    into ``dist/control-plane/``. The published output is self-contained
+    enough to run with the installed .NET runtime; the host finds its
+    static shell and launch server by walking up to the dist's flat
+    ``ralphman/`` tree (``ControlPlane.Host/Program.cs`` resolves both
+    the checkout ``src/ralphman`` and the dist ``ralphman`` layouts).
+
+    Returns True when the host was published, False when the ``dotnet``
+    SDK is unavailable (the build then skips it with a warning rather
+    than failing, so a Python-only machine still produces a dist).
+    """
+    dotnet = shutil.which("dotnet")
+    if dotnet is None:
+        print("  WARNING: dotnet SDK not found -- skipping the C# control "
+              "plane publish")
+        return False
+
+    host_project = os.path.join(ROOT, "control-plane", "src",
+                                "ControlPlane.Host", "ControlPlane.Host.csproj")
+    if not os.path.isfile(host_project):
+        print("  ERROR: control-plane host project missing: %s" % host_project,
+              file=sys.stderr)
+        return False
+
+    out_dir = os.path.join(DIST, "control-plane")
+    print("  publishing C# control plane -> %s" % out_dir)
+    subprocess.check_call([
+        dotnet, "publish", host_project,
+        "--configuration", "Release",
+        "--output", out_dir,
+        "--nologo", "-v", "quiet",
+    ], cwd=ROOT)
+    return True
+
+
 def build_venv() -> None:
     """Create ``dist/.venv`` with only the runtime dependencies.
 
@@ -177,6 +223,8 @@ def main() -> int:
 
     build_venv()
 
+    publish_control_plane()
+
     print("")
     print("Done. To run:")
     print("  Convenience launch -- start the control plane, which")
@@ -190,6 +238,10 @@ def main() -> int:
     print("  The build emits no launcher scripts; set PYTHONPATH to")
     print("  dist/ralphman;dist for a direct run (dist/shared is a")
     print("  re-exported copy; dist/ralphman/shared is the same tree).")
+    print("  C# control plane (when the dotnet SDK was present) -- run the")
+    print("  published host; it serves the shell from dist/ralphman/static:")
+    print("    dist/control-plane/ControlPlane.Host.exe \\")
+    print("        --host 127.0.0.1 --port <cp port> --data-dir <cp data dir>")
     return 0
 
 
