@@ -12,11 +12,14 @@ section of the repo's `AGENTS.md`; the API contract: `docs/control-plane-api.md`
 - `src/ControlPlane.Application` — use cases, ports (interfaces), and
   domain types. References nothing (no ASP.NET, no SQLite).
 - `src/ControlPlane.Infrastructure` — adapters behind the ports
-  (SQLite repositories, process spawner, clock, SSE writer). Empty of
-  real adapters for now.
+  (SQLite repositories, process spawner, clock, SSE writer,
+  data-dir lock).
 - `tests/ControlPlane.UnitTests` — NUnit unit tests.
-- `tests/ControlPlane.ContractTests` — scaffold for the contract test
-  suite (later goal); run against either implementation.
+- `tests/ControlPlane.ContractTests` — the contract suite: same
+  assertions against either implementation (default: boots the C#
+  host; `CP_BASE_URL=python`: boots the Python plane; a URL: an
+  external target). Procedure and last-run evidence: the "Parity
+  validation" section of `docs/control-plane-api.md`.
 
 Dependency direction: Host → Application + Infrastructure;
 Infrastructure → Application; test projects → all.
@@ -48,8 +51,12 @@ to build `net10.0` works.
 dotnet run --project src/ControlPlane.Host -- --host 127.0.0.1 --port 5099 --data-dir %TEMP%\cp-dev
 ```
 
-`GET /api/health` returns 200 JSON. `--data-dir` is currently only
-logged; later goals bind data-dir-bound adapters to it.
+`GET /api/health` returns 200 JSON (C#-only; the Python plane has no
+health route). `--data-dir` relocates the data dir (registry, launcher
+logs); `--static-root` (or `CONTROL_PLANE_STATIC_ROOT`) points at the
+repo's `src/ralphman/static` tree. A contended data-dir lock (the same
+`server.lock` the Python plane honors) refuses the start with an
+actionable message on stderr, exit 1.
 
 ## Data-directory rule
 

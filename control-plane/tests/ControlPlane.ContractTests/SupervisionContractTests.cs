@@ -46,10 +46,17 @@ public class SupervisionContractTests
     private async Task<StubEntry> StubbedEntryAsync(string name = "alpha")
     {
         var dataDir = Path.Combine(Host.DataDir, "data-" + name);
+        // launch_command carries the stub on the Python parity target
+        // (empty elsewhere — the C# host stubs through its own seam).
         var response = await Client.Post("/api/workspaces",
             "{\"name\": \"" + name + "\", \"workspace_directory\": \"C:/wd/" + name
             + "\", \"data_dir\": " + JsonSerializer.Serialize(dataDir)
-            + ", \"port\": 8080}");
+            + ", \"port\": 8080"
+            + (Host.StubLaunchCommand.Length > 0
+                ? ", \"launch_command\": "
+                  + JsonSerializer.Serialize(Host.StubLaunchCommand)
+                : string.Empty)
+            + "}");
         Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Created));
         var id = response.Json.RootElement.GetProperty("id").GetString()!;
         return new StubEntry(id, dataDir, Host.StubSpawnPath,
@@ -211,7 +218,9 @@ public class SupervisionContractTests
         Assert.Multiple(() =>
         {
             Assert.That(lines[0], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] launching: "));
-            Assert.That(lines[1], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] pid=" + pid + "$"));
+            // The pid evidence rides the same "launching:" prefix (the
+            // plane records it as a one-element argv line).
+            Assert.That(lines[1], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] launching: pid=" + pid + "$"));
             Assert.That(lines[2], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] stop requested \(pid=" + pid + @"\)"));
             Assert.That(lines[3], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] server exited with code \S+$"));
         });

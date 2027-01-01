@@ -126,7 +126,10 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
             AppendLaunchLog(entry, $"launching: {string.Join(' ', argv)}");
             var spawned = (TestSpawnOverride ?? _spawner).Spawn(argv);
             _procs[entry.Id] = spawned;
-            AppendLaunchLog(entry, $"pid={spawned.Pid}");
+            // The pid evidence carries the "launching:" prefix too, the
+            // shape the Python plane records (parity: the launcher-log
+            // evidence lines are byte-identical between planes).
+            AppendLaunchLog(entry, $"launching: pid={spawned.Pid}");
         }
 
         return Status(entry);

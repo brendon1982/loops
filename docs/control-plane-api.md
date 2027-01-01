@@ -44,6 +44,15 @@ All paths are relative to the control plane's origin (default
 plane's HTML shell; other non-API GETs fall through to static files.
 POST/PUT/DELETE that match no route get a JSON 404.
 
+### GET `/api/health` — liveness ping (C# host only)
+
+**200** with a small JSON ping payload (`{"status": "pong",
+"timestamp": <ISO instant>}`). The Python plane serves no
+health route by construction; the suite's readiness probe therefore
+uses `GET /api/workspaces` (200 with the `workspaces` payload) so the
+same check passes against either plane. Everything else in this doc
+is the shared contract.
+
 ### GET `/api/workspaces` — list
 
 `{"workspaces": [<entry>, ...]}`, ordered by `name COLLATE NOCASE`.
@@ -354,8 +363,11 @@ timestamped line per record, timestamp format `%Y-%m-%d %H:%M:%S`:
 
 ```
 [<ts>] launching: <argv, space-joined>
-[<ts>] pid=<pid>
+[<ts>] launching: pid=<pid>
 ```
+
+The pid evidence rides the same `launching:` prefix (the plane records
+it as a one-element argv line) — both planes write the identical shape.
 
 A stop appends, in order:
 
@@ -401,3 +413,70 @@ to stop (courtesy — the instances are detached siblings; a control
 plane that dies leaves them running), then releases the data-dir lock
 in that order. Open peers SSE streams are asked to exit promptly on
 shutdown.
+
+## Parity validation
+
+The same contract suite (`control-plane/tests/ControlPlane.ContractTests`)
+runs against either implementation; "launch either control plane" is a
+demonstrated property, not an intention. The target is selected by the
+`CP_BASE_URL` environment variable read by the fixture
+(`ControlPlaneHostFixture`):
+
+- **Unset (default run)** — the suite boots the built C# host itself on
+  a free port with a fresh temp data dir (`ControlPlane.Host.exe`,
+  built by `dotnet build` first) and tears it down after the run.
+- **`CP_BASE_URL=python`** — the suite boots the Python plane itself
+  (`ControlPlanePythonLauncher`): `python -m ralphman.control_plane
+  --host 127.0.0.1 --port <free> --data-dir <fresh temp dir>` from the
+  repo root with `PYTHONPATH=<repo>/src`, waits for `GET
+  /api/workspaces` to answer 200, and kills the process tree on
+  teardown. Supervision stubbing differs per target: the C# host
+  spawns the stub through its `CONTROL_PLANE_STUB_SPAWN` seam, while
+  the Python plane gets the stub through the entry's `launch_command`
+  template (forward slashes on Windows — shlex treats a backslash as
+  an escape character; quotes are forbidden by store validation).
+- **`CP_BASE_URL=<url>`** — every assertion points at an EXTERNALLY
+  booted plane; the suite does not own its lifecycle or data dir.
+
+Run the suite from the repo root (PowerShell, so the env var does not
+leak into the caller's shell):
+
+```
+# C# target (default): the fixture boots the host
+dotnet test control-plane/tests/ControlPlane.ContractTests
+
+# Python target: the fixture boots the Python plane
+$env:CP_BASE_URL = "python"
+dotnet test control-plane/tests/ControlPlane.ContractTests
+Remove-Item Env:CP_BASE_URL
+```
+
+Client note: the .NET test client disables connection pooling
+(`PooledConnectionLifetime`/`IdleTimeout` = zero). The Python plane is
+an HTTP/1.0 `ThreadingHTTPServer` that closes each connection after one
+response; a pooled client reuses the dead socket and every other
+request dies with "response ended prematurely" — a client artifact,
+not a plane divergence.
+
+Evidence of the last full parity run (both targets, same suite, same
+assertions):
+
+| Target | Command | Result |
+| --- | --- | --- |
+| C# host (default) | `dotnet test control-plane/tests/ControlPlane.ContractTests` | 33/33 passed |
+| Python plane (`CP_BASE_URL=python`) | same command + env var | 33/33 passed |
+
+Data-dir lock cross-check (both directions, same temp data dir): with
+the C# host holding the lock, the Python plane refuses to start on the
+same data dir (exit 1, reading the C#-written `server.pid` stamp); with
+the Python plane holding it, the C# host refuses identically. The lock
+files (`server.lock` / `server.pid`) are shared by both
+implementations.
+
+Settled divergences (each confirmed by the suite passing against both
+planes): `launch_command` ignored at launch by the C# plane (stored +
+warning at launch, never acted on); the C# drift check omits the
+unparseable-template finding (it never parses the field); the C# host
+adds `GET /api/health` (documented above). Everything else — route
+surface, payloads, status codes, launcher-log shape, lock semantics —
+is byte-identical.

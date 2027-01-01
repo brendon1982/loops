@@ -6,35 +6,59 @@ using System.Text;
 namespace ControlPlane.ContractTests;
 
 /// <summary>
-/// Boots the built ControlPlane.Host executable against a temp data
-/// dir for one test. The suite can be re-pointed at the Python plane
-/// later via the CP_BASE_URL environment variable (parity runs the
-/// same assertions against the other implementation); when it is set,
-/// the local host is not started and <see cref="BaseUrl"/> returns the
-/// override instead.
+/// Boots the control plane under test for one test case. Default: the
+/// built ControlPlane.Host executable. The CP_BASE_URL environment
+/// variable selects the parity target: ``python`` boots the Python
+/// plane (ControlPlanePythonLauncher) on a fresh temp data dir, a URL
+/// re-points every assertion at an externally booted plane (the suite
+/// does not own its lifecycle or data dir).
 /// </summary>
 public sealed class ControlPlaneHostFixture
 {
     private Process? Process { get; set; }
+
+    private ControlPlanePythonLauncher? Python { get; set; }
 
     public string BaseUrl { get; private set; } = string.Empty;
 
     public string DataDir { get; private set; } = string.Empty;
 
     /// <summary>
-    /// The supervision stub the host was booted with (path to the
-    /// .cmd stand-in, passed via CONTROL_PLANE_STUB_SPAWN). Empty when
-    /// the suite is re-pointed at a remote plane (CP_BASE_URL).
+    /// The supervision stub under the fixture's data dir (path to the
+    /// .cmd stand-in). Empty when the suite targets an externally
+    /// booted plane (CP_BASE_URL=&lt;url&gt;).
     /// </summary>
     public string StubSpawnPath { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The stub as a ``launch_command`` template — how the PYTHON plane
+    /// (untouched by the migration) gets the stub: the plane honors the
+    /// template wholly. Empty on the C# target (its stub flows through
+    /// the CONTROL_PLANE_STUB_SPAWN spawn seam) and for a remote plane.
+    /// </summary>
+    public string StubLaunchCommand { get; private set; } = string.Empty;
+
     public async Task SetUpAsync()
     {
-        var overrideUrl = Environment.GetEnvironmentVariable("CP_BASE_URL");
-        if (!string.IsNullOrEmpty(overrideUrl))
+        var selection = Environment.GetEnvironmentVariable("CP_BASE_URL");
+        if (!string.IsNullOrEmpty(selection)
+            && !string.Equals(selection.Trim(), "python",
+                StringComparison.OrdinalIgnoreCase))
         {
-            BaseUrl = overrideUrl.TrimEnd('/');
+            BaseUrl = selection.TrimEnd('/');
             DataDir = string.Empty; // the remote plane owns its own data dir
+            return;
+        }
+
+        if (string.Equals(selection?.Trim(), "python",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            Python = new ControlPlanePythonLauncher();
+            await Python.SetUpAsync();
+            BaseUrl = Python.BaseUrl;
+            DataDir = Python.DataDir;
+            StubSpawnPath = Python.StubSpawnPath;
+            StubLaunchCommand = Python.StubLaunchCommand;
             return;
         }
 
@@ -165,7 +189,7 @@ public sealed class ControlPlaneHostFixture
         throw new TimeoutException("Host did not become ready within 30s.");
     }
 
-    public Task TearDownAsync()
+    public async Task TearDownAsync()
     {
         if (Process is { HasExited: false })
         {
@@ -174,7 +198,14 @@ public sealed class ControlPlaneHostFixture
         }
 
         Process?.Dispose();
+        if (Python is not null)
+        {
+            await Python.TearDownAsync();
+            Python = null;
+        }
+
         StubSpawnPath = string.Empty;
+        StubLaunchCommand = string.Empty;
         if (DataDir.Length > 0 && Directory.Exists(DataDir))
         {
             try
@@ -186,8 +217,6 @@ public sealed class ControlPlaneHostFixture
                 // Temp-dir cleanup is best-effort.
             }
         }
-
-        return Task.CompletedTask;
     }
 }
 
