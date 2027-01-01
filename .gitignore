@@ -16,3 +16,7 @@ nul
 
 # goal-draft staging dir (system-internal, not repo content)
 goals/
+
+# .NET build artifacts (control-plane C# solution)
+bin/
+obj/
