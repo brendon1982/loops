@@ -46,7 +46,8 @@ public class WorkspaceCreateDefaultsTests
         /// </summary>
         private readonly List<WorkspaceEntry> _phantoms = [];
 
-        public WorkspaceEntry Insert(string workspaceId, ValidatedWorkspace fields, double now)
+        public async Task<WorkspaceEntry> Insert(string workspaceId, ValidatedWorkspace fields,
+            double now, CancellationToken cancellationToken = default)
         {
             InsertAttempts++;
             if (InsertAttempts <= CollideBeforeSuccess)
@@ -67,19 +68,21 @@ public class WorkspaceCreateDefaultsTests
                     "Another workspace already uses the data dir: " + fields.DataDir);
             }
 
-            return _inner.Insert(workspaceId, fields, now);
+            return await _inner.Insert(workspaceId, fields, now, cancellationToken);
         }
 
-        public IReadOnlyList<WorkspaceEntry> List() =>
-            _inner.List().Concat(_phantoms).ToList();
+        public async Task<IReadOnlyList<WorkspaceEntry>> List(CancellationToken cancellationToken = default) =>
+            (await _inner.List(cancellationToken)).Concat(_phantoms).ToList();
 
-        public WorkspaceEntry Get(string workspaceId) => _inner.Get(workspaceId);
+        public Task<WorkspaceEntry> Get(string workspaceId, CancellationToken cancellationToken = default) =>
+            _inner.Get(workspaceId, cancellationToken);
 
-        public WorkspaceEntry Update(string workspaceId, string excludeId,
-            ValidatedWorkspace fields, double now) =>
-            _inner.Update(workspaceId, excludeId, fields, now);
+        public Task<WorkspaceEntry> Update(string workspaceId, string excludeId,
+            ValidatedWorkspace fields, double now, CancellationToken cancellationToken = default) =>
+            _inner.Update(workspaceId, excludeId, fields, now, cancellationToken);
 
-        public void Delete(string workspaceId) => _inner.Delete(workspaceId);
+        public Task Delete(string workspaceId, CancellationToken cancellationToken = default) =>
+            _inner.Delete(workspaceId, cancellationToken);
     }
 
     /// <summary>The real adapter behind the colliding fake.</summary>
@@ -90,18 +93,22 @@ public class WorkspaceCreateDefaultsTests
         public SqliteAdapter(string dataDir) =>
             _inner = new Infrastructure.Workspaces.SqliteWorkspaceRepository(dataDir);
 
-        public IReadOnlyList<WorkspaceEntry> List() => _inner.List();
+        public Task<IReadOnlyList<WorkspaceEntry>> List(CancellationToken cancellationToken = default) =>
+            _inner.List(cancellationToken);
 
-        public WorkspaceEntry Get(string workspaceId) => _inner.Get(workspaceId);
+        public Task<WorkspaceEntry> Get(string workspaceId, CancellationToken cancellationToken = default) =>
+            _inner.Get(workspaceId, cancellationToken);
 
-        public WorkspaceEntry Insert(string workspaceId, ValidatedWorkspace fields, double now) =>
-            _inner.Insert(workspaceId, fields, now);
+        public Task<WorkspaceEntry> Insert(string workspaceId, ValidatedWorkspace fields,
+            double now, CancellationToken cancellationToken = default) =>
+            _inner.Insert(workspaceId, fields, now, cancellationToken);
 
-        public WorkspaceEntry Update(string workspaceId, string excludeId,
-            ValidatedWorkspace fields, double now) =>
-            _inner.Update(workspaceId, excludeId, fields, now);
+        public Task<WorkspaceEntry> Update(string workspaceId, string excludeId,
+            ValidatedWorkspace fields, double now, CancellationToken cancellationToken = default) =>
+            _inner.Update(workspaceId, excludeId, fields, now, cancellationToken);
 
-        public void Delete(string workspaceId) => _inner.Delete(workspaceId);
+        public Task Delete(string workspaceId, CancellationToken cancellationToken = default) =>
+            _inner.Delete(workspaceId, cancellationToken);
     }
 
     /// <summary>Fixed-root resolver: the real profile is never read.</summary>
@@ -169,11 +176,11 @@ public class WorkspaceCreateDefaultsTests
     // -- scenarios -------------------------------------------------------------
 
     [Test]
-    public void Omitted_data_dir_and_port_resolve_through_the_injected_seams()
+    public async Task Omitted_data_dir_and_port_resolve_through_the_injected_seams()
     {
         using var fx = DefaultsFixture.Create();
 
-        var entry = fx.UseCases.Create(Patch(dataDir: null, port: null));
+        var entry = await fx.UseCases.Create(Patch(dataDir: null, port: null));
 
         var expectedDataDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
         Assert.That(entry.DataDir, Is.EqualTo(expectedDataDir));
@@ -182,7 +189,7 @@ public class WorkspaceCreateDefaultsTests
     }
 
     [Test]
-    public void A_resolved_data_dir_collision_re_resolves_and_retries()
+    public async Task A_resolved_data_dir_collision_re_resolves_and_retries()
     {
         using var fx = DefaultsFixture.Create();
         // The raced writer commits the resolved base data dir between
@@ -191,7 +198,7 @@ public class WorkspaceCreateDefaultsTests
         // -2 suffix) and the second attempt succeeds.
         fx.Repository.CollideBeforeSuccess = 1;
 
-        var entry = fx.UseCases.Create(Patch(port: 8080));
+        var entry = await fx.UseCases.Create(Patch(port: 8080));
 
         var expectedBase = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
         Assert.That(entry.DataDir, Is.EqualTo(expectedBase + "-2"));
@@ -199,35 +206,36 @@ public class WorkspaceCreateDefaultsTests
     }
 
     [Test]
-    public void An_exhausted_retry_budget_reraises_the_duplicate_error()
+    public async Task An_exhausted_retry_budget_reraises_the_duplicate_error()
     {
         using var fx = DefaultsFixture.Create();
         // Three colliding attempts exhaust the budget: the last
         // collision is re-raised.
         fx.Repository.CollideBeforeSuccess = 3;
 
-        var error = Assert.Catch<DuplicateEntryError>(
-            () => fx.UseCases.Create(Patch(port: 8080)));
+        var error = Assert.Throws<DuplicateEntryError>(
+            () => fx.UseCases.Create(Patch(port: 8080)).GetAwaiter().GetResult());
 
         Assert.That(error, Is.Not.Null);
         Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(3));
         // The REAL database must be empty — the phantoms live only in
         // the shadow list, so List() (which includes them for the
         // re-resolution) is not the right assertion here.
-        Assert.That(fx.Repository.Inner.List(), Is.Empty);
+        Assert.That(await fx.Repository.Inner.List(), Is.Empty);
     }
 
     [Test]
-    public void An_explicit_value_collision_never_retries()
+    public async Task An_explicit_value_collision_never_retries()
     {
         using var fx = DefaultsFixture.Create();
         // The caller supplied the colliding data dir explicitly: the
         // collision is a plain rejection, not a race — one attempt only.
-        fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
+        await fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
         fx.Repository.CollideBeforeSuccess = 5; // would retry if it were allowed to
 
-        var error = Assert.Catch<DuplicateEntryError>(() =>
-            fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8081, name: "second")));
+        var error = Assert.Throws<DuplicateEntryError>(
+            () => fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8081, name: "second"))
+                .GetAwaiter().GetResult());
 
         Assert.That(error, Is.Not.Null);
         Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(2),
@@ -235,25 +243,25 @@ public class WorkspaceCreateDefaultsTests
     }
 
     [Test]
-    public void An_explicit_port_collision_is_the_repos_normal_duplicate_path()
+    public async Task An_explicit_port_collision_is_the_repos_normal_duplicate_path()
     {
         using var fx = DefaultsFixture.Create();
         // Ports are not uniqueness-checked in the registry; the
         // explicit path simply stores the value. The omitted path is
         // the one the scan and probe serve.
-        var entry = fx.UseCases.Create(Patch(port: 8123));
+        var entry = await fx.UseCases.Create(Patch(port: 8123));
 
         Assert.That(entry.Port, Is.EqualTo(8123));
         Assert.That(fx.Probe.Probed, Is.Empty, "an explicit port never reaches the probe");
     }
 
     [Test]
-    public void An_omitted_data_dir_disambiguates_against_existing_entries()
+    public async Task An_omitted_data_dir_disambiguates_against_existing_entries()
     {
         using var fx = DefaultsFixture.Create();
-        fx.UseCases.Create(Patch(dataDir: null, port: 8080, name: "alpha"));
+        await fx.UseCases.Create(Patch(dataDir: null, port: 8080, name: "alpha"));
 
-        var second = fx.UseCases.Create(Patch(dataDir: null, port: 8081, name: "beta"));
+        var second = await fx.UseCases.Create(Patch(dataDir: null, port: 8081, name: "beta"));
         var baseDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
         Assert.That(second.DataDir, Is.EqualTo(baseDir + "-2"));
     }

@@ -22,19 +22,19 @@ public static class WorkspaceEndpoints
 {
     public static void MapWorkspaceEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/workspaces", (WorkspaceUseCases workspaces, UseCaseExecutor executor) =>
-            executor.Execute(() =>
-                Results.Json(new { workspaces = workspaces.List() }, SnakeCaseJson,
+        app.MapGet("/api/workspaces", async (WorkspaceUseCases workspaces, UseCaseExecutor executor) =>
+            await executor.ExecuteAsync(async () =>
+                Results.Json(new { workspaces = await workspaces.List() }, SnakeCaseJson,
                     statusCode: 200, contentType: JsonContentType)));
 
         // The registry-wide drift aggregate: entry ids are 32-hex, so
         // the literal "drift" segment can never be a real id — this
         // route is registered before the id-scoped ones (verified
         // against minimal-API route precedence) and stays reachable.
-        app.MapGet("/api/workspaces/drift", (WorkspaceUseCases workspaces,
+        app.MapGet("/api/workspaces/drift", async (WorkspaceUseCases workspaces,
             IDirectoryExists exists, UseCaseExecutor executor) =>
-            executor.Execute(() =>
-                Results.Json(DriftChecker.CheckRegistry(workspaces.List(), exists),
+            await executor.ExecuteAsync(async () =>
+                Results.Json(DriftChecker.CheckRegistry(await workspaces.List(), exists),
                     SnakeCaseJson, statusCode: 200, contentType: JsonContentType)));
 
         // The one CORS-scoped identity route: the header lands only on
@@ -44,11 +44,11 @@ public static class WorkspaceEndpoints
         // middleware's own pass happens before the executor maps any
         // failure, so the middleware alone cannot tell success from
         // error here.
-        app.MapGet("/api/workspaces/{id}", (HttpContext context,
+        app.MapGet("/api/workspaces/{id}", async (HttpContext context,
             string id, WorkspaceUseCases workspaces, UseCaseExecutor executor) =>
-                executor.Execute(() =>
+                await executor.ExecuteAsync(async () =>
                 {
-                    var entry = workspaces.Get(id);
+                    var entry = await workspaces.Get(id);
                     context.Response.OnStarting(() =>
                         Task.Run(() => CorsPolicy.ApplySuccessOnlyHeaders(context)));
                     return Results.Json(entry, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
@@ -60,8 +60,8 @@ public static class WorkspaceEndpoints
             await executor.ExecuteAsync(async () =>
             {
                 var patch = await ReadPatchAsync(context);
-                var created = workspaces.Create(patch);
-                SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
+                var created = await workspaces.Create(patch);
+                await SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(created, SnakeCaseJson, statusCode: 201, contentType: JsonContentType);
             }));
 
@@ -72,18 +72,18 @@ public static class WorkspaceEndpoints
             await executor.ExecuteAsync(async () =>
             {
                 var patch = await ReadPatchAsync(context);
-                var updated = workspaces.Update(id, patch);
-                SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
+                var updated = await workspaces.Update(id, patch);
+                await SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(updated, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
             }));
 
-        app.MapDelete("/api/workspaces/{id}", (string id, WorkspaceUseCases workspaces,
+        app.MapDelete("/api/workspaces/{id}", async (string id, WorkspaceUseCases workspaces,
             PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers,
             UseCaseExecutor executor) =>
-            executor.Execute(() =>
+            await executor.ExecuteAsync(async () =>
             {
-                workspaces.Delete(id);
-                SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
+                await workspaces.Delete(id);
+                await SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(new { ok = true }, statusCode: 200, contentType: JsonContentType);
             }));
     }

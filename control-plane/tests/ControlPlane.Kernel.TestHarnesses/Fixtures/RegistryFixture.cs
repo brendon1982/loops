@@ -38,7 +38,7 @@ public sealed class RegistryFixture : IDisposable
     /// <summary>Creates the "alpha" entry through the use cases —
     /// fixture sugar over the patch builder (the CRUD tests' shape:
     /// "alpha" name/dirs, port 8080).</summary>
-    public WorkspaceEntry CreateAlpha() => UseCases.Create(AlphaPatch);
+    public Task<WorkspaceEntry> CreateAlpha() => UseCases.Create(AlphaPatch);
 
     /// <summary>The "alpha" patch the CRUD tests build on.</summary>
     public static WorkspacePatch AlphaPatch => WorkspacePatchBuilder.Create()

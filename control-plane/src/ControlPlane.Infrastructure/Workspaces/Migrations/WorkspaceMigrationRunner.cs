@@ -24,30 +24,32 @@ public sealed class WorkspaceMigrationRunner
         _migrations = migrations;
     }
 
-    public void Migrate(SqliteConnection connection)
+    public async Task Migrate(SqliteConnection connection, CancellationToken cancellationToken)
     {
-        var version = ReadUserVersion(connection);
+        var version = await ReadUserVersion(connection, cancellationToken);
         foreach (var migration in _migrations.Where(m => m.Version > version))
         {
             using var transaction = connection.BeginTransaction();
-            migration.Apply(connection, transaction);
-            SetUserVersion(connection, transaction, migration.Version);
+            await migration.Apply(connection, transaction);
+            await SetUserVersion(connection, transaction, migration.Version, cancellationToken);
             transaction.Commit();
         }
     }
 
-    private static long ReadUserVersion(SqliteConnection connection)
+    private static async Task<long> ReadUserVersion(SqliteConnection connection,
+        CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version;";
-        return Convert.ToInt64(command.ExecuteScalar());
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
     }
 
-    private static void SetUserVersion(SqliteConnection connection, SqliteTransaction transaction, long version)
+    private static async Task SetUserVersion(SqliteConnection connection,
+        SqliteTransaction transaction, long version, CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"PRAGMA user_version = {version};";
-        command.ExecuteNonQuery();
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }

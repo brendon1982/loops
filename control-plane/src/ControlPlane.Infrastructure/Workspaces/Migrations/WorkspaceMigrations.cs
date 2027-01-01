@@ -13,9 +13,9 @@ public static class WorkspaceMigrations
         new(
             Version: 1,
             Name: "create workspaces registry table",
-            Apply: (connection, transaction) =>
+            Apply: async (connection, transaction) =>
             {
-                WorkspaceMigration.Execute(connection, transaction,
+                await WorkspaceMigration.ExecuteAsync(connection, transaction,
                     """
                     CREATE TABLE IF NOT EXISTS workspaces (
                         id TEXT PRIMARY KEY,
@@ -27,25 +27,27 @@ public static class WorkspaceMigrations
                         created REAL NOT NULL,
                         updated REAL NOT NULL
                     )
-                    """);
-                WorkspaceMigration.Execute(connection, transaction,
+                    """, cancellationToken: CancellationToken.None);
+                await WorkspaceMigration.ExecuteAsync(connection, transaction,
                     "CREATE UNIQUE INDEX IF NOT EXISTS workspaces_name_unique "
-                    + "ON workspaces (name)");
-                WorkspaceMigration.Execute(connection, transaction,
+                    + "ON workspaces (name)", cancellationToken: CancellationToken.None);
+                await WorkspaceMigration.ExecuteAsync(connection, transaction,
                     "CREATE UNIQUE INDEX IF NOT EXISTS workspaces_data_dir_unique "
-                    + "ON workspaces (data_dir)");
+                    + "ON workspaces (data_dir)", cancellationToken: CancellationToken.None);
             }),
         new(
             Version: 2,
             Name: "add dist location and launch command to workspaces",
             // SQLite backfills existing rows with the column default
             // automatically.
-            Apply: (connection, transaction) =>
+            Apply: async (connection, transaction) =>
             {
-                WorkspaceMigration.Execute(connection, transaction,
-                    "ALTER TABLE workspaces ADD COLUMN dist_dir TEXT NOT NULL DEFAULT ''");
-                WorkspaceMigration.Execute(connection, transaction,
-                    "ALTER TABLE workspaces ADD COLUMN launch_command TEXT NOT NULL DEFAULT ''");
+                await WorkspaceMigration.ExecuteAsync(connection, transaction,
+                    "ALTER TABLE workspaces ADD COLUMN dist_dir TEXT NOT NULL DEFAULT ''",
+                    cancellationToken: CancellationToken.None);
+                await WorkspaceMigration.ExecuteAsync(connection, transaction,
+                    "ALTER TABLE workspaces ADD COLUMN launch_command TEXT NOT NULL DEFAULT ''",
+                    cancellationToken: CancellationToken.None);
             }),
     ];
 }

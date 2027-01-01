@@ -80,19 +80,19 @@ Console.WriteLine($"RalphMan control plane (C#) serving on http://{host}:{port} 
 
 try
 {
-    app.Run();
+    await app.RunAsync();
 }
 finally
 {
     // Teardown order mirrors the Python plane: ask every launched
     // instance to stop (best-effort courtesy — they are detached
     // siblings), THEN release the data-dir lock.
-    ShutdownInstancesAndRelease(app);
+    await ShutdownInstancesAndRelease(app);
     dirLock.Dispose();
 }
 return 0;
 
-static void ShutdownInstancesAndRelease(WebApplication app)
+static async Task ShutdownInstancesAndRelease(WebApplication app)
 {
     // Open peers SSE streams exit promptly: the bus asks every held
     // stream to stop instead of letting it wait out the heartbeat.
@@ -111,7 +111,7 @@ static void ShutdownInstancesAndRelease(WebApplication app)
         using var scope = app.Services.CreateScope();
         var supervisor = scope.ServiceProvider.GetRequiredService<InstanceSupervisor>();
         var workspaces = scope.ServiceProvider.GetRequiredService<WorkspaceUseCases>();
-        supervisor.Shutdown(workspaces.List());
+        supervisor.Shutdown(await workspaces.List());
     }
     catch (Exception exc)
     {

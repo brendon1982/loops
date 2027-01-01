@@ -17,7 +17,7 @@ namespace ControlPlane.Infrastructure.Tests;
 public class WorkspaceMigrationStepUpTests
 {
     [Test]
-    public void An_existing_version_1_database_migrates_to_the_latest_schema_on_first_connect()
+    public async Task An_existing_version_1_database_migrates_to_the_latest_schema_on_first_connect()
     {
         using var dir = TempDataDirFixture.Create();
         var dbPath = Path.Combine(dir.DataDir, "registry.db");
@@ -26,7 +26,7 @@ public class WorkspaceMigrationStepUpTests
         // First connect through the repository runs the pending migrations.
         var repository = new SqliteWorkspaceRepository(dir.DataDir);
 
-        Assert.That(repository.List(), Is.Empty);
+        Assert.That(await repository.List(), Is.Empty);
         using (var connection = Open(dbPath))
         {
             Assert.That(ReadUserVersion(connection), Is.EqualTo(LatestVersion));
@@ -36,18 +36,21 @@ public class WorkspaceMigrationStepUpTests
         // Connecting again re-runs nothing: the version is already
         // current and the schema is untouched.
         var again = new SqliteWorkspaceRepository(dir.DataDir);
-        Assert.That(again.List(), Is.Empty);
+        Assert.That(await again.List(), Is.Empty);
     }
 
     [Test]
-    public void Existing_rows_survive_the_step_up_with_backfilled_columns()
+    public async Task Existing_rows_survive_the_step_up_with_backfilled_columns()
     {
         using var dir = TempDataDirFixture.Create();
         var dbPath = Path.Combine(dir.DataDir, "registry.db");
         SeedVersionOneDatabase(dbPath);
         SeedWorkspaceRow(dbPath, id: "legacy", name: "legacy");
 
-        new SqliteWorkspaceRepository(dir.DataDir);
+        // Touching the repository proves the migrated schema serves a
+        // read: the step-up's connect must not lose the legacy row.
+        var repository = new SqliteWorkspaceRepository(dir.DataDir);
+        Assert.That(await repository.List(), Has.Count.EqualTo(1));
 
         using var connection = Open(dbPath);
         using var command = connection.CreateCommand();
@@ -63,11 +66,12 @@ public class WorkspaceMigrationStepUpTests
     }
 
     [Test]
-    public void A_fresh_database_comes_up_at_the_latest_version()
+    public async Task A_fresh_database_comes_up_at_the_latest_version()
     {
         using var dir = TempDataDirFixture.Create();
 
-        new SqliteWorkspaceRepository(dir.DataDir);
+        var repository = new SqliteWorkspaceRepository(dir.DataDir);
+        Assert.That(await repository.List(), Is.Empty);
 
         using var connection = Open(Path.Combine(dir.DataDir, "registry.db"));
         Assert.That(ReadUserVersion(connection), Is.EqualTo(LatestVersion));
@@ -95,7 +99,7 @@ public class WorkspaceMigrationStepUpTests
         foreach (var migration in WorkspaceMigrations.All.Where(m => m.Version <= stepUpVersion))
         {
             using var transaction = connection.BeginTransaction();
-            migration.Apply(connection, transaction);
+            migration.Apply(connection, transaction).GetAwaiter().GetResult();
             SetUserVersion(connection, transaction, migration.Version);
             transaction.Commit();
         }

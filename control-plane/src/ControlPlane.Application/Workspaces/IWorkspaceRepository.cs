@@ -10,20 +10,21 @@ namespace ControlPlane.Application.Workspaces;
 public interface IWorkspaceRepository
 {
     /// <summary>Every entry, ordered by name (case-insensitive).</summary>
-    IReadOnlyList<WorkspaceEntry> List();
+    Task<IReadOnlyList<WorkspaceEntry>> List(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One entry by id; throws <see cref="WorkspaceNotFoundError"/>
     /// when the id is unknown (ids must already be format-validated).
     /// </summary>
-    WorkspaceEntry Get(string workspaceId);
+    Task<WorkspaceEntry> Get(string workspaceId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Inserts one validated entry; throws
     /// <see cref="DuplicateEntryError"/> on a name (case-insensitive)
     /// or data-dir (case-insensitive) collision with another entry.
     /// </summary>
-    WorkspaceEntry Insert(string workspaceId, ValidatedWorkspace fields, double now);
+    Task<WorkspaceEntry> Insert(string workspaceId, ValidatedWorkspace fields, double now,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Updates one validated entry's fields (and the <c>updated</c>
@@ -31,11 +32,12 @@ public interface IWorkspaceRepository
     /// the id is unknown, <see cref="DuplicateEntryError"/> on a
     /// collision with another entry (excluding <paramref name="excludeId"/>).
     /// </summary>
-    WorkspaceEntry Update(string workspaceId, string excludeId, ValidatedWorkspace fields, double now);
+    Task<WorkspaceEntry> Update(string workspaceId, string excludeId, ValidatedWorkspace fields,
+        double now, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Forgets one entry. Throws
     /// <see cref="WorkspaceNotFoundError"/> when the id is unknown.
     /// </summary>
-    void Delete(string workspaceId);
+    Task Delete(string workspaceId, CancellationToken cancellationToken = default);
 }

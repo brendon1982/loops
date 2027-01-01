@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Kernel.Ports;
@@ -53,14 +54,18 @@ public sealed class WorkspaceUseCases
         _defaults = defaults;
     }
 
-    public IReadOnlyList<WorkspaceEntry> List() => _repository.List();
+    public Task<IReadOnlyList<WorkspaceEntry>> List(
+        CancellationToken cancellationToken = default) =>
+        _repository.List(cancellationToken);
 
-    public WorkspaceEntry Get(string workspaceId)
+    public async Task<WorkspaceEntry> Get(string workspaceId,
+        CancellationToken cancellationToken = default)
     {
-        return _repository.Get(WorkspaceFields.ValidateId(workspaceId));
+        return await _repository.Get(WorkspaceFields.ValidateId(workspaceId), cancellationToken);
     }
 
-    public WorkspaceEntry Create(WorkspacePatch patch)
+    public async Task<WorkspaceEntry> Create(WorkspacePatch patch,
+        CancellationToken cancellationToken = default)
     {
         var name = patch.Name.RequireValue("name");
         var workspaceDirectory = patch.WorkspaceDirectory.RequireValue("workspace_directory");
@@ -86,8 +91,8 @@ public sealed class WorkspaceUseCases
         {
             if (omittedDataDir || omittedPort)
             {
-                (currentDataDir, currentPort) = ResolveDefaults(
-                    workspaceDirectory, currentDataDir, currentPort);
+                (currentDataDir, currentPort) = await ResolveDefaults(
+                    workspaceDirectory, currentDataDir, currentPort, cancellationToken);
             }
 
             try
@@ -97,7 +102,7 @@ public sealed class WorkspaceUseCases
                     patch.WorktreeRoot.MergeValue, patch.DistDir.MergeValue,
                     patch.LaunchCommand.MergeValue, currentPort);
                 var now = _clock.NowUnixSeconds;
-                return _repository.Insert(_ids.NewId(), fields, now);
+                return await _repository.Insert(_ids.NewId(), fields, now, cancellationToken);
             }
             catch (DuplicateEntryError exc) when (omittedDataDir || omittedPort)
             {
@@ -123,10 +128,11 @@ public sealed class WorkspaceUseCases
         throw lastError!;
     }
 
-    public WorkspaceEntry Update(string workspaceId, WorkspacePatch patch)
+    public async Task<WorkspaceEntry> Update(string workspaceId, WorkspacePatch patch,
+        CancellationToken cancellationToken = default)
     {
         var id = WorkspaceFields.ValidateId(workspaceId);
-        var existing = _repository.Get(id);
+        var existing = await _repository.Get(id, cancellationToken);
         var fields = WorkspaceFields.Validate(
             patch.Name.MergeValue ?? existing.Name,
             patch.WorkspaceDirectory.MergeValue ?? existing.WorkspaceDirectory,
@@ -135,13 +141,14 @@ public sealed class WorkspaceUseCases
             patch.DistDir.MergeValue ?? existing.DistDir,
             patch.LaunchCommand.MergeValue ?? existing.LaunchCommand,
             patch.Port.MergeValue ?? existing.Port);
-        return _repository.Update(id, id, fields, _clock.NowUnixSeconds);
+        return await _repository.Update(id, id, fields, _clock.NowUnixSeconds, cancellationToken);
     }
 
-    public void Delete(string workspaceId)
+    public async Task Delete(string workspaceId,
+        CancellationToken cancellationToken = default)
     {
         var id = WorkspaceFields.ValidateId(workspaceId);
-        var entry = _repository.Get(id);
+        var entry = await _repository.Get(id, cancellationToken);
         if (_runningProbe?.IsRunning(id) == true)
         {
             throw new InstanceRunningDeleteRefusalError(
@@ -149,11 +156,12 @@ public sealed class WorkspaceUseCases
                 + "(pid held by the launch manager). Stop it first.");
         }
 
-        _repository.Delete(id);
+        await _repository.Delete(id, cancellationToken);
     }
 
-    private (string? DataDir, long? Port) ResolveDefaults(
-        string workspaceDirectory, string? dataDir, long? port)
+    private async Task<(string? DataDir, long? Port)> ResolveDefaults(
+        string workspaceDirectory, string? dataDir, long? port,
+        CancellationToken cancellationToken)
     {
         // Resolution happens only for the omitted value; the resolved
         // values flow through the same validation as explicit ones.
@@ -162,12 +170,14 @@ public sealed class WorkspaceUseCases
         if (dataDir is null)
         {
             dataDir = _defaults!.DefaultDataDir(
-                workspaceDirectory, _repository.List().Select(entry => entry.DataDir));
+                workspaceDirectory,
+                (await _repository.List(cancellationToken)).Select(entry => entry.DataDir));
         }
 
         if (port is null)
         {
-            port = _defaults!.DefaultPort(_repository.List().Select(entry => entry.Port));
+            port = _defaults!.DefaultPort(
+                (await _repository.List(cancellationToken)).Select(entry => entry.Port));
         }
 
         return (dataDir, port);

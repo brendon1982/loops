@@ -18,32 +18,37 @@ public class WorkspaceUseCaseTests
 
     // -- named asserts ---------------------------------------------------------
 
-    /// <summary>Asserts the action fails as a duplicate entry with the exact message.</summary>
-    private static DuplicateEntryError AssertDuplicateName(TestDelegate action, string message)
+    /// <summary>
+    /// Asserts the async action fails as a duplicate entry with the
+    /// exact message (a wrong exception type surfaces as the test
+    /// failure itself). The task is awaited to completion so a
+    /// synchronously raised error is still observed.
+    /// </summary>
+    private static void AssertDuplicateName(AsyncTestDelegate action, string message)
     {
-        var error = Assert.Catch<DuplicateEntryError>(action);
+        var error = Assert.Throws<DuplicateEntryError>(
+            () => action().GetAwaiter().GetResult());
         Assert.That(error, Is.Not.Null);
         Assert.That(error!.Message, Is.EqualTo(message));
-        return error!;
     }
 
-    /// <summary>Asserts the action fails as a not-found with the exact message.</summary>
-    private static WorkspaceNotFoundError AssertNotFound(TestDelegate action, string message)
+    /// <summary>Asserts the async action fails as a not-found with the exact message.</summary>
+    private static void AssertNotFound(AsyncTestDelegate action, string message)
     {
-        var error = Assert.Catch<WorkspaceNotFoundError>(action);
+        var error = Assert.Throws<WorkspaceNotFoundError>(
+            () => action().GetAwaiter().GetResult());
         Assert.That(error, Is.Not.Null);
         Assert.That(error!.Message, Is.EqualTo(message));
-        return error!;
     }
 
     // -- scenarios -------------------------------------------------------------
 
     [Test]
-    public void Create_stamps_id_and_timestamps_from_the_injected_ports()
+    public async Task Create_stamps_id_and_timestamps_from_the_injected_ports()
     {
         using var fx = RegistryFixture.Create();
 
-        var entry = fx.CreateAlpha();
+        var entry = await fx.CreateAlpha();
 
         Assert.That(entry.Id, Is.EqualTo("00000000000000000000000000000000"));
         Assert.That(entry.Created, Is.EqualTo(fx.Clock.NowUnixSeconds));
@@ -51,82 +56,80 @@ public class WorkspaceUseCaseTests
     }
 
     [Test]
-    public void List_is_ordered_by_name_case_insensitively()
+    public async Task List_is_ordered_by_name_case_insensitively()
     {
         using var fx = RegistryFixture.Create();
-        fx.UseCases.Create(WorkspacePatchBuilder.Create()
+        await fx.UseCases.Create(WorkspacePatchBuilder.Create()
             .WithName("beta").WithWorkspaceDirectory("C:/wd/beta").WithDataDir("C:/data/beta").WithPort(8081).Build());
-        fx.CreateAlpha();
-        fx.UseCases.Create(WorkspacePatchBuilder.Create()
+        await fx.CreateAlpha();
+        await fx.UseCases.Create(WorkspacePatchBuilder.Create()
             .WithName("Charlie").WithWorkspaceDirectory("C:/wd/charlie").WithDataDir("C:/data/charlie").WithPort(8082).Build());
 
-        var names = fx.UseCases.List().Select(entry => entry.Name).ToList();
+        var names = (await fx.UseCases.List()).Select(entry => entry.Name).ToList();
 
         Assert.That(names, Is.EqualTo(new[] { "alpha", "beta", "Charlie" }));
     }
 
     [Test]
-    public void Get_by_id_returns_the_stored_entry()
+    public async Task Get_by_id_returns_the_stored_entry()
     {
         using var fx = RegistryFixture.Create();
-        var created = fx.CreateAlpha();
+        var created = await fx.CreateAlpha();
 
-        var fetched = fx.UseCases.Get(created.Id);
+        var fetched = await fx.UseCases.Get(created.Id);
 
         Assert.That(fetched.Name, Is.EqualTo("alpha"));
         Assert.That(fetched.WorkspaceDirectory, Does.EndWith("wd" + Path.DirectorySeparatorChar + "alpha"));
     }
 
     [Test]
-    public void Get_unknown_id_is_not_found()
+    public async Task Get_unknown_id_is_not_found()
     {
         using var fx = RegistryFixture.Create();
 
-        var error = Assert.Catch<WorkspaceNotFoundError>(
-            () => fx.UseCases.Get(new string('0', 32)));
-
-        Assert.That(error, Is.Not.Null);
+        Assert.That(async () => await fx.UseCases.Get(new string('0', 32)),
+            Throws.InstanceOf<WorkspaceNotFoundError>());
     }
 
     [Test]
-    public void Duplicate_name_is_rejected_case_insensitively()
+    public async Task Duplicate_name_is_rejected_case_insensitively()
     {
         using var fx = RegistryFixture.Create();
-        fx.CreateAlpha();
+        await fx.CreateAlpha();
 
-        AssertDuplicateName(() => fx.UseCases.Create(WorkspacePatchBuilder.Create()
+        AssertDuplicateName(async () => await fx.UseCases.Create(WorkspacePatchBuilder.Create()
                 .WithName("ALPHA").WithWorkspaceDirectory("C:/wd/beta").WithDataDir("C:/data/beta").WithPort(8081).Build()),
             "A workspace named 'ALPHA' already exists.");
     }
 
     [Test]
-    public void Duplicate_data_dir_is_rejected()
+    public async Task Duplicate_data_dir_is_rejected()
     {
         using var fx = RegistryFixture.Create();
-        fx.CreateAlpha();
+        await fx.CreateAlpha();
 
         // The collision message carries the normalized form (validated
         // fields), matching the Python plane's normpath'd rows.
         var normalizedDataDir = OperatingSystem.IsWindows() ? "C:\\data\\alpha" : AlphaDataDir;
-        AssertDuplicateName(() => fx.UseCases.Create(WorkspacePatchBuilder.Create()
+        AssertDuplicateName(async () => await fx.UseCases.Create(WorkspacePatchBuilder.Create()
                 .WithName("beta").WithWorkspaceDirectory("C:/wd/beta").WithDataDir(AlphaDataDir).WithPort(8081).Build()),
             $"Another workspace already uses the data dir: {normalizedDataDir}");
     }
 
     [Test]
-    public void Update_merges_omitted_fields_and_empty_string_resets()
+    public async Task Update_merges_omitted_fields_and_empty_string_resets()
     {
         using var fx = RegistryFixture.Create();
-        var created = fx.CreateAlpha();
-        fx.UseCases.Update(created.Id, WorkspacePatchBuilder.Create()
+        var created = await fx.CreateAlpha();
+        await fx.UseCases.Update(created.Id, WorkspacePatchBuilder.Create()
             .WithWorktreeRoot("C:/wt/main").Build());
 
-        var afterSet = fx.UseCases.Get(created.Id);
+        var afterSet = await fx.UseCases.Get(created.Id);
         Assert.That(afterSet.WorktreeRoot, Is.Not.Empty);
         Assert.That(afterSet.Name, Is.EqualTo("alpha"));
 
         fx.Clock.Advance(TimeSpan.FromSeconds(10));
-        var afterReset = fx.UseCases.Update(created.Id, WorkspacePatchBuilder.Create()
+        var afterReset = await fx.UseCases.Update(created.Id, WorkspacePatchBuilder.Create()
             .WithName("alpha2").WithWorktreeRoot("").Build());
 
         Assert.That(afterReset.Name, Is.EqualTo("alpha2"));
@@ -139,86 +142,88 @@ public class WorkspaceUseCaseTests
     }
 
     [Test]
-    public void Update_rename_onto_another_name_is_rejected()
+    public async Task Update_rename_onto_another_name_is_rejected()
     {
         using var fx = RegistryFixture.Create();
-        fx.CreateAlpha();
-        var beta = fx.UseCases.Create(WorkspacePatchBuilder.Create()
+        await fx.CreateAlpha();
+        var beta = await fx.UseCases.Create(WorkspacePatchBuilder.Create()
             .WithName("beta").WithWorkspaceDirectory("C:/wd/beta").WithDataDir("C:/data/beta").WithPort(8081).Build());
 
-        Assert.Catch<DuplicateEntryError>(() => fx.UseCases.Update(beta.Id,
-            WorkspacePatchBuilder.Create().WithName("ALPHA").Build()));
+        Assert.That(async () => await fx.UseCases.Update(beta.Id,
+            WorkspacePatchBuilder.Create().WithName("ALPHA").Build()),
+            Throws.InstanceOf<DuplicateEntryError>());
     }
 
     [Test]
-    public void Update_keeping_its_own_name_is_not_a_duplicate()
+    public async Task Update_keeping_its_own_name_is_not_a_duplicate()
     {
         using var fx = RegistryFixture.Create();
-        var created = fx.CreateAlpha();
+        var created = await fx.CreateAlpha();
 
-        var updated = fx.UseCases.Update(created.Id,
+        var updated = await fx.UseCases.Update(created.Id,
             WorkspacePatchBuilder.Create().WithName("alpha").Build());
 
         Assert.That(updated.Name, Is.EqualTo("alpha"));
     }
 
     [Test]
-    public void Update_unknown_id_is_not_found()
+    public async Task Update_unknown_id_is_not_found()
     {
         using var fx = RegistryFixture.Create();
 
-        Assert.Catch<WorkspaceNotFoundError>(() =>
-            fx.UseCases.Update(new string('0', 32), RegistryFixture.AlphaPatch));
+        Assert.That(async () => await fx.UseCases.Update(new string('0', 32), RegistryFixture.AlphaPatch),
+            Throws.InstanceOf<WorkspaceNotFoundError>());
     }
 
     [Test]
-    public void Delete_forgets_the_entry_and_repeat_delete_is_not_found()
+    public async Task Delete_forgets_the_entry_and_repeat_delete_is_not_found()
     {
         using var fx = RegistryFixture.Create();
-        var created = fx.CreateAlpha();
+        var created = await fx.CreateAlpha();
 
-        fx.UseCases.Delete(created.Id);
+        await fx.UseCases.Delete(created.Id);
 
-        Assert.That(fx.UseCases.List(), Is.Empty);
-        Assert.Catch<WorkspaceNotFoundError>(() => fx.UseCases.Delete(created.Id));
+        Assert.That(await fx.UseCases.List(), Is.Empty);
+        Assert.That(async () => await fx.UseCases.Delete(created.Id),
+            Throws.InstanceOf<WorkspaceNotFoundError>());
     }
 
     [Test]
-    public void Delete_is_refused_while_the_instances_is_running_under_this_plane()
+    public async Task Delete_is_refused_while_the_instances_is_running_under_this_plane()
     {
         using var fx = RegistryFixture.Create();
-        var created = fx.CreateAlpha();
+        var created = await fx.CreateAlpha();
         fx.RunningProbe.RunningIds.Add(created.Id);
 
-        var error = Assert.Catch<InstanceRunningDeleteRefusalError>(
-            () => fx.UseCases.Delete(created.Id));
+        var error = Assert.Throws<InstanceRunningDeleteRefusalError>(
+            () => fx.UseCases.Delete(created.Id).GetAwaiter().GetResult());
 
         Assert.That(error, Is.Not.Null);
         Assert.That(error!.Message, Does.Contain("Cannot delete workspace 'alpha'"));
         Assert.That(error!.Message, Does.Contain("Stop it first."));
         // The refusal leaves the entry in place.
-        Assert.That(fx.UseCases.List(), Has.Count.EqualTo(1));
+        Assert.That(await fx.UseCases.List(), Has.Count.EqualTo(1));
     }
 
     [Test]
-    public void Delete_proceeds_once_the_instance_is_no_longer_running()
+    public async Task Delete_proceeds_once_the_instance_is_no_longer_running()
     {
         using var fx = RegistryFixture.Create();
-        var created = fx.CreateAlpha();
+        var created = await fx.CreateAlpha();
         fx.RunningProbe.RunningIds.Add(created.Id);
         fx.RunningProbe.RunningIds.Remove(created.Id);
 
-        fx.UseCases.Delete(created.Id);
+        await fx.UseCases.Delete(created.Id);
 
-        Assert.That(fx.UseCases.List(), Is.Empty);
+        Assert.That(await fx.UseCases.List(), Is.Empty);
     }
 
     [Test]
-    public void Malformed_id_is_not_found_before_any_lookup()
+    public async Task Malformed_id_is_not_found_before_any_lookup()
     {
         using var fx = RegistryFixture.Create();
-        fx.CreateAlpha();
+        await fx.CreateAlpha();
 
-        AssertNotFound(() => fx.UseCases.Get("bogus"), "Workspace not found: bogus");
+        AssertNotFound(async () => await fx.UseCases.Get("bogus"), "Workspace not found: bogus");
     }
 }
