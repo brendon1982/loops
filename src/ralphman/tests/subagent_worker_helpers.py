@@ -18,7 +18,6 @@ import threading
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
 sys.path.insert(0, os.path.join(_HERE, "..", "ralphman"))
 
 try:
@@ -26,8 +25,9 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations  # noqa: F401
 
-import chat_migrations  # noqa: F401,E402  (registers the schemas)
-import paths  # noqa: E402
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 
 from ralphman import consumers as consumer_loop, events_log  # noqa: E402

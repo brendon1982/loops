@@ -9,12 +9,8 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 
-try:
-    from ralphman.health.bus import HealthBus, HealthPublisher
-    from ralphman.health.report import HealthReport
-except ImportError:  # running with ralphman/ itself on sys.path
-    from health.bus import HealthBus, HealthPublisher
-    from health.report import HealthReport
+from ralphman.health.bus import HealthBus, HealthPublisher
+from ralphman.health.report import HealthReport
 
 
 class BusRoundTripTests(unittest.TestCase):

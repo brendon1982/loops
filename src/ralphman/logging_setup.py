@@ -21,10 +21,7 @@ import sys
 import threading
 from logging.handlers import RotatingFileHandler
 
-try:
-    import paths
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    pass
+import ralphman.paths as paths
 
 # Guard against duplicate handlers when setup_logging() is called more
 # than once (e.g. tests reconfiguring into fresh temp dirs).

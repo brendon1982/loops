@@ -30,7 +30,7 @@ _R = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _R)
 
 from ralphman.shared import chat_store_guard
-from chats import ChatStore
+from ralphman.chats import ChatStore
 
 setUpModule = chat_store_guard.setUpModule
 tearDownModule = chat_store_guard.tearDownModule
@@ -161,7 +161,7 @@ class ClosedButAliveTest(unittest.TestCase):
 
     def test_closed_but_alive_store_is_a_leak(self):
         import ralphman.shared.chat_store_guard as g
-        from chats import ChatStore
+        from ralphman.chats import ChatStore
 
         class _StubThread:
             """A flush thread that never exits, however it is joined."""

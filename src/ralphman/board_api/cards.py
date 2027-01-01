@@ -12,9 +12,9 @@ import queue
 import sqlite3
 import threading
 
-import events as event_bus_module
-import paths
-from events_log import contract
+import ralphman.events as event_bus_module
+import ralphman.paths as paths
+from ralphman.events_log import contract
 
 from ._common import (
     CARD_CHANNEL_PREFIX,

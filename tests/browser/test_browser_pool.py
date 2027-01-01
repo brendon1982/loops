@@ -18,8 +18,8 @@ from ralphman.browser.pool import (  # noqa: E402
     BrowserPool,
     PoolExhausted,
 )
-from shared.clock import RealClock  # noqa: E402
-from shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.clock import RealClock  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
 
 
 def _spin_until(predicate, timeout: float = 2.0) -> None:

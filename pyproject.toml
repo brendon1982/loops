@@ -53,25 +53,19 @@ dev = [
     "pytest==9.2.0",
 ]
 
-# Src layout: the production package tree lives under ``src/``.
-# ``ralphman``'s ``__init__.py`` installs the flat-name import alias
-# (``ralphman/_flat_alias.py``): a bare import (``paths``, ``board``,
-# ``events_log``, ...) resolves to the same module object as its
-# ``ralphman.*`` qualified form, so the two names never fork a second
-# copy per process. Every real subpackage -- including
-# ``ralphman.shared``, the folded-in former root-level ``shared/`` tree
-# -- is enumerated explicitly below, so auto-discovery stays irrelevant
-# and the test trees stay out of the distribution; ``pip install -e .``
-# makes both the dotted ``ralphman.*`` and the flat top-level names
-# (``paths``, ``board``, ``events_log``, ``shared``, ...) importable
-# from an installed environment.
+# Src layout: the production package tree lives under ``src/``. Every
+# real subpackage -- including ``ralphman.shared``, the folded-in former
+# root-level ``shared/`` tree -- is enumerated explicitly below, so
+# auto-discovery stays irrelevant and the test trees stay out of the
+# distribution; ``pip install -e .`` makes the dotted ``ralphman.*``
+# names importable from an installed environment.
 #
-# The test runners additionally put the src-layout roots (``src/`` and
-# ``src/ralphman/``) on ``PYTHONPATH`` once (run_tests.py /
-# run_tests_parallel.py), so a checkout runs the suite without an
-# install step; running the server from a checkout needs those roots
-# plus the repo root (the ``tools`` package lives there), e.g. with
-# ``src/`` and the repo root on ``PYTHONPATH``.
+# The test runners put ``src/`` on ``PYTHONPATH`` once
+# (run_tests.py / run_tests_parallel.py), so a checkout runs the suite
+# without an install step; running the server from a checkout needs
+# ``src/`` plus the repo root (the ``tools`` package lives there), e.g.
+# ``python -m ralphman.server`` with ``src/`` and the repo root on
+# ``PYTHONPATH``.
 [tool.setuptools]
 # Src layout: package roots live under ``src/``.
 package-dir = {"" = "src"}

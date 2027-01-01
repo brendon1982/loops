@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent
                  / "src" / "ralphman"))
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 from tools.support import check_registry_drift  # noqa: E402
 from ralphman.registry.store import RegistryStore  # noqa: E402

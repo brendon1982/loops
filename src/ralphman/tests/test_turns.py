@@ -17,7 +17,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -32,10 +32,10 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_engine  # noqa: E402
-from chat_support import turns  # noqa: E402
-from chats import ChatStore  # noqa: E402
-
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
+from ralphman.chat_support import turns  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
 SETTINGS = {
     "model": "test-model",
     "baseUrl": "http://127.0.0.1:8080/v1",

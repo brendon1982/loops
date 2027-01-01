@@ -22,7 +22,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -39,7 +39,7 @@ from ralphman.subagent.prompt import (  # noqa: E402
     build_subagent_prompt,
 )
 from ralphman.subagent.settings import SubagentSettings  # noqa: E402
-from shared.prompt_composer import wrap_section  # noqa: E402
+from ralphman.shared.prompt_composer import wrap_section  # noqa: E402
 
 BRIEF = ("STANDINGS MARKER: keep the board tidy.\n\n"
          "## Task\n\nDo the actual thing.\n")

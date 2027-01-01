@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.join(_HERE, "..", "ralphman"))
 # (subagent_worker_helpers).
 sys.path.insert(0, _HERE)
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -48,7 +48,8 @@ def tearDownModule():
     """Restore the real ``socket.create_connection``."""
     network_guard.tearDownModule()
 
-import paths  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 from subagent_worker_helpers import SubagentWorkerFixtureMixin  # noqa: E402
 from ralphman.subagent.worker import SubagentWorker  # noqa: E402
 

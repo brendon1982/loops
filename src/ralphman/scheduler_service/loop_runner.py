@@ -35,7 +35,7 @@ import os
 import threading
 from typing import TYPE_CHECKING
 
-import paths
+import ralphman.paths as paths
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +49,10 @@ def resolve_loop_instructions() -> str:
     A failing settings lookup falls through to the default; the
     resolution must never fail the loop.
     """
-    from shared.prompts import DEFAULT_PROMPT
+    from ralphman.shared.prompts import DEFAULT_PROMPT
 
     try:
-        import chat_api
+        import ralphman.chat_api as chat_api
         prompt = str(chat_api.get_settings().get("loopPrompt") or "").strip()
         if prompt:
             return prompt
@@ -74,9 +74,9 @@ def _build_loop_settings() -> _loop_settings.Settings:
     variable on every provider.
     """
     from ralphman.loop.settings import Settings
-    from shared.reasoning import default_anthropic_budgets, resolve_effort
+    from ralphman.shared.reasoning import default_anthropic_budgets, resolve_effort
 
-    import chat_api
+    import ralphman.chat_api as chat_api
     data = chat_api.get_settings()
     return Settings(
         base_url=data["baseUrl"],
@@ -217,7 +217,7 @@ def resolve_workspace_directory(card: dict) -> str:
     worktree_path = resolve_feature_worktree(card)
     if worktree_path:
         return worktree_path
-    from source_root import resolve_source_base
+    from ralphman.source_root import resolve_source_base
     return resolve_source_base()
 
 

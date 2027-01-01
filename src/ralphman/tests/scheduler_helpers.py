@@ -22,9 +22,11 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+import ralphman.events as event_bus_module  # noqa: E402
+events = event_bus_module  # noqa: F811  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from event_wait_helpers import collect_events_until  # noqa: E402

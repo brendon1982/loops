@@ -18,10 +18,10 @@ if str(REPO_ROOT) not in sys.path:
 if str(REPO_ROOT / "src" / "ralphman") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src" / "ralphman"))
 
-from shared.testing import FakeClock
+from ralphman.shared.testing import FakeClock
 
-from browser.connhealth import is_connection_dead_error
-from browser.pool import BrowserPool
+from ralphman.browser.connhealth import is_connection_dead_error
+from ralphman.browser.pool import BrowserPool
 
 
 class TargetClosedError(Exception):

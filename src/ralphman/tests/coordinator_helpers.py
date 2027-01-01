@@ -19,10 +19,10 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import coordinator as coordinator_module  # noqa: E402
-from scheduler import Scheduler  # noqa: E402,F401
-
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+import ralphman.coordinator as coordinator_module  # noqa: E402
+coordinator = coordinator_module  # noqa: F811  # noqa: E402
+from ralphman.scheduler import Scheduler  # noqa: E402,F401
 
 class FakeResult:
     """Stand-in for ralphman.loop.engine.LoopResult."""
@@ -45,12 +45,12 @@ _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 # default log points at the real ``ralphman/data/board.db``. Set the
 # default on it too, or any board_api publish made from these tests
 # leaks a durable row into the real database.
-import events_log as _top_events_log  # noqa: E402
+import ralphman.events_log as _top_events_log  # noqa: E402
+events_log = _top_events_log  # noqa: F811  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from waiting import poll_until  # noqa: E402
-from coordinator import Coordinator  # noqa: E402
-
+from ralphman.coordinator import Coordinator  # noqa: E402
 
 class CoordinatorTestBase(BoardTemplateMixin, unittest.TestCase):
     template_journal_mode = None

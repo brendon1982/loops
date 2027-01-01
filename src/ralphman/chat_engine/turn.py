@@ -166,7 +166,7 @@ def run_chat_turn(*, store, chat_id: str, user_text: str, settings: dict,
     # (below) and the per-call tool kwargs' compact payload all describe
     # this same mode.
     compact_mode = resolve_compact_mode(settings)
-    from shared.provider_capabilities import capabilities_for
+    from ralphman.shared.provider_capabilities import capabilities_for
 
     # The per-call tool-kwargs builder lives in :mod:`tools_fn` next to
     # the callable factories it wires; bind this turn's store, chat,

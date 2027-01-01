@@ -23,7 +23,7 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations  # noqa: F401
 
-import chat_migrations  # noqa: F401,E402  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 
 from ralphman.subagent.runner import run_subagent  # noqa: E402

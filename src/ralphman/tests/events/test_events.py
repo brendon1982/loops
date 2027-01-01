@@ -12,9 +12,10 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import events  # noqa: E402
+import ralphman.events  # noqa: E402
+events = ralphman.events  # noqa: F811
 
 
 class EventBusTest(unittest.TestCase):

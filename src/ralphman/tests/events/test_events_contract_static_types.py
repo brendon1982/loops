@@ -25,8 +25,7 @@ import unittest
 sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
 sys.path.insert(0, sys_path_hack)
 
-from events_log import contract  # noqa: E402
-
+from ralphman.events_log import contract  # noqa: E402
 
 class LiteralAliasMirrorTests(unittest.TestCase):
     def test_card_event_literal_mirrors_card_record_events(self):

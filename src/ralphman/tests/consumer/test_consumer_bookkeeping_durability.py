@@ -38,23 +38,23 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-from consumers import chat as chat_consumer  # noqa: E402
-import consumers as consumer_loop  # noqa: E402
-import events_log  # noqa: E402
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+import ralphman.consumers as consumer_loop  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
-from consumers import (  # noqa: E402
+from ralphman.consumers import (  # noqa: E402
     FAILED,
     HANDLED,
     IGNORED,
     MAX_FAILURES,
     consume_rows,
 )
-from threaded_service import ThreadedService  # noqa: E402
-
+from ralphman.threaded_service import ThreadedService  # noqa: E402
 
 class _FakeLog:
     """An in-memory stand-in for :class:`events_log.EventLog`.

@@ -11,17 +11,9 @@ this version no longer knows) load without error.
 from __future__ import annotations
 
 import os
-import sys
 from urllib.parse import urlparse
 
-# ``shared`` lives under ``src/ralphman/`` (the repo's dual-import
-# convention: see ``chat_engine/context.py``).
-_SRC_ROOT = os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__))))
-if _SRC_ROOT not in sys.path:
-    sys.path.insert(0, _SRC_ROOT)
-
-from shared.skills import is_safe_skill_name  # noqa: E402
+from ralphman.shared.skills import is_safe_skill_name
 
 from .defaults import LOOP_PROMPT_MAX, default_settings
 

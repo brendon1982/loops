@@ -23,7 +23,6 @@ import unittest
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
 # The tree root hosts the shared helper modules (chats_helpers).
 sys.path.insert(0, _HERE)
 
@@ -32,10 +31,10 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations  # noqa: F401
 
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from chats_helpers import ChatNotFoundError, ChatStore, ChatTemplateMixin  # noqa: E402
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():

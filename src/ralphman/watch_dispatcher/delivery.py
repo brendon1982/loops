@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 
-from shared.clock import RealClock
+from ralphman.shared.clock import RealClock
 
 from ._common import turn_manager_module
 from . import message_text

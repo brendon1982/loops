@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -51,9 +51,10 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events_log  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from watch_dispatcher import _common  # noqa: E402
+from ralphman.watch_dispatcher import _common  # noqa: E402
 from watch_dispatcher_helpers import WatchDispatcherFixtureMixin  # noqa: E402
 
 

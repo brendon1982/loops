@@ -31,7 +31,7 @@ import unittest
 from unittest import mock
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -58,7 +58,7 @@ from server_helpers import (  # noqa: F401
     server,
     journal_mode_of,
 )
-import scheduler_service  # noqa: E402
+import ralphman.scheduler_service as scheduler_service  # noqa: E402
 
 
 class _Noop:
@@ -161,7 +161,7 @@ class ConfigureTest(unittest.TestCase):
         try:
             from ralphman import board as board_module
         except ImportError:  # running with ralphman/ itself on sys.path
-            import board as board_module
+            import ralphman.board as board_module
         data_dir = os.path.join(self.tmpdir, "data")
         paths.configure(root=self.tmpdir, instance="beta", data_dir=data_dir)
         # ``goal_db_path`` resolves DATA_DIR at call time through the

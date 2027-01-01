@@ -19,7 +19,7 @@ id/title/created/updated/position.
 
 from __future__ import annotations
 
-import paths
+import ralphman.paths as paths
 
 #: Default and maximum page sizes for the do-later listing. The route
 #: parses the query string; this module enforces the bounds so the
@@ -40,7 +40,7 @@ def do_later_chat(chat_id: str) -> dict:
     # Lazy: the facade re-exports this module's public names at the
     # bottom of ``chat_api/__init__``, so a module-level import of the
     # package would be circular.
-    import chat_api
+    import ralphman.chat_api as chat_api
     chat_api._publish_catalogue_event("chat_do_later", {
         "chatId": chat["id"],
     })
@@ -60,7 +60,7 @@ def undo_later_chat(chat_id: str) -> dict:
     # Lazy: the facade re-exports this module's public names at the
     # bottom of ``chat_api/__init__``, so a module-level import of the
     # package would be circular.
-    import chat_api
+    import ralphman.chat_api as chat_api
     chat_api._publish_catalogue_event("chat_undolater", {
         "chatId": chat["id"],
         "title": chat["title"],

@@ -22,8 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Per-module guards (network), installed below.
-from shared import network_guard  # noqa: E402
-from shared import skills  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared import skills  # noqa: E402
 
 
 def setUpModule():

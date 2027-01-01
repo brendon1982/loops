@@ -29,22 +29,13 @@ import time
 from typing import Any, Optional
 from collections.abc import Callable
 
-try:  # package-qualified import (parent dir on sys.path)
-    from ralphman.health.bus import HealthBus
-    from ralphman.health.report import (
-        HealthReport,
-        STATUS_DEGRADED,
-        STATUS_HEALTHY,
-        STATUS_WEDGED,
-    )
-except ImportError:  # running with ralphman/ itself on sys.path
-    from health.bus import HealthBus
-    from health.report import (
-        HealthReport,
-        STATUS_DEGRADED,
-        STATUS_HEALTHY,
-        STATUS_WEDGED,
-    )
+from ralphman.health.bus import HealthBus
+from ralphman.health.report import (
+    HealthReport,
+    STATUS_DEGRADED,
+    STATUS_HEALTHY,
+    STATUS_WEDGED,
+)
 
 logger = logging.getLogger(__name__)
 

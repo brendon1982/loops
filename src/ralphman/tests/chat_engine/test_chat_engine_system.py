@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -32,7 +32,8 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_engine  # noqa: E402
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
 from chat_engine_helpers import (  # noqa: E402
     SETTINGS,
     TEST_POLL_INTERVAL,
@@ -85,7 +86,7 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
         # ``defaults.py`` owns the default chat system prompt text; the
         # chat-engine constant is an alias of it (single source, goal:
         # consolidate the chat system prompt default).
-        from settings.defaults import DEFAULTS
+        from ralphman.settings.defaults import DEFAULTS
         self.assertEqual(
             chat_engine.CHAT_SYSTEM_PROMPT,
             DEFAULTS["chatSystemPrompt"])

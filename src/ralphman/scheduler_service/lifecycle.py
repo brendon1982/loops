@@ -8,7 +8,7 @@ system-level start/stop/status actions the UI's single
 
 from __future__ import annotations
 
-import paths
+import ralphman.paths as paths
 
 from .services import (
     _start_card_link_consumer,
@@ -23,7 +23,7 @@ from .status import coordinator_status_payload, scheduler_status
 
 def scheduler_start() -> tuple[bool, str]:
     """Start the scheduler thread. Returns (ok, message)."""
-    import board_api
+    import ralphman.board_api as board_api
 
     sched = get_scheduler()
     if sched.is_running:
@@ -37,7 +37,7 @@ def scheduler_start() -> tuple[bool, str]:
 
 def scheduler_stop() -> tuple[bool, str]:
     """Stop the scheduler (cancelling any running loop). (ok, message)."""
-    import board_api
+    import ralphman.board_api as board_api
 
     sched = paths.scheduler
     if sched is None or not sched.is_running:
@@ -90,7 +90,7 @@ def coordinator_start() -> tuple[bool, str]:
     stranded in retired statuses runs first (the same contract as the
     scheduler's recovery).
     """
-    import board_api
+    import ralphman.board_api as board_api
 
     coord = get_coordinator()
     if coord.is_running:
@@ -107,7 +107,7 @@ def coordinator_stop() -> tuple[bool, str]:
     Goal loops keep running: the scheduler is independent. A stopped
     coordinator does no rollup detection.
     """
-    import board_api
+    import ralphman.board_api as board_api
 
     coord = paths.coordinator
     if coord is None or not coord.is_running:
@@ -152,7 +152,7 @@ def system_start() -> tuple[bool, str]:
     # a queued subagent brief is durable work with the parked-batch
     # delivery hook firing after every job.
     _start_subagent_worker()
-    import board_api
+    import ralphman.board_api as board_api
     board_api._publish_board("scheduler_status", scheduler_status())
     return True, " ".join(messages)
 
@@ -198,7 +198,7 @@ def system_stop() -> tuple[bool, str]:
     # coordinator's housekeeping loop, so stopping the coordinator
     # stops the sweep too; the consumer thread is left running (it is
     # cheap and idempotent — the sweep is the backstop, not the path).
-    import board_api
+    import ralphman.board_api as board_api
     board_api._publish_board("scheduler_status", scheduler_status())
     return True, " ".join(messages)
 

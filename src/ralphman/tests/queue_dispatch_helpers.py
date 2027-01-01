@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # itself (a helper module's setUpModule never runs — unittest runs the
 # test module's hooks), and idempotently by the consumer modules that
 # also install it in their own setUpModule.
-from shared import chat_store_guard, client_tripwire, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, client_tripwire, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -42,13 +42,13 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_api  # noqa: E402
-from chat_support import chat_classifier  # noqa: E402
-import paths  # noqa: E402
-from chat_support import turns as turn_manager_module  # noqa: E402
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+from ralphman.chat_support import chat_classifier  # noqa: E402
+import ralphman.paths as paths  # noqa: E402
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
 from db_template import ChatTemplateMixin  # noqa: E402
-from queue_dispatch import arm_queue_dispatch  # noqa: E402
-
+from ralphman.queue_dispatch import arm_queue_dispatch  # noqa: E402
 
 def wait_until(predicate, timeout=5.0, interval=0.01):
     deadline = time.time() + timeout
@@ -135,7 +135,7 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         self.manager._stop_store = None
         # The dispatcher's armed set is module state; empty it so one
         # test's armed chat cannot suppress the next test's arming.
-        from queue_dispatch import _armed
+        from ralphman.queue_dispatch import _armed
         _armed.clear()
         paths.chat_store = None
         # Late stragglers: the manager teardown above (and any late
@@ -206,7 +206,7 @@ class QueueDispatchTest(ChatTemplateMixin, unittest.TestCase):
         dispatch thread runs; waiting on it (plus the queue actually
         empty) avoids the false green of a not-yet-started dispatch.
         """
-        from queue_dispatch import _armed
+        from ralphman.queue_dispatch import _armed
         return wait_until(
             lambda: not self.manager.is_running(chat_id)
             and chat_id not in _armed

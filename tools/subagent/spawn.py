@@ -36,10 +36,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-try:
-    from ralphman.subagent.queue import publish_subagent_job
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from subagent.queue import publish_subagent_job
+from ralphman.subagent.queue import publish_subagent_job
 
 TOOL_NAME = "subagent"
 

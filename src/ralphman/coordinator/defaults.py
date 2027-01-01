@@ -13,7 +13,7 @@ import os
 
 def _default_workspace():
     try:
-        import paths
+        import ralphman.paths as paths
         return paths.ROOT_DIR
     except Exception:  # noqa: BLE001 - the cwd is the fallback
         return os.getcwd()
@@ -22,7 +22,7 @@ def _default_workspace():
 def _default_data_dir():
     """The server's data directory (where the durable databases live)."""
     try:
-        import paths
+        import ralphman.paths as paths
         return paths.DATA_DIR
     except Exception:  # noqa: BLE001 - the cwd is the fallback
         return os.getcwd()
@@ -31,7 +31,7 @@ def _default_data_dir():
 def _default_settings() -> dict:
     """The production settings provider: the server's settings store."""
     try:
-        import chat_api
+        import ralphman.chat_api as chat_api
         return chat_api.get_settings()
     except Exception:  # noqa: BLE001 - defaults keep the run alive
         return {}

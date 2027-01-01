@@ -30,7 +30,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The tree root hosts the shared helper modules; the per-file

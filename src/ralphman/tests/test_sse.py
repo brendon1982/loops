@@ -22,7 +22,7 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -37,12 +37,15 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events as event_bus_module  # noqa: E402
-import paths  # noqa: E402
-import server  # noqa: E402
-import sse  # noqa: E402
-from chats import ChatStore  # noqa: E402
-
+import ralphman.events as event_bus_module  # noqa: E402
+events = event_bus_module  # noqa: F811  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.server  # noqa: E402
+server = ralphman.server  # noqa: F811
+import ralphman.sse  # noqa: E402
+sse = ralphman.sse  # noqa: F811
+from ralphman.chats import ChatStore  # noqa: E402
 
 class FakeWFile(io.BytesIO):
     """A wfile that can be made to fail on write (client gone)."""
@@ -247,7 +250,7 @@ class PullEventClockSeamTest(unittest.TestCase):
 
     def test_pull_event_deadline_slices_via_injected_clock(self):
         import queue
-        from shared.testing import FakeClock
+        from ralphman.shared.testing import FakeClock
 
         # The shutdown flag is process-global; other modules' tests may
         # leave it set, which would make the pull return immediately.

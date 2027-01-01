@@ -23,7 +23,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -38,8 +38,9 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_engine  # noqa: E402
-from chat_support import turns  # noqa: E402
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
+from ralphman.chat_support import turns  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The tree root hosts the shared helper modules; the per-file
 # discover run only puts this subfolder on sys.path.
@@ -223,7 +224,7 @@ class TurnPhaseModeTest(ChatTemplateMixin, unittest.TestCase):
         # only the thinking phases around its model calls. This
         # mirrors the loop side, where the stats path emits no
         # executing goal_phase either.
-        from shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_NAME
+        from ralphman.shared.context_stats import CONTEXT_WINDOW_STATS_TOOL_NAME
         responses = [
             {"content": "", "tool_calls": [{
                 "id": "call1", "type": "function",

@@ -40,7 +40,7 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -54,8 +54,9 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-import chat_engine  # noqa: E402
-from shared import skills as skills_module  # noqa: E402
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
+from ralphman.shared import skills as skills_module  # noqa: E402
 from tools.chat_support.chat_registry import TOOLS as CHAT_TOOL_SPECS  # noqa: E402
 from tools.chat_support.chat_registry import (execute_tool as chat_execute_tool,  # noqa: E402
                                  tool_metadata as chat_tool_metadata)

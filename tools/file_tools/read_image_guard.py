@@ -63,7 +63,7 @@ def extra_image_roots() -> list:
     drift from where screenshots actually land.
     """
     try:
-        from shared.browser_paths import browser_artifact_base
+        from ralphman.shared.browser_paths import browser_artifact_base
         root = browser_artifact_base()
     except Exception:  # noqa: BLE001 - logged; no exemption is the fallback
         logger.debug("could not resolve browser artifact root",

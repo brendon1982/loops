@@ -18,9 +18,9 @@ the store access, validation, and response shaping.
 
 from __future__ import annotations
 
-import paths
-from chats import ChatNotFoundError
-from chats.subagent_projection import project_subagent_messages
+import ralphman.paths as paths
+from ralphman.chats import ChatNotFoundError
+from ralphman.chats.subagent_projection import project_subagent_messages
 
 #: Default page cap for the events endpoint (mirrors card_events').
 EVENTS_PAGE_LIMIT = 200

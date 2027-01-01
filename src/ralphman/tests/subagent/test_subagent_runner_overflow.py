@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(_HERE, ".."))
 sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
 sys.path.insert(0, _HERE)
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -44,7 +44,7 @@ if _LOOP_TESTS not in sys.path:
     sys.path.insert(0, _LOOP_TESTS)
 from fakes import FakeChat, tool_call  # noqa: E402
 
-from shared.context_overflow import (  # noqa: E402
+from ralphman.shared.context_overflow import (  # noqa: E402
     SUBAGENT_CONTEXT_OVERFLOW_ERROR,
 )
 

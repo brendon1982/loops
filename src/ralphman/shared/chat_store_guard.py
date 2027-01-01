@@ -11,7 +11,7 @@ a cross-module tripwire cannot catch leaks — the guard must be
 installed per module (same rule as ``shared/network_guard.py``). Each
 store-constructing test module installs it next to the network guard::
 
-    from shared.chat_store_guard import setUpModule, tearDownModule
+    from ralphman.shared.chat_store_guard import setUpModule, tearDownModule
 
 How it works
 ------------
@@ -233,7 +233,7 @@ def setUpModule():
     _PatchedOutcomeTest = _make_patched_outcome_test(
         getattr(_OrigOutcomeTest, "__wrapped__", _OrigOutcomeTest))
     _case._Outcome.testPartExecutor = _PatchedOutcomeTest
-    from chats import ChatStore
+    from ralphman.chats import ChatStore
     _StoreClass = ChatStore
     _OrigInit = ChatStore.__init__
     _OrigClose = ChatStore.close

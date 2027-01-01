@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -41,11 +41,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events_log  # noqa: E402
-from chat_support import turns as turn_manager_module  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
-from chats import ChatStore  # noqa: E402
-from watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
+from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools.feature_board import watch_support  # noqa: E402
 from ralphman.health.report import (  # noqa: E402
     STATUS_DEGRADED,

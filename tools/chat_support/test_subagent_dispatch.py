@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 import tools.subagent.transcript as transcript_module
 from tools.chat_support.chat_registry import execute_tool as chat_execute_tool
@@ -209,29 +209,25 @@ class SubagentTranscriptTests(unittest.TestCase):
 
 
 class TranscriptStoreResolutionTests(unittest.TestCase):
-    """The default binding resolves the CONFIGURED ``paths`` module.
+    """The default binding reads the canonical ``ralphman.paths`` slot.
 
-    Regression pin for the twin hazard: ``from ralphman import paths``
-    grabs a distinct, unconfigured module object whose ``chat_store``
-    slot is always ``None`` — against a configured server that reports
-    "no store wired" while the rows are right there. The binding must
-    read the plain name (the module the server configured, the same way
-    ``chat_api`` does).
+    ``ralphman.paths`` is the ONE paths module production code
+    configures and reads (server shutdown, consumers), so the binding
+    reads exactly that object; a forked/alternate ``paths`` module's
+    ``chat_store`` slot must never be consulted — reading the wrong
+    module would report "no store wired" against a configured server.
     """
 
     def setUp(self):
-        self._saved = sys.modules.get("paths")
-        self._twin_saved = sys.modules.get("ralphman.paths")
+        self._saved = sys.modules.get("ralphman.paths")
 
     def tearDown(self):
-        for name, module in (("paths", self._saved),
-                             ("ralphman.paths", self._twin_saved)):
-            if module is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = module
+        if self._saved is None:
+            sys.modules.pop("ralphman.paths", None)
+        else:
+            sys.modules["ralphman.paths"] = self._saved
 
-    def test_configured_plain_paths_module_is_consulted(self):
+    def test_canonical_paths_module_is_consulted(self):
         class ConfiguredStore:
             """A ``list_subagent_messages``-shaped stand-in."""
 
@@ -241,19 +237,17 @@ class TranscriptStoreResolutionTests(unittest.TestCase):
                          "created": row["created"]}
                         for row in _rows(2)]
 
-        fake = types.ModuleType("paths")
+        fake = types.ModuleType("ralphman.paths")
         fake.chat_store = ConfiguredStore()
-        sys.modules["paths"] = fake
-        sys.modules.pop("ralphman.paths", None)
+        sys.modules["ralphman.paths"] = fake
         rows = transcript_module._default_run_transcripts("run-1")
         self.assertEqual([row["seq"] for row in rows], [1, 2])
 
-    def test_unconfigured_twin_reports_no_store(self):
-        # The twin flavour IS reachable but unconfigured: the binding
-        # must report no store (None) rather than fail or raise.
+    def test_unconfigured_paths_module_reports_no_store(self):
+        # The canonical module IS reachable but unconfigured: the
+        # binding must report no store (None) rather than fail or raise.
         twin = types.ModuleType("ralphman.paths")
         twin.chat_store = None
-        sys.modules.pop("paths", None)
         sys.modules["ralphman.paths"] = twin
         rows = transcript_module._default_run_transcripts("run-1")
         self.assertIsNone(rows)

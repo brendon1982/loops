@@ -58,7 +58,7 @@ def resolve_source_root() -> str:
     launchers pass, or the checkout root for a plain run). The result
     is always an absolute path.
     """
-    import paths
+    import ralphman.paths as paths
 
     env_root = (os.environ.get(SOURCE_ROOT_ENV) or "").strip()
     if env_root and os.path.isdir(env_root):

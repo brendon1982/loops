@@ -24,8 +24,8 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-import events_log
-from board_api._common import _query_params
+import ralphman.events_log as events_log
+from ralphman.board_api._common import _query_params
 
 logger = logging.getLogger("ralphman.events_api")
 

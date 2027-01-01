@@ -26,7 +26,7 @@ sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman", "tests"))
 sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman", "migrations"))
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():

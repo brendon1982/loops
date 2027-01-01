@@ -11,7 +11,7 @@ Run with:  python -m unittest ralphman.tests.board.test_board_api_scheduler -v
 
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 import os
@@ -25,7 +25,8 @@ from board_api_helpers import (  # noqa: F401
 
 # ``board_api_helpers`` puts the ralphman package on sys.path; import
 # the runtime modules after it so the plain-name imports resolve.
-import paths  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 
 def _fid(store):

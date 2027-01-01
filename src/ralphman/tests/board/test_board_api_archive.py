@@ -13,7 +13,7 @@ Run with:  python -m unittest ralphman.tests.board.test_board_api_archive -v
 import unittest
 from urllib.parse import quote
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 import os
@@ -28,8 +28,10 @@ from board_api_helpers import (  # noqa: F401
 
 # ``board_api_helpers`` puts the ralphman package on sys.path; import
 # the runtime modules after it so the plain-name imports resolve.
-import events_log  # noqa: E402
-import paths  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 
 class BoardApiArchiveTest(BoardApiTestCase):

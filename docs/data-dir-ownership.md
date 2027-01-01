@@ -9,7 +9,7 @@ server state, based on `src/ralphman/server.py`, `src/ralphman/paths.py`, and
 A loop goal that needs to serve a page for visual QA must NOT launch
 the full `server.py` with default flags.
 
-Booting `python src/ralphman/server.py` with no arguments opens the **live data
+Booting `python -m ralphman.server` with no arguments opens the **live data
 directory** (`src/ralphman/data/`): the board database, the chat
 catalogue, the goal databases, `settings.json`, and the server log —
 whatever the running instance owns. A second full server pointed at
@@ -40,7 +40,7 @@ is unchanged; only the failure mode improved.
 1. **Full server on an isolated data directory:**
 
    ```
-   python src/ralphman/server.py --port <free port> --data-dir <temp dir>
+   python -m ralphman.server --port <free port> --data-dir <temp dir>
    ```
 
    This is the pattern used successfully by prototype goals (a scratch
@@ -53,7 +53,7 @@ is unchanged; only the failure mode improved.
 2. **Full server under an instance name:**
 
    ```
-   python src/ralphman/server.py --port <free port> --instance <name>
+   python -m ralphman.server --port <free port> --instance <name>
    ```
 
    `--instance` suffixes the pid/log/settings files, so multiple
@@ -74,7 +74,7 @@ is unchanged; only the failure mode improved.
 
 ## Orphan cleanup: record the PID, kill it before completing
 
-A server started in the background (`nohup python src/ralphman/server.py ... &`)
+A server started in the background (`nohup python -m ralphman.server ... &`)
 outlives the goal that spawned it — the shell exits, the process does
 not. Orphan servers hold ports, keep writing to their data dir, and
 hold the data-dir lock, which then blocks legitimate boot attempts

@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -36,7 +36,7 @@ def tearDownModule():
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from watch_dispatcher_helpers import WatchDispatcherFixtureMixin  # noqa: E402
-from watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools.feature_board import watch_support  # noqa: E402
 
 
@@ -48,7 +48,7 @@ class WatchDispatcherSchedulerHookTest(WatchDispatcherFixtureMixin, unittest.Tes
         # End to end: a real scheduler drives a card to done; its
         # lifecycle publish (board card_moved + goal.transition) fires
         # the pending subscription through the hook path — no sweep.
-        from scheduler import Scheduler
+        from ralphman.scheduler import Scheduler
         from scheduler_helpers import FakeResult, FakeRunner
 
         chat_id = self.make_chat()

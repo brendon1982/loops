@@ -17,10 +17,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import settings as loop_settings  # noqa: E402
-import shared.prompts as shared_prompts  # noqa: E402
+import ralphman.settings as loop_settings  # noqa: E402
+settings = loop_settings  # noqa: F811  # noqa: E402
+import ralphman.shared.prompts as shared_prompts  # noqa: E402
 
 
 class DefaultSettingsTest(unittest.TestCase):
@@ -123,7 +124,7 @@ class DefaultSettingsTest(unittest.TestCase):
     def test_anthropic_thinking_budget_defaults_mirror_the_module(self):
         """The budget defaults are the fallback values in
         ``shared/reasoning.ANTHROPIC_BUDGETS`` (low/medium/high)."""
-        from shared import reasoning as shared_reasoning
+        from ralphman.shared import reasoning as shared_reasoning
         defaults = loop_settings.default_settings()
         self.assertEqual(
             defaults["anthropicThinkingBudgetLow"],
@@ -208,7 +209,7 @@ class DefaultSettingsTest(unittest.TestCase):
         including the explicit disable spelling "none"; unknown values
         are drift bugs and raise.
         """
-        from shared.reasoning import (
+        from ralphman.shared.reasoning import (
             REASONING_EFFORTS,
             UnknownReasoningEffortError,
             resolve_effort,

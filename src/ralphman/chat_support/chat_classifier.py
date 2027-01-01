@@ -113,7 +113,7 @@ def build_classify_messages(history: list[dict],
       does not consume a slot), each content capped at
       :data:`MAX_CLASSIFY_CONTENT_CHARS` characters.
     """
-    import chat_engine
+    import ralphman.chat_engine as chat_engine
 
     trimmed = []
     for message in history:
@@ -200,11 +200,11 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
     :class:`ChatClassificationGone`.
     """
     try:
-        import chat_engine
+        import ralphman.chat_engine as chat_engine
         from functools import partial
 
-        from shared import api_router
-        from shared.reasoning import default_anthropic_budgets
+        from ralphman.shared import api_router
+        from ralphman.shared.reasoning import default_anthropic_budgets
 
         if chat_fn is None:
             # Provider-aware dispatch; the test seam keeps precedence.
@@ -238,7 +238,7 @@ def classify_chat(store, chat_id: str, settings: dict, chat_fn=None,
             return False
         # Rename through the shared helper: store rename plus
         # the chat_updated SSE event, the same path as a manual rename.
-        import chat_api
+        import ralphman.chat_api as chat_api
         chat_api.rename_chat(chat_id, title)
         return True
     except Exception as exc:  # noqa: BLE001 - classification must never break a turn

@@ -27,22 +27,19 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import paths  # noqa: E402
-import server  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.server  # noqa: E402
+server = ralphman.server  # noqa: F811
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from server_helpers import TEST_POLL_INTERVAL  # noqa: E402
 
-try:
-    from ralphman.health.aggregator import HealthAggregator
-    from ralphman.health.bus import HealthBus
-    from ralphman.health.report import HealthReport
-except ImportError:  # running with ralphman/ itself on sys.path
-    from health.aggregator import HealthAggregator
-    from health.bus import HealthBus
-    from health.report import HealthReport
+from ralphman.health.aggregator import HealthAggregator
+from ralphman.health.bus import HealthBus
+from ralphman.health.report import HealthReport
 
 
 class HealthApiTest(unittest.TestCase):

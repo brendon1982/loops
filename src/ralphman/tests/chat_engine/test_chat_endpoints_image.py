@@ -30,7 +30,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Importing the helper first sets up sys.path for the ralphman modules.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -45,8 +45,9 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 from chat_endpoints_helpers import ChatEndpointsTest, _request  # noqa: F401
-import chat_migrations  # noqa: E402,F401  (registers the chats schema)
-import paths  # noqa: E402,F401
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
+import ralphman.paths  # noqa: E402,F401
+paths = ralphman.paths  # noqa: F811
 
 #: The tiny PNG every success case writes (same bytes the read_image
 #: integration fixtures use).

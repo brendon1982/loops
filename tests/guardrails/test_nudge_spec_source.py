@@ -24,7 +24,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from tools.code.descriptions import supported_languages_text
 from tools.core import CORE_TOOL_SPECS, READONLY_CODE_TOOL_SPECS
@@ -180,7 +180,7 @@ class ApiPayloadLeakTest(unittest.TestCase):
                 self.assertNotIn(key, tool)
 
     def test_shared_api_client_payload_is_derived(self):
-        from shared import api_client
+        from ralphman.shared import api_client
         with mock.patch.object(
             api_client.urllib.request, "urlopen",
             return_value=_ok_response(

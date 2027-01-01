@@ -34,8 +34,8 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared.testing import FakeClock  # noqa: E402
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -50,7 +50,8 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events_log  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
 # The watchdog's stuck-chat sweep publishes through the dual-import
 # pattern (``from ralphman import events_log``), so the package-qualified
 # twin module is a distinct object with its own ``_default_log`` global.
@@ -58,14 +59,14 @@ import events_log  # noqa: E402
 # ``coordinator_helpers.py`` for the pattern).
 _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402
 
-import paths  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from paths_snapshot import PathsSnapshotMixin  # noqa: E402
 from db_template import PathsTemplateMixin  # noqa: E402
 from waiting import wait_until as _wait_until  # noqa: E402
 
-from consumers import chat as chat_consumer  # noqa: E402
-# Import the watchdog through the canonical package name: the liveness
+from ralphman.consumers import chat as chat_consumer  # noqa: E402# Import the watchdog through the canonical package name: the liveness
 # registry lives in ``ralphman.consumers.watchdog``, and a bare import
 # would create a second module object with a separate registry.
 from ralphman.consumers import watchdog as consumer_watchdog  # noqa: E402
@@ -78,7 +79,7 @@ from ralphman.consumers.watchdog import (  # noqa: E402
     run_watchdog_pass,
     watchdog_status,
 )
-from events_log.contract import make_chat_classify  # noqa: E402
+from ralphman.events_log.contract import make_chat_classify  # noqa: E402
 
 
 

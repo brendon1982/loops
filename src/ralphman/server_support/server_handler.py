@@ -20,20 +20,20 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-import board_api
-import chat_api
-from chat_api import routes as chat_api_routes
-import goals_api
-from events import api as events_api
-import health_api
+import ralphman.board_api as board_api
+import ralphman.chat_api as chat_api
+from ralphman.chat_api import routes as chat_api_routes
+import ralphman.goals_api as goals_api
+from ralphman.events import api as events_api
+import ralphman.health_api as health_api
 from . import index_render
-import paths
-import prompts_api
-import settings as settings_pkg
-import scheduler_service
+import ralphman.paths as paths
+import ralphman.prompts_api as prompts_api
+import ralphman.settings as settings_pkg
+import ralphman.scheduler_service as scheduler_service
 from . import static_files
-import status_api
-import sse
+import ralphman.status_api as status_api
+import ralphman.sse as sse
 
 #: Generic request-body cap; ``_read_body`` doubles it. Routes that
 #: legitimately carry larger payloads (the chat messages route, which
@@ -71,7 +71,7 @@ def skills_payload() -> dict:
     skill name, boolean) for clients that want the maps directly.
     Disabled skills stay listed so they remain re-enableable.
     """
-    from shared.skills import (list_all_skills, LOOP_DEFAULT_DISABLED,
+    from ralphman.shared.skills import (list_all_skills, LOOP_DEFAULT_DISABLED,
                                SUBAGENT_DEFAULT_DISABLED)
     settings = get_settings()
     entries = {entry["name"]: entry for entry in list_all_skills(
@@ -334,7 +334,7 @@ class RalphManHandler(BaseHTTPRequestHandler):
             # a chat literally named "image" still routes here and its
             # id 404s inside the handler like any unknown id); the
             # handler answers.
-            from chat_api import image_file as chat_api_image_file
+            from ralphman.chat_api import image_file as chat_api_image_file
             return chat_api_image_file.handle_image_get(self, path, parsed)
         if path == "/api/chats" or path.startswith("/api/chats/"):
             return chat_api_routes.handle_chats_get(self, path, parsed)

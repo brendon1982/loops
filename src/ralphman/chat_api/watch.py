@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import logging
 
-from chat_engine.park import SUBAGENT_TOOL_NAME, dangling_parkable_calls
-import paths
-from chat_support import turns as turn_manager_module
+from ralphman.chat_engine.park import SUBAGENT_TOOL_NAME, dangling_parkable_calls
+import ralphman.paths as paths
+from ralphman.chat_support import turns as turn_manager_module
 
 logger = logging.getLogger("ralphman.chat-api")
 
@@ -61,7 +61,7 @@ def cancel_watch(chat_id: str) -> dict:
     # Lazy: the facade re-exports this module's public names at the
     # bottom of ``chat_api/__init__``, so a module-level import of the
     # package would be circular.
-    from chat_api import _decorate_chat_state
+    from ralphman.chat_api import _decorate_chat_state
 
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404
@@ -110,12 +110,12 @@ def _resume_settled_batch(store, chat_id: str, dangling: list) -> None:
     (a busy chat) is logged inside the settle helper and left to the
     user's next interaction — the history is closed either way.
     """
-    from chat_engine import batch_settle
+    from ralphman.chat_engine import batch_settle
 
     global _resume_fn
     if _resume_fn is None:
         try:
-            from chat_api import resume_chat_turn
+            from ralphman.chat_api import resume_chat_turn
             _resume_fn = resume_chat_turn
         except ImportError:
             logger.debug("cancel-watch: no chat engine in this process; "
@@ -189,6 +189,6 @@ def _signal_run_cancel(run_id: str) -> None:
     try:
         from ralphman.subagent.cancellation import cancellation
     except ImportError:
-        from subagent.cancellation import cancellation
+        from ralphman.subagent.cancellation import cancellation
     cancellation.cancel(run_id)
 

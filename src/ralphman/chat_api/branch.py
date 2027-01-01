@@ -19,7 +19,7 @@ row in place. Error mapping (the route's job):
 
 from __future__ import annotations
 
-import paths
+import ralphman.paths as paths
 
 
 def branch_chat(chat_id: str, at_seq: int) -> dict:
@@ -37,7 +37,7 @@ def branch_chat(chat_id: str, at_seq: int) -> dict:
     # Lazy: the facade re-exports this module's public names at the
     # bottom of ``chat_api/__init__``, so a module-level import of the
     # package would be circular.
-    import chat_api
+    import ralphman.chat_api as chat_api
     chat_api._publish_catalogue_event("chat_created", {
         "chatId": chat["id"],
         "title": chat["title"],

@@ -29,24 +29,23 @@ import unittest
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
 # The tree root hosts the shared helper modules (db_template).
 sys.path.insert(0, _HERE)
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 try:
     from ralphman import migrations  # noqa: F401
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations  # noqa: F401
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from db_template import ChatTemplateMixin  # noqa: E402
-import events_log  # noqa: E402
-from consumers import card_link as card_link_consumer  # noqa: E402
-from chats import ChatNotFoundError, ChatStore  # noqa: E402
-
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+from ralphman.consumers import card_link as card_link_consumer  # noqa: E402
+from ralphman.chats import ChatNotFoundError, ChatStore  # noqa: E402
 
 class _FakeStore:
     """A chat-store stand-in: records calls, no database behind it."""

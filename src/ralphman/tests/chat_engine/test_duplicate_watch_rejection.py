@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -50,7 +50,7 @@ def tearDownModule():
     chat_store_guard.tearDownModule()
     network_guard.tearDownModule()
 
-import chat_engine.tool_batch as tool_batch  # noqa: E402
+import ralphman.chat_engine.tool_batch as tool_batch  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
 from tools.feature_board import watch_support  # noqa: E402
 
@@ -74,7 +74,7 @@ class DuplicateWatchRejectionTest(BoardTemplateMixin, unittest.TestCase):
         # A real chat store alongside the template-backed board store
         # (same throwaway per-test dir; the template migration already
         # ran, so this opens cheaply).
-        from chats import ChatStore
+        from ralphman.chats import ChatStore
         self.chat_store = ChatStore(os.path.join(self.tmpdir, "chats.db"),
                                     journal_mode="OFF")
         self.chat = self.chat_store.create_chat("Dedup")

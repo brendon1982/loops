@@ -11,7 +11,7 @@ import logging
 import os
 import re
 
-import paths
+import ralphman.paths as paths
 
 PARTIAL_MARKER_RE = re.compile(r"<!--\s*partial:\s*([^\s>]+?)\s*-->")
 
@@ -34,10 +34,7 @@ _logger = logging.getLogger("ralphman.index_render")
 
 def _default_date_format():
     """Return the built-in default ``dateFormat`` value."""
-    # ``settings.defaults`` resolves in both import styles: the repo's
-    # dual-import convention makes ``settings`` importable whether the
-    # caller put ralphman/ or the workspace root on sys.path.
-    from settings.defaults import default_settings
+    from ralphman.settings.defaults import default_settings
     return default_settings()["dateFormat"]
 
 

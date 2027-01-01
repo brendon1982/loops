@@ -26,7 +26,7 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from ralphman.registry.drift import (  # noqa: E402
     check_entry_drift,

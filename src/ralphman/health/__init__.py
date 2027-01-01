@@ -14,15 +14,9 @@ The package is deliberately small: the bus, the report model, the
 publisher base, and the aggregator. No endpoint, no frontend.
 """
 
-try:
-    from ralphman.health.aggregator import HealthAggregator
-    from ralphman.health.bridge import HEALTH_CHANNEL, install_sse_bridge
-    from ralphman.health.bus import (
-        HealthBus, HealthPublisher, HealthReport)
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from health.aggregator import HealthAggregator
-    from health.bridge import HEALTH_CHANNEL, install_sse_bridge
-    from health.bus import HealthBus, HealthPublisher, HealthReport
+from ralphman.health.aggregator import HealthAggregator
+from ralphman.health.bridge import HEALTH_CHANNEL, install_sse_bridge
+from ralphman.health.bus import HealthBus, HealthPublisher, HealthReport
 
 __all__ = ["HEALTH_CHANNEL", "HealthAggregator", "HealthBus",
            "HealthPublisher", "HealthReport", "install_sse_bridge"]

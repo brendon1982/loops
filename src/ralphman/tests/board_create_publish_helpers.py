@@ -23,23 +23,24 @@ import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 try:
     from ralphman import migrations  # noqa: F401
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations  # noqa: F401
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
 
-import events  # noqa: E402
-import events_log  # noqa: E402
+import ralphman.events  # noqa: E402
+events = ralphman.events  # noqa: F811
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
 import ralphman.events_log as events_log_pkg  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
 
-from board import BoardStore  # noqa: E402
-
+from ralphman.board import BoardStore  # noqa: E402
 sys.path.insert(0, _HERE)
 from db_template import BoardTemplateMixin  # noqa: E402
 

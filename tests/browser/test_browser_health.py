@@ -34,7 +34,7 @@ from tests.browser.test_browser_resilience import (  # noqa: E402
     _counter_id_factory,
     make_pool,
 )
-from shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
 
 
 class HealthSnapshotTests(unittest.TestCase):
@@ -48,10 +48,7 @@ class HealthSnapshotTests(unittest.TestCase):
         runtime._shared_instances.update(self._saved[2])
 
     def _snapshot(self, hook, bus) -> dict:
-        try:
-            from ralphman.health.aggregator import HealthAggregator
-        except ImportError:
-            from health.aggregator import HealthAggregator
+        from ralphman.health.aggregator import HealthAggregator
         aggregator = HealthAggregator(bus)
         hook._health_bus = bus
         hook.tick()
@@ -65,10 +62,7 @@ class HealthSnapshotTests(unittest.TestCase):
         return aggregator.snapshot()
 
     def _bus(self):
-        try:
-            from ralphman.health.bus import HealthBus
-        except ImportError:
-            from health.bus import HealthBus
+        from ralphman.health.bus import HealthBus
         return HealthBus()
 
     def test_snapshot_carries_browser_payload_when_unbuilt(self):

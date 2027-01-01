@@ -18,7 +18,7 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 import os

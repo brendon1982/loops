@@ -35,7 +35,7 @@ import os
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-from chats import ChatNotFoundError
+from ralphman.chats import ChatNotFoundError
 
 logger = logging.getLogger("ralphman.chat-api")
 
@@ -54,7 +54,7 @@ _MISSING_CODES = frozenset({"missing", "unreadable"})
 
 def resolve_server_workspace() -> Path:
     """The server's own workspace root (attribute read: tests sandbox it)."""
-    import paths
+    import ralphman.paths as paths
     return Path(paths.ROOT_DIR)
 
 
@@ -68,7 +68,7 @@ def resolve_chat_workspace(chat_id: str) -> Path:
     default with a debug log — the route must never crash on a
     deleted directory.
     """
-    import paths
+    import ralphman.paths as paths
     default = Path(paths.ROOT_DIR)
     try:
         store = paths.get_chat_store()
@@ -125,7 +125,7 @@ def _send_image_response(handler, status, body_or_bytes, mime) -> None:
 
 def _image_max_size() -> int:
     """The configured read_image size cap in bytes (lazy: settings)."""
-    import chat_api
+    import ralphman.chat_api as chat_api
     limit_mb = int(chat_api.get_settings().get("readImageMaxSizeMB", 10))
     return limit_mb * 1024 * 1024
 
@@ -150,7 +150,7 @@ def handle_image_get(handler, path: str, parsed) -> None:
     else:
         chat_id = unquote(path[len("/api/chats/"):-len("/image")])
         try:
-            import paths
+            import ralphman.paths as paths
             paths.get_chat_store().get_chat(chat_id)
         except ChatNotFoundError as exc:
             return handler._send_error_json(str(exc), 404)

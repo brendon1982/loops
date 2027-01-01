@@ -21,7 +21,7 @@ trigger line the decision was made against.
 
 The parent module re-exports every public name of this module (it
 lives at the END of the parent, after the arithmetic this module
-imports), so ``from shared.context_pressure import ...`` call sites
+imports), so ``from ralphman.shared.context_pressure import ...`` call sites
 keep working. Import this module first when in doubt — importing the
 parent first while this module is still loading is a circular import.
 """

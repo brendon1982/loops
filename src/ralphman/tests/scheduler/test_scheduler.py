@@ -16,12 +16,12 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from scheduler_helpers import FakeResult, FakeRunner, SchedulerTestBase  # noqa: E402
-import events_log  # noqa: E402
-from scheduler import Scheduler  # noqa: E402
-
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+from ralphman.scheduler import Scheduler  # noqa: E402
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""

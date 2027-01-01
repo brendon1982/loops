@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from ralphman.browser.artifacts import lease_artifact_dir  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
-from shared.testing import FakeClock  # noqa: E402
-from shared.network_guard import setUpModule, tearDownModule  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: E402
 from tests.browser.browser_tools_helpers import FakePool  # noqa: E402
 
 

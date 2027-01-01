@@ -16,10 +16,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from tools.support.test_db import journal_mode_of  # noqa: E402
 
@@ -31,9 +29,8 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-from board import BoardStore  # noqa: E402
-
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.board import BoardStore  # noqa: E402
 
 class JournalModeSeamTest(unittest.TestCase):
     """The ``journal_mode`` seam on ``BoardStore`` is test-only.

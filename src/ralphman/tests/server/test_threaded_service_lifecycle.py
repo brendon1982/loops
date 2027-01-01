@@ -33,8 +33,6 @@ import unittest
 from contextlib import redirect_stderr
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 try:
     from ralphman import migrations  # noqa: F401
@@ -42,7 +40,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -57,14 +55,15 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-from consumers import chat as chat_consumer  # noqa: E402
-import events_log  # noqa: E402
-import log_exporter  # noqa: E402
-from chat_support import turns as turn_manager_module  # noqa: E402
-import watch_dispatcher  # noqa: E402
-from chats import ChatStore  # noqa: E402
-from watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+import ralphman.events_log as events_log  # noqa: E402
+import ralphman.log_exporter  # noqa: E402
+log_exporter = ralphman.log_exporter  # noqa: F811
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
+import ralphman.watch_dispatcher as watch_dispatcher  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
+from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db_template import BoardTemplateMixin  # noqa: E402

@@ -17,23 +17,23 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import scheduler_service  # noqa: E402
+import ralphman.scheduler_service as scheduler_service  # noqa: E402
 
-from shared.prompts import DEFAULT_PROMPT  # noqa: E402
+from ralphman.shared.prompts import DEFAULT_PROMPT  # noqa: E402
 
 
 def _global_loop_prompt() -> str:
     """The global ``loopPrompt`` setting as the resolver sees it."""
-    import chat_api
+    import ralphman.chat_api as chat_api
     return str(chat_api.get_settings().get("loopPrompt") or "").strip()
 
 
 class ResolveLoopInstructionsTest(unittest.TestCase):
     def _resolve_with_settings(self, settings: dict) -> str:
         """Resolve with ``chat_api.get_settings`` patched to ``settings``."""
-        import chat_api
+        import ralphman.chat_api as chat_api
 
         real_get_settings = chat_api.get_settings
         chat_api.get_settings = lambda: settings
@@ -67,7 +67,7 @@ class ResolveLoopInstructionsTest(unittest.TestCase):
     def test_failing_settings_lookup_falls_through_to_default(self):
         # The resolution must never fail the loop: a broken settings
         # layer resolves to the engine default instead of raising.
-        import chat_api
+        import ralphman.chat_api as chat_api
 
         real_get_settings = chat_api.get_settings
 

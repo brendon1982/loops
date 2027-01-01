@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -31,7 +31,8 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_engine  # noqa: E402
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
 from chat_engine_helpers import (  # noqa: E402
     SETTINGS,
     ChatEngineTestCase,
@@ -61,7 +62,7 @@ class ChatEngineCompactionEventsTest(ChatEngineTestCase):
         # record_compaction success publishes compaction_recorded
         # on the chat's bus channel with the recorded ids in order, so
         # every connected tab can flag the stripped tool results in place.
-        import events as event_bus_module
+        import ralphman.events as event_bus_module
         responses1 = [
             {"content": "", "tool_calls": [
                 {"id": "call1", "type": "function",
@@ -109,7 +110,7 @@ class ChatEngineCompactionEventsTest(ChatEngineTestCase):
     def test_compaction_recorded_event_not_published_on_refusal(self):
         # A refused compact (nothing compactable) records
         # nothing, so no event is published.
-        import events as event_bus_module
+        import ralphman.events as event_bus_module
         responses = [
             {"content": "", "tool_calls": [{
                 "id": "callc1",

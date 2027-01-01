@@ -29,13 +29,14 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import events_log  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
-from consumers import chat as chat_consumer  # noqa: E402
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
 from ralphman.health.aggregator import HealthAggregator  # noqa: E402
 from ralphman.health.bus import HealthBus  # noqa: E402
 from ralphman.health.report import (  # noqa: E402

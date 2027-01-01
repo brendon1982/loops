@@ -54,7 +54,7 @@ class BlockingLoopScheduler:
         try:
             from ralphman import scheduler as scheduler_module
         except ImportError:  # running with ralphman/ itself on sys.path
-            import scheduler as scheduler_module
+            import ralphman.scheduler as scheduler_module
         self._module = scheduler_module
         self._release = release
         self.store = self

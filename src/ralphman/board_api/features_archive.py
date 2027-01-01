@@ -10,8 +10,8 @@ the public names are re-exported from the package ``__init__``.
 
 from __future__ import annotations
 
-import paths
-from events_log import contract
+import ralphman.paths as paths
+from ralphman.events_log import contract
 
 from ._common import (
     _publish_board,

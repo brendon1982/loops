@@ -49,7 +49,7 @@ def publish_card_moved(store, card_id: str) -> None:
         # Best-effort stays, but log so a failed publish is
         # findable. The logger lives in the package facade (same
         # subsystem).
-        import scheduler
+        import ralphman.scheduler as scheduler
         logger = scheduler.logger
         logger.warning("card_moved publish failed for card %s",
                        card_id, exc_info=True)
@@ -75,7 +75,7 @@ def publish_scheduler_status(scheduler) -> None:
     publish failure is swallowed and logged, never fatal.
     """
     try:
-        import paths
+        import ralphman.paths as paths
         try:
             halted = _halted_payload(scheduler.store)
         except Exception:  # noqa: BLE001 - status must stay readable
@@ -118,7 +118,7 @@ def _publish_goal_transition(card_id: str) -> None:
             events_log.GOAL_TRANSITION_TOPIC,
             contract.make_goal_transition(card_id))
     except Exception:  # noqa: BLE001 - publishing is best-effort
-        import scheduler
+        import ralphman.scheduler as scheduler
         logger = scheduler.logger
         logger.debug("goal transition publish failed for card %s",
                      card_id, exc_info=True)

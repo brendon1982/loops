@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -36,8 +36,9 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_engine  # noqa: E402
-import shared.prompts as shared_prompts  # noqa: E402
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
+import ralphman.shared.prompts as shared_prompts  # noqa: E402
 
 
 class BulkKillNoteAppendTest(unittest.TestCase):

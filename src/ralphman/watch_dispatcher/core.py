@@ -96,7 +96,7 @@ from ._common import (
     turn_manager_module,
     watch_support,
 )
-from shared.clock import RealClock
+from ralphman.shared.clock import RealClock
 
 from .delivery import DeliveryMixin
 from .delivery_drain import DrainMixin

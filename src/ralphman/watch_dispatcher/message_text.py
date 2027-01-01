@@ -18,8 +18,8 @@ best-effort fetches (history, goal-iteration count, feature cards).
 
 from __future__ import annotations
 
-from shared.duration import format_waited_line
-from shared.timefmt import format_utc
+from ralphman.shared.duration import format_waited_line
+from ralphman.shared.timefmt import format_utc
 
 from ._common import HISTORY_ROWS
 from .evaluation import ITERATION_COMPLETED

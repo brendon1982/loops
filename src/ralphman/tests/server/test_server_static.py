@@ -18,7 +18,7 @@ import threading
 import unittest
 import urllib.request
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -33,7 +33,7 @@ from server_helpers import (  # noqa: F401
 from paths_snapshot import (  # noqa: F401
     PathsSnapshotMixin,
 )
-from settings.store import SettingsStore  # noqa: E402
+from ralphman.settings.store import SettingsStore  # noqa: E402
 
 
 class IndexRenderTest(unittest.TestCase):

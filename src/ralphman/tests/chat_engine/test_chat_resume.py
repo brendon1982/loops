@@ -41,7 +41,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -56,11 +56,13 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_api  # noqa: E402
-from chat_support import chat_classifier  # noqa: E402
-import chat_engine  # noqa: E402
-import paths  # noqa: E402
-from chat_support import turns as turn_manager_module  # noqa: E402
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+from ralphman.chat_support import chat_classifier  # noqa: E402
+import ralphman.chat_engine as chat_engine  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
 from db_template import BoardTemplateMixin  # noqa: E402
 from paths_snapshot import (  # noqa: E402
     restore_paths,
@@ -117,7 +119,7 @@ class EngineResumeTest(unittest.TestCase):
     def setUp(self):
         self._paths_saved = snapshot_paths()
         self.tmpdir = tempfile.mkdtemp()
-        from chats import ChatStore
+        from ralphman.chats import ChatStore
         self.store = ChatStore(os.path.join(self.tmpdir, "chats.db"))
         self.chat = self.store.create_chat("Resume")
         self.shell = ["sh", "-c"] if os.name != "nt" else ["cmd", "/c"]
@@ -256,7 +258,7 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         # as ``test_chat_engine_tools.py``): build the board store
         # there so the real ``goal_watch`` registration lands in the
         # database the test asserts against.
-        from board import BoardStore
+        from ralphman.board import BoardStore
         board_dir = os.path.join(self.tmpdir, "ralphman", "data")
         os.makedirs(board_dir, exist_ok=True)
         self.engine_workspace = self.tmpdir
@@ -285,7 +287,7 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         # cleared above — empty the set so this test's arming cannot
         # suppress a later test's (same discipline as
         # ``queue_dispatch_helpers.QueueDispatchTest.tearDown``).
-        from queue_dispatch import _armed
+        from ralphman.queue_dispatch import _armed
         _armed.clear()
         if paths.chat_store is not None:
             paths.chat_store.close()
@@ -429,7 +431,7 @@ class WatchParkingTest(BoardTemplateMixin, unittest.TestCase):
         def fake_spawn(chat_id_, store_, items):
             spawned.append([item["text"] for item in items])
 
-        from queue_dispatch import dispatch_queued
+        from ralphman.queue_dispatch import dispatch_queued
         self.assertTrue(dispatch_queued(self.chat_store, chat_id,
                                         fake_spawn))
         self.assertEqual(spawned, [["hello"]])

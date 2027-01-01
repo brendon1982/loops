@@ -29,15 +29,16 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
-import events_log  # noqa: E402
-from chat_support import turns as turn_manager_module  # noqa: E402
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from waiting import poll_until  # noqa: E402
-from chats import ChatStore  # noqa: E402
-from watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
+from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools.feature_board import watch_support  # noqa: E402
 
 

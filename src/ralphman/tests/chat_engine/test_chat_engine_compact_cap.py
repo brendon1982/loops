@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -30,7 +30,8 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_engine  # noqa: E402
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
 from chat_engine_helpers import (  # noqa: E402
     SETTINGS,
     ChatEngineTestCase,
@@ -181,7 +182,7 @@ class SubagentSpecCapTest(unittest.TestCase):
             captured["tools"] = kwargs.get("tools") or []
             return {"content": "done"}
 
-        with mock.patch("shared.api_router.chat", fake_api_chat):
+        with mock.patch("ralphman.shared.api_router.chat", fake_api_chat):
             default_chat = _make_default_chat(settings)
             default_chat([{"role": "user", "content": "hi"}])
         compact_specs = [spec for spec in captured["tools"]
@@ -200,7 +201,7 @@ class SubagentSpecCapTest(unittest.TestCase):
             captured["tools"] = kwargs.get("tools") or []
             return {"content": "done"}
 
-        with mock.patch("shared.api_router.chat", fake_api_chat):
+        with mock.patch("ralphman.shared.api_router.chat", fake_api_chat):
             _make_default_chat(SubagentSettings())([{"role": "user",
                                                      "content": "hi"}])
         compact_specs = [spec for spec in captured["tools"]

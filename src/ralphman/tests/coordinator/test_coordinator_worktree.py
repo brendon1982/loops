@@ -37,16 +37,18 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "migrations"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from coordinator_helpers import (  # noqa: E402
     CoordinatorTestBase,
     FakeResult,
     Scheduler,
 )
-import paths  # noqa: E402
-import source_root  # noqa: E402
-from scheduler_service import loop_runner  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.source_root  # noqa: E402
+source_root = ralphman.source_root  # noqa: F811
+from ralphman.scheduler_service import loop_runner  # noqa: E402
 
 FAKE_BASE_SHA = "a" * 40
 

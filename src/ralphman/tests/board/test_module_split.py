@@ -16,24 +16,33 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import board_api  # noqa: E402
-import chat_api  # noqa: E402
-from chat_api import routes as chat_api_routes  # noqa: E402
-from chat_support import chat_classifier  # noqa: E402
-from consumers import chat as chat_consumer  # noqa: E402
-import consumers as consumer_loop  # noqa: E402
-import coordinator  # noqa: E402
-import events_log  # noqa: E402
-import goals_api  # noqa: E402
-from server_support import index_render  # noqa: E402
-import paths  # noqa: E402
-import processes  # noqa: E402
-import scheduler_service  # noqa: E402
-import server  # noqa: E402
-import watch_dispatcher  # noqa: E402
-import sse  # noqa: E402
+import ralphman.board_api  # noqa: E402
+board_api = ralphman.board_api  # noqa: F811
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+from ralphman.chat_api import routes as chat_api_routes  # noqa: E402
+from ralphman.chat_support import chat_classifier  # noqa: E402
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+import ralphman.consumers as consumer_loop  # noqa: E402
+import ralphman.coordinator  # noqa: E402
+coordinator = ralphman.coordinator  # noqa: F811
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.goals_api  # noqa: E402
+goals_api = ralphman.goals_api  # noqa: F811
+from ralphman.server_support import index_render  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.processes  # noqa: E402
+processes = ralphman.processes  # noqa: F811
+import ralphman.scheduler_service as scheduler_service  # noqa: E402
+import ralphman.server  # noqa: E402
+server = ralphman.server  # noqa: F811
+import ralphman.watch_dispatcher as watch_dispatcher  # noqa: E402
+import ralphman.sse  # noqa: E402
+sse = ralphman.sse  # noqa: F811
 
 
 class ModuleSplitSmokeTest(unittest.TestCase):

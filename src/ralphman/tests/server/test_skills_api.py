@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -51,7 +51,7 @@ from paths_snapshot import (  # noqa: E402
     snapshot_paths,
     restore_paths,
 )
-import shared.skills as skills_module  # noqa: E402
+import ralphman.shared.skills as skills_module  # noqa: E402
 
 #: The real built-in root, saved/restored around the per-test redirect
 #: to a fake root (deterministic listing).

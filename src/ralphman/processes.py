@@ -53,9 +53,9 @@ def _shutdown_all_once() -> None:
     """The actual shutdown work; called at most once by shutdown_all()."""
     # Imported here: scheduler_service and sse import this module, so a
     # top-level import would be circular.
-    import board_api
-    import scheduler_service
-    import sse
+    import ralphman.board_api as board_api
+    import ralphman.scheduler_service as scheduler_service
+    import ralphman.sse as sse
 
     # Stop the liveness watchdog FIRST: it must not revive a consumer
     # while the drain below is deliberately stopping it. The watchdog

@@ -17,7 +17,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -37,8 +37,7 @@ from chats_helpers import (  # noqa: E402
     ChatTemplateMixin,
     chat_db_path,
 )
-from chats import ChatStoreClosedError  # noqa: E402
-
+from ralphman.chats import ChatStoreClosedError  # noqa: E402
 
 class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
     # setUp/tearDown come from the shared template harness

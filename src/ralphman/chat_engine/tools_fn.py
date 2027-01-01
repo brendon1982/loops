@@ -43,14 +43,14 @@ def _make_chat_rename_fn(store, chat_id: str):
     """
     def rename(title: str) -> dict:
         try:
-            import chat_api
+            import ralphman.chat_api as chat_api
             if chat_api.paths.get_chat_store() is store:
                 return chat_api.rename_chat(chat_id, title)
         except Exception:  # noqa: BLE001 - fall through to the direct path
             pass
         chat = store.rename_chat(chat_id, title)
         try:
-            import events as events_module
+            import ralphman.events as events_module
             events_module.bus.publish(chat_id, "chat_updated", {
                 "chatId": chat["id"],
                 "title": chat["title"],
@@ -118,7 +118,7 @@ def _server_board_path():
     place.
     """
     try:
-        import paths
+        import ralphman.paths as paths
         return paths.BOARD_DB_FILE
     except Exception:  # noqa: BLE001 - fall back to dispatcher default
         return None

@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -37,11 +37,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events_log  # noqa: E402
-from chat_support import turns as turn_manager_module  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from watch_dispatcher_helpers import WatchDispatcherFixtureMixin  # noqa: E402
-from watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools.feature_board import watch_support  # noqa: E402
 
 
@@ -452,7 +453,7 @@ class WatchDispatcherTest(WatchDispatcherFixtureMixin, unittest.TestCase):
         # (channel, payload)), so the dispatcher's board-channel
         # branch matches. Published through the real producer path
         # (board_api._common._publish_board -> the default log).
-        from board_api._common import _publish_board
+        from ralphman.board_api._common import _publish_board
 
         chat_id = self.make_chat()
         card = self.make_card()

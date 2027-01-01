@@ -69,10 +69,7 @@ import logging
 import sys
 import threading
 
-try:
-    from ralphman import board as board_module
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import board as board_module
+from ralphman import board as board_module
 
 from .constants import REFRESH_INTERVAL, STOP_GRACE_TIMEOUT
 
@@ -254,7 +251,7 @@ class Coordinator(FeatureStateMixin, WorktreeMixin):
         if self._board_path:
             return self._board_path
         try:
-            import paths
+            import ralphman.paths as paths
             return paths.BOARD_DB_FILE
         except Exception:  # noqa: BLE001 - fall back to the module default
             return board_module.BOARD_DB

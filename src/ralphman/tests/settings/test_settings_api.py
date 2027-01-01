@@ -26,7 +26,7 @@ import unittest
 import urllib.request
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -53,7 +53,8 @@ from paths_snapshot import (  # noqa: E402
     snapshot_paths,
     restore_paths,
 )
-import settings as settings_pkg  # noqa: E402
+import ralphman.settings as settings_pkg  # noqa: E402
+settings = settings_pkg  # noqa: F811  # noqa: E402
 
 
 class SettingsApiTest(PathsTemplateMixin, unittest.TestCase):

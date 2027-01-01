@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 
-import paths
+import ralphman.paths as paths
 
 logger = logging.getLogger("ralphman.health_api")
 

@@ -24,14 +24,14 @@ import os
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from scheduler_helpers import FakeRunner, SchedulerTestBase  # noqa: E402
-from shared.testing import FakeClock  # noqa: E402
-from health.bus import HealthBus  # noqa: E402
-from health.report import HealthReport  # noqa: E402
-from scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
-from scheduler.recovery import (  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
+from ralphman.health.bus import HealthBus  # noqa: E402
+from ralphman.health.report import HealthReport  # noqa: E402
+from ralphman.scheduler import RECOVERY_ERROR, Scheduler  # noqa: E402
+from ralphman.scheduler.recovery import (  # noqa: E402
     LivenessChecker,
     RecoverySweep,
     sweep_deferred,
@@ -74,7 +74,7 @@ class RecoveryTestBase(SchedulerTestBase):
         self.store.move_card(card["id"], "wip", reason="scheduler")
         if started_at is not None:
             from types import SimpleNamespace
-            from scheduler.lifecycle import set_card_fields
+            from ralphman.scheduler.lifecycle import set_card_fields
             set_card_fields(SimpleNamespace(store=self.store), card["id"],
                             started_at=started_at)
         return self.store.get_card(card["id"])

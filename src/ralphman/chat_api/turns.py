@@ -12,14 +12,14 @@ from __future__ import annotations
 import logging
 import sys
 
-from chat_support import chat_classifier
-import chat_engine
-from chat_engine.park import dangling_parkable_calls
-import chats
-import events as event_bus_module
-import paths
-import queue_dispatch
-from chat_support import turns as turn_manager_module
+from ralphman.chat_support import chat_classifier
+import ralphman.chat_engine as chat_engine
+from ralphman.chat_engine.park import dangling_parkable_calls
+import ralphman.chats as chats
+import ralphman.events as event_bus_module
+import ralphman.paths as paths
+import ralphman.queue_dispatch as queue_dispatch
+from ralphman.chat_support import turns as turn_manager_module
 
 from . import status as chat_api_status
 
@@ -136,7 +136,7 @@ def send_chat_message(chat_id: str, text: str,
     # Lazy: the facade (``chat_api/__init__``) re-exports this
     # module's public names at the bottom of the file, so a
     # module-level import of the package here would be circular.
-    import chat_api
+    import ralphman.chat_api as chat_api
 
     text = (text or "").strip()
     # Attachments are validated by the route handler; an empty list is
@@ -300,7 +300,7 @@ def resume_chat_turn(chat_id: str) -> dict:
     lives in the engine's user path and does not apply here —
     the resume history ends in a matched pair by construction.
     """
-    import chat_api
+    import ralphman.chat_api as chat_api
 
     store = paths.get_chat_store()
     store.get_chat(chat_id)  # ChatNotFoundError -> 404

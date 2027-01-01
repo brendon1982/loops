@@ -27,14 +27,16 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import control_plane  # noqa: E402
-import logging_setup  # noqa: E402
-import paths  # noqa: E402
-from server_support import server_handler  # noqa: E402
+import ralphman.control_plane  # noqa: E402
+control_plane = ralphman.control_plane  # noqa: F811
+import ralphman.logging_setup  # noqa: E402
+logging_setup = ralphman.logging_setup  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+from ralphman.server_support import server_handler  # noqa: E402
 from paths_snapshot import restore_paths, snapshot_paths  # noqa: E402
-
 
 class ControlPlaneMainTest(unittest.TestCase):
     """``main()``: data-dir configuration, the lock, and shutdown."""
@@ -145,7 +147,7 @@ class ControlPlaneMainTest(unittest.TestCase):
         self.assertTrue(os.path.isdir(data_dir))
         # The lock is released after main() returns (a second control
         # plane can take the same data dir immediately).
-        import data_dir_lock
+        import ralphman.data_dir_lock as data_dir_lock
         lock = data_dir_lock.acquire_data_dir_lock()
         try:
             self.assertIsNotNone(lock)
@@ -154,7 +156,7 @@ class ControlPlaneMainTest(unittest.TestCase):
 
     def test_main_refuses_a_second_control_plane_on_the_same_data_dir(self):
         data_dir = os.path.join(self.tmpdir, "cp-data")
-        import data_dir_lock
+        import ralphman.data_dir_lock as data_dir_lock
         lock = data_dir_lock.acquire_data_dir_lock(data_dir)
         try:
             result = self._run_main(["--data-dir", data_dir])

@@ -16,7 +16,9 @@ later test-reorg goal depends on it):
 The ``src/`` prefix in the paths above is the src-layout location of the
 production tree (and of the test trees that live inside it). Every task
 subprocess gets ``src/`` on ``PYTHONPATH`` once (the parallel runner's
-``_task_env``), which is what keeps the flat production names resolving.
+``_task_env``), which is what makes the ``ralphman.*`` package names
+resolve. Test modules still importing flat legacy names (``shared``,
+``paths``, ...) rely on their own per-file ``sys.path`` hacks.
 """
 
 import os
@@ -112,7 +114,7 @@ def discover_tasks(root):
     add_package_tree(("tests",), "tests", "tests")
     add_package_tree(("tools",), "tools", "tools")
     add_package_tree(("src", "ralphman", "shared", "tests"),
-                     "shared.tests", os.path.join("shared", "tests"))
+                     "ralphman.shared.tests", os.path.join("shared", "tests"))
     add_ralphman_tests()
     add_package_tree(("src", "ralphman", "loop", "tests"),
                      "ralphman.loop.tests",

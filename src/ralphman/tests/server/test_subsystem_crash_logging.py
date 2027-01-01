@@ -34,8 +34,6 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 try:
     from ralphman import migrations  # noqa: F401
@@ -43,7 +41,7 @@ except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -58,19 +56,18 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-from consumers import chat as chat_consumer  # noqa: E402
-import events_log  # noqa: E402
-import watch_dispatcher  # noqa: E402
-from chats import ChatStore  # noqa: E402
-from watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+import ralphman.events_log as events_log  # noqa: E402
+import ralphman.watch_dispatcher as watch_dispatcher  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
+from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db_template import BoardTemplateMixin  # noqa: E402
-from scheduler import Scheduler  # noqa: E402
+from ralphman.scheduler import Scheduler  # noqa: E402
 from thread_excepthook_helpers import recording_excepthook  # noqa: E402
-from threaded_service import ThreadedService  # noqa: E402
-
+from ralphman.threaded_service import ThreadedService  # noqa: E402
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
@@ -347,7 +344,7 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
         super().tearDown()
 
     def test_raising_refresh_is_logged_and_loop_survives(self):
-        from coordinator import Coordinator
+        from ralphman.coordinator import Coordinator
         calls = []
 
         def boom():
@@ -371,7 +368,7 @@ class CoordinatorCrashTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("refresh exploded", joined)
 
     def test_base_exception_kills_thread_with_critical_record(self):
-        from coordinator import Coordinator
+        from ralphman.coordinator import Coordinator
         coordinator = Coordinator(
             self.store,
             board_path=self.board_path, workspace=self.tmpdir,
@@ -396,7 +393,7 @@ class CardPollerCrashTest(unittest.TestCase):
     """The card-event poller logs a critical record when it dies."""
 
     def test_base_exception_logs_critical_with_subsystem_name(self):
-        import board_api.cards as cards_module
+        import ralphman.board_api.cards as cards_module
 
         saved_read = cards_module._read_goal_events
         saved_watch = dict(cards_module._card_watch)

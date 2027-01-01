@@ -17,7 +17,7 @@ import unittest
 
 sys.path.insert(0, sys.path[0])
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -42,12 +42,11 @@ from chats_helpers import (  # noqa: E402
     chat_db_path,
     inspect_connect,
 )
-# Import through the SAME bare ``chats`` package the store was built
-# from (``chats_helpers`` above): ``ralphman.chats.branch`` and
-# ``chats.branch`` are two distinct module objects with distinct class
-# objects, and ``assertRaises`` compares by identity — catching the
-# wrong twin would let the raise propagate instead of passing.
-from chats.branch import BranchCutInvalidError, BranchOperations  # noqa: E402
+# Import package-qualified: the store built by ``chats_helpers`` is
+# ``ralphman.chats``, whose ``branch`` submodule raises the one
+# ``BranchCutInvalidError`` class object; a flat ``chats`` twin would be
+# a distinct class and ``assertRaises`` compares by identity.
+from ralphman.chats.branch import BranchCutInvalidError, BranchOperations  # noqa: E402
 
 
 def _tool_calls(*names_ids):

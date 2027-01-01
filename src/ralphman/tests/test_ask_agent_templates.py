@@ -25,7 +25,7 @@ import ask_agent_templates  # noqa: E402
 try:
     from ralphman import board as board_module
 except ImportError:  # pragma: no cover - fallback for flat sys.path
-    import board as board_module
+    import ralphman.board as board_module
 
 
 #: ``{name}``-shaped substrings of a template (str.format's field

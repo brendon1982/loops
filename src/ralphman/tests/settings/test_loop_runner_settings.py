@@ -24,12 +24,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from ralphman.tests.paths_snapshot import PathsSnapshotMixin  # noqa: E402
 
-import paths  # noqa: E402
-import settings as loop_settings  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.settings as loop_settings  # noqa: E402
+settings = ralphman.settings  # noqa: F811
 
 
 class LoopSettingsBuilderTests(PathsSnapshotMixin, unittest.TestCase):
@@ -53,7 +55,7 @@ class LoopSettingsBuilderTests(PathsSnapshotMixin, unittest.TestCase):
         store.save(dict(loop_settings.default_settings(), **overrides))
 
     def _build(self):
-        from scheduler_service.loop_runner import _build_loop_settings
+        from ralphman.scheduler_service.loop_runner import _build_loop_settings
         return _build_loop_settings()
 
     def test_compact_summary_cap_defaults_to_8000(self):

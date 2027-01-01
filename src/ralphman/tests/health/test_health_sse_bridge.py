@@ -28,36 +28,26 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 # installed ralphman package with loose ralphman/ modules.
 sys.path.append(sys_path_hack)
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import events as event_bus_module  # noqa: E402
-import paths  # noqa: E402
-import sse  # noqa: E402
+import ralphman.events as event_bus_module  # noqa: E402
+events = event_bus_module  # noqa: F811  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.sse  # noqa: E402
+sse = ralphman.sse  # noqa: F811
 
-try:  # package-qualified import (parent dir on sys.path)
-    from ralphman.health.aggregator import HealthAggregator
-    from ralphman.health import bridge as health_bridge_module
-    from ralphman.health.bridge import (
-        HEALTH_CHANNEL,
-        HEALTH_UPDATED_EVENT,
-        install_sse_bridge,
-        publish_updated,
-        summary_payload,
-    )
-    from ralphman.health.bus import HealthBus, HealthPublisher
-    from ralphman.health.report import HealthReport
-except ImportError:  # running with ralphman/ itself on sys.path
-    from health import bridge as health_bridge_module
-    from health.aggregator import HealthAggregator
-    from health.bridge import (
-        HEALTH_CHANNEL,
-        HEALTH_UPDATED_EVENT,
-        install_sse_bridge,
-        publish_updated,
-        summary_payload,
-    )
-    from health.bus import HealthBus, HealthPublisher
-    from health.report import HealthReport
+from ralphman.health.aggregator import HealthAggregator
+from ralphman.health import bridge as health_bridge_module
+from ralphman.health.bridge import (
+    HEALTH_CHANNEL,
+    HEALTH_UPDATED_EVENT,
+    install_sse_bridge,
+    publish_updated,
+    summary_payload,
+)
+from ralphman.health.bus import HealthBus, HealthPublisher
+from ralphman.health.report import HealthReport
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from event_wait_helpers import (  # noqa: E402
@@ -220,16 +210,13 @@ class GetHealthAggregatorWiringTest(unittest.TestCase):
             setattr(paths, name, value)
 
     def test_get_health_aggregator_installs_the_bridge(self):
-        import scheduler_service
+        import ralphman.scheduler_service as scheduler_service
         # Subscribe on the SAME bus object the services module publishes
-        # on. ``scheduler_service.services`` binds the package-
-        # qualified ``ralphman.events`` (its dual-path import prefers
-        # it), which under a mixed import setup is a DIFFERENT module
-        # object than the top-level ``events`` imported at the top of
-        # this file — the twin-module pattern documented in
-        # coordinator_helpers. Using the services module's own binding
-        # keeps the test correct under either import layout.
-        services_module = sys.modules["scheduler_service.services"]
+        # on. The services module binds the package-qualified
+        # ``ralphman.events``; use its own binding rather than any other
+        # module's, so the queue and the publisher share one bus object.
+        import ralphman.scheduler_service.services  # noqa: F401
+        services_module = sys.modules["ralphman.scheduler_service.services"]
         services_bus = services_module.event_bus_module.bus
         queue_ = services_bus.subscribe(HEALTH_CHANNEL)
         self.addCleanup(services_bus.unsubscribe, HEALTH_CHANNEL, queue_)

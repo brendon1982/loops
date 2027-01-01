@@ -40,19 +40,24 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from chat_support import chat_classifier  # noqa: E402,F401
-from consumers import chat as chat_consumer  # noqa: E402
-import chat_engine  # noqa: E402,F401
-import coordinator as coordinator_module  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402,F401
-import processes  # noqa: E402,F401
-from chat_support import turns as turn_manager_module  # noqa: E402
-import watch_dispatcher  # noqa: E402
-from chats import ChatStore  # noqa: E402
-from watch_dispatcher import WatchDispatcher  # noqa: E402
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.chat_support import chat_classifier  # noqa: E402,F401
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+import ralphman.chat_engine  # noqa: E402,F401
+chat_engine = ralphman.chat_engine  # noqa: F811
+import ralphman.coordinator as coordinator_module  # noqa: E402
+coordinator = ralphman.coordinator  # noqa: F811
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402,F401
+paths = ralphman.paths  # noqa: F811
+import ralphman.processes  # noqa: E402,F401
+processes = ralphman.processes  # noqa: F811
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
+import ralphman.watch_dispatcher as watch_dispatcher  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
+from ralphman.watch_dispatcher import WatchDispatcher  # noqa: E402
 from tools.feature_board import watch_support  # noqa: E402
 
 # ``coordinator`` imports the package-qualified ``ralphman.events_log``
@@ -69,8 +74,7 @@ chat_consumer_events_log = chat_consumer.events_log  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import BoardTemplateMixin  # noqa: E402
 from waiting import wait_until  # noqa: E402
-from coordinator import Coordinator  # noqa: E402
-
+from ralphman.coordinator import Coordinator  # noqa: E402
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
 from paths_snapshot import (  # noqa: E402
@@ -81,7 +85,7 @@ from paths_snapshot import (  # noqa: E402
 
 
 from waiting import wait_until as _wait_until  # noqa: E402
-from shared import chat_store_guard  # noqa: E402
+from ralphman.shared import chat_store_guard  # noqa: E402
 
 
 class ConsumerShutdownTestBase(BoardTemplateMixin, unittest.TestCase):

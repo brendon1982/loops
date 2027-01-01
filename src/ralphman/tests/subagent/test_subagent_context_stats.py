@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(_HERE, ".."))
 sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
 sys.path.insert(0, _HERE)
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -35,12 +35,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from shared.context_pressure import (  # noqa: E402
+from ralphman.shared.context_pressure import (  # noqa: E402
     NUDGE_RESERVE_TOKENS,
     message_tokens,
     trigger_line,
 )
-from shared.context_stats import (  # noqa: E402
+from ralphman.shared.context_stats import (  # noqa: E402
     CONTEXT_WINDOW_STATS_TOOL_NAME,
 )
 
@@ -120,7 +120,7 @@ class SubagentStatsOfferedTest(unittest.TestCase):
             captured["tools"] = kwargs.get("tools") or []
             return {"content": "done"}
 
-        with mock.patch("shared.api_router.chat", fake_api_chat):
+        with mock.patch("ralphman.shared.api_router.chat", fake_api_chat):
             _make_default_chat(SubagentSettings())(
                 [{"role": "user", "content": "hi"}])
         names = [spec.get("function", {}).get("name")

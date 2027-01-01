@@ -27,10 +27,7 @@ keeps working. The full design documentation lives in the
 
 from __future__ import annotations
 
-try:
-    from ralphman import events_log
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import events_log
+from ralphman import events_log
 
 from .constants import (
     REFRESH_INTERVAL,

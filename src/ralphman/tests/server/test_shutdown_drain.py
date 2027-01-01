@@ -33,7 +33,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -54,13 +54,18 @@ def tearDownModule():
 _TREE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _TREE_ROOT)
 
-import chat_api  # noqa: E402
-import chat_engine  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402
-import processes  # noqa: E402
-from chat_support import turns  # noqa: E402
-from chats import (ChatNotFoundError, ChatStore,  # noqa: E402
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.processes  # noqa: E402
+processes = ralphman.processes  # noqa: F811
+from ralphman.chat_support import turns  # noqa: E402
+from ralphman.chats import (ChatNotFoundError, ChatStore,  # noqa: E402
                    ChatStoreClosedError, chat_db_path)
 from db_template import PathsTemplateMixin  # noqa: E402
 from tools.support.test_db import inspect_connect  # noqa: E402
@@ -76,7 +81,6 @@ SETTINGS = {
 # ``paths_snapshot.py``).
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-
 # ``chat_classifier`` publishes via the dual-import pattern; set the
 # default log on both module objects.
 _pkg_events_log = sys.modules.get("ralphman.events_log")  # noqa: E402

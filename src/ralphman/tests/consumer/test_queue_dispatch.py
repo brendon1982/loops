@@ -36,7 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # service-layer test reaches a real model call": the harness's fake
 # engine turn must serve every dispatch, so a seam miss fails loudly
 # instead of issuing an HTTP call to a real inference engine.
-from shared import (  # noqa: E402
+from ralphman.shared import (  # noqa: E402
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -57,7 +57,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from queue_dispatch import (  # noqa: E402
+from ralphman.queue_dispatch import (  # noqa: E402
     _spawn_queued,
     arm_queue_dispatch,
     dispatch_queued,

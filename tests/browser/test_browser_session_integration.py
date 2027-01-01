@@ -33,9 +33,10 @@ for _p in (os.path.join(_ROOT, "src", "ralphman"),
         sys.path.insert(0, _p)
 
 # Fail-fast network guard: block non-loopback egress for this module.
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import paths  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 from ralphman.browser.pool import BrowserPool  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402

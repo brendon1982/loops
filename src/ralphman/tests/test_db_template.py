@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from db_template import (  # noqa: E402
     BoardTemplateMixin,
@@ -154,7 +154,7 @@ class BoardTemplateMixinTest(unittest.TestCase):
             consumer.store.create_card("Write on the copy only", feature_id=_fid(consumer.store))
             # The template file itself must be untouched (no cards
             # written through the copy).
-            from board import BoardStore
+            from ralphman.board import BoardStore
             template_store = BoardStore(_BoardTemplateConsumer._template_path,
                                         journal_mode="OFF")
             self.assertEqual(template_store.list_cards(), [])
@@ -293,7 +293,7 @@ class ConfigurePathsWithTemplateTest(unittest.TestCase):
         self.tmpdir = tempfile.mkdtemp(prefix="ralphman-db-template-cpt-")
         self.template_dir = tempfile.mkdtemp(prefix="ralphman-db-template-tpl-")
         self.template_path = os.path.join(self.template_dir, "template.db")
-        from board import BoardStore
+        from ralphman.board import BoardStore
         BoardStore(self.template_path, journal_mode="OFF")
 
     def tearDown(self):
@@ -376,7 +376,7 @@ class ConfigurePathsWithTemplateTest(unittest.TestCase):
         # the board store is built lazily by get_board_store() in every
         # mode, so the per-test migration run never happens.
         import inspect
-        import paths as real_paths
+        import ralphman.paths as real_paths
         signature = inspect.signature(real_paths.configure)
         self.assertNotIn("skip_board_store", signature.parameters)
         source = inspect.getsource(PathsTemplateMixin.configure_paths)
@@ -387,7 +387,7 @@ class ConfigurePathsWithTemplateTest(unittest.TestCase):
         # BOARD_DB_FILE but builds no board store and never touches the
         # board database; the store appears only when something asks
         # for it (and then honours the remembered journal-mode seam).
-        import paths as real_paths
+        import ralphman.paths as real_paths
         tmpdir = tempfile.mkdtemp(prefix="ralphman-db-template-realpaths-")
         saved = snapshot_paths()
         try:

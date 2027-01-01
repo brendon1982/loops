@@ -100,7 +100,7 @@ def _load_settings() -> dict:
     logged.
     """
     try:
-        import paths
+        import ralphman.paths as paths
         return paths.get_settings_store().load()
     except Exception:  # noqa: BLE001
         logger.debug("settings load failed; catalog uses defaults",
@@ -152,9 +152,9 @@ def _base_view(kind: str, settings: dict) -> dict:
     further fields — the client renders no chip for them.
     """
     if kind == "loop":
-        from shared.prompts import DEFAULT_PROMPT
+        from ralphman.shared.prompts import DEFAULT_PROMPT
         try:
-            from settings.stale_prompts import STALE_LOOP_PROMPTS
+            from ralphman.settings.stale_prompts import STALE_LOOP_PROMPTS
         except ImportError:
             from stale_prompts import STALE_LOOP_PROMPTS
         configured = str(settings.get("loopPrompt") or "").strip()

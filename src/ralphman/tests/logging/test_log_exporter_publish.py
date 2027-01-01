@@ -21,19 +21,17 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 try:
     from ralphman import migrations
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from log_exporter import RUNS_CHANNEL, RUNS_UPDATED_EVENT, format_run_id  # noqa: E402
+from ralphman.log_exporter import RUNS_CHANNEL, RUNS_UPDATED_EVENT, format_run_id  # noqa: E402
 from ralphman import log_exporter as log_exporter_module  # noqa: E402
 from test_log_exporter import (  # noqa: E402
     ExporterTestBase,

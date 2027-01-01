@@ -11,11 +11,10 @@ the claim guard's idempotency (two consumers / a replayed
 job never double-classify) and the failure behaviour (title unchanged,
 claim released so a later turn can re-enqueue).
 
-The classifier's model call is faked through ``chat_classifier``'s
-``_test_chat_fn`` seam; the turn itself is faked by replacing
-``chat_api.chat_engine.run_chat_turn`` (the same seam
-``test_chat_endpoints.py`` uses). The durable queue is pointed at a
-throwaway board database via ``events_log.set_default_log``.
+The model call is faked through ``chat_classifier._test_chat_fn``; the
+turn is faked by replacing ``chat_api.chat_engine.run_chat_turn``. The
+durable queue points at a throwaway board database via
+``events_log.set_default_log``.
 
 Run with:  python -m unittest ralphman.tests.chat_engine.test_chat_classifier -v
 """
@@ -37,7 +36,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 # Per-module guards (network + chat-store flush + client tripwire —
 # no service-layer test may reach a real model call), installed below.
-from shared import (  # noqa: E402
+from ralphman.shared import (  # noqa: E402
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -58,12 +57,15 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_api  # noqa: E402
-from chat_support import chat_classifier  # noqa: E402
-from consumers import chat as chat_consumer  # noqa: E402
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+from ralphman.chat_support import chat_classifier  # noqa: E402
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+import ralphman.events as event_bus_module  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 # ``consumers.chat`` imports the package-qualified
 # ``ralphman.chat_support.chat_classifier`` and ``ralphman.events_log``,
@@ -439,7 +441,7 @@ class ChatClassifierTest(PathsTemplateMixin, unittest.TestCase):
         store.mark_classified(chat_id)
         self.assertTrue(store.is_classified(chat_id))
         # Reopen the catalogue: the flag is a DB column, not memory.
-        from chats import ChatStore
+        from ralphman.chats import ChatStore
         store.close()
         paths.chat_store = None
         reopened = ChatStore(paths.CHAT_DB_FILE,

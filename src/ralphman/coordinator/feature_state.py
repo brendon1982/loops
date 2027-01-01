@@ -17,10 +17,7 @@ from __future__ import annotations
 
 import logging
 
-try:
-    from ralphman import events_log
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import events_log
+from ralphman import events_log
 
 from .publish import (
     publish_feature_moved,

@@ -28,21 +28,20 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
 try:
     from ralphman import migrations  # noqa: F401
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
-from scheduler import Scheduler  # noqa: E402
-
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+import ralphman.events as event_bus_module  # noqa: E402
+events = event_bus_module  # noqa: F811  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+from ralphman.scheduler import Scheduler  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db_template import BoardTemplateMixin  # noqa: E402
 from event_wait_helpers import collect_events_until  # noqa: E402

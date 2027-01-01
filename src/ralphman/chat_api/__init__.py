@@ -12,18 +12,18 @@ import logging
 import sys
 from urllib.parse import unquote
 
-from chat_support import chat_classifier
-import chat_engine
-from chat_engine.compaction_flags import compacted_dropped_view
-from chat_engine.context import resolve_compact_mode
-from chat_engine.park import dangling_parkable_calls
-import ask_agent_templates
-import chats
-from chats import ChatNotFoundError, QueueFullError
-import events as event_bus_module
-import paths
-from shared.token_usage import call_usage
-from chat_support import turns as turn_manager_module
+from ralphman.chat_support import chat_classifier
+import ralphman.chat_engine as chat_engine
+from ralphman.chat_engine.compaction_flags import compacted_dropped_view
+from ralphman.chat_engine.context import resolve_compact_mode
+from ralphman.chat_engine.park import dangling_parkable_calls
+import ralphman.ask_agent_templates as ask_agent_templates
+import ralphman.chats as chats
+from ralphman.chats import ChatNotFoundError, QueueFullError
+import ralphman.events as event_bus_module
+import ralphman.paths as paths
+from ralphman.shared.token_usage import call_usage
+from ralphman.chat_support import turns as turn_manager_module
 
 # Re-exported so tests (and the handler) can catch a busy chat.
 TurnBusyError = turn_manager_module.TurnBusyError

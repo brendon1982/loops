@@ -47,7 +47,7 @@ JOINER = "\n\n"
 
 #: The inventory renders against the server's workspace directory.
 def _workspace() -> Path:
-    import paths
+    import ralphman.paths as paths
     return Path(paths.ROOT_DIR)
 
 
@@ -56,7 +56,7 @@ def _variant_settings(variant: str) -> dict:
     if variant == "default":
         from ralphman.settings.defaults import default_settings
         return default_settings()
-    import paths
+    import ralphman.paths as paths
     return paths.get_settings_store().load()
 
 
@@ -72,7 +72,7 @@ def _chat_sections(settings: dict, tool_specs: bool = True):
         # Production offers the provider-gated chat registry list
         # (the turn's tool_specs argument); the inventory resolves the
         # gate from the settings' provider exactly like the turn.
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
         from tools.chat_support.chat_registry import tools_for
         specs = tools_for(capabilities_for(settings.get("provider")))
     return compose_system_prompt(
@@ -92,10 +92,10 @@ def _loop_sections(settings: dict, variant: str):
     """
     from ralphman.loop.context import build_system_prompt
     if variant == "default":
-        from shared.prompts import DEFAULT_PROMPT
+        from ralphman.shared.prompts import DEFAULT_PROMPT
         instructions = DEFAULT_PROMPT
     else:
-        from scheduler_service.loop_runner import resolve_loop_instructions
+        from ralphman.scheduler_service.loop_runner import resolve_loop_instructions
         instructions = resolve_loop_instructions()
     workspace = _workspace()
     goal_override, progress_text = _loop_run_context(variant)
@@ -130,7 +130,7 @@ def _loop_run_context(variant: str):
         return None, None
     try:
         import os
-        import paths
+        import ralphman.paths as paths
         board_store = paths.get_board_store()
         cards = board_store.list_cards() or []
         card = max(cards, key=lambda c: c.get("created") or 0,
@@ -161,14 +161,7 @@ def _loop_run_context(variant: str):
 
 def _read_goal_text(goal_db: str) -> str:
     """The card's goal text from the goal database (reader mode)."""
-    try:
-        from tools import sqlite_conn
-    except ImportError:
-        import os
-        import sys
-        sys.path.insert(0, os.path.dirname(os.path.dirname(
-            os.path.abspath(__file__))))
-        from tools import sqlite_conn
+    from tools import sqlite_conn
     conn = sqlite_conn.connect(goal_db, mode="reader")
     try:
         row = conn.execute(
@@ -201,7 +194,7 @@ CLASSIFIER_SAMPLE_HISTORY = [
 
 def _classifier_messages(settings: dict):
     """The classifier's message list via the real builder."""
-    from chat_support import chat_classifier
+    from ralphman.chat_support import chat_classifier
     return chat_classifier.build_classify_messages(
         CLASSIFIER_SAMPLE_HISTORY, settings=settings)
 
@@ -252,7 +245,7 @@ def kind_sections(kind: str, settings: dict) -> list[dict]:
 
 
 def _classify_instruction_text() -> str:
-    from chat_support import chat_classifier
+    from ralphman.chat_support import chat_classifier
     return chat_classifier.CLASSIFY_PROMPT
 
 

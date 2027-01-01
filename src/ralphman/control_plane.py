@@ -50,24 +50,12 @@ import os
 import signal
 import sys
 
-# Resolve the sibling modules by file location: ``control_plane`` may be
-# imported as ``ralphman.control_plane`` (tests, tooling) or run directly
-# as ``control_plane`` (``python control_plane.py``). The direct-run form
-# puts ralphman/ itself on sys.path, where the plain names below resolve;
-# the package form needs the ralphman/ directory added explicitly. The
-# sys.path order deliberately prefers already-importable plain names —
-# the same binding discipline every route module follows (see
-# registry/routes.py's import comment).
-_RALPHMAN_DIR = os.path.dirname(os.path.abspath(__file__))
-if _RALPHMAN_DIR not in sys.path:
-    sys.path.insert(0, _RALPHMAN_DIR)
-
-import data_dir_lock
-import logging_setup
-import paths
-import registry.routes as registry_routes
-from server_support import server_handler
-import status_api
+import ralphman.data_dir_lock as data_dir_lock
+import ralphman.logging_setup as logging_setup
+import ralphman.paths as paths
+import ralphman.registry.routes as registry_routes
+from ralphman.server_support import server_handler
+import ralphman.status_api as status_api
 
 #: The control plane's UI shell (assembled from its partials by
 #: ``server_support.index_render._render_index``; see
@@ -102,7 +90,7 @@ class ControlPlaneHandler(server_handler.RalphManHandler):
 
     def _serve_control_plane_index(self):
         """Serve the control plane's UI shell (skeleton + partials)."""
-        from server_support import index_render
+        from ralphman.server_support import index_render
         try:
             data = index_render._render_index(CONTROL_PLANE_SKELETON,
                                               "partials")
@@ -259,7 +247,7 @@ def _shutdown_instances_and_release(lock):
     # Same plain-name binding discipline as the module's top-level
     # imports: one ``registry.backchannel`` module object, so this flag
     # is the one the open peers streams watch.
-    import registry.backchannel as backchannel
+    import ralphman.registry.backchannel as backchannel
     backchannel.request_shutdown()
     manager = getattr(paths, "launch_manager", None)
     store = getattr(paths, "registry_store", None)
@@ -359,7 +347,7 @@ def main(argv=None):
         # the server log inside it is closed after the lock goes —
         # the same ordering server.py's main() follows).
         _shutdown_instances_and_release(dir_lock)
-        import server
+        import ralphman.server as server
         server._close_log_handlers()
     return 0
 

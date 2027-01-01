@@ -10,15 +10,6 @@ investigations/python-profiling/time_tools_modules.py
 investigations/repro_halt_race.py
 investigations/search-file-e2e/e2e_search_file_harness.py
 run_tests_parallel.py
-src/ralphman/control_plane.py
-src/ralphman/goals_api.py
-src/ralphman/log_exporter/__init__.py
-src/ralphman/prompts_render.py
-src/ralphman/registry/backchannel.py
-src/ralphman/registry/launch.py
-src/ralphman/registry/store.py
-src/ralphman/settings/defaults.py
-src/ralphman/settings/validation.py
 src/ralphman/shared/tests/test_chat_store_guard.py
 src/ralphman/tests/board/features_api_helpers.py
 src/ralphman/tests/board/test_board_api_archive.py
@@ -180,7 +171,6 @@ src/ralphman/tests/migrations/test_migrations_helpers.py
 src/ralphman/tests/migrations/test_migrations_package_surface.py
 src/ralphman/tests/migrations/test_migrations_registry.py
 src/ralphman/tests/migrations/test_migrations_upgrade.py
-src/ralphman/tests/paths_snapshot.py
 src/ralphman/tests/queue_dispatch_helpers.py
 src/ralphman/tests/registry/test_registry_api.py
 src/ralphman/tests/registry/test_registry_defaults.py

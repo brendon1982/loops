@@ -26,7 +26,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -44,7 +44,7 @@ from server_helpers import (  # noqa: E402
     paths,
     server,
 )
-from chat_api import explain_command as explain_command_module  # noqa: E402
+from ralphman.chat_api import explain_command as explain_command_module  # noqa: E402
 from db_template import PathsTemplateMixin  # noqa: E402
 from paths_snapshot import (  # noqa: E402
     snapshot_paths,

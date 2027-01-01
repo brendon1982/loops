@@ -5,7 +5,7 @@ http://example) and hung until the harness timeout, or silently hit the
 real network. Each test module that can reach the network installs this
 guard via::
 
-    from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+    from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 ``setUpModule`` replaces ``socket.create_connection`` with a function
 that raises ``AssertionError`` immediately; ``tearDownModule`` restores

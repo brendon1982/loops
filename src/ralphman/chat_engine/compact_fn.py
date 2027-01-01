@@ -140,7 +140,7 @@ def _make_compact_fn(store, chat_id: str, nudge_cell: dict = None,
         # already stored and the full-fetch flagging path stays the
         # source of truth on refetch.
         try:
-            import events as events_module
+            import ralphman.events as events_module
             # The history AND the recorded compactions re-read after
             # the record: the dropped set must describe the view the
             # NEXT refetch builds (this compaction included).

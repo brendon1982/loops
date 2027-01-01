@@ -15,7 +15,7 @@ import queue
 import time
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 import os
@@ -30,10 +30,14 @@ from board_api_helpers import (  # noqa: F401
 
 # ``board_api_helpers`` puts the ralphman package on sys.path; import
 # the runtime modules after it so the plain-name imports resolve.
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402
-import scheduler as scheduler_module  # noqa: E402
+import ralphman.events as event_bus_module  # noqa: E402
+events = event_bus_module  # noqa: F811  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.scheduler as scheduler_module  # noqa: E402
+scheduler = ralphman.scheduler  # noqa: F811
 
 
 class BoardApiHistoryTest(BoardApiTestCase):

@@ -12,7 +12,7 @@ Run with:  python -m unittest ralphman.tests.board.test_board_api_goal_db -v
 
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 import os

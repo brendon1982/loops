@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -41,13 +41,13 @@ from chat_engine_helpers import (  # noqa: E402
     ChatEngineTestCase,
     fake_chat_fn,
 )
-from shared.context_pressure import (  # noqa: E402
+from ralphman.shared.context_pressure import (  # noqa: E402
     NUDGE_RESERVE_BAND_PERCENT,
     NUDGE_RESERVE_TOKENS,
     message_tokens,
     trigger_line,
 )
-from shared.context_stats import (  # noqa: E402
+from ralphman.shared.context_stats import (  # noqa: E402
     CONTEXT_WINDOW_STATS_TOOL_NAME,
 )
 

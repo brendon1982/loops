@@ -77,32 +77,18 @@ import logging
 
 import os
 
-try:  # package-qualified imports (parent dir on sys.path)
-    from ralphman.worktree import (
-        WorktreeError,
-        branch_exists,
-        branch_is_ancestor,
-        branch_name_for,
-        create_worktree,
-        create_worktree_for_branch,
-        delete_branch,
-        remove_worktree,
-    )
-    from ralphman import paths
-    from ralphman.source_root import resolve_source_base
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from worktree import (
-        WorktreeError,
-        branch_exists,
-        branch_is_ancestor,
-        branch_name_for,
-        create_worktree,
-        create_worktree_for_branch,
-        delete_branch,
-        remove_worktree,
-    )
-    import paths
-    from source_root import resolve_source_base
+from ralphman import paths
+from ralphman.source_root import resolve_source_base
+from ralphman.worktree import (
+    WorktreeError,
+    branch_exists,
+    branch_is_ancestor,
+    branch_name_for,
+    create_worktree,
+    create_worktree_for_branch,
+    delete_branch,
+    remove_worktree,
+)
 
 logger = logging.getLogger("ralphman.coordinator")
 

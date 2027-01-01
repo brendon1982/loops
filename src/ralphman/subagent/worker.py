@@ -288,7 +288,7 @@ class SubagentWorker(ThreadedService):
         if self._settings is not None:
             return self._settings
         try:
-            import paths  # noqa: PLC0415 - lazy, configure() owns it
+            from ralphman import paths  # noqa: PLC0415 - lazy, configure() owns it
             from .settings import SubagentSettings
             return SubagentSettings.from_user_settings(
                 paths.get_settings_store().load())

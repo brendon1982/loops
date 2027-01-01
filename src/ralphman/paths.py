@@ -10,12 +10,11 @@ which recomputes them all. Other modules read these values through
 from __future__ import annotations
 
 import os
-import sys
 
-import settings as loop_settings
+import ralphman.settings as loop_settings
 from ralphman import board as board_module
 from ralphman import source_root
-from chats import ChatStore
+from ralphman.chats import ChatStore
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(APP_DIR, "static")
@@ -205,7 +204,7 @@ def _feature_stop_hook() -> bool:
     deletion path must not be blocked by a missing scheduler.
     """
     try:
-        import scheduler_service
+        import ralphman.scheduler_service as scheduler_service
         return scheduler_service._stop_current_loop()
     except Exception:  # noqa: BLE001 - deletion must never be blocked
         return False
@@ -363,7 +362,7 @@ def configure(root=None, instance=None, data_dir=None,
     # reads paths.scheduler lazily and publishes onto paths.health_bus,
     # and its thread must not outlive the data dir it serves.
     try:
-        import scheduler_service
+        import ralphman.scheduler_service as scheduler_service
         scheduler_service.stop_browser_heartbeat()
     except Exception:  # noqa: BLE001 - reconfigure must always succeed
         import logging
@@ -396,38 +395,3 @@ def configure(root=None, instance=None, data_dir=None,
     board_store = None
     board_journal_mode = journal_mode
 
-# --------------------------------------------------------------------------
-# Bare-import alias (both roots are on sys.path: ``src/`` and ``src/ralphman/``).
-# --------------------------------------------------------------------------
-#
-# ``ralphman.paths`` and a bare ``import paths`` are otherwise two
-# distinct module objects, each with its own module-level path
-# constants and lazy store slots: a test that configures one identity
-# while production (``board_api``, ``chat_api``) reads the other would
-# serve requests against the wrong data dir (or the real one). Alias
-# the two names to the same module object so ``configure()`` and every
-# lazily built store stay single per process, mirroring the ``board``,
-# ``events``, ``events_log``, and ``migrations`` packages' aliasing.
-_self = sys.modules[__name__]
-if _self.__name__ == "ralphman.paths":
-    # Loaded as ``ralphman.paths``: alias the bare name to the same
-    # object. ``setdefault`` so a bare ``paths`` module already loaded
-    # first is never replaced. The alias finder's qualified load may
-    # have registered the bare name as a mid-load placeholder (same
-    # object); ``setdefault`` keeps the qualified object there — the
-    # finder replaces it when it completes.
-    sys.modules.setdefault("paths", _self)
-elif _self.__name__ == "paths":
-    # Loaded bare (``ralphman/`` on sys.path). The import machinery has
-    # already registered ``ralphman.paths`` in ``sys.modules`` before
-    # this module's code runs (the parent attribute import happens
-    # first), so a plain ``not in`` guard can never fire; check whether
-    # the registered entry is *this* module instead. It is not (the
-    # parent import executed this same file under the qualified name
-    # and stored that separate object), so replace it with the bare
-    # module — every later ``from ralphman import paths`` binds this
-    # object, keeping the path constants and store slots single.
-    sys.modules["ralphman.paths"] = _self
-    _pkg = sys.modules.get("ralphman")
-    if _pkg is not None and getattr(_pkg, "paths", None) is not _self:
-        _pkg.paths = _self

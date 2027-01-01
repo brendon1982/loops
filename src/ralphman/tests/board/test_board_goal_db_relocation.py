@@ -22,22 +22,22 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from tools.support.test_db import inspect_connect  # noqa: E402
 
-import events_log  # noqa: E402
-import paths  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 try:
     from ralphman import migrations
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from paths_snapshot import (  # noqa: E402
     restore_paths,
@@ -50,9 +50,8 @@ from paths_snapshot import (  # noqa: E402
 try:
     from ralphman import board as board_module
 except ImportError:  # running with ralphman/ itself on sys.path
-    import board as board_module
-from board_api import goal_db as goal_db_api  # noqa: E402
-
+    import ralphman.board as board_module
+from ralphman.board_api import goal_db as goal_db_api  # noqa: E402
 BoardStore = board_module.BoardStore
 goal_db_path = board_module.goal_db_path
 resolve_goal_db = board_module.resolve_goal_db

@@ -48,7 +48,7 @@ from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
-from shared.clock import Clock, RealClock
+from ralphman.shared.clock import Clock, RealClock
 
 from ralphman.browser.connhealth import (
     HealthProbe,

@@ -25,12 +25,8 @@ from __future__ import annotations
 
 import logging
 
-try:  # package-qualified import (parent dir on sys.path)
-    from ralphman.health.aggregator import HealthAggregator
-    from ralphman.health.report import HealthReport
-except ImportError:  # running with ralphman/ itself on sys.path
-    from health.aggregator import HealthAggregator
-    from health.report import HealthReport
+from ralphman.health.aggregator import HealthAggregator
+from ralphman.health.report import HealthReport
 
 logger = logging.getLogger(__name__)
 

@@ -17,7 +17,7 @@ import unittest
 
 sys.path.insert(0, sys.path[0])
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -335,7 +335,7 @@ class SubagentRunStatusPublishTests(ChatTemplateMixin, unittest.TestCase):
         # module may be top-level ``events`` or the ``ralphman`` twin
         # depending on sys.path layout (see subagent_projection).
         try:
-            import events as event_bus_module
+            import ralphman.events as event_bus_module
         except ImportError:  # running with ralphman/ on sys.path
             from ralphman import events as event_bus_module
         store = self.store
@@ -354,7 +354,7 @@ class SubagentRunStatusPublishTests(ChatTemplateMixin, unittest.TestCase):
 
     def _restore_publish(self):
         try:
-            import events as event_bus_module
+            import ralphman.events as event_bus_module
         except ImportError:  # running with ralphman/ on sys.path
             from ralphman import events as event_bus_module
         event_bus_module.bus.publish = self._orig_publish
@@ -394,7 +394,7 @@ class SubagentRunStatusPublishTests(ChatTemplateMixin, unittest.TestCase):
             raise RuntimeError("bus is down")
 
         try:
-            import events as event_bus_module
+            import ralphman.events as event_bus_module
         except ImportError:  # running with ralphman/ on sys.path
             from ralphman import events as event_bus_module
         event_bus_module.bus.publish = _explode

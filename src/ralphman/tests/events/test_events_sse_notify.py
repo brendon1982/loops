@@ -34,11 +34,14 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
-import sse  # noqa: E402
+import ralphman.events as event_bus_module  # noqa: E402
+events = event_bus_module  # noqa: F811  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.sse  # noqa: E402
+sse = ralphman.sse  # noqa: F811
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
@@ -154,7 +157,7 @@ class EventsNotifyTests(unittest.TestCase):
         # below patches nothing — park on a row directly with the
         # process-wide bus untouched would still notify, so instead
         # verify via the views helper failing on a broken bus).
-        from events_log.views import publish_notify
+        from ralphman.events_log.views import publish_notify
         publish_notify("goal.transition", events_log.QUEUE_EVENT,
                        {"list": "queue", "seq": 1}, BrokenNotifyBus())
         self.log.dead_letter("consumer-a", {"seq": 1, "channel":

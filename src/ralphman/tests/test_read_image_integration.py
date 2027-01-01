@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -54,8 +54,8 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chats import ChatStore  # noqa: E402
-import chat_engine  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
+import ralphman.chat_engine as chat_engine  # noqa: E402
 
 from read_image_helpers import (  # noqa: E402
     PNG,
@@ -118,7 +118,7 @@ class _IntegrationBase(unittest.TestCase):
         return captured
 
     def _transport_modules(self):
-        from shared import api_client, anthropic_client
+        from ralphman.shared import api_client, anthropic_client
         return [api_client, anthropic_client]
 
     def _clocked_chat_fn(self, provider):
@@ -136,7 +136,7 @@ class _IntegrationBase(unittest.TestCase):
         router/client stack.
         """
         from functools import partial
-        from shared import api_router
+        from ralphman.shared import api_router
         return partial(api_router.chat, provider=provider,
                        clock=self.clock)
 
@@ -280,7 +280,7 @@ class OpenAiToolListGatingTests(_IntegrationBase):
             reply = script[min(len(captured) - 1, len(script) - 1)]
             return ok_response({"choices": [{"message": reply}]})
 
-        from shared import api_client
+        from ralphman.shared import api_client
         with mock.patch.object(api_client.urllib.request, "urlopen",
                                side_effect=fake_urlopen):
             self._turn(settings={"provider": "openai-compatible"})
@@ -382,8 +382,8 @@ class SizeLimitAndGateFlipTests(_IntegrationBase):
                         "role": "assistant", "content": "done"}}]}
             return ok_response(payload)
 
-        import shared.api_client as api_client
-        import shared.anthropic_client as anthropic_client
+        import ralphman.shared.api_client as api_client
+        import ralphman.shared.anthropic_client as anthropic_client
         for mod in (api_client, anthropic_client):
             patcher = mock.patch.object(
                 mod.urllib.request, "urlopen", side_effect=fake_urlopen)
@@ -442,7 +442,7 @@ class SizeLimitAndGateFlipTests(_IntegrationBase):
             return ok_response({"choices": [{"message": {
                 "role": "assistant", "content": "done"}}]})
 
-        from shared import api_client
+        from ralphman.shared import api_client
         with mock.patch.object(api_client.urllib.request, "urlopen",
                                side_effect=fake_urlopen):
             self._turn(settings={"provider": "openai-compatible"},

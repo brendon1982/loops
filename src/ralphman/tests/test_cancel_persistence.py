@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -52,14 +52,14 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_engine  # noqa: E402
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
 # The tool-batch module must be the ONE object the engine's turn
-# reaches: the package ``__init__`` does not import ``.tool_batch``, and
-# the alias machinery sets submodule attributes on the qualified
-# parent, so the flat ``chat_engine`` binding lacks the attribute. The
-# qualified name is the module the engine binds (context.py imports
-# package-qualified). Same dual-import discipline as db_template.
-import chat_engine.tool_batch as tool_batch  # noqa: E402
+# reaches: the engine binds it package-qualified (context.py imports
+# ``ralphman.chat_engine``), so a flat ``chat_engine`` binding would be
+# a distinct twin module whose patch never takes effect. Package-
+# qualified import only, same discipline as the shim-free production tree.
+import ralphman.chat_engine.tool_batch as tool_batch  # noqa: E402
 # The exception class must be the ONE object the engine raises: the
 # engine's ``except`` clauses are keyed on ``ralphman.chat_engine.cancel``
 # (context.py imports it package-qualified), so importing through the

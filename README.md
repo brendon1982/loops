@@ -62,7 +62,7 @@ ever drift.
 2. Start the server:
 
    ```bash
-   python src/ralphman/server.py            # serves http://127.0.0.1:8000
+   python -m ralphman.server            # serves http://127.0.0.1:8000
    ```
 
 3. Open http://127.0.0.1:8000 in a browser.
@@ -172,8 +172,8 @@ surface and layout.
 ### Launching
 
 ```bash
-python src/ralphman/server.py            # serves http://127.0.0.1:8000
-python src/ralphman/server.py --port 9000
+python -m ralphman.server            # serves http://127.0.0.1:8000
+python -m ralphman.server --port 9000
 ```
 
 Then open http://127.0.0.1:8000 in a browser.

@@ -17,7 +17,8 @@ from unittest import mock
 # as well as via discovery from the repository root.
 
 import ralphman.loop.api as loop_api
-import ralphman.shared.api_client
+import ralphman.shared.api_client  # noqa: F401  (dotted access via ralphman.shared.*)
+import ralphman.shared.api_client as shared
 from tools.core.api_spec import api_spec
 from tools.feature_board.loop_registry_v2 import TOOLS
 

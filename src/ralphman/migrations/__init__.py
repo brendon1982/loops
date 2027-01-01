@@ -49,26 +49,12 @@ existing importers keep working unchanged::
     schema = migrations.Schema("chats", [_create_catalogue])
     migrations.register(schema)
 
-Importing this package also imports the two schema modules, so all four
-schemas are registered in the default registry as soon as anything does
-``from ralphman import migrations`` (or the bare ``import migrations``
-fallback below).
-
-Bare-import fallback
---------------------
-
-The server runs with ``ralphman/`` itself on ``sys.path``, so the old
-``import migrations`` / ``import chat_migrations`` / ``import board_migrations``
-style must keep working. When the package-style import fails, this module
-loads the sibling modules from its own directory and registers them under
-the bare names in ``sys.modules`` — the same module objects the package
-aliases point at, so the schema registry stays single and identity
-comparisons keep working.
+Importing this package also imports the schema modules, so all schemas
+are registered in the default registry as soon as anything does
+``from ralphman import migrations``.
 """
 
 from __future__ import annotations
-
-import sys
 
 from . import core, helpers
 
@@ -109,40 +95,8 @@ from . import board_core_migrations, board_schema_migrations, goal_migrations
 from . import board_migrations, chat_migrations
 
 # The control plane's workspace registry schema (the ``"workspace-registry"
-# schema) registers itself at import. It is imported from here rather than
-# aliased under a bare name: the registry store imports it package-style,
-# and there is no bare-import call site for it.
+# schema) registers itself at import.
 from . import registry_migrations  # noqa: F401  (registers its schema)
-
-# --------------------------------------------------------------------------
-# Bare-import fallback (server runs with ralphman/ itself on sys.path).
-# --------------------------------------------------------------------------
-
-_self = sys.modules[__name__]
-if "migrations" not in sys.modules:
-    # Alias this package under the bare name so ``import migrations``
-    # (with ralphman/ on sys.path) resolves to the package itself. When
-    # the package *is* the top-level ``migrations`` module (imported
-    # bare), this is already itself and the alias is a no-op.
-    sys.modules["migrations"] = _self
-# Alias the schema modules under their bare names too, so a bare
-# ``import chat_migrations`` / ``import board_migrations`` resolves to
-# the same module objects the package attributes point at — one module,
-# one schema registry. (The ``from . import ...`` above already ran
-# them, so their schemas are registered in the default registry.)
-for _bare in ("chat_migrations", "board_migrations"):
-    if _bare not in sys.modules:
-        sys.modules[_bare] = getattr(_self, _bare)
-# ``core`` and ``helpers`` are the split successors of the former
-# ``registry`` module. The server runs with ``ralphman/migrations/``
-# itself on ``sys.path``, where a bare ``import core`` / ``import
-# helpers`` would otherwise resolve to *different* module objects than
-# the package submodules — two schema registries. Alias the bare names
-# to the same module objects the package attributes point at, so the
-# registry stays single and identity comparisons keep working.
-for _bare in ("core", "helpers"):
-    if _bare not in sys.modules:
-        sys.modules[_bare] = getattr(_self, _bare)
 
 __all__ = [
     "DEFAULT_TIMEOUT",

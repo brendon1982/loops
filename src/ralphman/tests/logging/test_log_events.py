@@ -19,7 +19,7 @@ import shutil
 import tempfile
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -31,8 +31,7 @@ from board_api_helpers import BoardApiTestCase, _request  # noqa: F401
 # The events package resolves once the helper modules have put the
 # repo root and ralphman/ on sys.path (they carry the test-suite path
 # setup).
-from events import log_events  # noqa: E402,F401
-
+from ralphman.events import log_events  # noqa: E402,F401
 
 class FlatToolCallTest(unittest.TestCase):
 

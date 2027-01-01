@@ -54,18 +54,20 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_api  # noqa: E402
-import chat_engine  # noqa: E402
-import paths  # noqa: E402
-from chats import ChatStore  # noqa: E402
-
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+from ralphman.chats import ChatStore  # noqa: E402
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
 from ralphman.loop.sinks import MemorySink  # noqa: E402
 
 from chat_engine_helpers import SETTINGS, TEST_POLL_INTERVAL  # noqa: E402
 
-from chat_support import chat_classifier  # noqa: E402
+from ralphman.chat_support import chat_classifier  # noqa: E402
 from ralphman.shared import anthropic_client, api_client, responses_client  # noqa: E402
 
 _REPLY = {"content": "ok", "tool_calls": []}

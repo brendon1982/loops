@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -38,11 +38,15 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_api  # noqa: E402
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402
-from chats.base import ChatNotFoundError  # noqa: E402
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+import ralphman.events as event_bus_module  # noqa: E402
+events = ralphman.events  # noqa: F811
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+from ralphman.chats.base import ChatNotFoundError  # noqa: E402
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).

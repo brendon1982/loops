@@ -28,7 +28,6 @@ import unittest
 
 _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_HERE, ".."))
-sys.path.insert(0, os.path.join(_HERE, "..", "migrations"))
 sys.path.insert(0, _HERE)
 
 try:
@@ -36,10 +35,10 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path (server)
     import migrations  # noqa: F401
 
-import chat_migrations  # noqa: F401,E402  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
 
-from shared import network_guard  # noqa: E402
-from shared.context_pressure import nudge_text  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
+from ralphman.shared.context_pressure import nudge_text  # noqa: E402
 from ralphman.chat_engine.context import (  # noqa: E402
     COMPACT_TOOL_NOTE,
     COMPACT_TOOL_NOTE_PLACEHOLDER,

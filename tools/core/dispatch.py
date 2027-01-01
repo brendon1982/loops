@@ -11,21 +11,15 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-# The chat store is NEVER imported here: the server runs with
-# ``ralphman/`` itself on ``sys.path``, so the package-qualified
-# ``paths`` module and the plain-name one are distinct module objects
-# and the twin's unconfigured defaults point at the wrong data dir
-# (the ``events_log`` twin hazard). The store is injected per call
-# through the ``chat_store`` kwarg instead — the chat engine passes
-# the turn's own store; every other registry passes nothing, and a
-# ``subagent`` call in a context without a store degrades to an error
-# string. The event log import keeps its dual-style fallback: the log
-# store's default DB path resolves through the plain-name module, so
-# both import styles land on the configured data dir.)
-try:
-    from ralphman.events_log import get_default_log
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from events_log import get_default_log
+# The chat store is NEVER imported here: this module must not bind
+# ``ralphman.paths`` at import time — the module's unconfigured
+# defaults point at the real data dir, and binding it here is exactly
+# what the store-injection discipline avoids. The store is injected
+# per call through the ``chat_store`` kwarg instead — the chat engine
+# passes the turn's own store; every other registry passes nothing,
+# and a ``subagent`` call in a context without a store degrades to an
+# error string.
+from ralphman.events_log import get_default_log
 
 from tools.feature_board.board_support import get_board_store, resolve_board_path
 from tools.core.host_dispatch import _host_dispatch

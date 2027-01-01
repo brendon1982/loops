@@ -21,7 +21,8 @@ import sys
 sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 
-import server  # noqa: E402
+import ralphman.server  # noqa: E402
+server = ralphman.server  # noqa: F811
 
 
 class FakeWFile(io.BytesIO):

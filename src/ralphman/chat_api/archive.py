@@ -17,7 +17,7 @@ them), so the page carries only id/title/created/updated/position.
 
 from __future__ import annotations
 
-import paths
+import ralphman.paths as paths
 
 #: Default and maximum page sizes for the archived listing. The route
 #: parses the query string; this module enforces the bounds so the
@@ -38,7 +38,7 @@ def archive_chat(chat_id: str) -> dict:
     # Lazy: the facade re-exports this module's public names at the
     # bottom of ``chat_api/__init__``, so a module-level import of the
     # package would be circular.
-    import chat_api
+    import ralphman.chat_api as chat_api
     chat_api._publish_catalogue_event("chat_archived", {
         "chatId": chat["id"],
     })
@@ -58,7 +58,7 @@ def unarchive_chat(chat_id: str) -> dict:
     # Lazy: the facade re-exports this module's public names at the
     # bottom of ``chat_api/__init__``, so a module-level import of the
     # package would be circular.
-    import chat_api
+    import ralphman.chat_api as chat_api
     chat_api._publish_catalogue_event("chat_unarchived", {
         "chatId": chat["id"],
         "title": chat["title"],

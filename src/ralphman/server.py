@@ -29,14 +29,14 @@ import logging
 import signal
 import sys
 
-import chat_api
-import data_dir_lock
-import goals_api
-import logging_setup
-import paths
-import processes
-import scheduler_service
-import status_api
+import ralphman.chat_api as chat_api
+import ralphman.data_dir_lock as data_dir_lock
+import ralphman.goals_api as goals_api
+import ralphman.logging_setup as logging_setup
+import ralphman.paths as paths
+import ralphman.processes as processes
+import ralphman.scheduler_service as scheduler_service
+import ralphman.status_api as status_api
 
 # The handler, the server class and the settings helpers live in
 # server_support/server_handler.py; they are re-exported here so
@@ -44,7 +44,7 @@ import status_api
 # ``server.RalphManHandler`` / ``server.RalphManServer`` /
 # ``server.get_settings`` / ``server.save_settings`` references (tests,
 # ``main()``, log_exporter.config) keep resolving through this module.
-from server_support.server_handler import (  # noqa: F401
+from ralphman.server_support.server_handler import (  # noqa: F401
     RalphManHandler,
     RalphManServer,
     get_settings,

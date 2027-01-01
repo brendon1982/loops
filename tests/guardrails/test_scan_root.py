@@ -35,9 +35,10 @@ for _p in (str(REPO_ROOT), str(REPO_ROOT / "tools"),
         sys.path.insert(0, _p)
 
 # Fail-fast network guard: block non-loopback egress for this module.
-from shared.network_guard import setUpModule, tearDownModule  # noqa: E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: E402
 
-import paths  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 import dup_lint as ds  # noqa: E402
 import semgrep_run as sg  # noqa: E402
 import run_tests_parallel as rtp  # noqa: E402

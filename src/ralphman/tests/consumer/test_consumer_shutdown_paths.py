@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "..", "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -38,11 +38,13 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events_log  # noqa: E402
-import paths  # noqa: E402
-import processes  # noqa: E402
-from chat_support import turns as turn_manager_module  # noqa: E402
-
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.processes  # noqa: E402
+processes = ralphman.processes  # noqa: F811
+from ralphman.chat_support import turns as turn_manager_module  # noqa: E402
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from consumer_shutdown_helpers import (  # noqa: E402
     ConsumerShutdownTestBase,
@@ -229,7 +231,7 @@ class IntegrationShutdownTest(ConsumerShutdownTestBase):
         self.assertFalse(self.chat_consumer.is_running)
         # The stores are closed: a late write fails with the clear
         # error (no consumer is mid-transaction anymore).
-        from chats import ChatStoreClosedError
+        from ralphman.chats import ChatStoreClosedError
         with self.assertRaises(ChatStoreClosedError):
             self.chat_store.add_message(chat_id, "assistant", "too late")
 

@@ -30,18 +30,11 @@ import queue
 import sys
 import threading
 
-try:
-    from shared.clock import RealClock
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from shared.clock import RealClock
+from ralphman.shared.clock import RealClock
 
 logger = logging.getLogger(__name__)
 
-try:
-    from ralphman.events import EventBus
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from events import EventBus
+from ralphman.events import EventBus
 
 #: The process-wide peers bus: one channel per workspace id, subscriber
 #: queues per SSE connection. In-memory only — never durable rows.

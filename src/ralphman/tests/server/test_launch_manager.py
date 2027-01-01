@@ -29,11 +29,12 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.dirname(sys_path_hack))  # repo root, for shared/
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import paths  # noqa: E402
-import registry.launch as launch  # noqa: E402
-from registry.launch import LaunchManager, build_launch_command  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.registry.launch as launch  # noqa: E402
+from ralphman.registry.launch import LaunchManager, build_launch_command  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from paths_snapshot import (  # noqa: E402
@@ -42,7 +43,7 @@ from paths_snapshot import (  # noqa: E402
 )
 
 try:
-    from shared.testing import FakeClock
+    from ralphman.shared.testing import FakeClock
 except ImportError:
     FakeClock = None
 

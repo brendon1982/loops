@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from ralphman.browser.pool import PoolExhausted  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
 from ralphman.browser.tools import BrowserTools  # noqa: E402
-from shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
 
 
 class FakePage:

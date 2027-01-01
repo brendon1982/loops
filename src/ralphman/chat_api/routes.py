@@ -14,10 +14,10 @@ import binascii
 import json
 from urllib.parse import parse_qs, unquote
 
-import ask_agent_templates
-import paths
-from board import CardNotFoundError, FeatureNotFoundError
-from chats import ChatNotFoundError, QueueFullError
+import ralphman.ask_agent_templates as ask_agent_templates
+import ralphman.paths as paths
+from ralphman.board import CardNotFoundError, FeatureNotFoundError
+from ralphman.chats import ChatNotFoundError, QueueFullError
 
 # Sibling route-group modules within the chat_api package. The facade
 # (``chat_api/__init__``) re-exports the turn/archive/branch entry
@@ -41,7 +41,7 @@ def _messages_body_limit() -> int:
     """Return the request-body cap for the chat messages route."""
     # Lazy: the facade re-exports this module's names at the bottom of
     # ``chat_api/__init__``, so a module-level import would be circular.
-    import chat_api
+    import ralphman.chat_api as chat_api
     limit_mb = int(chat_api.get_settings().get("chatImageMaxSizeMB", 10))
     return int(limit_mb * 1024 * 1024 * 4 // 3) + _MESSAGES_BODY_SLACK_BYTES
 
@@ -54,7 +54,7 @@ def _body_too_large_error(exc) -> str:
     means a single attachment exceeds the configured image limit, so the
     message names the limit instead of being generic.
     """
-    import chat_api
+    import ralphman.chat_api as chat_api
     if str(exc) == "Request body too large.":
         limit_mb = int(
             chat_api.get_settings().get("chatImageMaxSizeMB", 10))
@@ -108,7 +108,7 @@ def _validate_attachments(attachments, max_bytes: int) -> list:
 
 def handle_chats_get(handler, path: str, parsed) -> None:
     """Serve GET /api/chats, /api/chats/<id> and .../queued."""
-    import chat_api
+    import ralphman.chat_api as chat_api
     if path == "/api/chats":
         return handler._send_json({"chats": chat_api.list_chats()})
     if path == "/api/chats/ask-agent/options":
@@ -177,7 +177,7 @@ def _handle_archived_list(handler, parsed) -> None:
     and negative values raise ValueError -> 400); the helper applies
     the default/cap bounds and returns ``{chats, limit, offset}``.
     """
-    import chat_api
+    import ralphman.chat_api as chat_api
     params = parse_qs(parsed.query)
 
     def _param(name: str):
@@ -227,7 +227,7 @@ def _handle_ask_agent(handler) -> None:
     the route only parses, delegates and maps errors: bad input -> 400,
     unknown card/feature -> 404 (the board store's not-found types).
     """
-    import chat_api
+    import ralphman.chat_api as chat_api
     try:
         body = json.loads(handler._read_body() or b"{}")
         card_id = chat_api.ask_agent_card_id(body)
@@ -257,7 +257,7 @@ def _handle_branch_chat(handler, path: str) -> None:
     an unknown source chat to 404. Responds 201 with the new chat
     record.
     """
-    import chat_api
+    import ralphman.chat_api as chat_api
     chat_id = unquote(path[len("/api/chats/"):-len("/branch")])
     try:
         body = json.loads(handler._read_body() or b"{}")
@@ -275,7 +275,7 @@ def _handle_branch_chat(handler, path: str) -> None:
 def handle_chats_post(handler, path: str, parsed) -> None:
     """Serve POST /api/chats, .../messages, .../stop, .../cancel-watch
     and .../position."""
-    import chat_api
+    import ralphman.chat_api as chat_api
     if path == "/api/chats":
         try:
             body = json.loads(handler._read_body() or b"{}")
@@ -434,7 +434,7 @@ def handle_explain_command_generic(handler) -> None:
 
 def _handle_queued_delete(handler, path: str) -> None:
     """Serve DELETE /api/chats/<id>/queued/<message_id>."""
-    import chat_api
+    import ralphman.chat_api as chat_api
     chat_id, _, raw_message_id = path[len("/api/chats/"):].partition("/queued/")
     chat_id = unquote(chat_id)
     try:
@@ -463,7 +463,7 @@ def _handle_queued_delete(handler, path: str) -> None:
 
 def handle_chats_delete(handler, path: str, parsed) -> None:
     """Serve DELETE /api/chats/<id> and .../queued/<message_id>."""
-    import chat_api
+    import ralphman.chat_api as chat_api
     if "/queued/" in path:
         return _handle_queued_delete(handler, path)
     chat_id = unquote(path[len("/api/chats/"):])

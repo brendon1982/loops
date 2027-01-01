@@ -86,7 +86,7 @@ class TurnManager:
     def _resolve_stop_store(self):
         """The stop-flag store, resolved lazily (see ``__init__``)."""
         if self._stop_store is None:
-            import paths
+            import ralphman.paths as paths
             self._stop_store = paths.get_chat_store()
         return self._stop_store
 

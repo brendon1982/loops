@@ -28,7 +28,7 @@ from contextlib import redirect_stderr
 from unittest import mock
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -58,8 +58,9 @@ from paths_snapshot import (  # noqa: E402
     snapshot_paths,
     restore_paths,
 )
-import scheduler_service  # noqa: E402
-import status_api  # noqa: E402
+import ralphman.scheduler_service as scheduler_service  # noqa: E402
+import ralphman.status_api  # noqa: E402
+status_api = ralphman.status_api  # noqa: F811
 
 
 class _Noop:

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from shared.clock import Clock, RealClock
+from ralphman.shared.clock import Clock, RealClock
 
 TOOL_NAME = "run_command"
 
@@ -188,7 +188,7 @@ def run_command(
     ``kill_grace_timeout`` bounds the wait after a kill; ``taskkill_timeout``
     bounds the ``taskkill`` call on Windows. All three default to the values
     this module used to hard-code. ``clock`` (optional) is the timing seam
-    (default :class:`~shared.clock.RealClock`): the deadline and elapsed
+    (default :class:`~ralphman.shared.clock.RealClock`): the deadline and elapsed
     measurement run through it so tests can inject a virtual clock.
     """
     command = command.strip()

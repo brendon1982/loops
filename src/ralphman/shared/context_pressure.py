@@ -327,7 +327,7 @@ def budget_limit(context_window, max_tokens) -> int | None:
 # arithmetic stays here). The import sits at the END of this module:
 # shared.context_nudge imports this module's arithmetic, so a top-of-
 # file re-export would be a circular import at load time. Existing
-# ``from shared.context_pressure import ...`` call sites keep working.
+# ``from ralphman.shared.context_pressure import ...`` call sites keep working.
 from .context_nudge import (  # noqa: F401,E402
     COLLAPSED_PLACEHOLDER,
     COMPACT_NUDGE_TEXT,

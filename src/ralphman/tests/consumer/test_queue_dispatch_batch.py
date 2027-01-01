@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # service-layer test reaches a real model call": the harness's fake
 # engine turn must serve every dispatch, so a seam miss fails loudly
 # instead of issuing an HTTP call to a real inference engine.
-from shared import (  # noqa: E402
+from ralphman.shared import (  # noqa: E402
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -65,7 +65,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from queue_dispatch import _spawn_queued, dispatch_queued  # noqa: E402
+from ralphman.queue_dispatch import _spawn_queued, dispatch_queued  # noqa: E402
 from queue_dispatch_helpers import (  # noqa: E402
     QueueDispatchTest,
     settle,
@@ -125,7 +125,7 @@ class QueueDispatchBatchTest(QueueDispatchTest):
         # turn. (The busy-send path's lock makes the interleave
         # impossible on the busy path; this covers the direct
         # enqueue path.)
-        import queue_dispatch as qd
+        import ralphman.queue_dispatch as qd
         self._install_fake_turn()
         chat_id = self._create_chat()
         self.store.enqueue(chat_id, "batch one")
@@ -240,7 +240,7 @@ class QueueDispatchBatchTest(QueueDispatchTest):
         The helper returns the list of queue-typed events received
         (``queue_drained`` / ``queue_removed``) since the subscribe.
         """
-        import chat_api
+        import ralphman.chat_api as chat_api
         bus = chat_api.event_bus_module.bus
         chat_q = bus.subscribe(chat_id)
 
@@ -255,7 +255,7 @@ class QueueDispatchBatchTest(QueueDispatchTest):
         return chat_q, drain
 
     def test_successful_drain_publishes_queue_drained(self):
-        import chat_api
+        import ralphman.chat_api as chat_api
         self._install_fake_turn()
         chat_id = self._create_chat()
         chat_q, drain = self._capture_queue_events(chat_id)
@@ -276,7 +276,7 @@ class QueueDispatchBatchTest(QueueDispatchTest):
     def test_deferred_dispatch_publishes_no_queue_event(self):
         # The busy guard leaves the queue intact: there is no drain to
         # announce, and the strip must keep its rows.
-        import chat_api
+        import ralphman.chat_api as chat_api
         self._install_fake_turn()
         chat_id = self._create_chat()
         chat_q, drain = self._capture_queue_events(chat_id)
@@ -300,7 +300,7 @@ class QueueDispatchBatchTest(QueueDispatchTest):
         # and the start, every popped row goes back (with NEW ids),
         # and nothing is announced — the client's reconnect / reconcile
         # refetches are the backstop for the re-assigned ids.
-        import chat_api
+        import ralphman.chat_api as chat_api
         self._install_fake_turn()
         chat_id = self._create_chat()
         chat_q, drain = self._capture_queue_events(chat_id)
@@ -327,7 +327,7 @@ class QueueDispatchBatchTest(QueueDispatchTest):
         chat_id = self._create_chat()
         self.store.enqueue(chat_id, "a")
         self.store.enqueue(chat_id, "b")
-        import chat_api
+        import ralphman.chat_api as chat_api
         orig_publish = chat_api.event_bus_module.bus.publish
 
         def raising_publish(channel, event_type, payload):

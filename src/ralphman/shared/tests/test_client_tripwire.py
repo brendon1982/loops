@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-test for :mod:`shared.client_tripwire`.
+"""Self-test for :mod:`ralphman.shared.client_tripwire`.
 
 Verifies the tripwire's contract directly (install/uninstall are driven
 per test, not as module-level guards, so the toggling is the assertion):
@@ -11,7 +11,7 @@ per test, not as module-level guards, so the toggling is the assertion):
 * double install and double uninstall are no-ops (the originals are
   restored exactly once, never the tripwire itself).
 
-Run with:  python -m unittest shared.tests.test_client_tripwire -v
+Run with:  python -m unittest ralphman.shared.tests.test_client_tripwire -v
 """
 
 import importlib
@@ -20,9 +20,9 @@ import unittest
 from ralphman.shared import client_tripwire
 
 _CLIENT_MODULES = (
-    "shared.api_client",
-    "shared.anthropic_client",
-    "shared.responses_client",
+    "ralphman.shared.api_client",
+    "ralphman.shared.anthropic_client",
+    "ralphman.shared.responses_client",
 )
 
 

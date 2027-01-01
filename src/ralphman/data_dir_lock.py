@@ -337,7 +337,7 @@ def acquire_data_dir_lock(data_dir: str = None, *,
     else:
         # Late import: paths.configure() relocates paths.DATA_DIR, and
         # the lock must honour the configured target.
-        import paths
+        import ralphman.paths as paths
         data_dir = paths.DATA_DIR
     os.makedirs(data_dir, exist_ok=True)
     lock_path = os.path.join(data_dir, LOCK_FILE_NAME)

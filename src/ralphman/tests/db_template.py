@@ -79,11 +79,10 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations  # noqa: F401
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
-from board import BoardStore  # noqa: E402
-from chats import ChatStore  # noqa: E402
-
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.board import BoardStore  # noqa: E402
+from ralphman.chats import ChatStore  # noqa: E402
 try:
     from ralphman.loop.progress_store import ProgressStore  # noqa: E402
 except ImportError:  # running with ralphman/ itself on sys.path

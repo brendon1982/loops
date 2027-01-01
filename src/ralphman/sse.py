@@ -13,15 +13,15 @@ import queue
 import threading
 from urllib.parse import unquote, urlparse
 
-import board_api
-import chat_api
-import events as event_bus_module
-import log_exporter
-import paths
-from events_log import constants as events_log_constants
-from health import bridge as health_bridge
-from chats import ChatNotFoundError
-from shared.clock import RealClock
+import ralphman.board_api as board_api
+import ralphman.chat_api as chat_api
+import ralphman.events as event_bus_module
+import ralphman.log_exporter as log_exporter
+import ralphman.paths as paths
+from ralphman.events_log import constants as events_log_constants
+from ralphman.health import bridge as health_bridge
+from ralphman.chats import ChatNotFoundError
+from ralphman.shared.clock import RealClock
 
 # SSE stream settings: heartbeat interval and the queue pull timeout.
 SSE_HEARTBEAT_SECONDS = 15.0

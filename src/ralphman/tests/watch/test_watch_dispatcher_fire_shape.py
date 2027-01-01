@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "..", "migrations"))
 
 # Per-module guard (network), installed below.
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -43,8 +43,8 @@ def setUpModule():
 def tearDownModule():
     network_guard.tearDownModule()
 
-from shared.duration import format_waited_line  # noqa: E402
-from watch_dispatcher import message_text  # noqa: E402
+from ralphman.shared.duration import format_waited_line  # noqa: E402
+from ralphman.watch_dispatcher import message_text  # noqa: E402
 
 
 def _ts(year, month, day, hour, minute, second):

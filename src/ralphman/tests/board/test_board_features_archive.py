@@ -14,10 +14,8 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 # Import the migrations package the same way board.py does, so both refer
 # to the same module object (and the same schema registry).
@@ -26,11 +24,10 @@ try:
 except ImportError:  # running with ralphman/ itself on sys.path
     import migrations  # noqa: F401
 
-import board_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db_template import BoardTemplateMixin  # noqa: E402
-from board import FeatureNotFoundError  # noqa: E402
-
+from ralphman.board import FeatureNotFoundError  # noqa: E402
 
 class FeatureArchiveStoreTest(BoardTemplateMixin, unittest.TestCase):
     """Archive/unarchive and the archived listing."""

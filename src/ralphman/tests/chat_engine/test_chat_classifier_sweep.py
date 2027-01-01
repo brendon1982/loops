@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 # service-layer test reaches a real model call": the classifier runs
 # against the ``_test_chat_fn`` seam, so a seam miss must fail loudly
 # instead of issuing an HTTP call to a real inference engine.
-from shared import (  # noqa: E402
+from ralphman.shared import (  # noqa: E402
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -61,12 +61,14 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_api  # noqa: E402,F401  (imported for its side effects only)
-from chat_support import chat_classifier  # noqa: E402
-from consumers import chat as chat_consumer  # noqa: E402
-from consumers import watchdog as consumer_watchdog  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402
+import ralphman.chat_api  # noqa: E402,F401  (imported for its side effects only)
+chat_api = ralphman.chat_api  # noqa: F811
+from ralphman.chat_support import chat_classifier  # noqa: E402
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+from ralphman.consumers import watchdog as consumer_watchdog  # noqa: E402
+import ralphman.events_log  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 # ``consumers.chat`` imports the package-qualified
 # ``ralphman.chat_support.chat_classifier``

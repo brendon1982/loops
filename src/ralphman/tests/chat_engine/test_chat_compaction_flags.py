@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guard (network): installed below.
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -36,7 +36,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chat_engine.compaction_flags import (  # noqa: E402
+from ralphman.chat_engine.compaction_flags import (  # noqa: E402
     compaction_recorded_payload,
     compacted_dropped_view,
 )

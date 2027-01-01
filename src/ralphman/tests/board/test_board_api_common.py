@@ -21,9 +21,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "..", ".."))
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
-
-import board_api._common as common  # noqa: E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.board_api import _common as common  # noqa: E402
 
 
 class PublishTransitionLoggingTest(unittest.TestCase):

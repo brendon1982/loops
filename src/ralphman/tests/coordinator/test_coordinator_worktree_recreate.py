@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "migrations"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from coordinator_helpers import CoordinatorTestBase  # noqa: E402
 
@@ -91,7 +91,7 @@ class WorktreeRecreationTest(CoordinatorTestBase):
         process; raising the unqualified twin would fall through to
         the generic handler and skip the merge-specific log.
         """
-        import coordinator.worktree_hooks as hooks
+        import ralphman.coordinator.worktree_hooks as hooks
         return hooks.WorktreeError(message)
 
     # -- stale-column verification episodes ---------------------------------

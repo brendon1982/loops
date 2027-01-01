@@ -19,7 +19,7 @@ import unittest
 
 sys.path.insert(0, sys.path[0])
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():

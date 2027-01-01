@@ -177,12 +177,12 @@ def _run_explain_one_shot(command: str, output: str | None,
     """
     prompt_messages = build_explain_messages(command, output)
 
-    import chat_engine
+    import ralphman.chat_engine as chat_engine
     from functools import partial
 
-    from shared import api_router
-    from shared.reasoning import default_anthropic_budgets
-    import chat_api
+    from ralphman.shared import api_router
+    from ralphman.shared.reasoning import default_anthropic_budgets
+    import ralphman.chat_api as chat_api
 
     settings = chat_api.get_settings()
     if chat_fn is None:
@@ -230,7 +230,7 @@ def explain_command(chat_id: str, tool_call_id: str,
     404) and :class:`CommandExplanationError` for a validation
     (400) or provider (502) failure; the route maps the status.
     """
-    import paths
+    import ralphman.paths as paths
 
     store = paths.get_chat_store()
     # Validate the chat exists first; a deleted chat 404s even when

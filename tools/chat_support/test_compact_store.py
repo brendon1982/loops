@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]
                  / "src" / "ralphman"))
 
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -76,7 +76,7 @@ class StoreWiredCompactTestCase(PathsTemplateMixin, unittest.TestCase):
         super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {}
-        import paths
+        import ralphman.paths as paths
         for name in _PATH_ATTRS:
             self._orig[name] = getattr(paths, name)
         self.configure_paths(paths, root=self.tmpdir,
@@ -85,7 +85,7 @@ class StoreWiredCompactTestCase(PathsTemplateMixin, unittest.TestCase):
         self.store = paths.get_chat_store()
         self.chat = self.store.create_chat("Compact")
         self.chat_id = self.chat["id"]
-        import chat_engine
+        import ralphman.chat_engine as chat_engine
         self.compact_fn = chat_engine._make_compact_fn(
             self.store, self.chat_id)
 

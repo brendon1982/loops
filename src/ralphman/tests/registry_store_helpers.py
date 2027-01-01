@@ -20,7 +20,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 
-from shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
 
 from ralphman.registry import defaults as registry_defaults  # noqa: E402
 from ralphman.registry.store import (  # noqa: E402

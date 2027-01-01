@@ -13,7 +13,7 @@ Install per test module via ``setUpModule``/``tearDownModule``, the
 same shape as :mod:`shared.network_guard` (the parallel runner isolates
 modules into separate processes, so the guard must be per module)::
 
-    from shared.client_tripwire import setUpModule, tearDownModule  # noqa: F401
+    from ralphman.shared.client_tripwire import setUpModule, tearDownModule  # noqa: F401
 
 ``setUpModule`` replaces the ``chat`` attribute of each client with a
 fake that raises ``AssertionError`` naming the client that was reached
@@ -34,9 +34,9 @@ Exempt (must NOT install — they exercise the real clients on purpose):
 import importlib
 
 _CLIENT_MODULES = (
-    "shared.api_client",
-    "shared.anthropic_client",
-    "shared.responses_client",
+    "ralphman.shared.api_client",
+    "ralphman.shared.anthropic_client",
+    "ralphman.shared.responses_client",
 )
 
 #: Original ``chat`` attribute per module name; empty when uninstalled.

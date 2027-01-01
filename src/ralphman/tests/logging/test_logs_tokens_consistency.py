@@ -32,11 +32,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                 "..", "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from ralphman.migrations import board_migrations  # noqa: E402,F401  (registers the schemas)
-import goals_api  # noqa: E402
-import paths  # noqa: E402
+import ralphman.goals_api  # noqa: E402
+goals_api = ralphman.goals_api  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 from db_template import BoardTemplateMixin  # noqa: E402
 from ralphman.log_exporter import LogExporter  # noqa: E402
 

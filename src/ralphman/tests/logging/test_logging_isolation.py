@@ -48,10 +48,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import logging_setup  # noqa: E402
-import paths  # noqa: E402
+import ralphman.logging_setup  # noqa: E402
+logging_setup = ralphman.logging_setup  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db_template import PathsTemplateMixin  # noqa: E402
 
@@ -199,8 +201,8 @@ class ServerMainIsolationTest(_LoggingStateMixin, unittest.TestCase):
     """
 
     def test_main_with_temp_data_dir_keeps_handler_off_production_log(self):
-        import processes
-        import server
+        import ralphman.processes as processes
+        import ralphman.server as server
 
         saved_serve = server.RalphManServer
         saved_shutdown = processes.shutdown_all

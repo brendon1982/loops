@@ -33,10 +33,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # repo-root ``shared`` package resolve.
 from scheduler_helpers import FakeResult, SchedulerTestBase  # noqa: E402
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
-from scheduler import Scheduler  # noqa: E402
-from scheduler.health import (  # noqa: E402
+from ralphman.scheduler import Scheduler  # noqa: E402
+from ralphman.scheduler.health import (  # noqa: E402
     SCHEDULER_SUBSYSTEM,
     publish_scheduler_heartbeat,
     scheduler_health_data,

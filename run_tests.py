@@ -50,12 +50,11 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
-#: The src-layout directory: ``src/`` itself joins ``sys.path`` for every
-#: test module, so the flat production names (``paths``, ``board``,
-#: ``shared``, ``events_log``, ...) resolve exactly as they did when the
-#: trees lived at the repository root. This is the single place the
-#: compatibility entry is added (runners own it; per-file sys.path hacks
-#: are untouched legacy and keep working on top of it).
+#: The src-layout directory: ``src/`` joins ``sys.path``/``PYTHONPATH``
+#: for every test module and suite subprocess, making the
+#: package-qualified ``ralphman.*`` names importable. The per-file
+#: sys.path hacks in test modules are untouched legacy and keep working
+#: on top of it.
 SRC_DIR = os.path.join(ROOT, "src")
 
 #: The parallel runner this script delegates to by default.
@@ -83,23 +82,18 @@ SUITES = [
 
 
 def _suite_env():
-    """The child environment: the src-layout roots prepended to
-    ``PYTHONPATH``.
+    """The child environment: ``src/`` prepended to ``PYTHONPATH``.
 
-    One place adds the compatibility entries for every suite subprocess
-    (see :data:`SRC_DIR`): ``src/`` makes the dotted ``ralphman.*``
-    names importable, and ``src/ralphman/`` makes the flat top-level
-    production names (``paths``, ``board``, ``events_log``, ``shared``,
-    ...) resolve -- the same dual-root discipline the pre-move layout
-    had (repo root + ``ralphman/``). An existing ``PYTHONPATH`` is
-    preserved after the prepended entries.
+    One place adds the src-layout root for every suite subprocess (see
+    :data:`SRC_DIR`), making the dotted ``ralphman.*`` names
+    importable. An existing ``PYTHONPATH`` is preserved after the
+    prepended entry.
     """
     env = dict(os.environ)
     existing = env.get("PYTHONPATH", "")
     parts = [p for p in existing.split(os.pathsep) if p]
-    for entry in (SRC_DIR, os.path.join(SRC_DIR, "ralphman")):
-        if entry not in parts:
-            parts.insert(0, entry)
+    if SRC_DIR not in parts:
+        parts.insert(0, SRC_DIR)
     env["PYTHONPATH"] = os.pathsep.join(parts)
     return env
 

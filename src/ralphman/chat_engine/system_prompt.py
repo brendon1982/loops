@@ -61,7 +61,7 @@ def build_workspace_note(workspace=None) -> str | None:
     """
     if workspace is None:
         try:
-            import paths
+            import ralphman.paths as paths
             workspace = paths.ROOT_DIR
         except Exception:  # noqa: BLE001 - no paths module: no note
             return None
@@ -82,7 +82,7 @@ def build_guidance_section(settings: dict = None,
         return None
     if workspace is None:
         try:
-            import paths
+            import ralphman.paths as paths
             workspace = paths.ROOT_DIR
         except Exception:  # noqa: BLE001 - no paths module: no injection
             return None

@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -55,7 +55,7 @@ def _feature_watch_call(testcase, call_id="watch_evt"):
     tool reads THAT database — the feature must be created there,
     never in the live data dir.
     """
-    import paths
+    import ralphman.paths as paths
     from tools.feature_board.board_support import get_board_store
     board = get_board_store(paths.BOARD_DB_FILE, testcase.tmpdir)
     assert not (isinstance(board, str) and board.startswith("error:")), \
@@ -355,7 +355,7 @@ class InjectionBoundaryTest(ChatEngineTestCase):
         # must be created in THAT database — never in the live data
         # dir. The store is built through the same helper the tools
         # use, so the seeding path matches production resolution.
-        import paths
+        import ralphman.paths as paths
         from tools.feature_board.board_support import get_board_store
         board = get_board_store(paths.BOARD_DB_FILE, self.tmpdir)
         self.assertFalse(

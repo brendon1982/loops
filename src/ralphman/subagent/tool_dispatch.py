@@ -58,7 +58,7 @@ def _context_stats_result(context: _RunContext,
     estimate; without a usable anchor the estimate/room fields are
     ``None`` while the exact lines still compute.
     """
-    from shared.context_overflow import estimate as overflow_estimate
+    from ralphman.shared.context_overflow import estimate as overflow_estimate
 
     settings = context.settings
     stats = build_context_stats(

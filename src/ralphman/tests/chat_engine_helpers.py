@@ -15,13 +15,10 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-import chat_engine  # noqa: E402,F401  (re-exported for the test modules)
-from chats import ChatStore  # noqa: E402,F401  (re-exported for the test modules)
-
-try:
-    import paths  # sandboxable runtime paths (tests redirect the store)
-except ImportError:  # ralphman/ itself on sys.path (server layout)
-    import ralphman.paths as paths  # type: ignore
+import ralphman.chat_engine  # noqa: E402,F401  (re-exported for the test modules)
+chat_engine = ralphman.chat_engine  # noqa: F811
+from ralphman.chats import ChatStore  # noqa: E402,F401  (re-exported for the test modules)
+import ralphman.paths as paths  # sandboxable runtime paths (tests redirect the store)
 
 
 def sandbox_board_file(testcase):

@@ -28,15 +28,20 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-import chat_api  # noqa: E402,F401
-import chat_api.watch as watch_module  # noqa: E402
-import events_log  # noqa: E402,F401
-import queue_dispatch  # noqa: E402,F401
-import paths  # noqa: E402,F401
-import server  # noqa: E402,F401
-import chat_engine  # noqa: E402,F401
-from chats import ChatNotFoundError, ChatStore  # noqa: E402,F401
-
+import ralphman.chat_api  # noqa: E402,F401
+chat_api = ralphman.chat_api  # noqa: F811
+import ralphman.chat_api.watch as watch_module  # noqa: E402
+import ralphman.events_log  # noqa: E402,F401
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.queue_dispatch  # noqa: E402,F401
+queue_dispatch = ralphman.queue_dispatch  # noqa: F811
+import ralphman.paths  # noqa: E402,F401
+paths = ralphman.paths  # noqa: F811
+import ralphman.server  # noqa: E402,F401
+server = ralphman.server  # noqa: F811
+import ralphman.chat_engine  # noqa: E402,F401
+chat_engine = ralphman.chat_engine  # noqa: F811
+from ralphman.chats import ChatNotFoundError, ChatStore  # noqa: E402,F401
 #: ``serve_forever`` poll interval for the test HTTP servers. Kept small so
 #: ``shutdown()`` returns promptly; see ``test_board_api.py`` for details.
 TEST_POLL_INTERVAL = 0.01
@@ -47,7 +52,7 @@ TEST_POLL_INTERVAL = 0.01
 # model call — the turn is faked through ``run_chat_turn``, so a seam
 # miss must fail loudly instead of issuing an HTTP call to a real
 # inference engine.
-from shared import client_tripwire  # noqa: E402
+from ralphman.shared import client_tripwire  # noqa: E402
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
@@ -86,7 +91,7 @@ def wait_chat_settled(chat_id, timeout=5.0):
     first live turn observed so the wait never reports "settled" while
     a later turn (a queued dispatch, say) is genuinely in flight.
     """
-    import queue_dispatch
+    import ralphman.queue_dispatch
     manager = chat_api.turn_manager_module.manager
     store = paths.get_chat_store()
     deadline = time.time() + timeout

@@ -38,17 +38,9 @@ import time
 
 logger = logging.getLogger(__name__)
 
-try:
-    from shared.clock import RealClock
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from shared.clock import RealClock
+from ralphman.shared.clock import RealClock
 
-try:
-    from browser.connhealth import pid_is_alive
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    from ralphman.browser.connhealth import pid_is_alive
+from ralphman.browser.connhealth import pid_is_alive
 
 #: Grace period (seconds) between the graceful stop request and the
 #: fallback process kill.
@@ -417,7 +409,7 @@ class LaunchManager:
 
     def _launch_log_path(self, entry: dict) -> str:
         """The launcher log path for one entry (inside the data dir)."""
-        import paths
+        import ralphman.paths as paths
         return os.path.join(
             paths.DATA_DIR, LAUNCH_LOG_TEMPLATE % entry["name"])
 

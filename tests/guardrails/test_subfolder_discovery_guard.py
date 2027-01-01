@@ -103,7 +103,7 @@ class SubfolderDiscoveryTests(unittest.TestCase):
                             "tests", "deep", "test_ok.py"))
         tasks = self._labels()
         self.assertIn("shared/tests/deep/test_ok", tasks)
-        self.assertIn("shared.tests.deep.test_ok",
+        self.assertIn("ralphman.shared.tests.deep.test_ok",
                       tasks["shared/tests/deep/test_ok"][2])
         self.assertFalse(any("helper_module" in label for label in tasks))
 

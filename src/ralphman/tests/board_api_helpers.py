@@ -29,10 +29,14 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-import paths  # noqa: E402
-import server  # noqa: E402
-import events_log  # noqa: E402
-import scheduler as scheduler_module  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.server  # noqa: E402
+server = ralphman.server  # noqa: F811
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.scheduler as scheduler_module  # noqa: E402
+scheduler = ralphman.scheduler  # noqa: F811
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from db_template import PathsTemplateMixin  # noqa: E402
@@ -44,7 +48,6 @@ from tools.support.test_db import inspect_connect  # noqa: E402
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-
 #: A syntactically valid but nonexistent card id (32 hex chars).
 UNKNOWN_ID = "0123456789abcdef0123456789abcdef"
 
@@ -270,7 +273,7 @@ class BoardApiTestCase(PathsTemplateMixin, unittest.TestCase):
 
         ``event_type`` filters on the row's durable ``type`` column.
         """
-        import events_log  # noqa: F401  (re-exported by this module)
+        import ralphman.events_log  # noqa: F401  (re-exported by this module)
         rows = events_log.read_events("force-progress-test",
                                       channel=events_log.BOARD_CHANNEL)
         if event_type is not None:

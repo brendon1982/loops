@@ -48,7 +48,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # REAL engine with the model faked through its ``chat_fn`` seam, so a
 # seam miss fails loudly instead of issuing an HTTP call to a real
 # inference engine (the setUp neutralises the harness fake on top).
-from shared import (  # noqa: E402
+from ralphman.shared import (  # noqa: E402
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -69,9 +69,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import chat_api  # noqa: E402
-import chat_engine  # noqa: E402
-import paths  # noqa: E402
+import ralphman.chat_api  # noqa: E402
+chat_api = ralphman.chat_api  # noqa: F811
+import ralphman.chat_engine  # noqa: E402
+chat_engine = ralphman.chat_engine  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 from queue_dispatch_helpers import (  # noqa: E402
     QueueDispatchTest,
     settle,

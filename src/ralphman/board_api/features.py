@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import time
 
-import paths
-from events_log import contract
+import ralphman.paths as paths
+from ralphman.events_log import contract
 
 from ._common import (
     _publish_board,
@@ -213,7 +213,7 @@ def remove_feature_worktree(feature_id: str) -> tuple[bool, str]:
     store = paths.get_board_store()
     before = store.get_feature(feature_id)  # existence check -> 404
     if paths.coordinator is None:
-        from scheduler_service import get_coordinator
+        from ralphman.scheduler_service import get_coordinator
         get_coordinator()
     updated = paths.coordinator.remove_feature_worktree(feature_id)
     removed = before.get("worktree_path") and not updated.get(

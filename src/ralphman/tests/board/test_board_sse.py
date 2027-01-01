@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """Tests for the board-scoped SSE channels (server.py ``_serve_sse``).
 
-Covers the ``?channel=board`` and ``?channel=card-<id>`` subscription
-modes of ``GET /api/events``: validation (400/404), streaming of board
-publishes (card create/move/delete, scheduler status), and the
-poll-and-publish of new goal-DB event rows on ``card-<id>`` channels.
-
-The handler is exercised directly with a fake handler object (no
-socket), following the ``test_sse.py`` pattern. ``server.configure()``
-points every runtime file at a temp dir so the real ``data/`` folder is
-never touched.
+Covers the ``?channel=board`` and ``?channel=card-<id>`` modes of
+``GET /api/events``: validation, streaming of board publishes (card
+lifecycle, scheduler status), and poll-and-publish of new goal-DB
+event rows on ``card-<id>`` channels. The handler runs against a fake
+handler object (no socket); ``server.configure()`` points every runtime
+file at a temp dir.
 
 Run with:  python -m unittest ralphman.tests.board.test_board_sse -v
 """
@@ -28,15 +25,20 @@ import sys
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import board_api  # noqa: E402
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402
-import scheduler_service  # noqa: E402
-import server  # noqa: E402
-import sse  # noqa: E402
+import ralphman.board_api  # noqa: E402
+board_api = ralphman.board_api  # noqa: F811
+from ralphman import events as event_bus_module  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+import ralphman.scheduler_service as scheduler_service  # noqa: E402
+paths = ralphman.paths  # noqa: F811
+import ralphman.server  # noqa: E402
+server = ralphman.server  # noqa: F811
+import ralphman.sse  # noqa: E402
+sse = ralphman.sse  # noqa: F811
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db_template import PathsTemplateMixin  # noqa: E402

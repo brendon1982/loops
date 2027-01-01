@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from ralphman.loop.engine import run_loop
 from ralphman.loop.settings import Settings
-from shared.prompts import DEFAULT_PROMPT
+from ralphman.shared.prompts import DEFAULT_PROMPT
 
 GOAL = (
     "Locate the function `wireStream` in `ralphman/static/js/board.js` "

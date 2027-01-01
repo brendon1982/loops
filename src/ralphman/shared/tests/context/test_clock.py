@@ -1,5 +1,5 @@
-"""Unit tests for the clock protocol (:mod:`shared.clock`) and the
-:class:`~shared.testing.FakeClock` test double.
+"""Unit tests for the clock protocol (:mod:`ralphman.shared.clock`) and the
+:class:`~ralphman.shared.testing.FakeClock` test double.
 
 Covers: protocol shape (abstract methods, subclassing), RealClock
 delegation to the ``time`` module, FakeClock advance/sleep recording/
@@ -57,15 +57,15 @@ class RealClockTest(unittest.TestCase):
     """RealClock must delegate byte-identically to the time module."""
 
     def test_now_delegates_to_time_time(self):
-        with mock.patch("shared.clock.time.time", return_value=1234.5):
+        with mock.patch("ralphman.shared.clock.time.time", return_value=1234.5):
             self.assertEqual(RealClock().now(), 1234.5)
 
     def test_monotonic_delegates_to_time_monotonic(self):
-        with mock.patch("shared.clock.time.monotonic", return_value=77.0):
+        with mock.patch("ralphman.shared.clock.time.monotonic", return_value=77.0):
             self.assertEqual(RealClock().monotonic(), 77.0)
 
     def test_sleep_delegates_to_time_sleep(self):
-        with mock.patch("shared.clock.time.sleep") as fake_sleep:
+        with mock.patch("ralphman.shared.clock.time.sleep") as fake_sleep:
             RealClock().sleep(2.5)
         fake_sleep.assert_called_once_with(2.5)
 

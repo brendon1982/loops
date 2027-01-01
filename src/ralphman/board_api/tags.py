@@ -7,7 +7,7 @@ the append-only comment list/add endpoints.
 
 from __future__ import annotations
 
-import paths
+import ralphman.paths as paths
 
 from ._common import _publish_board, board_module, validate_card_id
 

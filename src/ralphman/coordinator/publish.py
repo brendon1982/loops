@@ -23,12 +23,8 @@ from __future__ import annotations
 
 import logging
 
-try:
-    from ralphman import events_log
-    from events_log import contract
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    events_log = None  # type: ignore[assignment]
-    contract = None  # type: ignore[assignment]
+from ralphman import events_log
+from ralphman.events_log import contract
 
 logger = logging.getLogger("ralphman.coordinator")
 
@@ -42,8 +38,6 @@ def publish_feature_moved(store, feature_id: str) -> None:
     (warning — a silent board event is a real visibility loss) and
     never affects the status change itself.
     """
-    if events_log is None:
-        return
     try:
         feature = store.get_feature(feature_id)
         events_log.publish(events_log.BOARD_CHANNEL, "feature_moved",
@@ -61,8 +55,6 @@ def publish_feature_updated(store, feature_id: str) -> None:
     the same API-layer convention: text-only changes (the attention
     note) are updates, not movements.
     """
-    if events_log is None:
-        return
     try:
         feature = store.get_feature(feature_id)
         events_log.publish(events_log.BOARD_CHANNEL, "feature_updated",
@@ -83,8 +75,6 @@ def publish_feature_transition(feature_id: str) -> None:
     periodically, so a failed publish never loses a notification —
     the hook path is just faster.
     """
-    if events_log is None:
-        return
     try:
         events_log.publish_transition(
             events_log.FEATURE_TRANSITION_TOPIC,

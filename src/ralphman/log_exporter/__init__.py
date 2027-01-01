@@ -56,29 +56,12 @@ import sqlite3
 import time
 from datetime import datetime
 
-try:
-    import events as event_bus_module
-    from ralphman.board import resolve_goal_db
-    from ralphman.log_exporter.files import LogExporterFileWriter
-    from ralphman.migrations import board_migrations
-    from ralphman.migrations import registry as _migrations
-    from ralphman.threaded_service import ThreadedService
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # ``board_migrations`` lives in the migrations package, not directly on
-    # sys.path, so import the package (which aliases the schema modules
-    # under their bare names) and pull the module out of it.
-    import os as _os
-    import sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-    import events as event_bus_module
-    from board import resolve_goal_db
-    import migrations as _migrations
-    board_migrations = _migrations.board_migrations
-    # Import through the SAME package name the primary path uses, so
-    # the base class (and the liveness registry it feeds) is one module
-    # object even when both import styles meet in one process.
-    from ralphman.log_exporter.files import LogExporterFileWriter
-    from ralphman.threaded_service import ThreadedService
+import ralphman.events as event_bus_module
+from ralphman.board import resolve_goal_db
+from ralphman.log_exporter.files import LogExporterFileWriter
+from ralphman.migrations import board_migrations
+from ralphman.migrations import registry as _migrations
+from ralphman.threaded_service import ThreadedService
 
 logger = logging.getLogger("ralphman.log-exporter")
 

@@ -52,7 +52,7 @@ from ralphman.browser.heartbeat import BrowserHeartbeatTicker  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402
 from ralphman.browser.tools import BrowserTools  # noqa: E402
 from ralphman.browser.types import BROWSER_UNHEALTHY_ERROR  # noqa: E402
-from shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
 
 from browser_heartbeat_helpers import (  # noqa: E402
     BlockingLoopScheduler,
@@ -488,10 +488,7 @@ class MaintenanceTickTests(unittest.TestCase):
 
     @staticmethod
     def _bus():
-        try:
-            from ralphman.health.bus import HealthBus
-        except ImportError:
-            from health.bus import HealthBus
+        from ralphman.health.bus import HealthBus
         return HealthBus()
 
 

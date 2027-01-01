@@ -39,7 +39,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 # real model call": the classifier runs against the ``_test_chat_fn``
 # seam, so a seam miss must fail loudly instead of issuing an HTTP call
 # to a real inference engine.
-from shared import client_tripwire, network_guard  # noqa: E402
+from ralphman.shared import client_tripwire, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -54,8 +54,7 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-from chat_support import chat_classifier  # noqa: E402
-
+from ralphman.chat_support import chat_classifier  # noqa: E402
 
 class BuildClassifyMessagesTrimTest(unittest.TestCase):
     def test_trim_drops_tool_messages_and_is_wellformed(self):
@@ -65,7 +64,7 @@ class BuildClassifyMessagesTrimTest(unittest.TestCase):
         user) must trim to a list with NO orphan tool messages and no
         empty-content assistant messages, and must pass the shared
         well-formedness validator."""
-        from shared.message_wellformedness import validate_messages
+        from ralphman.shared.message_wellformedness import validate_messages
         history = [
             {"role": "user", "content": "List the files here"},
             {"role": "assistant", "content": None,
@@ -93,7 +92,7 @@ class BuildClassifyMessagesTrimTest(unittest.TestCase):
         """A history whose messages after the first user message are
         only tool calls and tool results trims to just the user
         message: no orphan tool message, no empty assistant."""
-        from shared.message_wellformedness import validate_messages
+        from ralphman.shared.message_wellformedness import validate_messages
         history = [
             {"role": "user", "content": "Do the thing"},
             {"role": "assistant", "content": "",

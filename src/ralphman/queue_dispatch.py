@@ -99,7 +99,7 @@ def _publish_drained(chat_id: str) -> None:
     failed publish is swallowed: the drain is committed.
     """
     try:
-        import chat_api
+        import ralphman.chat_api as chat_api
         chat_api._publish_queue_event("queue_drained", {"chatId": chat_id})
     except Exception:  # noqa: BLE001 - a queue event is a hint
         logger.debug("failed to publish queue_drained for chat %s",
@@ -185,7 +185,7 @@ def _watch_pending(store, chat_id: str) -> bool:
     current members, so the guard is unchanged for watches today.
     """
     try:
-        from chat_engine.park import dangling_parkable_calls
+        from ralphman.chat_engine.park import dangling_parkable_calls
         messages = store.list_messages(chat_id)
     except Exception:  # noqa: BLE001 - an unreadable chat is not parked
         logger.debug("watch-pending check failed for chat %s",
@@ -269,8 +269,8 @@ def _spawn_queued(chat_id: str, store, items: list) -> None:
     enqueue path arms the dispatcher), so the reverse edge must not
     be a module-level cycle.
     """
-    from chat_api import _detect_chat_shell, get_settings
-    from chat_api.turns import _spawn_turn
+    from ralphman.chat_api import _detect_chat_shell, get_settings
+    from ralphman.chat_api.turns import _spawn_turn
     shell, shell_kind, shell_label = _detect_chat_shell()
     _spawn_turn(chat_id, store, "", get_settings(), shell, shell_kind,
                 shell_label, queued_items=items)

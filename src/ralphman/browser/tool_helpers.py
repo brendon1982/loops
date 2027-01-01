@@ -37,7 +37,7 @@ def default_page_factory(context: Any) -> Any:
 
 def default_clock() -> Any:
     """Real wall clock; tests inject the shared ``FakeClock`` seam."""
-    from shared.clock import RealClock
+    from ralphman.shared.clock import RealClock
 
     return RealClock()
 

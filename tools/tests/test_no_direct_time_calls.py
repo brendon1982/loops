@@ -87,7 +87,7 @@ FAIL_MESSAGE = (
     "direct time.sleep()/time.monotonic() call found in production "
     "timing code. Route timing and waits through the clock seam "
     "(shared/clock.py: Clock/RealClock, get_clock(); tests inject a "
-    "FakeClock via shared.testing) instead of calling the time module "
+    "FakeClock via ralphman.shared.testing) instead of calling the time module "
     "directly:\n{detail}")
 
 
@@ -187,7 +187,7 @@ class ScannerSyntheticTest(unittest.TestCase):
     def test_seam_using_module_is_accepted(self):
         hits = list(_scan_texts([
             ("ralphman/synthetic_ok.py",
-             "from shared.clock import get_clock\n"
+             "from ralphman.shared.clock import get_clock\n"
              "clock = get_clock()\n"
              "clock.sleep(1)\n"),
         ]))

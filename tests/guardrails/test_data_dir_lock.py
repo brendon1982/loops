@@ -33,10 +33,11 @@ _RALPHMAN_DIR = (Path(__file__).resolve().parent.parent.parent
 if str(_RALPHMAN_DIR) not in sys.path:
     sys.path.insert(0, str(_RALPHMAN_DIR))
 import ralphman.data_dir_lock as lockmod  # noqa: E402
+data_dir_lock = lockmod  # noqa: F811  # noqa: E402
 from ralphman.tests.paths_snapshot import PathsSnapshotMixin  # noqa: E402
 # Fail-fast network guard: a missed mock must fail immediately, not
 # hang until the harness timeout (per-module installation required).
-from shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
 
 
 class DataDirLockTestBase(unittest.TestCase):
@@ -353,7 +354,7 @@ class TestPathsConfigureSandboxing(DataDirLockTestBase, PathsSnapshotMixin):
         self.data_dir = os.path.join(self._tmp, "explicit")
 
     def test_acquire_without_argument_uses_configured_data_dir(self):
-        import paths
+        import ralphman.paths as paths
         sandbox = tempfile.mkdtemp(prefix="ralphman-sandbox-")
         self.addCleanup(shutil.rmtree, sandbox, ignore_errors=True)
         paths.configure(data_dir=sandbox, journal_mode="OFF")
@@ -365,7 +366,7 @@ class TestPathsConfigureSandboxing(DataDirLockTestBase, PathsSnapshotMixin):
         self.assertTrue(os.path.exists(self._lock_path(sandbox)))
 
     def test_explicit_argument_overrides_paths_module(self):
-        import paths
+        import ralphman.paths as paths
         sandbox = tempfile.mkdtemp(prefix="ralphman-sandbox-")
         self.addCleanup(shutil.rmtree, sandbox, ignore_errors=True)
         paths.configure(data_dir=sandbox, journal_mode="OFF")

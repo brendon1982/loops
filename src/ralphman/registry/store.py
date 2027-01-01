@@ -53,32 +53,13 @@ import re
 import sqlite3
 import uuid
 
-try:
-    from shared.clock import Clock, RealClock
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from shared.clock import Clock, RealClock
+from ralphman.shared.clock import Clock, RealClock
 
-try:
-    from ralphman.migrations import registry_migrations
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import migrations
-    registry_migrations = migrations.registry_migrations
+from ralphman.migrations import registry_migrations
 
-try:
-    from ralphman.registry import defaults as _defaults
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    import defaults as _defaults
+from ralphman.registry import defaults as _defaults
 
-try:
-    from tools import sqlite_conn
-except ImportError:  # running with ralphman/ itself on sys.path (server)
-    # The workspace root is not on sys.path in server mode; add it so
-    # ``tools`` (which must stay importable without ralphman/) resolves.
-    import sys as _sys
-    _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from tools import sqlite_conn
+from tools import sqlite_conn
 
 #: The default registry database file name inside the data dir.
 DEFAULT_DB_FILENAME = "registry.db"

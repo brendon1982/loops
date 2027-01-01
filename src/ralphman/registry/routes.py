@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 # module object. A package-qualified import here could bind a twin
 # module that ``paths.configure()`` never touches, sending registry
 # writes to the real data directory instead of the configured one.
-import paths
+import ralphman.paths as paths
 
 from . import backchannel
 from .drift import check_entry_drift, check_registry_drift

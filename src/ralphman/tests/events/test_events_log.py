@@ -32,12 +32,16 @@ sys_path_hack = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import board_api  # noqa: E402
-import events as event_bus_module  # noqa: E402
-import events_log  # noqa: E402
-import paths  # noqa: E402
+import ralphman.board_api  # noqa: E402
+board_api = ralphman.board_api  # noqa: F811
+import ralphman.events as event_bus_module  # noqa: E402
+events = ralphman.events  # noqa: F811
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 from tools import sqlite_conn  # noqa: E402
 from ralphman import migrations  # noqa: E402
@@ -49,7 +53,6 @@ from db_template import PathsTemplateMixin  # noqa: E402
 # Canonical snapshot list: every mutable ``paths`` attribute (see
 # ``paths_snapshot.py``).
 from paths_snapshot import PATH_ATTRS as _PATH_ATTRS  # noqa: E402
-
 
 def _tables(conn):
     return sorted(r[0] for r in conn.execute(

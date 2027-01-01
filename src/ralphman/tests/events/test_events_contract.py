@@ -34,7 +34,7 @@ sys.path.insert(0, sys_path_hack)
 sys.path.insert(0, os.path.join(sys_path_hack, "migrations"))
 
 # Per-module guards (network + chat-store flush), installed below.
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -49,9 +49,9 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events_log  # noqa: E402
-from events_log import contract  # noqa: E402
-
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+from ralphman.events_log import contract  # noqa: E402
 # The dual-import pattern: the producers below prefer the
 # package-qualified ``ralphman.events_log`` whenever the parent dir is
 # importable, so the top-level ``events_log`` and the producers' module
@@ -59,9 +59,10 @@ from events_log import contract  # noqa: E402
 # globals. Alias the producers' objects so ``set_default_log`` below
 # reaches every producer path under test (the same pattern
 # ``test_coordinator_helpers`` documents).
-import coordinator as coordinator_module  # noqa: E402
-from consumers import chat as chat_consumer_module  # noqa: E402
-import watch_dispatcher._common as watch_common  # noqa: E402
+import ralphman.coordinator as coordinator_module  # noqa: E402
+coordinator = ralphman.coordinator  # noqa: F811
+from ralphman.consumers import chat as chat_consumer_module  # noqa: E402
+from ralphman.watch_dispatcher import _common as watch_common  # noqa: E402
 
 from ralphman import migrations  # noqa: E402
 from ralphman.migrations import board_migrations  # noqa: E402,F401
@@ -72,12 +73,12 @@ from ralphman.consumers import (  # noqa: E402
     FAILED,
     MAX_FAILURES,
 )
-import board_api._common as board_common  # noqa: E402
-from scheduler import publish as scheduler_publish  # noqa: E402
-from coordinator import publish as coordinator_publish  # noqa: E402
-from chat_support import chat_classifier  # noqa: E402
-from consumers import chat as chat_consumer  # noqa: E402
-from watch_dispatcher import core as watch_core  # noqa: E402
+import ralphman.board_api._common as board_common  # noqa: E402
+from ralphman.scheduler import publish as scheduler_publish  # noqa: E402
+from ralphman.coordinator import publish as coordinator_publish  # noqa: E402
+from ralphman.chat_support import chat_classifier  # noqa: E402
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
+from ralphman.watch_dispatcher import core as watch_core  # noqa: E402
 
 
 CARD = {"id": "c1", "title": "a card", "status": "running"}

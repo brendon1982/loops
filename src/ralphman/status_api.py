@@ -32,7 +32,7 @@ def instance_status(server=None) -> dict:
     (``--control-plane-url``), stashed on the server by ``server.py``;
     ``None`` when unset or when no server object is handed in.
     """
-    import paths
+    import ralphman.paths as paths
 
     host, port = _bound_address(server)
     return {

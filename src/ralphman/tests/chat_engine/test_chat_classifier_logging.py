@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 # service-layer test reaches a real model call": the classifier runs
 # against the ``_test_chat_fn`` seam, so a seam miss must fail loudly
 # instead of issuing an HTTP call to a real inference engine.
-from shared import (  # noqa: E402
+from ralphman.shared import (  # noqa: E402
     chat_store_guard,
     client_tripwire,
     network_guard,
@@ -51,11 +51,12 @@ def tearDownModule():
     network_guard.tearDownModule()
 
 
-import events_log  # noqa: E402
-import paths  # noqa: E402
+import ralphman.events_log  # noqa: E402
+events_log = ralphman.events_log  # noqa: F811
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
-from consumers import chat as chat_consumer  # noqa: E402
-
+from ralphman.consumers import chat as chat_consumer  # noqa: E402
 # ``consumers.chat`` imports the package-qualified
 # ``ralphman.chat_support.chat_classifier``
 # (the same dual-import pattern ``test_chat_classifier.py`` documents);
@@ -234,7 +235,7 @@ class ChatClassifierLoggingTest(PathsTemplateMixin, unittest.TestCase):
         """``is_chat_missing_error`` matches by class name so the
         package-qualified and top-level copies of the exception are
         both recognised (the dual-import pattern)."""
-        from chats.base import ChatNotFoundError as TopLevel
+        from ralphman.chats.base import ChatNotFoundError as TopLevel
         self.assertTrue(
             chat_classifier.is_chat_missing_error(TopLevel("gone")))
         # Any other exception type is not a chat-absence signal.

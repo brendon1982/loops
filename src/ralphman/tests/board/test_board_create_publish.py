@@ -27,9 +27,10 @@ from board_create_publish_helpers import (  # noqa: F401,E402
     BoardCreatePublishTest,
 )
 
-import events  # noqa: E402
-from events_log import contract  # noqa: E402
-from watch_dispatcher.core import (  # noqa: E402
+import ralphman.events  # noqa: E402
+events = ralphman.events  # noqa: F811
+from ralphman.events_log import contract  # noqa: E402
+from ralphman.watch_dispatcher.core import (  # noqa: E402
     HANDLED,
     WatchDispatcher,
 )
@@ -107,8 +108,7 @@ class CreatePublishDegradesQuietlyTest(BoardCreatePublishTest):
     """A broken events module must not break card/feature creation."""
 
     def test_create_card_survives_a_broken_events_publish(self):
-        from events_log import default as default_module
-
+        from ralphman.events_log import default as default_module
         def _broken(*args, **kwargs):
             raise RuntimeError("events module is broken")
 

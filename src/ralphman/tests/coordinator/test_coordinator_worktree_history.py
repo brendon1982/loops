@@ -31,7 +31,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "migrations"))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 from coordinator_helpers import CoordinatorTestBase  # noqa: E402
 
@@ -143,7 +143,7 @@ class WorktreeHistoryTest(CoordinatorTestBase):
         # A failed creation episode logs and returns None: no history
         # row (the row records SUCCESSFUL episodes only).
         def failing_create(**kwargs):
-            import coordinator.worktree_hooks as hooks
+            import ralphman.coordinator.worktree_hooks as hooks
             raise hooks.WorktreeError("git said no")
 
         self.coordinator._worktree_create_fn = failing_create

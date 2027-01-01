@@ -14,7 +14,7 @@ import os
 import sys
 import unittest
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
 # The tree root hosts the shared helper modules (board_migrations_helpers,
 # plus the migrations package the helper imports); the per-file discover

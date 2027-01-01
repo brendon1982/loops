@@ -26,7 +26,8 @@ from __future__ import annotations
 import queue
 import time
 
-import events as event_bus_module
+import ralphman.events as event_bus_module
+events = event_bus_module  # noqa: F811
 
 #: How long a quiet queue must stay quiet before collection ends. The
 #: window only skips *waiting* — anything already in the queue is

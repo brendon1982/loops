@@ -12,11 +12,9 @@ interrupted id so the stored transcript never dangles — the
 Re-exported from :mod:`ralphman.chat_engine.context` so every existing
 ``from chat_engine.context import TurnCancelled`` call site keeps
 working; the canonical home is this module. Every importer uses the
-package path (``ralphman.chat_engine.cancel``); the flat-name alias
-machinery (``ralphman._flat_alias``) guarantees a bare
-``chat_engine.cancel`` import resolves to this same module object, so
-an engine-side ``except`` clause and a test's ``assertRaises`` always
-see the identical ``TurnCancelled`` type.
+package path (``ralphman.chat_engine.cancel``), so an engine-side
+``except`` clause and a test's ``assertRaises`` always see the
+identical ``TurnCancelled`` type.
 """
 
 from __future__ import annotations

@@ -26,13 +26,8 @@ of :data:`PATH_ATTRS` (kept so existing imports keep working).
 from __future__ import annotations
 
 import os
-import sys
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
-
-import paths  # noqa: E402
+from ralphman import paths
 
 
 def _derive_path_attrs() -> tuple:
@@ -55,6 +50,9 @@ def _derive_path_attrs() -> tuple:
     # not declared ``global`` must be excluded here; the derivation is
     # cross-checked against the module's real attributes below so a
     # misclassification fails loudly at import instead of in the tests.
+    # The dotted entry is the IMPORT_NAME constant of configure()'s lazy
+    # ``import ralphman.scheduler_service`` (the local binding itself is
+    # covered by ``scheduler_service`` above).
     read_only = {
         "os", "path", "abspath", "dirname", "join", "makedirs",
         "loop_settings", "board_module", "ChatStore", "BoardStore",
@@ -62,14 +60,17 @@ def _derive_path_attrs() -> tuple:
         "resolve_worktree_root",
         "close", "stop", "stop_hook",
         "__name__", "Exception", "debug", "getLogger",
-        "logging", "scheduler_service", "stop_browser_heartbeat",
+        "logging", "scheduler_service", "ralphman", "stop_browser_heartbeat",
+        "ralphman.scheduler_service",
     }
     derived = set(code.co_names) - params - read_only
     # Every derived name must actually be a ``paths`` attribute that
-    # configure() may mutate; ``__name__`` is the sole builtin-like
-    # exception kept for parity with the module namespace.
+    # configure() may mutate; ``__name__`` and the dotted import roots
+    # (``ralphman``, from lazy ``import ralphman.<pkg>`` statements
+    # inside configure()'s helpers) are the builtin-like exceptions
+    # kept for parity with the module namespace.
     phantom = {n for n in derived if not hasattr(paths, n)}
-    phantom -= {"__name__"}
+    phantom -= {"__name__", "ralphman"}
     if phantom:
         raise RuntimeError(
             "paths_snapshot derivation picked up non-attribute names: %s"
