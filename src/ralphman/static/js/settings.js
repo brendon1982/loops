@@ -47,8 +47,6 @@ function createSettingsModule(deps) {
     settingToolPolicyCeilingChars: byId("setting-tool-policy-ceiling-chars"),
     settingToolPolicyCeilingRunCommand: byId(
       "setting-tool-policy-ceiling-run-command"),
-    settingToolPolicyCeilingCompact: byId(
-      "setting-tool-policy-ceiling-compact"),
     settingToolPolicyProgressReadChars: byId(
       "setting-tool-policy-progress-read-chars"),
     settingSearchSkipDirs: byId("setting-search-skip-dirs"),

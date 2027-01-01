@@ -41,7 +41,6 @@ describe("Settings view: tool policy block", () => {
   const POLICY_FIELDS = [
     ["settingToolPolicyCeilingChars", "resultCeilingChars"],
     ["settingToolPolicyCeilingRunCommand", "runCommandChars"],
-    ["settingToolPolicyCeilingCompact", "compactChars"],
     ["settingToolPolicyProgressReadChars", "progressReadChars"],
   ];
 
@@ -51,9 +50,8 @@ describe("Settings view: tool policy block", () => {
     await mod.refresh();
     expect(el.settingToolPolicyCeilingChars.value).toBe("32000");
     // The default override map is empty: the flat keys are the
-    // fallback ceilings, so both per-tool fields render empty.
+    // fallback ceilings, so the per-tool field renders empty.
     expect(el.settingToolPolicyCeilingRunCommand.value).toBe("");
-    expect(el.settingToolPolicyCeilingCompact.value).toBe("");
     expect(el.settingToolPolicyProgressReadChars.value).toBe("102400");
   });
 
@@ -62,7 +60,7 @@ describe("Settings view: tool policy block", () => {
       toolPolicy: {
         resultCeiling: {
           chars: 50000,
-          tools: { run_command: 200000, compact: 12000 },
+          tools: { run_command: 200000 },
         },
         progressRead: { chars: 90000 },
       },
@@ -74,7 +72,6 @@ describe("Settings view: tool policy block", () => {
     await mod.refresh();
     expect(el.settingToolPolicyCeilingChars.value).toBe("50000");
     expect(el.settingToolPolicyCeilingRunCommand.value).toBe("200000");
-    expect(el.settingToolPolicyCeilingCompact.value).toBe("12000");
     expect(el.settingToolPolicyProgressReadChars.value).toBe("90000");
   });
 
@@ -125,6 +122,9 @@ describe("Settings view: tool policy block", () => {
     expect(fetchMock.lastBody.toolPolicy).toEqual({
       resultCeiling: {
         chars: 32000,
+        // The block keeps its tools.compact key (output truncation
+        // only); no UI field feeds it, so the save side always sends
+        // an explicit null for it.
         tools: { run_command: null, compact: null },
       },
       progressRead: { chars: 102400 },
@@ -169,9 +169,6 @@ describe("Settings view: tool policy block", () => {
     el.settingToolPolicyCeilingRunCommand.value = "200000";
     el.settingToolPolicyCeilingRunCommand.control
       .dispatchEvent({ type: "input" });
-    el.settingToolPolicyCeilingCompact.value = "12000";
-    el.settingToolPolicyCeilingCompact.control
-      .dispatchEvent({ type: "input" });
     el.settingToolPolicyProgressReadChars.value = "90000";
     el.settingToolPolicyProgressReadChars.control
       .dispatchEvent({ type: "input" });
@@ -180,7 +177,7 @@ describe("Settings view: tool policy block", () => {
     expect(fetchMock.lastBody.toolPolicy).toEqual({
       resultCeiling: {
         chars: 40000,
-        tools: { run_command: 200000, compact: 12000 },
+        tools: { run_command: 200000, compact: null },
       },
       progressRead: { chars: 90000 },
     });
@@ -218,7 +215,7 @@ describe("Settings view: tool policy block", () => {
   it("rejects a non-integer per-tool override", async () => {
     setupRoutes(DEFAULT_ROUTES);
     await mod.refresh();
-    el.settingToolPolicyCeilingCompact.value = "abc";
+    el.settingToolPolicyCeilingRunCommand.value = "abc";
     const ok = await mod.save();
     expect(ok).toBe(false);
     expect(el.settingsMessage.textContent)
@@ -314,21 +311,29 @@ describe("Settings view: tool policy block", () => {
   });
 
   // -- superseded flat-key hints ------------------------------------------
+  // (The compact summary cap's hint names the block only to say its
+  // tools.compact key is output truncation — the flat setting is the
+  // input cap's single source — so it is asserted separately below.)
   it("the superseded flat fields' hints name the policy equivalent",
      async () => {
     setupRoutes();
     await mod.refresh();
-    const expectations = [
-      ["setting-board-tool-max-chars", "tool policy"],
-      ["setting-max-output", "tool policy"],
-      ["setting-compact-summary-max-chars", "tool policy"],
-    ];
-    for (const [id, needle] of expectations) {
+    for (const id of ["setting-board-tool-max-chars", "setting-max-output"]) {
       const hint = (dom.getElementById(id).getAttribute("hint") || "")
         .toLowerCase();
-      expect(hint).toContain(needle);
+      expect(hint).toContain("tool policy");
       expect(hint).toContain("tool policy section");
     }
+  });
+
+  it("the compact summary field's hint marks the flat cap as the input source",
+     async () => {
+    setupRoutes();
+    await mod.refresh();
+    const hint = (dom.getElementById("setting-compact-summary-max-chars")
+      .getAttribute("hint") || "").toLowerCase();
+    expect(hint).toContain("input validation");
+    expect(hint).toContain("rendered result text only");
   });
 
 });

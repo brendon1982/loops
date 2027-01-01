@@ -97,6 +97,34 @@ class ChatEngineCompactCapTest(ChatEngineTestCase):
         self.assertNotIn("error", content)
         self.assertEqual(len(self.store.list_compactions(self.chat["id"])), 1)
 
+    def test_tool_policy_block_ceiling_does_not_change_the_input_cap(self):
+        # The block's resultCeiling.tools.compact key is output-only:
+        # it truncates the compact tool's RESULT text, never the input
+        # cap. A 100-char flat cap stays the enforced cap even with a
+        # 12000-char block override present.
+        settings = dict(SETTINGS,
+                        compactSummaryMaxChars=100,
+                        toolPolicy={"resultCeiling": {
+                            "chars": None,
+                            "tools": {"compact": 12000}}})
+        content = self._compact_turn("x" * 150, settings=settings)
+        self.assertIn("error", content)
+        self.assertIn("the cap is 100", content)
+        self.assertEqual(self.store.list_compactions(self.chat["id"]), [])
+
+    def test_block_override_alone_does_not_change_the_input_cap(self):
+        # The inverse direction: with no flat key, a block
+        # resultCeiling.tools.compact value must not become the input
+        # cap — the module default (8000) still governs and a 150-char
+        # summary is accepted.
+        settings = dict(SETTINGS,
+                        toolPolicy={"resultCeiling": {
+                            "chars": None,
+                            "tools": {"compact": 1000}}})
+        content = self._compact_turn("x" * 150, settings=settings)
+        self.assertNotIn("error", content)
+        self.assertEqual(len(self.store.list_compactions(self.chat["id"])), 1)
+
     def test_invalid_setting_value_falls_back_to_default_cap(self):
         # A non-int or non-positive value never breaks a turn: the
         # resolver falls back to the default cap and the compact runs.

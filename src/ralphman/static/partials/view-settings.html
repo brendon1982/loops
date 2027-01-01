@@ -115,9 +115,6 @@
                 <stylized-field id="setting-tool-policy-ceiling-run-command" label="run_command result ceiling (chars)" kind="number" min="1000" step="1"
                  placeholder="empty = use the flat run_command max output"
                  hint="Per-tool character ceiling on run_command results; empty keeps the flat run_command max output (Tool limits) as its ceiling, the block's override winning when set."></stylized-field>
-                <stylized-field id="setting-tool-policy-ceiling-compact" label="compact result ceiling (chars)" kind="number" min="1000" step="1"
-                 placeholder="empty = use the flat compact summary cap"
-                 hint="Per-tool character ceiling on the compact tool's result text; empty keeps the flat compact summary cap (Compact Tool section), the block's override winning when set."></stylized-field>
                 <stylized-field id="setting-tool-policy-progress-read-chars" label="progress_update read ceiling (chars)" kind="number" min="1000" step="1"
                  placeholder="empty = disabled"
                  hint="Character cap on the stored progress record a progress_update read returns (loop engines); empty disables it."></stylized-field>
@@ -125,7 +122,7 @@
               <section class="settings-section">
                 <h3>Compact Tool</h3>
                 <stylized-field id="setting-compact-summary-max-chars" label="Compact summary max chars" kind="number" min="1000" step="1"
-                 hint="Character cap on the compact tool's summary; the summary replaces the stripped tool results. The tool policy block's compact result ceiling (Tool policy section) takes precedence for the result text when set."></stylized-field>
+                 hint="Character cap on the compact tool's summary; the summary replaces the stripped tool results. This cap is the single source for the tool's input validation; the tool policy block's tools.compact key (Tool policy section) truncates the rendered result text only."></stylized-field>
                 <stylized-field id="setting-compact-mode" label="Compact mode" kind="select"
                  options='[[&quot;strip&quot;, &quot;Strip&quot;], [&quot;placeholder&quot;, &quot;Placeholder&quot;], [&quot;truncate&quot;, &quot;Truncate&quot;]]'
                  hint="How compaction reshapes the model's view of older tool results: strip drops them, placeholder keeps a row per result with its summary, truncate drops everything before the latest compact call."></stylized-field>

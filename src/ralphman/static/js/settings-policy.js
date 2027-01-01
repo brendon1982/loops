@@ -26,7 +26,6 @@
 const TOOL_POLICY_FIELDS = [
   ["settingToolPolicyCeilingChars", "resultCeilingChars"],
   ["settingToolPolicyCeilingRunCommand", "runCommandChars"],
-  ["settingToolPolicyCeilingCompact", "compactChars"],
   ["settingToolPolicyProgressReadChars", "progressReadChars"],
 ];
 
@@ -83,8 +82,6 @@ function readToolPolicy(settings) {
       ? ceiling.chars : null,
     runCommandChars: typeof tools.run_command === "number"
       ? tools.run_command : null,
-    compactChars: typeof tools.compact === "number"
-      ? tools.compact : null,
     progressReadChars: typeof progressRead.chars === "number"
       ? progressRead.chars : null,
   };
@@ -99,9 +96,13 @@ function collectToolPolicy(fields) {
   return {
     resultCeiling: {
       chars: fields.resultCeilingChars,
+      // The block keeps its ``tools.compact`` key (output truncation
+      // of the compact result); the settings view no longer surfaces
+      // a field for it — the flat Compact summary max chars setting
+      // is the compact tool's input cap and its single source.
       tools: {
         run_command: fields.runCommandChars,
-        compact: fields.compactChars,
+        compact: null,
       },
     },
     progressRead: { chars: fields.progressReadChars },
@@ -119,13 +120,10 @@ const TOOL_POLICY_RULES = [
       && (!Number.isInteger(f.resultCeilingChars) || f.resultCeilingChars < 1000))
       ? "toolPolicy.resultCeiling.chars must be at least 1000." : ""],
   ["toolPolicy", (f) => {
-    const entries = [["run_command", f.runCommandChars],
-                     ["compact", f.compactChars]];
-    for (const [, value] of entries) {
-      if (value === null) continue;
-      if (!Number.isInteger(value) || value < 1000) {
-        return "toolPolicy.resultCeiling.tools entries must be at least 1000.";
-      }
+    const value = f.runCommandChars;
+    if (value !== null
+        && (!Number.isInteger(value) || value < 1000)) {
+      return "toolPolicy.resultCeiling.tools entries must be at least 1000.";
     }
     return "";
   }],

@@ -86,7 +86,6 @@ describe("Settings view: rendering", () => {
       "setting-board-tool-max-chars",
       "setting-tool-policy-ceiling-chars",
       "setting-tool-policy-ceiling-run-command",
-      "setting-tool-policy-ceiling-compact",
       "setting-tool-policy-progress-read-chars",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
@@ -99,7 +98,7 @@ describe("Settings view: rendering", () => {
       "setting-compact-mode",
       "setting-date-format",
     ];
-    expect(fieldIds).toHaveLength(46);
+    expect(fieldIds).toHaveLength(45);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();

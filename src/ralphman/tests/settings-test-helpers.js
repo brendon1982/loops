@@ -49,8 +49,10 @@ const SETTINGS = {
   boardToolMaxChars: 32000,
   // The toolPolicy block's default shape (matches
   // ralphman/settings/defaults.py DEFAULTS): the per-tool override
-  // map is empty by default, so the run_command/compact fields
-  // render empty (the flat keys are their fallback ceilings).
+  // map is empty by default, so the run_command field renders empty
+  // (the flat key is its fallback ceiling). There is no UI field for
+  // the block's tools.compact key (output truncation only; the flat
+  // compact summary setting is the tool's input cap).
   toolPolicy: {
     resultCeiling: { chars: 32000, tools: {} },
     progressRead: { chars: 102400 },
@@ -165,7 +167,6 @@ let ctx, dom, el, mod, fetchMock, toastTimers;
       settingBoardToolMaxChars: dom.getElementById("setting-board-tool-max-chars"),
       settingToolPolicyCeilingChars: dom.getElementById("setting-tool-policy-ceiling-chars"),
       settingToolPolicyCeilingRunCommand: dom.getElementById("setting-tool-policy-ceiling-run-command"),
-      settingToolPolicyCeilingCompact: dom.getElementById("setting-tool-policy-ceiling-compact"),
       settingToolPolicyProgressReadChars: dom.getElementById("setting-tool-policy-progress-read-chars"),
       settingSearchSkipDirs: dom.getElementById("setting-search-skip-dirs"),
       settingSearchContextLines: dom.getElementById("setting-search-context-lines"),
