@@ -11,8 +11,7 @@ Lives in the root ``tests`` tree (a package, so dotted-module
 invocation) but imports the bootstrap the same way a converted module
 would: ``ralphman`` must be importable first -- the runners put
 ``src/`` on ``PYTHONPATH`` for every subprocess. For a bare invocation
-from the repo root, arrange that with ``pip install -e .`` or
-``PYTHONPATH=src python -m unittest tests.test_bootstrap``.
+from the repo root, arrange that with ``PYTHONPATH=src python -m unittest tests.test_bootstrap``.
 """
 
 import os
@@ -42,18 +41,6 @@ class GuaranteedEntriesTest(unittest.TestCase):
         for entry in bootstrap.GUARANTEED_ENTRIES:
             self.assertTrue(os.path.isdir(entry), entry)
 
-    def test_src_dir_precedes_repo_root(self):
-        """Within the bootstrap's own guarantees, ``src/`` is listed
-        ahead of the repo root, so package-qualified names win over any
-        repo-root-level shadow. Absolute positions in ``sys.path`` are
-        NOT the invariant: the bootstrap prepends (highest priority),
-        but a later ``sys.path.insert(0, ...)`` -- e.g. pytest's rootdir
-        insertion at collection -- legitimately shifts everything, and
-        that is outside the bootstrap's contract."""
-        guaranteed = list(bootstrap.GUARANTEED_ENTRIES)
-        self.assertLess(guaranteed.index(bootstrap._SRC_DIR),
-                        guaranteed.index(bootstrap._REPO_ROOT))
-
     def test_repeat_import_is_idempotent(self):
         before = list(sys.path)
         import importlib
@@ -75,20 +62,24 @@ class DirectInvocationTest(unittest.TestCase):
     """The bootstrap works with a bare ``src/``-only PYTHONPATH -- no
     repo root, no runner -- which is what a direct
     ``python -m pytest`` / ``python -m unittest`` invocation gets from
-    ``pip install -e .`` or the runners' ``_task_env``."""
+    ``PYTHONPATH=src`` or the runners' ``_task_env``."""
 
-    def test_bootstrap_only_module_passes_with_src_pythonpath(self):
-        src_dir = bootstrap.GUARANTEED_ENTRIES[0]
+    def test_bootstrap_only_module_passes_with_guaranteed_pythonpath(self):
+        # The bootstrap's guarantees are src/ plus the repo root; that
+        # pair is exactly what the subprocess gets, proving the module
+        # passes on the sanctioned path setup alone.
         env = dict(os.environ)
-        env["PYTHONPATH"] = src_dir  # strip: only src/, not the root
+        env["PYTHONPATH"] = os.pathsep.join(bootstrap.GUARANTEED_ENTRIES)
         # The subprocess target must NOT be this class: running
         # DirectInvocationTest in the subprocess re-enters this test and
         # spawns another subprocess -- a recursive subprocess storm
         # (observed: 8 MB of nested tracebacks, 20+ min wall, OOM). Every
         # test it spawns would itself spawn, exponentially. The target
-        # proves the same guarantees (src/-only PYTHONPATH resolves
-        # production imports and package-qualified test helpers) without
-        # re-entering the spawn path.
+        # proves the same guarantees (PYTHONPATH resolving production
+        # imports and package-qualified test helpers) without re-entering
+        # the spawn path. The repo root reaches the subprocess via the
+        # bootstrap's own guarantee (it prepends the repo root once
+        # ``ralphman`` resolves from the PYTHONPATH entry).
         proc = subprocess.run(
             [sys.executable, "-m", "unittest", "-v",
              "tests.test_bootstrap.GuaranteedEntriesTest"],

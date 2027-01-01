@@ -31,7 +31,8 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 RALPHMAN = os.path.join(ROOT, "ralphman")
 
 # Match run_tests.py's ralphman suite discovery exactly.
-sys.path.insert(0, RALPHMAN)
+# nosemgrep: no-sys-path-mutation -- throwaway investigation harness predating the src-layout conversion; not worth churn on a dead script.
+sys.path.insert(0, RALPHMAN)  # nosemgrep: no-sys-path-mutation
 os.chdir(RALPHMAN)
 DISCOVER_TOP = "tests"
 

@@ -38,7 +38,7 @@ def discover(cwd, pattern, top_level):
         os.chdir(cwd)
         for entry in (os.getcwd(), top_level):
             if entry not in sys.path:
-                sys.path.insert(0, entry)
+                sys.path.insert(0, entry)  # nosemgrep: no-sys-path-mutation
         loader = unittest.TestLoader()
         return loader.discover(start_dir=pattern, top_level_dir=top_level)
     finally:

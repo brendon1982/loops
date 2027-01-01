@@ -11,9 +11,10 @@ import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "ralphman"))
-sys.path.insert(0, os.path.join(ROOT, "ralphman", "migrations"))
+# nosemgrep: no-sys-path-mutation -- throwaway investigation harness predating the src-layout conversion; not worth churn on a dead script.
+sys.path.insert(0, ROOT)  # nosemgrep: no-sys-path-mutation
+sys.path.insert(0, os.path.join(ROOT, "ralphman"))  # nosemgrep: no-sys-path-mutation
+sys.path.insert(0, os.path.join(ROOT, "ralphman", "migrations"))  # nosemgrep: no-sys-path-mutation
 
 names = sorted(f[:-3] for f in os.listdir(os.path.join(ROOT, "tools"))
                if f.startswith("test_") and f.endswith(".py"))

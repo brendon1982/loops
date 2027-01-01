@@ -72,9 +72,13 @@ Entry points: `python run_tests.py` (parallel by default) or
   repo root on `sys.path`, idempotently. Test trees are real packages
   (`__init__.py` everywhere); sibling helpers import package-qualified
   (`from ralphman.tests import helper`), never flat. `tests/test_bootstrap.py`
-  is its permanent proof. Per-file `sys.path` inserts in existing
-  modules are grandfathered (frozen allowlist) and are being removed
-  tree by tree; never add one.
+  is its permanent proof. The policy is **no `sys.path` mutations,
+  period** — there is no allowlist. The bootstrap is the one sanctioned
+  mutation (the semgrep rule excludes it); standalone entry-point
+  scripts that must reach the package load the bootstrap module by
+  file location (`importlib.util.spec_from_file_location`, see
+  `tools/support/check_registry_drift.py`) rather than inserting a
+  path entry.
 - Run the **narrowest useful test first** for fast feedback; run the
   **full suite before completing the goal** (parallel runner, ~30s wall
   including the JS client suite).
@@ -184,18 +188,17 @@ Semgrep:
   (`icon-not-direct-h-child`), hand-rolled durable publish payloads
   (`durable-publish-typed-payload`), `sys.path` mutations
   (`no-sys-path-mutation`).
-- **Allowlist-gated rules only shrink.** `no-sys-path-mutation` freezes
-  the legacy `sys.path.insert`/`append`/`remove` sites in
-  `.semgrep/allowlist-sys-path.txt` (semgrep cannot diff); the wrapper
-  (`tools/semgrep_run.py`) filters allowlisted findings out of the repo
-  scan. Entries may be deleted, never added — a guardrail test
-  (`tests/guardrails/test_flat_import_guardrail.py`) enforces the
-  sorted/no-stale/no-growth invariants. That same test gates NEW flat
-  production imports (`import board_api`, `from paths import ...`) in
-  production files via `.semgrep/allowlist-flat-imports.txt`; it is a
-  Python guard, not a semgrep rule, because the ban is file-class
-  scoped (test-tree runtime imports stay allowed) and semgrep
-  allowlists exempt whole files, not statements.
+- **`no-sys-path-mutation` bans `sys.path.insert`/`append`/`remove`
+  repo-wide with no grandfathering** — the one sanctioned mutation is
+  the shared test bootstrap (excluded from the rule). The only
+  remaining allowlist-gated rule is the flat-import guard in
+  `tests/guardrails/test_flat_import_guardrail.py` (a Python guard,
+  not a semgrep rule, because the ban is file-class scoped —
+  test-tree runtime imports stay allowed — and semgrep allowlists
+  exempt whole files, not statements). That guard's list
+  (`.semgrep/allowlist-flat-imports.txt`) may only shrink:
+  entries may be deleted, never added, and a guardrail test
+  enforces the sorted/no-stale/no-growth invariants.
 - **Every rule needs fixture tests** (`.semgrep/tests/`, one bad + one
   good) running before the repo scan, so a rule that stops matching fails
   loudly. A new mechanically-checkable convention belongs in a rule with

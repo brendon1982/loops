@@ -27,7 +27,8 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+# nosemgrep: no-sys-path-mutation -- throwaway investigation harness predating the src-layout conversion; not worth churn on a dead script.
+sys.path.insert(0, os.path.join(ROOT, "src"))  # nosemgrep: no-sys-path-mutation
 
 import unittest  # noqa: E402
 

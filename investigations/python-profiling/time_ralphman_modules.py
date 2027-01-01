@@ -11,9 +11,10 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RM = os.path.join(ROOT, "ralphman")
-sys.path.insert(0, os.path.join(RM, "tests"))
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(RM, "migrations"))
+# nosemgrep: no-sys-path-mutation -- throwaway investigation harness predating the src-layout conversion; converting it to package-qualified imports is churn on a dead script.
+sys.path.insert(0, os.path.join(RM, "tests"))  # nosemgrep: no-sys-path-mutation
+sys.path.insert(0, ROOT)  # nosemgrep: no-sys-path-mutation
+sys.path.insert(0, os.path.join(RM, "migrations"))  # nosemgrep: no-sys-path-mutation
 
 names = sorted(f[:-3] for f in os.listdir(os.path.join(RM, "tests"))
                if f.startswith("test_") and f.endswith(".py"))

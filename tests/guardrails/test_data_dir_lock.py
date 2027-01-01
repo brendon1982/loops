@@ -283,9 +283,19 @@ class TestPidLivenessSeam(DataDirLockTestBase):
 class TestCrossProcessLock(DataDirLockTestBase):
     """The real OS lock across processes: refusal, then takeover on kill."""
 
+    # The child reaches the package through the shared bootstrap —
+    # loaded by file location, the sanctioned pattern for standalone
+    # entry points (no sys.path mutation anywhere: not in the parent,
+    # not in the child). ``src/`` on the child's PYTHONPATH is what
+    # makes the bootstrap's dotted name resolve before it runs.
     _CHILD_SRC = (
-        "import sys, time\n"
-        "sys.path.insert(0, r'%s')\n"
+        "import importlib.util, os, sys, time\n"
+        "_spec = importlib.util.spec_from_file_location(\n"
+        "    'ralphman_testing_bootstrap',\n"
+        "    os.path.join(os.environ['REPO_ROOT'], 'src', 'ralphman',\n"
+        "                 'testing', 'bootstrap.py'))\n"
+        "_bootstrap = importlib.util.module_from_spec(_spec)\n"
+        "_spec.loader.exec_module(_bootstrap)\n"
         "import ralphman.data_dir_lock as m\n"
         "lock = m.acquire_data_dir_lock(sys.argv[1])\n"
         "print('CHILD HOLDS', flush=True)\n"
@@ -295,8 +305,16 @@ class TestCrossProcessLock(DataDirLockTestBase):
     def setUp(self):
         super().setUp()
         repo_root = str(Path(__file__).resolve().parent.parent.parent)
+        src_dir = os.path.join(repo_root, "src")
+        env = dict(os.environ)
+        parts = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
+        if src_dir not in parts:
+            parts.insert(0, src_dir)
+        env["PYTHONPATH"] = os.pathsep.join(parts)
+        env["REPO_ROOT"] = repo_root
         self._child_cmd = [sys.executable, "-c",
-                           self._CHILD_SRC % repo_root, self.data_dir]
+                           self._CHILD_SRC, self.data_dir]
+        self._child_env = env
         self._child = None
 
     def tearDown(self):
@@ -306,8 +324,12 @@ class TestCrossProcessLock(DataDirLockTestBase):
         super().tearDown()
 
     def _spawn_holder(self):
-        self._child = subprocess.Popen(self._child_cmd,
-                                       stdout=subprocess.PIPE, text=True)
+        # ``-u``: the child's "CHILD HOLDS" readiness print must reach
+        # the pipe unbuffered — the parent blocks on readline().
+        self._child = subprocess.Popen([sys.executable, "-u"]
+                                       + self._child_cmd[1:],
+                                       stdout=subprocess.PIPE, text=True,
+                                       env=self._child_env)
         line = self._child.stdout.readline()
         self.assertEqual(line.strip(), "CHILD HOLDS")
 

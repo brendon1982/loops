@@ -39,69 +39,6 @@ RULES_DIR = os.path.join(ROOT, ".semgrep", "rules")
 #: Fixture tree the rule tests run against (same reasoning as RULES_DIR).
 FIXTURES_DIR = os.path.join(ROOT, ".semgrep", "tests")
 
-#: Files allowed to keep grandfathered rule violations. Each allowlist
-#: lists one repo-relative path per line, sorted; entries may be
-#: deleted (the list only shrinks) but never added to.
-ALLOWLISTS = {
-    "no-sys-path-mutation": os.path.join(
-        ROOT, ".semgrep", "allowlist-sys-path.txt"),
-}
-
-
-def load_allowlist(rule_id):
-    """Repo-relative paths allowed to keep violating *rule_id*.
-
-    Returns None when the rule has no allowlist (all its findings are
-    gate failures). A missing allowlist file for a rule that declares
-    one is an error, not a silent empty list: the allowlist must exist
-    or the rule would flag every grandfathered file.
-    """
-    path = ALLOWLISTS.get(rule_id)
-    if path is None:
-        return None
-    with open(path, encoding="utf-8") as fh:
-        return {line.strip().replace("\\\\", "/")
-                for line in fh if line.strip()}
-
-
-def filter_allowlisted(raw, scan_root):
-    """Drop allowlisted findings from semgrep's JSON output.
-
-    Semgrep cannot diff, so grandfathered files keep matching forever;
-    the allowlist (see ALLOWLISTS) is what keeps them from failing the
-    gate. Findings whose file is not on the allowlist pass through
-    untouched. The raw JSON is returned unchanged; only the results
-    list is rewritten.
-    """
-    import json
-    try:
-        data = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        return raw
-    results = data.get("results")
-    if not results:
-        return raw
-    # Match semgrep-reported paths (absolute, or relative to cwd) to
-    # the allowlist's repo-relative entries, case-insensitively on
-    # Windows via normcase.
-    norm_root = os.path.normcase(os.path.abspath(scan_root))
-
-    def _rel(path):
-        norm = os.path.normcase(os.path.abspath(path))
-        if norm.startswith(norm_root):
-            return norm[len(norm_root):].lstrip(os.sep).replace("\\", "/")
-        return norm.replace("\\", "/")
-
-    kept = []
-    for r in results:
-        allowed = load_allowlist(r.get("check_id", "").split(".")[-1])
-        if allowed is not None and _rel(r.get("path", "")) in allowed:
-            continue
-        kept.append(r)
-    data["results"] = kept
-    return json.dumps(data)
-
-
 def resolve_scan_root() -> str:
     """The tree the repo scan walks: ``RALPH_SCAN_ROOT`` when it names an
     existing directory, else ``RALPH_SOURCE_ROOT``, else the checkout.
@@ -272,7 +209,6 @@ def run_scan():
             os.unlink(json_path)
         except OSError:
             pass
-    raw = filter_allowlisted(raw, scan_root)
     report = format_findings(raw, scan_root)
     if report:
         print(report, flush=True)

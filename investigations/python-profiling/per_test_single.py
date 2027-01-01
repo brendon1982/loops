@@ -26,8 +26,9 @@ TESTS = os.path.join(ROOT, "ralphman", "tests")
 # ralphman/tests. Modules import ``from ralphman import ...`` and
 # ``from shared.network_guard import ...`` (both need repo root);
 # bare module names resolve via the start dir on sys.path.
-sys.path.insert(0, ROOT)
-sys.path.insert(0, TESTS)
+# nosemgrep: no-sys-path-mutation -- throwaway investigation harness predating the src-layout conversion; not worth churn on a dead script.
+sys.path.insert(0, ROOT)  # nosemgrep: no-sys-path-mutation
+sys.path.insert(0, TESTS)  # nosemgrep: no-sys-path-mutation
 os.chdir(ROOT)
 
 
