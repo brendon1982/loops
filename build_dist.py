@@ -23,10 +23,13 @@ What the build does
      - ``dist/shared/`` (re-exported copy of ``src/ralphman/shared/``)
        and ``dist/tools/`` (minus their test modules) -- the two
        root-level packages the server's import chain pulls in.
-3. Builds a virtualenv in ``dist/.venv`` and runs ``pip install .``
-   against the repo's ``pyproject.toml`` — runtime dependencies only
-   (``[project].dependencies``). Dev tooling (``[dev]`` extra: ruff,
-   semgrep, mypy, pytest) is deliberately NOT installed.
+3. Builds a virtualenv in ``dist/.venv`` and installs the runtime
+   dependencies (``[project].dependencies``) read from ``pyproject.toml``
+   via tomllib. Dev tooling (``[dev]`` extra: ruff, semgrep, mypy,
+   pytest) is deliberately NOT installed. The project itself is not
+   pip-installed: the dist tree is the runtime source, and an installed
+   ``ralphman`` copy would shadow it while its ``tools`` imports break
+   (``tools`` is not part of the distribution).
 The build emits **no launcher scripts**. Convenience launches go
 through the control plane (``ralphman/control_plane.py``), which
 registers and supervises each workspace server; a manual launch, when
@@ -123,21 +126,28 @@ def build_venv() -> None:
     """Create ``dist/.venv`` with only the runtime dependencies.
 
     Uses the *host* interpreter's stdlib venv module, then installs the
-    project's ``[project].dependencies`` (via ``pip install .`` against
-    the repo's ``pyproject.toml``). The ``[dev]`` extra is never
+    project's ``[project].dependencies`` read straight from
+    ``pyproject.toml`` (tomllib). The ``[dev]`` extra is never
     requested, so no linters/type checkers/test tooling land in the
     artifact venv.
+
+    The project itself is deliberately NOT pip-installed: the dist
+    tree is the runtime source (flat layout, ``dist/`` on the path),
+    and an installed ``ralphman`` copy in site-packages would shadow
+    it — while the root-level ``tools`` package it imports is not part
+    of the distribution, so the installed copy breaks at runtime.
     """
     venv_dir = os.path.join(DIST, ".venv")
     print("  creating virtualenv: %s" % venv_dir)
     venv.create(venv_dir, with_pip=True, clear=True, symlinks=False)
     pip = os.path.join(venv_dir, "Scripts" if os.name == "nt" else "bin",
                        "pip.exe" if os.name == "nt" else "pip")
-    print("  installing runtime dependencies (pip install .)")
-    subprocess.check_call(
-        [pip, "install", "--quiet", ROOT],
-        cwd=ROOT,
-    )
+    import tomllib
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as fh:
+        pyproject = tomllib.load(fh)
+    deps = pyproject["project"]["dependencies"]
+    print("  installing runtime dependencies: %s" % ", ".join(deps))
+    subprocess.check_call([pip, "install", "--quiet", *deps], cwd=ROOT)
 
 
 def main() -> int:
