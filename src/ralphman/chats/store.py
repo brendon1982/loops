@@ -13,6 +13,7 @@ exactly as the former single-module ``ralphman/chats.py`` did.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import sqlite3
 import threading
@@ -39,6 +40,8 @@ from .status_ops import CHAT_STATUSES, StatusOperations
 from .stop_flags import StopFlagOperations
 from .subagent_runs import SubagentRunOperations
 from .workspace_scope import WorkspaceScopeOperations
+
+logger = logging.getLogger("ralphman.chats.store")
 
 
 class ChatStore(MessageOperations, CompactionOperations,
@@ -414,11 +417,15 @@ class ChatStore(MessageOperations, CompactionOperations,
             try:
                 conn.commit()
             except sqlite3.Error:
-                pass
+                # Deleting a chat's file is about to discard whatever
+                # is still buffered, so a failed commit is a real loss.
+                logger.warning("chat %s: final commit before close "
+                               "failed", chat_id, exc_info=True)
             try:
                 conn.close()
             except sqlite3.Error:
-                pass
+                logger.warning("chat %s: connection close failed",
+                               chat_id, exc_info=True)
     def close(self) -> None:
         """Close every cached connection held by the store.
 
@@ -443,7 +450,8 @@ class ChatStore(MessageOperations, CompactionOperations,
             try:
                 conn.close()
             except sqlite3.Error:
-                pass
+                logger.warning("catalogue connection close failed",
+                               exc_info=True)
 
     def _flush_now(self) -> None:
         """Flush buffered writes immediately, taking the flush lock.

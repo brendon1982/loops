@@ -196,7 +196,11 @@ class SqliteEventSink:
             try:
                 conn.execute("ROLLBACK")
             except sqlite3.Error:
-                pass
+                # The original failure still propagates; this records
+                # that the rollback itself did not take, so the
+                # transaction's fate is diagnosable.
+                logger.warning("loop events write: rollback failed for "
+                               "%s", self.db_path, exc_info=True)
             raise
         finally:
             conn.close()

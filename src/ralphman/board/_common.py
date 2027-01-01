@@ -103,7 +103,6 @@ def resolve_goal_db(goal_db, card_id: str = None) -> str | None:
     return goal_db
 
 
-
 def _read_goal_row(goal_db) -> tuple | None:
     """Return the goal row's (title, body) or None when unavailable.
 
@@ -118,6 +117,10 @@ def _read_goal_row(goal_db) -> tuple | None:
             row = conn.execute(
                 "SELECT title, body FROM goal WHERE id = 1").fetchone()
     except sqlite3.Error:
+        # Best-effort read: the caller degrades to no goal index row,
+        # so this is findable-at-debug rather than a warning.
+        _logger.debug("goal row read failed for %r", goal_db,
+                      exc_info=True)
         return None
     return tuple(row) if row is not None else None
 

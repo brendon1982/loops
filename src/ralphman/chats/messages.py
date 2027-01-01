@@ -273,7 +273,11 @@ class MessageOperations:
                 with self._catalogue_lock:
                     self._catalogue_connection.commit()
             except sqlite3.Error:
-                pass
+                # The timer retries on the next tick, but a failing
+                # catalogue commit means the buffered writes did not
+                # land, so record it rather than dropping it silently.
+                logger.warning("message flush timer: catalogue commit "
+                               "failed", exc_info=True)
         with self._chat_conn_lock:
             items = list(self._chat_connections.items())
         for chat_id, conn in items:
@@ -290,7 +294,10 @@ class MessageOperations:
                         conn.commit()
                         self._chat_pending[chat_id] = 0
             except sqlite3.Error:
-                pass
+                # Same reasoning as the catalogue commit above: the
+                # chat's pending messages did not land.
+                logger.warning("message flush timer: commit failed for "
+                               "chat %s", chat_id, exc_info=True)
 
     def list_messages(self, chat_id: str) -> list[dict]:
         """Return the chat's messages, oldest first.

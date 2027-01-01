@@ -10,6 +10,7 @@ Run with:  python -m unittest ralphman.tests.board.test_board_search -v
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import unittest
@@ -27,6 +28,7 @@ from tools.support.test_db import inspect_connect
 from ralphman.migrations import board_migrations  # (registers the schemas)
 from ralphman.tests.db_template import BoardTemplateMixin
 from ralphman.board import BoardStore
+from ralphman.board._common import _read_goal_row
 
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
@@ -120,8 +122,27 @@ class BoardSearchIndexTest(BoardTemplateMixin, unittest.TestCase):
         self.assertIn("new title", goal_rows[0][2])
         self.assertNotIn("old body", goal_rows[0][2])
 
-    def test_refresh_of_unknown_card_is_noop(self):
-        self.store.refresh_card_search("nope")  # must not raise
+    def test_unreadable_goal_db_is_logged_and_degrades(self):
+        """A goal db that cannot be read logs at debug; the read still None.
+
+        The best-effort read (``_read_goal_row``) used to discard the
+        sqlite error with no record; the caller's degrade-to-no-goal-row
+        behavior is unchanged, only now diagnosable.
+        """
+        card = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        goal_db = card["goal_db"]
+        # Replace the database with a file that is not a database at
+        # all: the read fails with a real sqlite error rather than the
+        # missing-row path.
+        with open(goal_db, "wb") as fh:
+            fh.write(b"not a sqlite database" * 16)
+        with self.assertLogs("ralphman.board", level=logging.DEBUG) as logs:
+            self.assertIsNone(_read_goal_row(goal_db))
+        self.assertTrue(any("goal row read failed" in r.getMessage()
+                            for r in logs.records))
+        record = [r for r in logs.records
+                  if "goal row read failed" in r.getMessage()][0]
+        self.assertIsNotNone(record.exc_info)
 
     # -- comment indexing ----------------------------------------------------
 

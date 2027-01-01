@@ -9,6 +9,7 @@ Shared fixtures live in ``chats_helpers.py``.
 Run with:  python -m unittest ralphman.tests.chats_store.test_chats_base -v
 """
 
+import logging
 import os
 import shutil
 import sys
@@ -16,6 +17,8 @@ import tempfile
 import threading
 import time
 import unittest
+
+import sqlite3
 
 # Per-module guards (network + chat-store flush), installed below.
 # Shared test bootstrap: the sanctioned path setup.
@@ -91,6 +94,54 @@ class TimeBasedFlushTest(unittest.TestCase):
                 if time.time() > deadline:
                     self.fail("buffered write was not flushed within 2s")
                 time.sleep(0.01)
+        finally:
+            store.close()
+
+    def test_flush_commits_log_a_failed_commit(self):
+        """A failing commit in the flush path is logged, not swallowed.
+
+        Both commit sites in ``_flush_commits`` (the catalogue commit and
+        the per-chat loop) used to discard sqlite errors with a bare
+        ``pass``. The swallow behavior is unchanged: the flush continues
+        to the next connection and pending writes stay pending.
+        """
+        store = ChatStore(self.catalogue, journal_mode="OFF",
+                          flush_interval=3600.0)
+        try:
+            chat = store.create_chat("A")
+            chat_id = chat["id"]
+            conn = store._connect_chat(chat_id)
+
+            def boom(*args, **kwargs):
+                raise sqlite3.OperationalError("commit exploded")
+
+            # sqlite3.Connection's attributes are read-only, so the
+            # failing commit is swapped on a thin proxy forwarding
+            # everything else to the real connection.
+            class _BrokenCommit:
+                def commit(self):
+                    return boom()
+
+                def __getattr__(self, name):
+                    return getattr(conn, name)
+
+            store._chat_connections[chat_id] = _BrokenCommit()
+            store._chat_pending[chat_id] = 1
+            # A buffered write is what makes the flush reach this chat at
+            # all: ``_flush_commits`` clears ``_pending_writes`` up front
+            # and only commits chats whose own marker is set.
+            store._pending_writes = 1
+            with self.assertLogs("ralphman.chats.messages",
+                                 level=logging.WARNING) as logs:
+                store._flush_commits()
+            self.assertTrue(any("commit failed for chat %s" % chat_id
+                                in r.getMessage() for r in logs.records))
+            record = [r for r in logs.records
+                      if "commit failed for" in r.getMessage()][0]
+            self.assertIsNotNone(record.exc_info)
+            # The pending marker is left alone: the write is still
+            # pending because the commit did not land.
+            self.assertEqual(store._chat_pending.get(chat_id), 1)
         finally:
             store.close()
 
