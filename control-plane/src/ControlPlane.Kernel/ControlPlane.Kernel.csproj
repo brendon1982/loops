@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!-- Shared kernel: truly shared contracts (high fan-in, zero
+       fan-out) usable across domains, projects, and solutions.
+       References NOTHING beyond the BCL. Everything else in the
+       control-plane solution may reference it; it references no
+       other project. -->
+
+</Project>

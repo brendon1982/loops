@@ -1,4 +1,4 @@
-using ControlPlane.Application.Workspaces;
+using ControlPlane.Kernel.Ports;
 
 namespace ControlPlane.Infrastructure;
 
@@ -6,7 +6,7 @@ namespace ControlPlane.Infrastructure;
 /// Registry timestamp source: wall-clock seconds since the Unix epoch
 /// (the same seam shape as the Python store's clock).
 /// </summary>
-public sealed class UnixTimestampClock : IClock
+public sealed class UnixTimestampClock : IRegistryClock
 {
     public double NowUnixSeconds => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 }

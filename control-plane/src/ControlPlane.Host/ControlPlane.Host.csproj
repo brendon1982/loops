@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\ControlPlane.Application\ControlPlane.Application.csproj" />
     <ProjectReference Include="..\ControlPlane.Infrastructure\ControlPlane.Infrastructure.csproj" />
+    <ProjectReference Include="..\ControlPlane.Kernel\ControlPlane.Kernel.csproj" />
   </ItemGroup>
 
   <!-- Host: composition root only. Wire DI, parse CLI arguments,

@@ -1,49 +1,22 @@
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Workspaces;
+using ControlPlane.UnitTests.Fixtures;
 
 namespace ControlPlane.UnitTests;
 
 /// <summary>
 /// Create-time default resolution end-to-end through the use cases
 /// and the race-retry policy, against the real SQLite adapter on a
-/// temp data dir: omitted data_dir/port resolve through the injected
-/// app-data root and fake port probe; a default-resolved value that
-/// loses a uniqueness race re-resolves and retries (bounded at 3
-/// attempts); an explicit value's collision NEVER retries.
+/// temp data dir (per-test fixture builder): omitted data_dir/port
+/// resolve through the injected app-data root and fake port probe; a
+/// default-resolved value that loses a uniqueness race re-resolves
+/// and retries (bounded at 3 attempts); an explicit value's collision
+/// NEVER retries.
 /// </summary>
 [TestFixture]
-public class WorkspaceCreateDefaultsTests : RegistryTempDirFixture
+public class WorkspaceCreateDefaultsTests
 {
     private const string AlphaDirectory = "C:/wd/alpha";
-
-    private sealed class FakeIdGenerator : IIdGenerator
-    {
-        private int _sequence;
-
-        public string NewId() => _sequence++.ToString("x32");
-    }
-
-    private sealed class FakeRegistryClock : IClock
-    {
-        public double NowUnixSeconds { get; set; } = 1_700_000_000.5;
-    }
-
-    /// <summary>
-    /// A fake probe: every scanned port is free unless listed busy.
-    /// No port is ever bound.
-    /// </summary>
-    private sealed class FakePortProbe : IPortProbe
-    {
-        public HashSet<int> Busy { get; } = [];
-
-        public List<int> Probed { get; } = [];
-
-        public bool IsFree(int port)
-        {
-            Probed.Add(port);
-            return !Busy.Contains(port);
-        }
-    }
 
     /// <summary>
     /// A fake repository that collides the first <see cref="CollideBeforeSuccess"/>
@@ -124,14 +97,6 @@ public class WorkspaceCreateDefaultsTests : RegistryTempDirFixture
         public void Delete(string workspaceId) => _inner.Delete(workspaceId);
     }
 
-    private CollidingRepository Repository { get; set; } = null!;
-
-    private FakePortProbe Probe { get; } = new();
-
-    private WorkspaceUseCases UseCases { get; set; } = null!;
-
-    private string AppDataRoot => Path.Combine(DataDir, "appdata");
-
     /// <summary>Fixed-root resolver: the real profile is never read.</summary>
     private sealed class FixedAppDataRoot : IAppDataRootResolver
     {
@@ -142,13 +107,34 @@ public class WorkspaceCreateDefaultsTests : RegistryTempDirFixture
         public string Resolve() => _root;
     }
 
-    [SetUp]
-    public void WireUseCases()
+    // -- fixture builders ------------------------------------------------------
+
+    private sealed class DefaultsFixture : IDisposable
     {
-        Repository = new CollidingRepository(DataDir);
-        var defaults = new WorkspaceDefaults(new FixedAppDataRoot(AppDataRoot), Probe);
-        UseCases = new WorkspaceUseCases(
-            Repository, new FakeIdGenerator(), new FakeRegistryClock(), defaults: defaults);
+        public TempDataDirFixture DataDir { get; } = TempDataDirFixture.Create();
+
+        public FakePortProbe Probe { get; } = new();
+
+        public CollidingRepository Repository { get; private set; } = null!;
+
+        public string AppDataRoot { get; private set; } = string.Empty;
+
+        public WorkspaceUseCases UseCases { get; private set; } = null!;
+
+        public static DefaultsFixture Create()
+        {
+            var fixture = new DefaultsFixture();
+            fixture.Repository = new CollidingRepository(fixture.DataDir.DataDir);
+            fixture.AppDataRoot = Path.Combine(fixture.DataDir.DataDir, "appdata");
+            var defaults = new WorkspaceDefaults(
+                new FixedAppDataRoot(fixture.AppDataRoot), fixture.Probe);
+            fixture.UseCases = new WorkspaceUseCases(
+                fixture.Repository, new RegistryFixture.SequenceIdGenerator(),
+                new RegistryFixture.SettableRegistryClock(), defaults: defaults);
+            return fixture;
+        }
+
+        public void Dispose() => DataDir.Dispose();
     }
 
     private static WorkspacePatch Patch(
@@ -158,86 +144,95 @@ public class WorkspaceCreateDefaultsTests : RegistryTempDirFixture
             StringField.Omitted, StringField.Omitted, StringField.Omitted,
             port is null ? LongField.Omitted : LongField.Of(port));
 
+    // -- scenarios -------------------------------------------------------------
+
     [Test]
     public void Omitted_data_dir_and_port_resolve_through_the_injected_seams()
     {
-        var entry = UseCases.Create(Patch(dataDir: null, port: null));
+        using var fx = DefaultsFixture.Create();
 
-        var expectedDataDir = Path.Combine(AppDataRoot, "RalphMan", "workspaces", "alpha");
+        var entry = fx.UseCases.Create(Patch(dataDir: null, port: null));
+
+        var expectedDataDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
         Assert.That(entry.DataDir, Is.EqualTo(expectedDataDir));
         Assert.That(entry.Port, Is.EqualTo(8000));
-        Assert.That(Probe.Probed, Does.Contain(8000));
+        Assert.That(fx.Probe.Probed, Does.Contain(8000));
     }
 
     [Test]
     public void A_resolved_data_dir_collision_re_resolves_and_retries()
     {
+        using var fx = DefaultsFixture.Create();
         // The raced writer commits the resolved base data dir between
         // the resolution scan and the insert: the fake repo collides
         // once, the use case re-resolves against fresh state (the
         // -2 suffix) and the second attempt succeeds.
-        Repository.CollideBeforeSuccess = 1;
+        fx.Repository.CollideBeforeSuccess = 1;
 
-        var entry = UseCases.Create(Patch(port: 8080));
+        var entry = fx.UseCases.Create(Patch(port: 8080));
 
-        var expectedBase = Path.Combine(AppDataRoot, "RalphMan", "workspaces", "alpha");
+        var expectedBase = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
         Assert.That(entry.DataDir, Is.EqualTo(expectedBase + "-2"));
-        Assert.That(Repository.InsertAttempts, Is.EqualTo(2));
+        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(2));
     }
 
     [Test]
     public void An_exhausted_retry_budget_reraises_the_duplicate_error()
     {
+        using var fx = DefaultsFixture.Create();
         // Three colliding attempts exhaust the budget: the last
         // collision is re-raised.
-        Repository.CollideBeforeSuccess = 3;
+        fx.Repository.CollideBeforeSuccess = 3;
 
         var error = Assert.Catch<DuplicateEntryError>(
-            () => UseCases.Create(Patch(port: 8080)));
+            () => fx.UseCases.Create(Patch(port: 8080)));
 
         Assert.That(error, Is.Not.Null);
-        Assert.That(Repository.InsertAttempts, Is.EqualTo(3));
+        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(3));
         // The REAL database must be empty — the phantoms live only in
         // the shadow list, so List() (which includes them for the
         // re-resolution) is not the right assertion here.
-        Assert.That(Repository.Inner.List(), Is.Empty);
+        Assert.That(fx.Repository.Inner.List(), Is.Empty);
     }
 
     [Test]
     public void An_explicit_value_collision_never_retries()
     {
+        using var fx = DefaultsFixture.Create();
         // The caller supplied the colliding data dir explicitly: the
         // collision is a plain rejection, not a race — one attempt only.
-        UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
-        Repository.CollideBeforeSuccess = 5; // would retry if it were allowed to
+        fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
+        fx.Repository.CollideBeforeSuccess = 5; // would retry if it were allowed to
 
         var error = Assert.Catch<DuplicateEntryError>(() =>
-            UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8081, name: "second")));
+            fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8081, name: "second")));
 
         Assert.That(error, Is.Not.Null);
-        Assert.That(Repository.InsertAttempts, Is.EqualTo(2),
+        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(2),
             "the first create plus exactly one attempt for the colliding one");
     }
 
     [Test]
     public void An_explicit_port_collision_is_the_repos_normal_duplicate_path()
     {
+        using var fx = DefaultsFixture.Create();
         // Ports are not uniqueness-checked in the registry; the
         // explicit path simply stores the value. The omitted path is
         // the one the scan and probe serve.
-        var entry = UseCases.Create(Patch(port: 8123));
+        var entry = fx.UseCases.Create(Patch(port: 8123));
 
         Assert.That(entry.Port, Is.EqualTo(8123));
-        Assert.That(Probe.Probed, Is.Empty, "an explicit port never reaches the probe");
+        Assert.That(fx.Probe.Probed, Is.Empty, "an explicit port never reaches the probe");
     }
 
     [Test]
     public void An_omitted_data_dir_disambiguates_against_existing_entries()
     {
-        UseCases.Create(Patch(dataDir: null, port: 8080, name: "alpha"));
+        using var fx = DefaultsFixture.Create();
+        fx.UseCases.Create(Patch(dataDir: null, port: 8080, name: "alpha"));
 
-        var second = UseCases.Create(Patch(dataDir: null, port: 8081, name: "beta"));
-        var baseDir = Path.Combine(AppDataRoot, "RalphMan", "workspaces", "alpha");
+        var second = fx.UseCases.Create(Patch(dataDir: null, port: 8081, name: "beta"));
+        var baseDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
         Assert.That(second.DataDir, Is.EqualTo(baseDir + "-2"));
     }
 }

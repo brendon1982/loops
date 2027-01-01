@@ -1,5 +1,6 @@
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Workspaces;
+using ControlPlane.Kernel.Ports;
 
 namespace ControlPlane.UnitTests;
 

@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ControlPlane.Application\ControlPlane.Application.csproj" />
+    <ProjectReference Include="..\ControlPlane.Kernel\ControlPlane.Kernel.csproj" />
   </ItemGroup>
 
   <!-- Infrastructure: adapters behind the Application ports
