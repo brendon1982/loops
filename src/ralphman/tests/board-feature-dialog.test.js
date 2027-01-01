@@ -118,14 +118,14 @@ describe("feature dialog", () => {
     await board.refresh();
     await board.openFeature("f1");
     const goals = dom.getElementById("feature-goals");
-    const blocked = Array.from(goalRow(goals, "g1").children)
-      .find((c) => c.hasClass("board-goal-blocked"));
-    expect(blocked).toBeTruthy();
-    expect(blocked.textContent).toContain("blocked");
-    expect(blocked.hidden).toBe(false);
+    const queued = Array.from(goalRow(goals, "g1").children)
+      .find((c) => c.hasClass("board-goal-queued"));
+    expect(queued).toBeTruthy();
+    expect(queued.textContent).toContain("queued");
+    expect(queued.hidden).toBe(false);
     // A backlog goal never shows it, even with the flag on the payload.
     const free = Array.from(goalRow(goals, "g2").children)
-      .find((c) => c.hasClass("board-goal-blocked"));
+      .find((c) => c.hasClass("board-goal-queued"));
     expect(free.hidden).toBe(true);
   });
 
