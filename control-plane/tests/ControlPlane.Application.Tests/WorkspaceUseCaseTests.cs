@@ -125,16 +125,17 @@ public class WorkspaceUseCaseTests
         Assert.That(afterSet.WorktreeRoot, Is.Not.Empty);
         Assert.That(afterSet.Name, Is.EqualTo("alpha"));
 
-        fx.Clock.NowUnixSeconds += 10;
+        fx.Clock.Advance(TimeSpan.FromSeconds(10));
         var afterReset = fx.UseCases.Update(created.Id, WorkspacePatchBuilder.Create()
             .WithName("alpha2").WithWorktreeRoot("").Build());
 
         Assert.That(afterReset.Name, Is.EqualTo("alpha2"));
         Assert.That(afterReset.WorktreeRoot, Is.EqualTo(""));
         Assert.That(afterReset.DataDir, Does.EndWith("data" + Path.DirectorySeparatorChar + "alpha"));
-        Assert.That(afterReset.Created, Is.EqualTo(1_700_000_010.5 - 10),
+        var advanced = fx.Clock.NowUnixSeconds;
+        Assert.That(afterReset.Created, Is.EqualTo(advanced - 10),
             "created stays; updated advances");
-        Assert.That(afterReset.Updated, Is.EqualTo(1_700_000_010.5));
+        Assert.That(afterReset.Updated, Is.EqualTo(advanced));
     }
 
     [Test]

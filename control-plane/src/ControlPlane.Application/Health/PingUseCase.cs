@@ -1,14 +1,6 @@
-namespace ControlPlane.Application.Health;
+using ControlPlane.Kernel.Ports;
 
-/// <summary>
-/// Port providing the current timestamp. Implemented by an
-/// infrastructure adapter (or a fake in tests) — the application
-/// layer never depends on a concrete clock.
-/// </summary>
-public interface IClock
-{
-    DateTimeOffset UtcNow { get; }
-}
+namespace ControlPlane.Application.Health;
 
 /// <summary>
 /// Seed use case that proves the wiring: the host's health surface

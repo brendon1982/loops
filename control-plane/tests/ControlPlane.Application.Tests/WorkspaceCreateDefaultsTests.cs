@@ -137,7 +137,7 @@ public class WorkspaceCreateDefaultsTests
                 new FixedAppDataRoot(fixture.AppDataRoot), fixture.Probe);
             fixture.UseCases = new WorkspaceUseCases(
                 fixture.Repository, new RegistryFixture.SequenceIdGenerator(),
-                new RegistryFixture.SettableRegistryClock(), defaults: defaults);
+                new FakeClock(), defaults: defaults);
             return fixture;
         }
 

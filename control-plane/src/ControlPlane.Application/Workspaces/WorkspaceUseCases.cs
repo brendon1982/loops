@@ -24,27 +24,26 @@ namespace ControlPlane.Application.Workspaces;
 /// collision is simply rejected, not raced.
 ///
 /// Delete is refused while the entry's instance is running
-/// under this control plane (the Python plane's gate: a workspace this
-/// control plane is serving can never be forgotten out from under it;
-/// only instances it launched count — an externally started server on
-/// the entry's port does not block deletion).
+/// under this control plane (a workspace this control plane is
+/// serving can never be forgotten out from under it; only instances
+/// it launched count — an externally started server on the entry's
+/// port does not block deletion).
 /// </summary>
 public sealed class WorkspaceUseCases
 {
     /// <summary>
     /// Attempts for a create whose default-resolved field lost a race
-    /// against a concurrent writer (the Python
-    /// <c>_CREATE_MAX_ATTEMPTS</c>).
+    /// against a concurrent writer.
     /// </summary>
     public const int CreateMaxAttempts = 3;
 
     private readonly IWorkspaceRepository _repository;
     private readonly IIdGenerator _ids;
-    private readonly IRegistryClock _clock;
+    private readonly IClock _clock;
     private readonly IInstanceRunningProbe? _runningProbe;
     private readonly WorkspaceDefaults? _defaults;
 
-    public WorkspaceUseCases(IWorkspaceRepository repository, IIdGenerator ids, IRegistryClock clock,
+    public WorkspaceUseCases(IWorkspaceRepository repository, IIdGenerator ids, IClock clock,
         IInstanceRunningProbe? runningProbe = null, WorkspaceDefaults? defaults = null)
     {
         _repository = repository;

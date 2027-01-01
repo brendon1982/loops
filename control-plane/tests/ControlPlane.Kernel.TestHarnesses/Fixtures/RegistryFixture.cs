@@ -17,7 +17,7 @@ public sealed class RegistryFixture : IDisposable
     private RegistryFixture(TempDataDirFixture dataDir)
     {
         DataDir = dataDir;
-        Clock = new SettableRegistryClock();
+        Clock = new FakeClock();
         UseCases = new WorkspaceUseCases(
             new SqliteWorkspaceRepository(DataDir.DataDir), new SequenceIdGenerator(),
             Clock, RunningProbe);
@@ -27,8 +27,8 @@ public sealed class RegistryFixture : IDisposable
 
     public WorkspaceUseCases UseCases { get; }
 
-    /// <summary>The clock's current virtual Unix seconds — advance it to drive timestamps.</summary>
-    public SettableRegistryClock Clock { get; }
+    /// <summary>The virtual wall clock — advance it (e.g. <c>AddOneHour()</c>) to drive timestamps.</summary>
+    public FakeClock Clock { get; }
 
     /// <summary>The running-instance probe the delete gate consults.</summary>
     public FakeRunningProbe RunningProbe { get; } = new();
@@ -59,12 +59,6 @@ public sealed class RegistryFixture : IDisposable
         private int _sequence;
 
         public string NewId() => _sequence++.ToString("x32");
-    }
-
-    /// <summary>Virtual wall clock the tests drive directly.</summary>
-    public sealed class SettableRegistryClock : IRegistryClock
-    {
-        public double NowUnixSeconds { get; set; } = 1_700_000_000.5;
     }
 
     /// <summary>

@@ -1,41 +1,18 @@
-using System.Globalization;
 using ControlPlane.Application.Supervision;
-using ControlPlane.Application.Workspaces;
 using ControlPlane.Kernel.TestHarnesses.Fixtures;
-using ControlPlane.Kernel.Ports;
 
 namespace ControlPlane.Kernel.TestHarnesses;
 
 /// <summary>
-/// Supervision fakes and the DSL that makes fixtures readable: a fake
+/// The supervision fake types every supervision test injects: a fake
 /// spawner (records argv, never boots a real process), a fake
 /// liveness probe (scripted pid set), a fake monotonic clock with a
-/// virtual sleeper, and a capturing log. Every supervision test
-/// injects these — no real process is ever spawned in unit tests.
+/// virtual sleeper, and a capturing log. No real process is ever
+/// spawned in unit tests. The wiring that owns and composes these
+/// lives in <see cref="Fixtures.SupervisorFixture"/>.
 /// </summary>
 public static class SupervisionFakes
 {
-    /// <summary>Entry-shaped factory for the supervision tests —
-    /// sugar over the shared entry builder's domain-valid defaults.</summary>
-    public static WorkspaceEntry Entry(
-        string name = "alpha",
-        string workspaceDirectory = "C:/workspaces/alpha",
-        string dataDir = "C:/workspaces/alpha-data",
-        long port = 8123,
-        string distDir = "",
-        string launchCommand = "",
-        string? id = null)
-    {
-        var builder = WorkspaceEntryBuilder.Create()
-            .WithName(name)
-            .WithWorkspaceDirectory(workspaceDirectory)
-            .WithDataDir(dataDir)
-            .WithDistDir(distDir)
-            .WithLaunchCommand(launchCommand)
-            .WithPort(port);
-        return (id is null ? builder : builder.WithId(id)).Build();
-    }
-
     /// <summary>
     /// Records every spawned argv; hands out scripted fakes. NUnit
     /// runs fixtures in one instance per test, so the recorder starts
@@ -101,10 +78,19 @@ public static class SupervisionFakes
         public bool IsAlive(int pid) => AlivePids.Contains(pid);
     }
 
-    /// <summary>Monotonic clock the virtual sleeper advances (virtual time).</summary>
+    /// <summary>
+    /// Monotonic clock the virtual sleeper advances (virtual time).
+    /// Tests never poke raw fields: they advance with
+    /// natural-language methods (<see cref="Advance"/>).
+    /// </summary>
     public sealed class FakeClock : IStopwatchClock
     {
-        public double MonotonicSeconds { get; set; } = 1000.0;
+        private double _monotonicSeconds = 1000.0;
+
+        public double MonotonicSeconds => _monotonicSeconds;
+
+        /// <summary>Advance the monotonic clock by an interval.</summary>
+        public void Advance(TimeSpan delta) => _monotonicSeconds += delta.TotalSeconds;
     }
 
     public sealed class VirtualSleeper : ISleeper
@@ -117,7 +103,7 @@ public static class SupervisionFakes
         public void SleepSeconds(double seconds)
         {
             Slept.Add(seconds);
-            _clock.MonotonicSeconds += seconds;
+            _clock.Advance(TimeSpan.FromSeconds(seconds));
         }
     }
 
@@ -191,25 +177,6 @@ public static class SupervisionFakes
         public string Resolve() => _interpreter;
     }
 
-    /// <summary>
-    /// Wires a supervisor over the fakes with the standard fixture
-    /// wiring: default server dir, data dir, bound address, and a
-    /// fixed interpreter (the resolver seam — the builder never
-    /// pokes the environment itself).
-    /// </summary>
-    public static InstanceSupervisor Supervisor(
-        FakeSpawner spawner, FakeLiveness liveness, FakeClock clock, FakeLog log,
-        string dataDir, string defaultServerDirectory = "C:/checkout/src/ralphman",
-        string? controlPlaneBase = "http://127.0.0.1:8100",
-        IInterpreterResolver? interpreter = null) =>
-        new(spawner, liveness, clock, new VirtualSleeper(clock), log,
-            interpreter ?? new FixedInterpreter())
-        {
-            DataDir = dataDir,
-            DefaultServerDirectory = defaultServerDirectory,
-            ControlPlaneBase = controlPlaneBase,
-        };
-
     /// <summary>Builds one fake process that reports alive at a pid.</summary>
     public static SupervisedProcess AliveProcess(FakeLiveness liveness, int pid = 4242,
         bool exitOnGraceful = false)
@@ -218,80 +185,4 @@ public static class SupervisionFakes
         liveness.AlivePids.Add(pid);
         return new SupervisedProcess(pid, process);
     }
-
-    /// <summary>
-    /// The supervisor fixture under its standard wiring: fakes, a
-    /// temp data dir (the fixture builder owns it — dispose removes
-    /// it), the repo's real server.py directory (so the derived argv
-    /// resolves exactly as in production), and the bound address.
-    /// Named CreateSupervisor: a static member may not share its
-    /// enclosing type's name (C# member lookup).
-    /// </summary>
-    public static SupervisorFixture CreateSupervisor(
-        string? controlPlaneBase = "http://127.0.0.1:8100",
-        IInterpreterResolver? interpreter = null) =>
-        new(TempDataDirFixture.Create(), controlPlaneBase, interpreter);
-
-    /// <summary>Builder result for <see cref="SupervisorFixture"/>: the
-    /// wired supervisor over its fakes; dispose removes the temp dir. The
-    /// interpreter defaults to a fixed value; pass a resolver to override.</summary>
-    public sealed class SupervisorFixture : IDisposable
-    {
-        public SupervisorFixture(TempDataDirFixture dataDir, string? controlPlaneBase,
-            IInterpreterResolver? interpreter = null)
-        {
-            DataDir = dataDir;
-            Spawner = new FakeSpawner();
-            Liveness = new FakeLiveness();
-            Clock = new FakeClock();
-            Log = new FakeLog();
-            Interpreter = interpreter ?? new FixedInterpreter();
-            Supervisor = Supervisor(Spawner, Liveness, Clock, Log, dataDir.DataDir,
-                defaultServerDirectory: RepoServerDirectory(),
-                controlPlaneBase: controlPlaneBase,
-                interpreter: Interpreter);
-        }
-
-        public TempDataDirFixture DataDir { get; }
-
-        public FakeSpawner Spawner { get; }
-
-        public FakeLiveness Liveness { get; }
-
-        public FakeClock Clock { get; }
-
-        public FakeLog Log { get; }
-
-        public IInterpreterResolver Interpreter { get; }
-
-        public InstanceSupervisor Supervisor { get; }
-
-        /// <summary>An entry-shaped factory over the fixture's defaults
-        /// (the "alpha" entry supervision asserts on).</summary>
-        public WorkspaceEntry Entry(
-            string distDir = "", string launchCommand = "", long port = 8123) =>
-            SupervisionFakes.Entry(
-                distDir: distDir, launchCommand: launchCommand, port: port);
-
-        public void Dispose() => DataDir.Dispose();
-
-        private static string RepoServerDirectory()
-        {
-            for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
-                 directory is not null;
-                 directory = directory.Parent)
-            {
-                var candidate = Path.Combine(directory.FullName, "src", "ralphman");
-                if (File.Exists(Path.Combine(candidate, "server.py")))
-                {
-                    return candidate;
-                }
-            }
-
-            throw new InvalidOperationException("server.py not found above the test binary.");
-        }
-    }
-
-    public static string TimestampLine(string message) =>
-        $"[{DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}] {message}";
 }
