@@ -1,13 +1,14 @@
 using ControlPlane.Application.Workspaces;
+using ControlPlane.Infrastructure.Workspaces.Migrations;
 using Microsoft.Data.Sqlite;
 
 namespace ControlPlane.Infrastructure.Workspaces;
 
 /// <summary>
 /// SQLite adapter for the registry port, over the SAME <c>registry.db</c>
-/// file the Python plane owns: identical schema (the two Python
-/// migrations, replicated verbatim below, driven by <c>PRAGMA
-/// user_version</c> — migrations are append-only, never edited), WAL +
+/// file the Python plane owns: identical schema, applied through
+/// <see cref="WorkspaceMigrationRunner"/> on the connect path (migrations
+/// are append-only, never edited), WAL +
 /// synchronous=NORMAL connections matching the Python store's
 /// conventions. Uniqueness is checked in the adapter before writing
 /// (the duplicate producer), with the unique indexes as the
@@ -16,13 +17,14 @@ namespace ControlPlane.Infrastructure.Workspaces;
 public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
 {
     // Explicit column list: SELECT * order depends on migration order
-    // (dist_dir/launch_command were added last); the reader below relies
-    // on this exact order.
+    // (dist_dir/launch_command were added by a later migration); the
+    // reader below relies on this exact order.
     private const string SelectColumns =
         "id, name, workspace_directory, data_dir, worktree_root, dist_dir, "
         + "launch_command, port, created, updated";
 
     private readonly string _dbPath;
+    private readonly WorkspaceMigrationRunner _migrations = new();
 
     public SqliteWorkspaceRepository(string dataDir)
     {
@@ -53,73 +55,15 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
         return connection;
     }
 
+    /// <summary>
+    /// Migrations run on the store's own connect path (never a raw
+    /// bypass), so every connect through this adapter sees an
+    /// up-to-date schema.
+    /// </summary>
     private void Migrate()
     {
         using var connection = Open();
-        var version = ReadUserVersion(connection);
-        if (version < 1)
-        {
-            using var transaction = connection.BeginTransaction();
-            // Python migration 1: "create workspaces registry table".
-            Execute(connection, transaction,
-                """
-                CREATE TABLE IF NOT EXISTS workspaces (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    workspace_directory TEXT NOT NULL,
-                    data_dir TEXT NOT NULL,
-                    worktree_root TEXT NOT NULL DEFAULT '',
-                    port INTEGER NOT NULL,
-                    created REAL NOT NULL,
-                    updated REAL NOT NULL
-                )
-                """);
-            Execute(connection, transaction,
-                "CREATE UNIQUE INDEX IF NOT EXISTS workspaces_name_unique "
-                + "ON workspaces (name)");
-            Execute(connection, transaction,
-                "CREATE UNIQUE INDEX IF NOT EXISTS workspaces_data_dir_unique "
-                + "ON workspaces (data_dir)");
-            SetUserVersion(connection, transaction, 1);
-            transaction.Commit();
-        }
-
-        if (version < 2)
-        {
-            using var transaction = connection.BeginTransaction();
-            // Python migration 2: "add dist location and launch command
-            // to workspaces". SQLite backfills existing rows with the
-            // column default automatically.
-            Execute(connection, transaction,
-                "ALTER TABLE workspaces ADD COLUMN dist_dir TEXT NOT NULL DEFAULT ''");
-            Execute(connection, transaction,
-                "ALTER TABLE workspaces ADD COLUMN launch_command TEXT NOT NULL DEFAULT ''");
-            SetUserVersion(connection, transaction, 2);
-            transaction.Commit();
-        }
-    }
-
-    private static long ReadUserVersion(SqliteConnection connection)
-    {
-        using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA user_version;";
-        return Convert.ToInt64(command.ExecuteScalar());
-    }
-
-    private static void SetUserVersion(SqliteConnection connection, SqliteTransaction transaction, long version)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"PRAGMA user_version = {version};";
-        command.ExecuteNonQuery();
-    }
-
-    private static void Execute(SqliteConnection connection, SqliteTransaction transaction, string sql)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        command.ExecuteNonQuery();
+        _migrations.Migrate(connection);
     }
 
     public IReadOnlyList<WorkspaceEntry> List()
