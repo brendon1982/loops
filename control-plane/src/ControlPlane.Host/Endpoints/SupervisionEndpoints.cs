@@ -24,17 +24,17 @@ public static class SupervisionEndpoints
 {
     public static void MapSupervisionEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/workspaces/{id}/status", (string id, WorkspaceUseCases workspaces,
-            InstanceSupervisor supervisor, UseCaseExecutor executor) =>
-            executor.Execute(() =>
+        app.MapGet("/api/workspaces/{id}/status", async (string id, WorkspaceUseCases workspaces,
+            InstanceSupervisor supervisor, UseCaseExecutor executor, CancellationToken cancellationToken) =>
+            await executor.ExecuteAsync(async () =>
             {
-                var entry = workspaces.Get(id);
+                var entry = await workspaces.Get(id, cancellationToken);
                 return SupervisionShared.Json(supervisor.Status(entry));
             }));
 
         app.MapPost("/api/workspaces/{id}/start", async (string id, HttpContext context,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
-            ILoggerFactory loggers, UseCaseExecutor executor) =>
+            ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken) =>
         {
             // POST bodies are drained even when the route cannot use
             // them (the Python handler drains before answering, so a
@@ -50,7 +50,7 @@ public static class SupervisionEndpoints
             {
                 return await executor.ExecuteAsync(async () =>
                 {
-                    var entry = workspaces.Get(id);
+                    var entry = await workspaces.Get(id, cancellationToken);
                     var status = supervisor.Launch(entry);
                     // The manager raises on a failed launch, so a returned
                     // result means the process was spawned; "stopped" here
@@ -61,7 +61,7 @@ public static class SupervisionEndpoints
                     {
                         // A running spawn is a registry-visible mutation:
                         // broadcast a fresh peers snapshot (best-effort).
-                        BroadcastPeersUpdated(peers, loggers);
+                        await BroadcastPeersUpdated(peers, loggers);
                     }
 
                     return result;
@@ -82,25 +82,26 @@ public static class SupervisionEndpoints
 
         app.MapPost("/api/workspaces/{id}/stop", async (string id, HttpContext context,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
-            ILoggerFactory loggers, UseCaseExecutor executor) =>
+            ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken) =>
         {
             await SupervisionShared.DrainAsync(context);
             return await executor.ExecuteAsync(async () =>
             {
-                var entry = workspaces.Get(id);
-                var stopped = supervisor.Stop(entry);
+                var entry = await workspaces.Get(id, cancellationToken);
+                var stopped = await supervisor.StopAsync(entry);
                 // A stop is a registry-visible mutation even when the
                 // instance was not running (the no-op still answers):
                 // broadcast a fresh peers snapshot (best-effort).
-                BroadcastPeersUpdated(peers, loggers);
+                await BroadcastPeersUpdated(peers, loggers);
                 return SupervisionShared.Json(stopped);
             });
         });
 
-        app.MapGet("/api/workspaces-status", (WorkspaceUseCases workspaces,
-            InstanceSupervisor supervisor, UseCaseExecutor executor) =>
-            executor.Execute(() =>
-                SupervisionShared.Json(new { statuses = supervisor.Statuses(workspaces.List()) })));
+        app.MapGet("/api/workspaces-status", async (WorkspaceUseCases workspaces,
+            InstanceSupervisor supervisor, UseCaseExecutor executor, CancellationToken cancellationToken) =>
+            await executor.ExecuteAsync(async () =>
+                SupervisionShared.Json(new { statuses = supervisor.Statuses(
+                    await workspaces.List(cancellationToken)) })));
     }
 
     /// <summary>
@@ -109,11 +110,12 @@ public static class SupervisionEndpoints
     /// already succeeded — it is logged at debug and swallowed (the
     /// Python route's <c>_publish_peers_updated</c> discipline).
     /// </summary>
-    internal static void BroadcastPeersUpdated(PeersUseCases peers, ILoggerFactory loggers)
+    internal static async Task BroadcastPeersUpdated(PeersUseCases peers,
+        ILoggerFactory loggers)
     {
         try
         {
-            peers.BroadcastPeersUpdated();
+            await peers.BroadcastPeersUpdated();
         }
         catch (Exception exc)
         {

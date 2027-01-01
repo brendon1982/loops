@@ -1,7 +1,9 @@
+using ControlPlane.Kernel.TestHarnesses;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 /// <summary>
 /// The instance supervisor against injected fakes only (the C# twin
@@ -11,14 +13,12 @@ namespace ControlPlane.UnitTests;
 /// graceful-then-kill stop at the grace boundary, dead-handle reaping,
 /// delete-refusal is-running semantics, and launcher-log evidence
 /// lines byte-matching the Python format. Each test builds its own
-/// supervisor fixture (<see cref="SupervisionFakes.SupervisorFixture"/>).
+/// supervisor fixture (<see cref="SupervisorFixture"/>).
 /// </summary>
 [TestFixture]
 public class InstanceSupervisorTests
 {
-    private static readonly string AlphaId = new('a', 32);
-
-    private void SpawnAlive(SupervisionFakes.SupervisorFixture fx,
+    private void SpawnAlive(SupervisorFixture fx,
         int pid = 4242, bool exitOnGraceful = false)
     {
         fx.Spawner.Factory = _ => SupervisionFakes.AliveProcess(fx.Liveness, pid, exitOnGraceful);
@@ -29,7 +29,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Launch_spawns_the_derived_command_with_the_bound_address()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
 
         fx.Supervisor.Launch(fx.Entry());
@@ -46,7 +46,7 @@ public class InstanceSupervisorTests
                 "--root", "C:/workspaces/alpha",
                 "--data-dir", "C:/workspaces/alpha-data",
                 "--port", "8123",
-                "--control-plane-url", "http://127.0.0.1:8100/api/workspaces/" + AlphaId,
+                "--control-plane-url", "http://127.0.0.1:8100/api/workspaces/" + SupervisorFixture.AlphaId,
             }));
         });
     }
@@ -58,7 +58,7 @@ public class InstanceSupervisorTests
         // bare "python" PATH name forks into a different,
         // short-lived process, so the tracked pid would not be the
         // pid actually serving.
-        using var fx = SupervisionFakes.CreateSupervisor(
+        using var fx = SupervisorFixture.Create(
             interpreter: new SupervisionFakes.FixedInterpreter("C:/py/real.exe"));
         SpawnAlive(fx);
 
@@ -70,7 +70,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Derived_command_omits_control_plane_url_when_address_unknown()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         fx.Spawner.Factory = _ => SupervisionFakes.AliveProcess(fx.Liveness);
         fx.Supervisor.ControlPlaneBase = null;
 
@@ -82,7 +82,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Derived_command_uses_the_declared_dist_location()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
 
         fx.Supervisor.Launch(fx.Entry(distDir: "C:/dist/ralphman"));
@@ -94,7 +94,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Derived_command_never_passes_instance_flag()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
 
         fx.Supervisor.Launch(fx.Entry(launchCommand: "python C:/x/server.py --instance beta"));
@@ -110,7 +110,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Launch_reports_running_and_managed()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
 
         var status = fx.Supervisor.Launch(fx.Entry());
@@ -122,7 +122,7 @@ public class InstanceSupervisorTests
             Assert.That(status.Pid, Is.EqualTo(4242));
             Assert.That(status.Port, Is.EqualTo(8123));
             Assert.That(status.LastError, Is.Null);
-            Assert.That(status.WorkspaceId, Is.EqualTo(AlphaId));
+            Assert.That(status.WorkspaceId, Is.EqualTo(SupervisorFixture.AlphaId));
             Assert.That(status.Name, Is.EqualTo("alpha"));
         });
     }
@@ -130,7 +130,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Status_of_never_launched_entry_is_stopped_unmanaged()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
 
         var status = fx.Supervisor.Status(fx.Entry());
 
@@ -145,7 +145,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Externally_killed_process_is_reaped_and_reports_stopped()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         fx.Supervisor.Launch(fx.Entry());
         fx.Liveness.AlivePids.Remove(4242); // external kill
@@ -165,7 +165,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Double_launch_is_refused_and_does_not_spawn_again()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         fx.Supervisor.Launch(fx.Entry());
 
@@ -180,13 +180,13 @@ public class InstanceSupervisorTests
     [Test]
     public void IsRunning_reflects_liveness_under_this_control_plane()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         fx.Supervisor.Launch(fx.Entry());
-        Assert.That(fx.Supervisor.IsRunning(AlphaId), Is.True);
+        Assert.That(fx.Supervisor.IsRunning(SupervisorFixture.AlphaId), Is.True);
 
         fx.Liveness.AlivePids.Remove(4242);
-        Assert.That(fx.Supervisor.IsRunning(AlphaId), Is.False);
+        Assert.That(fx.Supervisor.IsRunning(SupervisorFixture.AlphaId), Is.False);
         Assert.That(fx.Supervisor.IsRunning(new string('b', 32)), Is.False,
             "an entry never launched here is never 'running'");
     }
@@ -194,13 +194,13 @@ public class InstanceSupervisorTests
     // -- stop path --------------------------------------------------------------
 
     [Test]
-    public void Stop_terminates_gracefully_without_a_kill_when_it_exits()
+    public async Task Stop_terminates_gracefully_without_a_kill_when_it_exits()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx, exitOnGraceful: true);
         fx.Supervisor.Launch(fx.Entry());
 
-        var status = fx.Supervisor.Stop(fx.Entry());
+        var status = await fx.Supervisor.StopAsync(fx.Entry());
 
         var process = (SupervisionFakes.FakeProcess)fx.Spawner.Last!.Process;
         Assert.Multiple(() =>
@@ -212,13 +212,13 @@ public class InstanceSupervisorTests
     }
 
     [Test]
-    public void Stop_falls_back_to_kill_after_the_grace_period()
+    public async Task Stop_falls_back_to_kill_after_the_grace_period()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx); // ignores the graceful request
         fx.Supervisor.Launch(fx.Entry());
 
-        var status = fx.Supervisor.Stop(fx.Entry(), graceSeconds: 5.0);
+        var status = await fx.Supervisor.StopAsync(fx.Entry(), graceSeconds: 5.0);
 
         var process = (SupervisionFakes.FakeProcess)fx.Spawner.Last!.Process;
         Assert.Multiple(() =>
@@ -235,11 +235,11 @@ public class InstanceSupervisorTests
     }
 
     [Test]
-    public void Stop_of_not_running_instance_is_a_noop()
+    public async Task Stop_of_not_running_instance_is_a_noop()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
 
-        var status = fx.Supervisor.Stop(fx.Entry());
+        var status = await fx.Supervisor.StopAsync(fx.Entry());
 
         Assert.Multiple(() =>
         {
@@ -249,14 +249,14 @@ public class InstanceSupervisorTests
     }
 
     [Test]
-    public void Shutdown_stops_every_running_instance_and_swallows_failures()
+    public async Task Shutdown_stops_every_running_instance_and_swallows_failures()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         var first = fx.Supervisor.Launch(fx.Entry());
         Assert.That(first.Status, Is.EqualTo("running"));
 
-        fx.Supervisor.Shutdown([fx.Entry()]);
+        await fx.Supervisor.ShutdownAsync([fx.Entry()]);
 
         var process = (SupervisionFakes.FakeProcess)fx.Spawner.Last!.Process;
         Assert.That(process.GracefulCalls, Is.EqualTo(1));
@@ -267,7 +267,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Launcher_log_records_the_python_evidence_lines_byte_for_byte()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         var entry = fx.Entry();
         fx.Supervisor.Launch(entry);
@@ -285,7 +285,7 @@ public class InstanceSupervisorTests
             Assert.That(lines[1], Does.Contain("pid=4242"));
         });
 
-        fx.Supervisor.Stop(entry);
+        fx.Supervisor.StopAsync(entry).GetAwaiter().GetResult();
 
         var stopped = File.ReadAllLines(logPath);
         Assert.Multiple(() =>
@@ -299,7 +299,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Launcher_log_lines_carry_the_python_timestamp_format()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         fx.Supervisor.Launch(fx.Entry());
 
@@ -317,7 +317,7 @@ public class InstanceSupervisorTests
     [Test]
     public void Launcher_log_lands_in_the_control_plane_data_dir_only()
     {
-        using var fx = SupervisionFakes.CreateSupervisor();
+        using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         fx.Supervisor.Launch(fx.Entry());
 

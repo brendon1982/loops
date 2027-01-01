@@ -157,23 +157,38 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
     /// Windows .NET the graceful request is a hard kill — the
     /// documented, accepted asymmetry versus Python's SIGTERM-style
     /// terminate; parity first. The exit line completes the
-    /// launch/exit evidence pair on every path.
+    /// launch/exit evidence pair on every path. The grace wait is
+    /// async with <paramref name="cancellationToken"/>: an
+    /// already-cancelled token is honored without waiting (the stop
+    /// itself still completes — teardown must never raise).
     /// </summary>
-    public InstanceStatus Stop(WorkspaceEntry entry, double graceSeconds = StopGraceSeconds)
+    public async Task<InstanceStatus> StopAsync(WorkspaceEntry entry,
+        double graceSeconds = StopGraceSeconds,
+        CancellationToken cancellationToken = default)
     {
+        SupervisedProcess? proc;
         lock (_lock)
         {
-            var proc = RunningProc(entry.Id);
+            proc = RunningProc(entry.Id);
             if (proc is null)
             {
                 _procs.Remove(entry.Id);
-                return Status(entry);
             }
+        }
 
-            AppendStopLog(entry, $"stop requested (pid={proc.Pid})");
-            var exitCode = GracefulStop(proc.Process, proc.Pid, graceSeconds);
-            AppendLaunchLog(entry,
-                $"server exited with code {exitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}");
+        if (proc is null)
+        {
+            return Status(entry);
+        }
+
+        AppendStopLog(entry, $"stop requested (pid={proc.Pid})");
+        var exitCode = await GracefulStop(proc.Process, proc.Pid, graceSeconds, cancellationToken)
+            .ConfigureAwait(false);
+        AppendLaunchLog(entry,
+            $"server exited with code {exitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "?"}");
+
+        lock (_lock)
+        {
             _procs.Remove(entry.Id);
         }
 
@@ -234,15 +249,19 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
     /// <summary>
     /// Stops every running managed instance (control-plane teardown).
     /// Best-effort: a failed stop is logged and never blocks the
-    /// remaining stops nor the caller's shutdown itself.
+    /// remaining stops nor the caller's shutdown itself. Each stop is
+    /// bounded by the standard grace period; the token (host shutdown
+    /// token) is flowed into the grace waits.
     /// </summary>
-    public void Shutdown(IEnumerable<WorkspaceEntry> entries)
+    public async Task ShutdownAsync(IEnumerable<WorkspaceEntry> entries,
+        CancellationToken cancellationToken = default)
     {
         foreach (var entry in entries)
         {
             try
             {
-                Stop(entry);
+                await StopAsync(entry,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exc)
             {
@@ -287,11 +306,15 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
 
     /// <summary>
     /// Asks the process to stop, waits out the grace period, then
-    /// kills. Returns the exit code the process carries once it is
-    /// gone (the graceful path's recorded exit code), or <c>null</c>
-    /// when unknown.
+    /// kills. The waits go through the async sleeper (Task.Delay in
+    /// production) so a cancellation token flows into the poll loop;
+    /// the process kill/terminate calls themselves stay synchronous
+    /// (process operations are sync in .NET). Returns the exit code
+    /// the process carries once it is gone (the graceful path's
+    /// recorded exit code), or <c>null</c> when unknown.
     /// </summary>
-    private int? GracefulStop(ISupervisedProcess proc, int pid, double graceSeconds)
+    private async Task<int?> GracefulStop(ISupervisedProcess proc, int pid,
+        double graceSeconds, CancellationToken cancellationToken)
     {
         try
         {
@@ -305,6 +328,8 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
         var deadline = _clock.MonotonicSeconds + graceSeconds;
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             int? code;
             try
             {
@@ -343,7 +368,8 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
                 return proc.ExitCode;
             }
 
-            _sleeper.SleepSeconds(StopPollSeconds);
+            await _sleeper.SleepSeconds(StopPollSeconds, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 

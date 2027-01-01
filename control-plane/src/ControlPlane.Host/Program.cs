@@ -69,6 +69,9 @@ var app = builder.Build();
 
 app.UseCors(CorsPolicy.IdScopedRead);
 
+// The ping use case stays synchronous by design: a pure in-memory
+// clock read with no awaitable work, so there is no cancellation
+// boundary to flow into.
 app.MapGet("/api/health", (PingUseCase ping) => Results.Json(ping.Ping()));
 app.MapWorkspaceEndpoints();
 app.MapSupervisionEndpoints();
@@ -78,21 +81,26 @@ app.MapShellEndpoints(staticRoot);
 Console.WriteLine($"RalphMan control plane (C#) serving on http://{host}:{port} "
     + $"(data dir: {resolvedDataDir})");
 
-try
-{
-    app.Run();
-}
-finally
-{
-    // Teardown order mirrors the Python plane: ask every launched
-    // instance to stop (best-effort courtesy — they are detached
-    // siblings), THEN release the data-dir lock.
-    ShutdownInstancesAndRelease(app);
-    dirLock.Dispose();
-}
+// Host lifetime: the instance teardown runs on the ApplicationStopping
+// hook (the host's shutdown token flows into the grace waits) and is
+// JOINED on ApplicationStopped — the hook itself stays fast, so the
+// stop request goes out immediately and every launched instance has
+// stopped before the data-dir lock is released. Each stop is bounded
+// by its grace period, so the join cannot hang; a cancelled wait
+// surfaces as the stop's cancellation, which the teardown swallows
+// per-instance (teardown never raises).
+using var stoppingCts = new CancellationTokenSource();
+var teardown = Task.CompletedTask;
+app.Lifetime.ApplicationStopping.Register(
+    () => teardown = TeardownInstancesAsync(app, stoppingCts.Token));
+app.Lifetime.ApplicationStopped.Register(() => JoinTeardownAsync(teardown).GetAwaiter().GetResult());
+
+await app.RunAsync();
+
+dirLock.Dispose();
 return 0;
 
-static void ShutdownInstancesAndRelease(WebApplication app)
+static async Task TeardownInstancesAsync(WebApplication app, CancellationToken cancellationToken)
 {
     // Open peers SSE streams exit promptly: the bus asks every held
     // stream to stop instead of letting it wait out the heartbeat.
@@ -111,7 +119,7 @@ static void ShutdownInstancesAndRelease(WebApplication app)
         using var scope = app.Services.CreateScope();
         var supervisor = scope.ServiceProvider.GetRequiredService<InstanceSupervisor>();
         var workspaces = scope.ServiceProvider.GetRequiredService<WorkspaceUseCases>();
-        supervisor.Shutdown(workspaces.List());
+        await supervisor.ShutdownAsync(await workspaces.List(), cancellationToken);
     }
     catch (Exception exc)
     {
@@ -119,6 +127,21 @@ static void ShutdownInstancesAndRelease(WebApplication app)
         // fatal, and the lock release below always happens.
         Console.Error.WriteLine(
             $"[control-plane] instance shutdown during stop failed: {exc.Message}");
+    }
+}
+
+static async Task JoinTeardownAsync(Task teardown)
+{
+    try
+    {
+        await teardown;
+    }
+    catch (Exception exc)
+    {
+        // Teardown must never raise: a failed stop is logged, never
+        // fatal, and the lock release below always happens.
+        Console.Error.WriteLine(
+            $"[control-plane] instance shutdown join failed: {exc.Message}");
     }
 }
 

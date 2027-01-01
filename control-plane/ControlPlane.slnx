@@ -6,7 +6,10 @@
     <Project Path="src/ControlPlane.Kernel/ControlPlane.Kernel.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ControlPlane.Application.Tests/ControlPlane.Application.Tests.csproj" />
     <Project Path="tests/ControlPlane.ContractTests/ControlPlane.ContractTests.csproj" />
-    <Project Path="tests/ControlPlane.UnitTests/ControlPlane.UnitTests.csproj" />
+    <Project Path="tests/ControlPlane.Host.Tests/ControlPlane.Host.Tests.csproj" />
+    <Project Path="tests/ControlPlane.Infrastructure.Tests/ControlPlane.Infrastructure.Tests.csproj" />
+    <Project Path="tests/ControlPlane.Kernel.TestHarnesses/ControlPlane.Kernel.TestHarnesses.csproj" />
   </Folder>
 </Solution>

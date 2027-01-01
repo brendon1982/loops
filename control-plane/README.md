@@ -14,7 +14,11 @@ section of the repo's `AGENTS.md`; the API contract: `docs/control-plane-api.md`
 - `src/ControlPlane.Infrastructure` — adapters behind the ports
   (SQLite repositories, process spawner, clock, SSE writer,
   data-dir lock).
-- `tests/ControlPlane.UnitTests` — NUnit unit tests.
+- `tests/ControlPlane.{Application,Infrastructure,Host}.Tests` — NUnit
+  unit tests, one project per production project (no test project for
+  the kernel: it is ports only and has no direct tests).
+- `tests/ControlPlane.Kernel.TestHarnesses` — shared test fixtures and
+  fakes used by more than one test project.
 - `tests/ControlPlane.ContractTests` — the contract suite: same
   assertions against either implementation (default: boots the C#
   host; `CP_BASE_URL=python`: boots the Python plane; a URL: an

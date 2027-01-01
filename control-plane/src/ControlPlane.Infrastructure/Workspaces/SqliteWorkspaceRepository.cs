@@ -1,28 +1,35 @@
 using ControlPlane.Application.Workspaces;
+using ControlPlane.Infrastructure.Workspaces.Migrations;
 using Microsoft.Data.Sqlite;
 
 namespace ControlPlane.Infrastructure.Workspaces;
 
 /// <summary>
 /// SQLite adapter for the registry port, over the SAME <c>registry.db</c>
-/// file the Python plane owns: identical schema (the two Python
-/// migrations, replicated verbatim below, driven by <c>PRAGMA
-/// user_version</c> — migrations are append-only, never edited), WAL +
+/// file the Python plane owns: identical schema, applied through
+/// <see cref="WorkspaceMigrationRunner"/> on the connect path (migrations
+/// are append-only, never edited), WAL +
 /// synchronous=NORMAL connections matching the Python store's
 /// conventions. Uniqueness is checked in the adapter before writing
 /// (the duplicate producer), with the unique indexes as the
 /// raced-writer backstop translated into the same error.
+///
+/// Every command runs on the async ADO.NET surface; the migration
+/// bootstrap in the constructor is the deliberate synchronous
+/// exception (see <see cref="Migrate"/>) — everything after connect
+/// is async.
 /// </summary>
 public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
 {
     // Explicit column list: SELECT * order depends on migration order
-    // (dist_dir/launch_command were added last); the reader below relies
-    // on this exact order.
+    // (dist_dir/launch_command were added by a later migration); the
+    // reader below relies on this exact order.
     private const string SelectColumns =
         "id, name, workspace_directory, data_dir, worktree_root, dist_dir, "
         + "launch_command, port, created, updated";
 
     private readonly string _dbPath;
+    private readonly WorkspaceMigrationRunner _migrations = new();
 
     public SqliteWorkspaceRepository(string dataDir)
     {
@@ -31,105 +38,60 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
         Migrate();
     }
 
-    private SqliteConnection Open()
+    private async Task<SqliteConnection> Open(SqliteConnection? existing = null,
+        CancellationToken cancellationToken = default)
     {
-        var connection = new SqliteConnection($"Data Source={_dbPath}");
-        connection.Open();
+        var connection = existing ?? new SqliteConnection($"Data Source={_dbPath}");
+        if (existing is null)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
         // WAL is a durable file property; the pragma is best-effort on
         // read-only files, never a correctness issue (mirrors the
         // Python sqlite_conn factory).
         using (var journal = connection.CreateCommand())
         {
             journal.CommandText = "PRAGMA journal_mode=WAL;";
-            journal.ExecuteNonQuery();
+            await journal.ExecuteNonQueryAsync(cancellationToken);
         }
 
         using (var sync = connection.CreateCommand())
         {
             sync.CommandText = "PRAGMA synchronous=NORMAL;";
-            sync.ExecuteNonQuery();
+            await sync.ExecuteNonQueryAsync(cancellationToken);
         }
 
         return connection;
     }
 
+    /// <summary>
+    /// Migrations run on the store's own connect path (never a raw
+    /// bypass), so every connect through this adapter sees an
+    /// up-to-date schema.
+    ///
+    /// Deliberately synchronous: the bootstrap runs once per
+    /// construction, at host registration, before any request can
+    /// arrive — there is no caller whose cancellation the work could
+    /// observe, and making it async would force the lazy first-use
+    /// connect to restructure around it. Every command AFTER this
+    /// bootstrap is async.
+    /// </summary>
     private void Migrate()
     {
-        using var connection = Open();
-        var version = ReadUserVersion(connection);
-        if (version < 1)
-        {
-            using var transaction = connection.BeginTransaction();
-            // Python migration 1: "create workspaces registry table".
-            Execute(connection, transaction,
-                """
-                CREATE TABLE IF NOT EXISTS workspaces (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    workspace_directory TEXT NOT NULL,
-                    data_dir TEXT NOT NULL,
-                    worktree_root TEXT NOT NULL DEFAULT '',
-                    port INTEGER NOT NULL,
-                    created REAL NOT NULL,
-                    updated REAL NOT NULL
-                )
-                """);
-            Execute(connection, transaction,
-                "CREATE UNIQUE INDEX IF NOT EXISTS workspaces_name_unique "
-                + "ON workspaces (name)");
-            Execute(connection, transaction,
-                "CREATE UNIQUE INDEX IF NOT EXISTS workspaces_data_dir_unique "
-                + "ON workspaces (data_dir)");
-            SetUserVersion(connection, transaction, 1);
-            transaction.Commit();
-        }
-
-        if (version < 2)
-        {
-            using var transaction = connection.BeginTransaction();
-            // Python migration 2: "add dist location and launch command
-            // to workspaces". SQLite backfills existing rows with the
-            // column default automatically.
-            Execute(connection, transaction,
-                "ALTER TABLE workspaces ADD COLUMN dist_dir TEXT NOT NULL DEFAULT ''");
-            Execute(connection, transaction,
-                "ALTER TABLE workspaces ADD COLUMN launch_command TEXT NOT NULL DEFAULT ''");
-            SetUserVersion(connection, transaction, 2);
-            transaction.Commit();
-        }
+        using var connection = Open().GetAwaiter().GetResult();
+        _migrations.Migrate(connection, CancellationToken.None).GetAwaiter().GetResult();
     }
 
-    private static long ReadUserVersion(SqliteConnection connection)
+    public async Task<IReadOnlyList<WorkspaceEntry>> List(
+        CancellationToken cancellationToken = default)
     {
-        using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA user_version;";
-        return Convert.ToInt64(command.ExecuteScalar());
-    }
-
-    private static void SetUserVersion(SqliteConnection connection, SqliteTransaction transaction, long version)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"PRAGMA user_version = {version};";
-        command.ExecuteNonQuery();
-    }
-
-    private static void Execute(SqliteConnection connection, SqliteTransaction transaction, string sql)
-    {
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        command.ExecuteNonQuery();
-    }
-
-    public IReadOnlyList<WorkspaceEntry> List()
-    {
-        using var connection = Open();
+        using var connection = await Open(cancellationToken: cancellationToken);
         using var command = connection.CreateCommand();
         command.CommandText = $"SELECT {SelectColumns} FROM workspaces ORDER BY name COLLATE NOCASE";
-        using var reader = command.ExecuteReader();
+        using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var entries = new List<WorkspaceEntry>();
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             entries.Add(ReadEntry(reader));
         }
@@ -137,14 +99,15 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
         return entries;
     }
 
-    public WorkspaceEntry Get(string workspaceId)
+    public async Task<WorkspaceEntry> Get(string workspaceId,
+        CancellationToken cancellationToken = default)
     {
-        using var connection = Open();
+        using var connection = await Open(cancellationToken: cancellationToken);
         using var command = connection.CreateCommand();
         command.CommandText = $"SELECT {SelectColumns} FROM workspaces WHERE id = $id";
         command.Parameters.AddWithValue("$id", workspaceId);
-        using var reader = command.ExecuteReader();
-        if (!reader.Read())
+        using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
         {
             throw new WorkspaceNotFoundError($"Workspace not found: {workspaceId}");
         }
@@ -152,10 +115,11 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
         return ReadEntry(reader);
     }
 
-    public WorkspaceEntry Insert(string workspaceId, ValidatedWorkspace fields, double now)
+    public async Task<WorkspaceEntry> Insert(string workspaceId, ValidatedWorkspace fields,
+        double now, CancellationToken cancellationToken = default)
     {
-        using var connection = Open();
-        CheckUnique(connection, workspaceId: null, fields.Name, fields.DataDir);
+        using var connection = await Open(cancellationToken: cancellationToken);
+        await CheckUnique(connection, workspaceId: null, fields.Name, fields.DataDir, cancellationToken);
         try
         {
             using var command = connection.CreateCommand();
@@ -169,7 +133,7 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
             BindFields(command, fields);
             command.Parameters.AddWithValue("$created", now);
             command.Parameters.AddWithValue("$updated", now);
-            command.ExecuteNonQuery();
+            await command.ExecuteNonQueryAsync(cancellationToken);
         }
         catch (SqliteException exc) when (exc.SqliteErrorCode == 19)
         {
@@ -180,20 +144,21 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
                 "A workspace with that name or data dir already exists.");
         }
 
-        return Get(workspaceId);
+        return await Get(workspaceId, cancellationToken);
     }
 
-    public WorkspaceEntry Update(string workspaceId, string excludeId, ValidatedWorkspace fields, double now)
+    public async Task<WorkspaceEntry> Update(string workspaceId, string excludeId,
+        ValidatedWorkspace fields, double now, CancellationToken cancellationToken = default)
     {
-        using var connection = Open();
+        using var connection = await Open(cancellationToken: cancellationToken);
         // The entry must exist — a missing entry is an error, never a
         // silent no-op.
-        if (Find(connection, workspaceId) is null)
+        if (await Find(connection, workspaceId, cancellationToken) is null)
         {
             throw new WorkspaceNotFoundError($"Workspace not found: {workspaceId}");
         }
 
-        CheckUnique(connection, excludeId, fields.Name, fields.DataDir);
+        await CheckUnique(connection, excludeId, fields.Name, fields.DataDir, cancellationToken);
         try
         {
             using var command = connection.CreateCommand();
@@ -204,7 +169,7 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
             command.Parameters.AddWithValue("$id", workspaceId);
             BindFields(command, fields);
             command.Parameters.AddWithValue("$updated", now);
-            command.ExecuteNonQuery();
+            await command.ExecuteNonQueryAsync(cancellationToken);
         }
         catch (SqliteException exc) when (exc.SqliteErrorCode == 19)
         {
@@ -212,28 +177,29 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
                 "A workspace with that name or data dir already exists.");
         }
 
-        return Get(workspaceId);
+        return await Get(workspaceId, cancellationToken);
     }
 
-    public void Delete(string workspaceId)
+    public async Task Delete(string workspaceId, CancellationToken cancellationToken = default)
     {
-        using var connection = Open();
+        using var connection = await Open(cancellationToken: cancellationToken);
         using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM workspaces WHERE id = $id";
         command.Parameters.AddWithValue("$id", workspaceId);
-        if (command.ExecuteNonQuery() == 0)
+        if (await command.ExecuteNonQueryAsync(cancellationToken) == 0)
         {
             throw new WorkspaceNotFoundError($"Workspace not found: {workspaceId}");
         }
     }
 
-    private static WorkspaceEntry? Find(SqliteConnection connection, string workspaceId)
+    private static async Task<WorkspaceEntry?> Find(SqliteConnection connection, string workspaceId,
+        CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
         command.CommandText = $"SELECT {SelectColumns} FROM workspaces WHERE id = $id";
         command.Parameters.AddWithValue("$id", workspaceId);
-        using var reader = command.ExecuteReader();
-        return reader.Read() ? ReadEntry(reader) : null;
+        using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken) ? ReadEntry(reader) : null;
     }
 
     /// <summary>
@@ -241,14 +207,15 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
     /// name compared case-insensitively, data_dir compared with
     /// case/case-folding normalization (normcase equivalent).
     /// </summary>
-    private static void CheckUnique(SqliteConnection connection, string? workspaceId, string name, string dataDir)
+    private static async Task CheckUnique(SqliteConnection connection, string? workspaceId,
+        string name, string dataDir, CancellationToken cancellationToken)
     {
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT id, name, data_dir FROM workspaces";
-        using var reader = command.ExecuteReader();
+        using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var lowerName = name.ToLowerInvariant();
         var normalizedDataDir = NormalizeCase(dataDir);
-        while (reader.Read())
+        while (await reader.ReadAsync(cancellationToken))
         {
             var rowId = reader.GetString(0);
             if (workspaceId is not null && rowId == workspaceId)

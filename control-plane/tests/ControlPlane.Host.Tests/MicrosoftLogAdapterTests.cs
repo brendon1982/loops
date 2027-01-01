@@ -1,7 +1,7 @@
 using ControlPlane.Host.Logging;
 using Microsoft.Extensions.Logging;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Host.Tests;
 
 /// <summary>
 /// The application log port over <see cref="ILogger"/>: the structured
