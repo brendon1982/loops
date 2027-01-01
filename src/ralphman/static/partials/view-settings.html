@@ -90,22 +90,22 @@
               </section>
               <section class="settings-section">
                 <h3>Tool limits</h3>
-                <stylized-field id="setting-command-timeout" label="Command timeout (s)" kind="number" min="0.1" step="any"
-                 hint="Seconds before a shell command is killed."></stylized-field>
-                <stylized-field id="setting-max-output" label="Max output (bytes)" kind="number" min="500"
-                 hint="Command-output cap returned to the model."></stylized-field>
-                <stylized-field id="setting-max-write-size" label="Max write size (bytes)" kind="number" min="1"
-                 hint="Largest file the write tool may create."></stylized-field>
-                <stylized-field id="setting-max-edit-hunks" label="Max edit hunks" kind="number" min="1"
-                 hint="Find/replace hunks allowed per edit call."></stylized-field>
-                <stylized-field id="setting-read-image-max-size-mb" label="Max read image size (MB)" kind="number" min="1"
+                <stylized-field id="setting-command-timeout" label="run_command timeout (s)" kind="number" min="0.1" step="any"
+                 hint="Seconds before a run_command shell call is killed."></stylized-field>
+                <stylized-field id="setting-max-output" label="run_command max output (chars)" kind="number" min="500"
+                 hint="Character cap on run_command output returned to the model; longer output keeps the head third and tail two-thirds with a truncation marker."></stylized-field>
+                <stylized-field id="setting-max-write-size" label="write_file max size (bytes)" kind="number" min="1"
+                 hint="Largest file the write_file tool may create."></stylized-field>
+                <stylized-field id="setting-max-edit-hunks" label="edit_file max hunks" kind="number" min="1"
+                 hint="Find/replace hunks allowed per edit_file call."></stylized-field>
+                <stylized-field id="setting-read-image-max-size-mb" label="read_image max size (MB)" kind="number" min="1"
                  hint="Largest image the read_image tool may return; bigger files get an error instead."></stylized-field>
-                <stylized-field id="setting-board-query-limit" label="Board query limit" kind="number" min="1"
+                <stylized-field id="setting-board-query-limit" label="board_query row limit" kind="number" min="1"
                  hint="Max rows returned by board_query in chat."></stylized-field>
-                <stylized-field id="setting-board-search-limit" label="Board search limit" kind="number" min="1"
+                <stylized-field id="setting-board-search-limit" label="board_search row limit" kind="number" min="1"
                  hint="Max rows returned by board_search in chat."></stylized-field>
                 <stylized-field id="setting-board-tool-max-chars" label="Board tool max chars" kind="number" min="1000" step="1"
-                 hint="Total character ceiling on board and feature tool results; longer results are cut to it with a truncation marker."></stylized-field>
+                 hint="Total character ceiling on board and feature tool results; longer results keep the head third and tail two-thirds with a truncation marker."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Compact Tool</h3>
