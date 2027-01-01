@@ -194,13 +194,13 @@ public class InstanceSupervisorTests
     // -- stop path --------------------------------------------------------------
 
     [Test]
-    public void Stop_terminates_gracefully_without_a_kill_when_it_exits()
+    public async Task Stop_terminates_gracefully_without_a_kill_when_it_exits()
     {
         using var fx = SupervisorFixture.Create();
         SpawnAlive(fx, exitOnGraceful: true);
         fx.Supervisor.Launch(fx.Entry());
 
-        var status = fx.Supervisor.Stop(fx.Entry());
+        var status = await fx.Supervisor.StopAsync(fx.Entry());
 
         var process = (SupervisionFakes.FakeProcess)fx.Spawner.Last!.Process;
         Assert.Multiple(() =>
@@ -212,13 +212,13 @@ public class InstanceSupervisorTests
     }
 
     [Test]
-    public void Stop_falls_back_to_kill_after_the_grace_period()
+    public async Task Stop_falls_back_to_kill_after_the_grace_period()
     {
         using var fx = SupervisorFixture.Create();
         SpawnAlive(fx); // ignores the graceful request
         fx.Supervisor.Launch(fx.Entry());
 
-        var status = fx.Supervisor.Stop(fx.Entry(), graceSeconds: 5.0);
+        var status = await fx.Supervisor.StopAsync(fx.Entry(), graceSeconds: 5.0);
 
         var process = (SupervisionFakes.FakeProcess)fx.Spawner.Last!.Process;
         Assert.Multiple(() =>
@@ -235,11 +235,11 @@ public class InstanceSupervisorTests
     }
 
     [Test]
-    public void Stop_of_not_running_instance_is_a_noop()
+    public async Task Stop_of_not_running_instance_is_a_noop()
     {
         using var fx = SupervisorFixture.Create();
 
-        var status = fx.Supervisor.Stop(fx.Entry());
+        var status = await fx.Supervisor.StopAsync(fx.Entry());
 
         Assert.Multiple(() =>
         {
@@ -249,14 +249,14 @@ public class InstanceSupervisorTests
     }
 
     [Test]
-    public void Shutdown_stops_every_running_instance_and_swallows_failures()
+    public async Task Shutdown_stops_every_running_instance_and_swallows_failures()
     {
         using var fx = SupervisorFixture.Create();
         SpawnAlive(fx);
         var first = fx.Supervisor.Launch(fx.Entry());
         Assert.That(first.Status, Is.EqualTo("running"));
 
-        fx.Supervisor.Shutdown([fx.Entry()]);
+        await fx.Supervisor.ShutdownAsync([fx.Entry()]);
 
         var process = (SupervisionFakes.FakeProcess)fx.Spawner.Last!.Process;
         Assert.That(process.GracefulCalls, Is.EqualTo(1));
@@ -285,7 +285,7 @@ public class InstanceSupervisorTests
             Assert.That(lines[1], Does.Contain("pid=4242"));
         });
 
-        fx.Supervisor.Stop(entry);
+        fx.Supervisor.StopAsync(entry).GetAwaiter().GetResult();
 
         var stopped = File.ReadAllLines(logPath);
         Assert.Multiple(() =>

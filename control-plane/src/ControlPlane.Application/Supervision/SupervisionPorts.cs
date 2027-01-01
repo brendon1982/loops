@@ -36,13 +36,16 @@ public interface IStopwatchClock
 }
 
 /// <summary>
-/// The sleep seam the grace-poll loop goes through. Tests advance a
-/// fake clock here so the grace boundary is deterministic without
-/// real waiting.
+/// The sleep seam the grace-poll loop goes through, async with
+/// cancellation: production is <c>Task.Delay</c> (never
+/// <c>Thread.Sleep</c>), so a shutdown token flows into the wait.
+/// Tests advance a fake clock here so the grace boundary is
+/// deterministic without real waiting — the async shape changes
+/// nothing about that behavior.
 /// </summary>
 public interface ISleeper
 {
-    void SleepSeconds(double seconds);
+    Task SleepSeconds(double seconds, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

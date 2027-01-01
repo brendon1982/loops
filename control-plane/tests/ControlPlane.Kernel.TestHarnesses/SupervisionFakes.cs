@@ -100,10 +100,13 @@ public static class SupervisionFakes
 
         public VirtualSleeper(FakeClock clock) => _clock = clock;
 
-        public void SleepSeconds(double seconds)
+        // Async shape (the port awaits Task.Delay in production); the
+        // virtual-time advance is unchanged — no real waiting, ever.
+        public Task SleepSeconds(double seconds, CancellationToken cancellationToken = default)
         {
             Slept.Add(seconds);
             _clock.Advance(TimeSpan.FromSeconds(seconds));
+            return Task.CompletedTask;
         }
     }
 

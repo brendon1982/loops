@@ -114,9 +114,14 @@ public sealed class MonotonicStopwatchClock : IStopwatchClock
     public double MonotonicSeconds => Environment.TickCount64 / 1000.0;
 }
 
-/// <summary>The production sleeper for the grace-poll loop.</summary>
-public sealed class ThreadSleeper : ISleeper
+/// <summary>
+/// The production sleeper for the grace-poll loop: an awaitable
+/// <c>Task.Delay</c> (never <c>Thread.Sleep</c> — an anti-pattern per
+/// the codified convention), so the caller's cancellation token
+/// flows into the wait.
+/// </summary>
+public sealed class TaskSleeper : ISleeper
 {
-    public void SleepSeconds(double seconds) =>
-        Thread.Sleep(TimeSpan.FromSeconds(seconds));
+    public Task SleepSeconds(double seconds, CancellationToken cancellationToken = default) =>
+        Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken);
 }

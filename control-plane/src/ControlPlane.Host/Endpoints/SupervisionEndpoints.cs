@@ -88,7 +88,7 @@ public static class SupervisionEndpoints
             return await executor.ExecuteAsync(async () =>
             {
                 var entry = await workspaces.Get(id, cancellationToken);
-                var stopped = supervisor.Stop(entry);
+                var stopped = await supervisor.StopAsync(entry);
                 // A stop is a registry-visible mutation even when the
                 // instance was not running (the no-op still answers):
                 // broadcast a fresh peers snapshot (best-effort).

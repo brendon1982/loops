@@ -65,7 +65,7 @@ public static class SupervisionRegistration
         services.AddSingleton<IProcessSpawner, DetachedProcessSpawner>();
         services.AddSingleton<IProcessLivenessProbe, PidLivenessProbe>();
         services.AddSingleton<IStopwatchClock, MonotonicStopwatchClock>();
-        services.AddSingleton<ISleeper, ThreadSleeper>();
+        services.AddSingleton<ISleeper, TaskSleeper>();
         // The interpreter is resolved once per host process (the
         // host is long-lived; resolution is startup work): the
         // RALPHMAN_PYTHON override when it is a real file, else the
