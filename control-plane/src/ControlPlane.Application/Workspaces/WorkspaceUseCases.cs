@@ -1,5 +1,6 @@
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
+using ControlPlane.Kernel.Ports;
 
 namespace ControlPlane.Application.Workspaces;
 
@@ -39,11 +40,11 @@ public sealed class WorkspaceUseCases
 
     private readonly IWorkspaceRepository _repository;
     private readonly IIdGenerator _ids;
-    private readonly IClock _clock;
+    private readonly IRegistryClock _clock;
     private readonly IInstanceRunningProbe? _runningProbe;
     private readonly WorkspaceDefaults? _defaults;
 
-    public WorkspaceUseCases(IWorkspaceRepository repository, IIdGenerator ids, IClock clock,
+    public WorkspaceUseCases(IWorkspaceRepository repository, IIdGenerator ids, IRegistryClock clock,
         IInstanceRunningProbe? runningProbe = null, WorkspaceDefaults? defaults = null)
     {
         _repository = repository;

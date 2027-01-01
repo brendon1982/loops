@@ -7,6 +7,12 @@
   </PropertyGroup>
 
   <!-- Application layer: use cases, ports, and domain types only.
-       References NOTHING (no ASP.NET, no SQLite) — the hexagonal core. -->
+       References NOTHING (no ASP.NET, no SQLite) — the hexagonal core.
+       The shared kernel (truly shared contracts) is the one allowed
+       project reference. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\ControlPlane.Kernel\ControlPlane.Kernel.csproj" />
+  </ItemGroup>
 
 </Project>

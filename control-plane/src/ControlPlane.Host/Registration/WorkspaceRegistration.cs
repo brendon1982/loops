@@ -6,8 +6,8 @@ using ControlPlane.Host.Registration;
 using ControlPlane.Infrastructure;
 using ControlPlane.Infrastructure.Peers;
 using ControlPlane.Infrastructure.Workspaces;
+using ControlPlane.Kernel.Ports;
 using HealthClock = ControlPlane.Application.Health.IClock;
-using RegistryClock = ControlPlane.Application.Workspaces.IClock;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -27,7 +27,7 @@ public static class WorkspaceRegistration
     public static IServiceCollection AddWorkspaceRegistry(
         this IServiceCollection services, string dataDir)
     {
-        services.AddSingleton<RegistryClock, UnixTimestampClock>();
+        services.AddSingleton<IRegistryClock, UnixTimestampClock>();
         services.AddSingleton<IIdGenerator, GuidIdGenerator>();
         services.AddSingleton<IWorkspaceRepository>(
             _ => new SqliteWorkspaceRepository(dataDir));
@@ -41,7 +41,7 @@ public static class WorkspaceRegistration
         services.AddSingleton(sp => new WorkspaceUseCases(
             sp.GetRequiredService<IWorkspaceRepository>(),
             sp.GetRequiredService<IIdGenerator>(),
-            sp.GetRequiredService<RegistryClock>(),
+            sp.GetRequiredService<IRegistryClock>(),
             sp.GetRequiredService<InstanceSupervisor>(),
             sp.GetRequiredService<WorkspaceDefaults>()));
 

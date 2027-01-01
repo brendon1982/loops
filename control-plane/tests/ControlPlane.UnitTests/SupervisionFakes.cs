@@ -1,6 +1,8 @@
 using System.Globalization;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
+using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.Ports;
 
 namespace ControlPlane.UnitTests;
 
@@ -192,6 +194,72 @@ public static class SupervisionFakes
         var process = new FakeProcess { Pid = pid, ExitOnGraceful = exitOnGraceful };
         liveness.AlivePids.Add(pid);
         return new SupervisedProcess(pid, process);
+    }
+
+    /// <summary>
+    /// The supervisor fixture under its standard wiring: fakes, a
+    /// temp data dir (the fixture builder owns it — dispose removes
+    /// it), the repo's real server.py directory (so the derived argv
+    /// resolves exactly as in production), and the bound address.
+    /// Named CreateSupervisor: a static member may not share its
+    /// enclosing type's name (C# member lookup).
+    /// </summary>
+    public static SupervisorFixture CreateSupervisor(
+        string? controlPlaneBase = "http://127.0.0.1:8100") =>
+        new(TempDataDirFixture.Create(), controlPlaneBase);
+
+    /// <summary>Builder result for <see cref="SupervisorFixture"/>: the
+    /// wired supervisor over its fakes; dispose removes the temp dir.</summary>
+    public sealed class SupervisorFixture : IDisposable
+    {
+        public SupervisorFixture(TempDataDirFixture dataDir, string? controlPlaneBase)
+        {
+            DataDir = dataDir;
+            Spawner = new FakeSpawner();
+            Liveness = new FakeLiveness();
+            Clock = new FakeClock();
+            Log = new FakeLog();
+            Supervisor = Supervisor(Spawner, Liveness, Clock, Log, dataDir.DataDir,
+                defaultServerDirectory: RepoServerDirectory(),
+                controlPlaneBase: controlPlaneBase);
+        }
+
+        public TempDataDirFixture DataDir { get; }
+
+        public FakeSpawner Spawner { get; }
+
+        public FakeLiveness Liveness { get; }
+
+        public FakeClock Clock { get; }
+
+        public FakeLog Log { get; }
+
+        public InstanceSupervisor Supervisor { get; }
+
+        /// <summary>An entry-shaped factory over the fixture's defaults
+        /// (the "alpha" entry supervision asserts on).</summary>
+        public WorkspaceEntry Entry(
+            string distDir = "", string launchCommand = "", long port = 8123) =>
+            SupervisionFakes.Entry(
+                distDir: distDir, launchCommand: launchCommand, port: port);
+
+        public void Dispose() => DataDir.Dispose();
+
+        private static string RepoServerDirectory()
+        {
+            for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+                 directory is not null;
+                 directory = directory.Parent)
+            {
+                var candidate = Path.Combine(directory.FullName, "src", "ralphman");
+                if (File.Exists(Path.Combine(candidate, "server.py")))
+                {
+                    return candidate;
+                }
+            }
+
+            throw new InvalidOperationException("server.py not found above the test binary.");
+        }
     }
 
     public static string TimestampLine(string message) =>

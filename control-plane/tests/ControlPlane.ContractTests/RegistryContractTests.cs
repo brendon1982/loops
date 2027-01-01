@@ -18,6 +18,11 @@ public class RegistryContractTests
     // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
     private ControlPlaneClient Client { get; set; } = null!;
 
+    // The per-test [SetUp]/[TearDown] here is the sanctioned
+    // cross-cutting case: booting a host PROCESS is not per-test SUT
+    // state (the fixture builder owns it; an async-booted process
+    // cannot be safely disposed by `using` at every call site). Zero
+    // shared state: every test gets a fresh host + fresh temp data dir.
     [SetUp]
     public async Task StartHost()
     {
