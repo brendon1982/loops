@@ -165,7 +165,7 @@ describe("feature cards", () => {
       .toEqual(["g2", "g1", "g3"]);
   });
 
-  it("marks a blocked todo goal with a blocked indicator", async () => {
+  it("marks a queued todo goal with a queued indicator left of the status", async () => {
     setup([
       { method: "GET", url: "/api/board/features", body: { features: [
         feature("f1", "running", "Blocked feature", 1, {
@@ -180,26 +180,46 @@ describe("feature cards", () => {
     await board.refresh();
     const goals = Array.from(featureDiv("running", "f1").children)
       .find((c) => c.hasClass("board-feature-goals"));
-    const [blockedRow, freeRow, doneRow] = goals.children;
-    const blockedIndicator = Array.from(blockedRow.children)
-      .find((c) => c.hasClass("board-goal-blocked"));
-    expect(blockedIndicator).toBeTruthy();
-    expect(blockedIndicator.textContent).toContain("blocked");
+    const [queuedRow, freeRow, doneRow] = goals.children;
+    const queuedIndicator = Array.from(queuedRow.children)
+      .find((c) => c.hasClass("board-goal-queued"));
+    expect(queuedIndicator).toBeTruthy();
+    // The display label is "queued" (the payload flag stays `blocked`).
+    expect(queuedIndicator.textContent).toContain("queued");
+    // The indicator group sits LEFT of the status label: the queued
+    // indicator precedes the column-status span in the row's children.
+    const status = Array.from(queuedRow.children)
+      .find((c) => c.hasClass("board-goal-column"));
+    const kids = Array.from(queuedRow.children);
+    expect(kids.indexOf(queuedIndicator) < kids.indexOf(status)).toBe(true);
     // Keyed rendering keeps the node and hides it instead of removing
     // it: the free todo, the done goal and a reused node's stale flag
     // all carry a hidden indicator.
     const freeIndicator = Array.from(freeRow.children)
-      .find((c) => c.hasClass("board-goal-blocked"));
+      .find((c) => c.hasClass("board-goal-queued"));
     expect(freeIndicator.hidden).toBe(true);
     const doneIndicator = Array.from(doneRow.children)
-      .find((c) => c.hasClass("board-goal-blocked"));
+      .find((c) => c.hasClass("board-goal-queued"));
     expect(doneIndicator.hidden).toBe(true);
+  });
+
+  // The fake DOM has no layout engine, so the right-alignment rule is
+  // asserted on the sheet directly (the board-card-flyout width-audit
+  // idiom): the status label carries margin-left: auto and
+  // text-align: right so the status labels line up across rows.
+  it("board-cards.css right-aligns the goal status label", () => {
+    const css = fs.readFileSync(
+      path.join(__dirname, "..", "static", "css", "board-cards.css"), "utf-8");
+    const rule = /\.board-goal-column\s*\{([^}]*)\}/.exec(css);
+    expect(rule).toBeTruthy();
+    expect(rule[1]).toMatch(/margin-left:\s*auto/);
+    expect(rule[1]).toMatch(/text-align:\s*right/);
   });
 
   // The flag only means something on a todo goal: a reused keyed row
   // moved off todo must drop both the indicator and the row treatment
   // even while the payload still carries blocked: true.
-  it("hides the blocked indicator when a blocked todo moves to wip", async () => {
+  it("hides the queued indicator when a queued todo moves to wip", async () => {
     // installFetch matches the first matching route, so the list
     // route is stateful: flip the payload after the first refresh.
     let column = "todo";
@@ -218,10 +238,10 @@ describe("feature cards", () => {
     let goals = Array.from(featureDiv("running", "f1").children)
       .find((c) => c.hasClass("board-feature-goals"));
     const row = goals.children[0];
-    expect(row.hasClass("board-goal-blocked-row")).toBe(true);
+    expect(row.hasClass("board-goal-queued-row")).toBe(true);
     // Keyed reuse: the same node is updated for the next payload.
     const indicator = Array.from(row.children)
-      .find((c) => c.hasClass("board-goal-blocked"));
+      .find((c) => c.hasClass("board-goal-queued"));
     expect(indicator.hidden).toBe(false);
     column = "wip";
     await board.refresh();
@@ -229,7 +249,7 @@ describe("feature cards", () => {
       .find((c) => c.hasClass("board-feature-goals"));
     expect(goals.children[0]).toBe(row);
     expect(indicator.hidden).toBe(true);
-    expect(row.hasClass("board-goal-blocked-row")).toBe(false);
+    expect(row.hasClass("board-goal-queued-row")).toBe(false);
   });
 
   it("every feature card is draggable", async () => {
@@ -302,20 +322,20 @@ describe("feature cards", () => {
       .find((c) => c.hasClass("board-feature-goals"));
     const failed = Array.from(goals.children[0].children)
       .find((c) => c.hasClass("board-goal-failed"));
-    // The blocked indicator site (built the same way as failed):
-    // the fixture's todo goal is blocked, so the indicator is visible.
+    // The queued indicator site (built the same way as failed):
+    // the fixture's todo goal is queued, so the indicator is visible.
     const draftGoals = Array.from(featureDiv("draft", "f1").children)
       .find((c) => c.hasClass("board-feature-goals"));
-    const blocked = Array.from(draftGoals.children[1].children)
-      .find((c) => c.hasClass("board-goal-blocked"));
-    for (const site of [stop, attention, failed, blocked]) {
+    const queued = Array.from(draftGoals.children[1].children)
+      .find((c) => c.hasClass("board-goal-queued"));
+    for (const site of [stop, attention, failed, queued]) {
       expect(site).toBeTruthy();
       // The icon position holds a real <svg> element (innerHTML-built),
       // not a text node of raw markup.
       const svg = site.find((node) => node.tagName === "SVG");
       expect(svg).toBeTruthy();
       expect(svg.hasClass("icon")).toBe(true);
-      // The labeled sites (attention, failed, blocked) carry visible
+      // The labeled sites (attention, failed, queued) carry visible
       // text, and the icon-only Stop button carries none. Either way,
       // no visible text node may contain raw markup ("<svg" would be
       // the leak; "icon-" catches attribute fragments).

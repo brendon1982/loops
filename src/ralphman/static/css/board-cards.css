@@ -219,20 +219,28 @@
   white-space: nowrap;
 }
 
+/* Right-aligned status: .board-goal-title flexes to fill the row, so
+   the trailing status box's right edge is the row's right edge on
+   every row; text-align: right plus a min-width floor keeps the
+   labels ("todo", "wip", "done", ...) in an aligned column across
+   rows. */
 .board-goal-column {
   color: var(--muted);
   font-size: 0.7rem;
+  margin-left: auto;
+  min-width: 3.5rem;
+  text-align: right;
 }
 
 .board-goal-failed { color: var(--danger); }
 
-/* Blocked state (todo goal with an unmet dependency): the warning
-   paint plus a faint row tint keep a blocked chain scannable as a
+/* Queued state (todo goal with an unmet dependency): the warning
+   paint plus a faint row tint keep a queued chain scannable as a
    group; it stays calmer than the failed treatment (--danger).
    The low-alpha tint follows the .chat-watch-pending idiom. */
-.board-goal-blocked { color: var(--warn); }
+.board-goal-queued { color: var(--warn); }
 
-.board-goal-blocked-row {
+.board-goal-queued-row {
   background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
 
