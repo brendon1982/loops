@@ -41,7 +41,6 @@ from ._common import (  # noqa: F401  (re-exported public names)
     validate_feature_id,
 )
 from ._common import board_module  # noqa: F401  (re-exported for sse.py)
-from ._common import sqlite_conn  # noqa: F401  (re-exported)
 from .cards import (  # noqa: F401  (re-exported public names)
     CARD_POLL_INTERVAL,
     _card_poll_lock,

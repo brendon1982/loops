@@ -23,12 +23,6 @@ from .context import (
     resolve_chat_context,
     resolve_compact_mode,
 )
-from .length_retry import (  # noqa: F401 - re-exported via this module
-    LENGTH_RETRY_MAX,
-    append_length_nudge,
-    should_retry_truncation,
-    warn_length_truncation,
-)
 from .overflow_guard import (
     ContextOverflow,
     TurnOverflowGuard,
@@ -37,14 +31,9 @@ from .context_stats_fn import context_stats_result
 from .repair import repair_orphan_tool_calls
 from .turn_wiring import make_turn_wiring
 from .tool_batch import make_batch_executor
-from .tools_fn import (  # noqa: F401 - re-exported via this module
-
-    _compact_nudge_text,
-    _compactable_tool_call_ids,
-    _emit_context_usage,
+from .tools_fn import (
     _load_compactions,
     _make_tool_kwargs,
-    _maybe_nudge_compact,
     build_turn_tool_specs,
     make_nudge_rearm_cell,
 )

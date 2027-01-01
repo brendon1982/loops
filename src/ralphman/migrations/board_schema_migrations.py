@@ -48,8 +48,8 @@ The DDL is split across sibling modules (no file over 500 lines):
   23: dropping the retired review-pipeline tables).
 
 This module combines both halves into the ``BOARD_SCHEMA`` list and
-re-exports the late module's public names (``UNFILED_FEATURE_TITLE``
-and the migration functions) so existing importers keep working.
+re-exports the late module's ``UNFILED_FEATURE_TITLE`` so existing
+importers keep working.
 
 Conventions
 -----------
@@ -122,12 +122,10 @@ from .board_core_migrations import _retire_blocks_card_links
 
 # The later board migrations (9-20) live in the sibling module (extracted
 # when this module grew past the repo's 500-line limit); importing it
-# here keeps the ``BOARD_SCHEMA`` list complete and re-exports its
-# public names so existing importers keep working.
+# here keeps the ``BOARD_SCHEMA`` list complete.
 from . import board_feature_migrations as _board_feature
-from .board_feature_migrations import (  # noqa: F401  (re-export)
+from .board_feature_migrations import (
     _add_archived_feature_status,
-    _add_feature_worktree_columns,
     _add_history_detail_column,
     _create_feature_links_table,
     _retire_attention_feature_status,
@@ -139,7 +137,7 @@ from .board_feature_migrations import (  # noqa: F401  (re-export)
 from . import board_drop_migrations as _board_drop
 
 from . import board_late_migrations as _board_late
-from .board_late_migrations import (  # noqa: F401  (re-export)
+from .board_late_migrations import (
     UNFILED_FEATURE_TITLE,
     _add_cancelled_status,
     _add_cards_feature_id,

@@ -15,6 +15,3 @@ not import this package (the ``subagent`` tool wiring is a sibling
 concern).
 """
 
-from .settings import SubagentSettings  # noqa: F401 — re-export surface
-
-__all__ = ["SubagentSettings"]

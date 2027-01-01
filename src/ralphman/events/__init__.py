@@ -14,16 +14,12 @@ that used to sit beside this package):
 
 ``bus.py`` is stdlib-only and imported first so the package exposes the
 bus at the top level (``from ralphman import events`` gives the module
-``events.bus`` AND re-exports the bus machinery). The re-export also
-keeps the pre-package import shape working (``events.EventBus``,
-``events.bus``).
+``events.bus``). The re-export also keeps the pre-package import shape
+working (``events.EventBus``, ``events.bus``).
 """
-
-from ralphman.events import bus as _bus
 
 # Re-export the bus module's surface at the package level so ``events``
 # keeps resolving as the bus module did when it was a flat file:
-# ``events.bus`` (the process-wide instance), ``events.EventBus``,
-# ``events.MAX_QUEUE_SIZE``.
-from ralphman.events.bus import MAX_QUEUE_SIZE, EventBus  # noqa: F401
+# ``events.bus`` (the process-wide instance) and ``events.EventBus``.
+from ralphman.events.bus import EventBus  # noqa: F401
 from ralphman.events.bus import bus  # noqa: F401
