@@ -306,3 +306,61 @@ Semgrep:
 - Leave the workspace verifiable by the next iteration: uncommitted
   in-progress work is fine between iterations, but never leave the tree
   broken.
+
+## C# code conventions
+
+These apply to the control-plane port (the C# re-implementation of the
+Python control plane; its contract is `docs/control-plane-api.md`). The
+Python tree stays Python — these rules never apply to it.
+
+- **Hexagonal architecture + DDD.** Layering:
+  - **Host** — composition root and HTTP endpoints; translation only
+    (wire formats ↔ application types). Endpoints never contain domain
+    decisions.
+  - **Application** — use cases and ports (interfaces). Domain types
+    live here.
+  - **Infrastructure** — adapters behind the ports: SQLite repository,
+    process spawner, clock, SSE writer.
+- **Testing: NUnit — not xUnit.** Use a rich DSL for the
+  system-under-test and for test-data setup; only data pertinent to the
+  test case appears in the test method body.
+- **Dependencies are conservative.** The approved set for the control
+  plane: ASP.NET Core (framework, no NuGet), Microsoft.Data.Sqlite (the
+  only runtime NuGet dependency), NUnit (test-only). No ORM — the
+  repository pattern (`IWorkspaceRepository` and friends) abstracts
+  database access. Adding ANY new NuGet dependency, or hand-rolling
+  something a known library already does, requires consulting the user
+  first.
+- **Code values, in order of application:** composability, cohesion,
+  simplicity, readability.
+- **Port the INTENT, not the Python shape.** Do not project Python
+  concepts into C#: no module-singleton stashing on a paths object, no
+  sys.path twin-binding workarounds, no mirroring the Python `registry/`
+  package as namespaces. Where Python's structure is a workaround for
+  Python's weaknesses, do not port the workaround.
+
+## Migration hygiene
+
+Rules for the strangler migration from the Python control plane to the
+C# one (settled at the migration kickoff; the contract each side must
+honour is `docs/control-plane-api.md`):
+
+- **The Python control plane stays untouched while the port runs.** Do
+  not modify `control_plane.py` or `src/ralphman/registry/` to
+  accommodate the C# work.
+- **Both implementations serve the same `registry.db` schema** — same
+  file, append-only migrations — so either implementation can be
+  launched against one data dir at a time (subject to the data-dir
+  lock's single-writer rule).
+- **Parity is proven by the contract test suite**, run against EITHER
+  implementation — never by code review.
+- **Documented divergence: `launch_command` at launch.** The C#
+  implementation ignores the registry field `launch_command` when
+  launching an instance: it still validates and stores the value
+  (schema parity) but never acts on it, and logs a warning when
+  launching an entry whose `launch_command` is non-empty. The Python
+  plane honors the field. The sole user (who never uses the field) has
+  accepted this asymmetry; the field is ripped out later, when the
+  Python plane is gone.
+- **Commits: local only, never push** — per the existing commit
+  hygiene above; the rule is unchanged during the migration.
