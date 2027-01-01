@@ -225,6 +225,41 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         self.assertIn("... truncated: more matches exist (limit=2)",
                       tool_messages[0]["content"])
 
+    def test_board_tool_max_chars_setting_reaches_execute_tool(self):
+        # ``max_board_tool_chars`` must reach execute_tool as the
+        # total-char ceiling on the rendered board tool result: seed
+        # rows rendering over the ceiling, run a turn with a small
+        # ceiling, and assert the persisted tool result carries the
+        # marker (and is cut to it).
+        from ralphman.board import BoardStore
+        board = BoardStore(board_path=paths.BOARD_DB_FILE)
+        feature_id = _fid(board)
+        for i in range(50):
+            board.create_card("Card %03d %s" % (i, "x" * 600),
+                              feature_id=feature_id)
+        responses = [
+            {"content": "", "tool_calls": [{
+                "id": "call1",
+                "type": "function",
+                "function": {"name": "goal_list",
+                             "arguments": json.dumps({"limit": 50})},
+            }]},
+            {"content": "done"},
+        ]
+        chat_fn, _ = fake_chat_fn(responses)
+        result = self._turn(chat_fn, max_board_tool_chars=2000)
+        self.assertEqual(result["reply"], "done")
+        tool_messages = [m for m in self.store.list_messages(self.chat["id"])
+                         if m["role"] == "tool"]
+        self.assertEqual(len(tool_messages), 1)
+        content = tool_messages[0]["content"]
+        self.assertIn(
+            "\n... truncated: result exceeds boardToolMaxChars=2000 "
+            "(showing 2000 chars)", content)
+        marker = ("\n... truncated: result exceeds boardToolMaxChars=2000 "
+                  "(showing 2000 chars)")
+        self.assertEqual(len(content), 2000 + len(marker))
+
     def test_board_tools_stay_server_scoped_while_chat_is_scoped(self):
         # A chat scoped to another directory must not drag the board
         # tools with it: board dispatch receives the server board path

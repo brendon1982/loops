@@ -204,6 +204,13 @@ DEFAULTS = {
     # counterpart; see ChannelParityTest in ralphman/tests/settings/test_settings_parity.py).
     "boardQueryLimit": 100,
     "boardSearchLimit": 20,
+    # Caps the TOTAL rendered result of any board/feature tool call
+    # (post-render char ceiling, not a per-row limit): a result over
+    # the ceiling is cut to it and an explicit truncation marker is
+    # appended at the dispatch choke point. 32000 chars is roughly
+    # 8K tokens at the 4 chars/token convention. ``None`` (an
+    # explicitly unconfigured settings file) disables the ceiling.
+    "boardToolMaxChars": 32000,
     "interval": 1,
     "verbose": True,
     "chatSystemPrompt": (

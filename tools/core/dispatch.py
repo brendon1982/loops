@@ -27,6 +27,7 @@ from tools.core.board_dispatch import _BOARD_CORE_DISPATCH
 from tools.core.code_dispatch import _code_dispatch
 from tools.core.board_dispatch import _FEATURE_DISPATCH
 from tools.core.board_dispatch import _board_dispatch_with_limits
+from tools.core.board_dispatch import truncate_board_result
 from tools.core.outcome import ToolOutcome
 from tools.core.registry_names import BOARD_TOOLS
 from tools.core.registry_names import FEATURE_TOOLS
@@ -124,6 +125,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         code_workspace_languages: list | None = None,
         query_limit: int = None,
         search_limit: int = None,
+        max_board_tool_chars: int = None,
         board_path: str | None = None,
         progress_read=None,
         progress_write=None,
@@ -410,6 +412,10 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                     result = dispatch(store, arguments)
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
+            # Post-render ceiling on the TOTAL rendered result (every
+            # board/feature tool, incl. the limit-injected query/search
+            # wrappers); ``None`` keeps today's uncapped behavior.
+            result = truncate_board_result(result, max_board_tool_chars)
             return ToolOutcome(
                 result=result,
                 exit_code=None,

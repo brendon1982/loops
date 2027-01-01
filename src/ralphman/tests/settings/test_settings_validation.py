@@ -250,6 +250,35 @@ class ValidateSettingsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({field: 0})
 
+    def test_board_tool_max_chars_must_be_int_and_at_least_1000(self):
+        # ``boardToolMaxChars`` lives in ``_INT_FIELDS``, so a string
+        # value is rejected before the minimum check ever runs (the
+        # default fallback is the int default, never the string).
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"boardToolMaxChars": "10"})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"boardToolMaxChars": True})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"boardToolMaxChars": 1.5})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings(
+                {"boardToolMaxChars": 999})
+        ok = loop_settings.validate_settings(
+            {"boardToolMaxChars": 1000})
+        self.assertEqual(ok["boardToolMaxChars"], 1000)
+        for bad in ("10", True, 1.5):
+            with self.assertRaises(ValueError):
+                loop_settings.validate_settings(
+                    {"boardToolMaxChars": bad})
+        with self.assertRaises(ValueError):
+            loop_settings.validate_settings({"boardToolMaxChars": 999})
+        ok = loop_settings.validate_settings(
+            {"boardToolMaxChars": 1000})
+        self.assertEqual(ok["boardToolMaxChars"], 1000)
+
     def test_chat_image_max_size_must_be_int_and_at_least_1(self):
         for bad in ("10", True, 1.5):
             with self.assertRaises(ValueError):
