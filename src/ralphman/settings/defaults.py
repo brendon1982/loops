@@ -208,13 +208,38 @@ DEFAULTS = {
     # counterpart; see ChannelParityTest in ralphman/tests/settings/test_settings_parity.py).
     "boardQueryLimit": 100,
     "boardSearchLimit": 20,
-    # Caps the TOTAL rendered result of any board/feature tool call
-    # (post-render char ceiling, not a per-row limit): a result over
-    # the ceiling is cut to it and an explicit truncation marker is
-    # appended at the dispatch choke point. 32000 chars is roughly
-    # 8K tokens at the 4 chars/token convention. ``None`` (an
-    # explicitly unconfigured settings file) disables the ceiling.
+    # Caps the TOTAL rendered result of a board/feature tool call
+    # (post-render char ceiling, not a per-row limit); today the
+    # cross-tool result-ceiling member reads it as its default (see
+    # the ``toolPolicy`` block below). ``None`` disables the ceiling.
     "boardToolMaxChars": 32000,
+    # The composable tool-policy block (docs/tool-policy.md): each
+    # top-level key is one chain member's options; the chain order is
+    # fixed in code, not user data. Read-side rule: the block wins per
+    # key, the flat keys (``boardToolMaxChars`` / ``compactSummaryMaxChars``
+    # / ``maxOutput``) are honored until normalized — an unconfigured
+    # settings file behaves exactly as it did before the block existed.
+    "toolPolicy": {
+        # The cross-tool post-render char ceiling (ResultCeilingPolicy:
+        # every tool's rendered result, hedge-truncated at the dispatch
+        # choke point). 32000 chars is roughly 8K tokens at the
+        # 4 chars/token convention; ``null`` disables. ``tools`` holds
+        # per-tool overrides (chars, or ``null`` = no ceiling for that
+        # tool).
+        # The flat-key fallbacks map onto this block:
+        # ``boardToolMaxChars`` -> ``resultCeiling.chars``,
+        # ``maxOutput`` -> ``resultCeiling.tools.run_command``,
+        # ``compactSummaryMaxChars`` -> ``resultCeiling.tools.compact``.
+        "resultCeiling": {"chars": 32000, "tools": {}},
+        # The ``progress_update`` read-mode character ceiling (loop
+        # engines): caps the stored record a read returns, which is a
+        # stored-record cap, not the tool's rendering — a separate
+        # member from the result ceiling because the loop and chat
+        # engines disagree on the value today (the loop passes
+        # ``maxOutput``; chat passes nothing and gets the tool module's
+        # 8000 default).
+        "progressRead": {"chars": 102400},
+    },
     "interval": 1,
     "verbose": True,
     "chatSystemPrompt": (

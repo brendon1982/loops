@@ -29,7 +29,6 @@ def _host_dispatch(
     board_path: str | None,
     progress_read=None,
     progress_write=None,
-    progress_max_read=None,
     max_write_size=None,
     max_hunks=None,
     chat_id: str | None = None,
@@ -47,8 +46,9 @@ def _host_dispatch(
     ``ProgressStore`` callables the ``progress_update`` tool operates
     on (the v2 loop engine wires them from its ``progress_store``);
     when either is ``None`` the tool reports an error instead of
-    writing. ``progress_max_read`` (optional) caps the characters
-    ``progress_update`` mode ``read`` returns per call.
+    writing. The mode-``read`` character ceiling is a tool-policy
+    chain member's job now (see ``tools/core/tool_policy.py``), not a
+    dispatch kwarg.
 
     ``chat_id`` / ``chat_rename_fn`` (optional) are the chat context
     the ``chat_rename`` tool operates on; when either is ``None`` the
@@ -64,9 +64,12 @@ def _host_dispatch(
     ``compact_fn`` / ``loop_compact_fn`` (optional) are the wired
     ``compact(summary) -> dict`` variants; the loop variant takes
     precedence over the chat's when set. ``compact_summary_max_chars``
-    (optional) is the effective summary cap resolved from the
-    ``compactSummaryMaxChars`` setting; ``None`` keeps the tool module's
-    default cap.
+    is the compact tool's INPUT-VALIDATION cap (``_validate_summary``
+    rejects an over-long summary): a cap on the argument the model
+    supplies, not a post-render ceiling — the policy chain's
+    ``resultCeiling`` member truncates the compact tool's RESULT text
+    under ``resultCeiling.tools.compact`` (the two surfaces are
+    distinct; see docs/tool-policy.md).
 
     ``session_id`` is the host-mapped browser lease identity (see
     the identity contract in ``docs/browser-automation.md``). When
@@ -86,8 +89,6 @@ def _host_dispatch(
                 result = progress_update(
                     arguments, progress_read, progress_write,
                     max_write_size=max_write_size, max_hunks=max_hunks,
-                    **({"max_read_size": progress_max_read}
-                       if progress_max_read is not None else {}),
                 )
             except Exception as exc:  # noqa: BLE001 - never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"

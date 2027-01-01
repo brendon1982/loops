@@ -31,7 +31,6 @@ from tools.feature_board.goal_tools import goal_move
 from tools.feature_board.goal_tools import goal_read
 from tools.feature_board.goal_tools import goal_stop
 from tools.feature_board.goal_tools import goal_update
-from tools.support.hedge_truncation import board_marker
 
 
 def _board_label(name: str, arguments: dict) -> str:
@@ -161,19 +160,6 @@ _FEATURE_DISPATCH = {
         link_to=a.get("link_to"), kind=a.get("kind"),
         remove=a.get("remove")),
 }
-
-
-def truncate_board_result(result, max_chars):
-    """Hedge-truncate an over-long board/feature tool result.
-
-    Delegates the whole contract to the shared helper
-    :func:`tools.support.hedge_truncation.truncate_hedged` (1/3 head,
-    2/3 tail, whole-line seams, total within the ceiling); this
-    wrapper only names the ``boardToolMaxChars`` setting in the
-    marker. See that module for the budget arithmetic and seam rules.
-    """
-    return board_marker(result, max_chars)
-
 
 
 def _board_dispatch_with_limits(name: str, query_limit, search_limit):

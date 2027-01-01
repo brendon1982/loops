@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 
 from ralphman.shared.skills import read_skill_header, read_skill_text
+from tools.core import build_default_chain
 
 
 def parse_arguments(raw_arguments: str) -> dict:
@@ -70,16 +71,28 @@ def registry_kwargs(context) -> dict:
 
     Every knob the shared tool layer accepts (the loop's execution
     call passes the same list from its own settings): process/timeout,
-    output caps, write guards, the code-tool surface, and the per-run
-    host session identity (:func:`session_identity`) so browser tools
-    bind a lease owned by this run. The compact callable is the
-    run-scoped one (:func:`.compaction.make_run_compact_fn`).
-    ``read_skill_fn`` is built from the run's settings with the
-    ``subagent`` consumer (the loop gates it per-turn; the subagent
-    kwargs surface passes it with the rest).
+    output caps, write guards, the code-tool surface, the run's
+    tool-policy chain (built once per run from the ``toolPolicy``
+    projection with the flat-key fallbacks — ``max_output`` fed
+    run_command's override), and the per-run host session identity
+    (:func:`session_identity`) so browser tools bind a lease owned by
+    this run. The compact callable is the run-scoped one
+    (:func:`.compaction.make_run_compact_fn`). ``read_skill_fn`` is
+    built from the run's settings with the ``subagent`` consumer (the
+    loop gates it per-turn; the subagent kwargs surface passes it
+    with the rest).
     """
     settings = context.settings
+    policy_chain = build_default_chain(
+        "subagent", settings.tool_policy, flat_fallbacks={
+            "boardToolMaxChars": None,
+            "maxOutput": settings.max_output,
+        })
     return dict(
+        policy_chain=policy_chain,
+        # The compact tool's input-validation cap (its argument cap,
+        # not a chain ceiling — see host_dispatch's compact branch).
+        compact_summary_max_chars=settings.compact_summary_max_chars,
         session_id=session_identity(context.run_id),
         workspace=context.workspace,
         shell=context.shell,
@@ -106,6 +119,5 @@ def registry_kwargs(context) -> dict:
             settings.code_edit_node_max_replacements),
         code_workspace_languages=settings.code_workspace_languages,
         compact_fn=context.compact_fn,
-        compact_summary_max_chars=settings.compact_summary_max_chars,
         read_skill_fn=make_read_skill_fn(context),
     )

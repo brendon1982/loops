@@ -245,13 +245,31 @@ def _maybe_nudge_compact(messages, history, compactions, nudge_decision,
 
 
 def _resolve_compact_summary_cap(settings: dict) -> int | None:
-    """Return the ``compactSummaryMaxChars`` cap, or ``None`` for the default.
+    """Return the effective compact summary cap, or ``None`` for the default.
 
-    A positive ``int`` (bools excluded) resolves to itself; anything
-    else (missing, non-int, or non-positive) resolves to ``None`` so the
-    caller keeps the compact tool module's default cap. The engine must
-    never break a turn over a settings value.
+    Read-side mapping (docs/tool-policy.md): the ``toolPolicy`` block
+    wins per key — ``toolPolicy.resultCeiling.tools.compact`` when
+    present — else the flat ``compactSummaryMaxChars`` key, resolved
+    tolerant exactly as before (a positive ``int``, bools excluded;
+    anything else resolves to ``None`` so the caller keeps the compact
+    tool module's default cap). Used by both the spec-description
+    surface and the ``compact_summary_max_chars`` enforcement kwarg
+    the dispatcher forwards to the tool's input validation; the
+    compact tool's post-render result text is additionally subject to
+    the policy chain's ceiling (``resultCeiling.tools.compact``). The
+    engine must never break a turn over a settings value.
     """
+    block = settings.get("toolPolicy")
+    if isinstance(block, dict):
+        ceiling = block.get("resultCeiling")
+        if isinstance(ceiling, dict):
+            tools = ceiling.get("tools")
+            if isinstance(tools, dict) and "compact" in tools:
+                value = tools["compact"]
+                if isinstance(value, int) and not isinstance(value, bool) \
+                        and value > 0:
+                    return value
+                return None
     value = settings.get("compactSummaryMaxChars")
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
         return value

@@ -10,6 +10,7 @@ this version no longer knows) load without error.
 
 from __future__ import annotations
 
+import copy
 import os
 from urllib.parse import urlparse
 
@@ -253,6 +254,108 @@ def _clean_skills_dir(data, default) -> str:
     return value.strip() or default
 
 
+def _clean_ceiling_tools(raw) -> dict:
+    """Clean the ``resultCeiling.tools`` override map.
+
+    Every value is an integer of at least 1000 (the floor the flat
+    ``boardToolMaxChars`` key already carries — the same unit, the same
+    floor), or ``null`` for an explicit per-tool opt-out. Booleans and
+    non-integers are rejected.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "toolPolicy.resultCeiling.tools must be an object mapping "
+            "tool names to char counts or null.")
+    clean = {}
+    for name, value in raw.items():
+        if value is None:
+            clean[name] = None
+            continue
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(
+                "toolPolicy.resultCeiling.tools entries must be integers "
+                "or null.")
+        if value < 1000:
+            raise ValueError(
+                "toolPolicy.resultCeiling.tools entries must be at least "
+                "1000.")
+        clean[name] = value
+    return clean
+
+
+def _clean_ceiling(raw, default) -> dict:
+    """Clean the ``toolPolicy.resultCeiling`` member options.
+
+    ``chars`` is an integer of at least 1000 (the flat
+    ``boardToolMaxChars`` floor) or ``null`` (disabled); ``tools`` is
+    the per-tool override map. An explicit ``null`` member disables
+    the whole member.
+    """
+    if raw is None:
+        return {"chars": None, "tools": {}}
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "toolPolicy.resultCeiling must be an object or null.")
+    chars = raw.get("chars", default.get("chars"))
+    if chars is not None:
+        if isinstance(chars, bool) or not isinstance(chars, int):
+            raise ValueError(
+                "toolPolicy.resultCeiling.chars must be an integer or "
+                "null.")
+        if chars < 1000:
+            raise ValueError(
+                "toolPolicy.resultCeiling.chars must be at least 1000.")
+    tools = _clean_ceiling_tools(
+        raw.get("tools", default.get("tools", {})))
+    return {"chars": chars, "tools": tools}
+
+
+def _clean_progress_read(raw, default) -> dict:
+    """Clean the ``toolPolicy.progressRead`` member options.
+
+    ``chars`` is an integer of at least 1000 (the progress-read cap
+    measures a stored record; the floor matches the ceiling member) or
+    ``null`` (the tool module's default cap applies).
+    """
+    if raw is None:
+        return {"chars": None}
+    if not isinstance(raw, dict):
+        raise ValueError("toolPolicy.progressRead must be an object or null.")
+    chars = raw.get("chars", default.get("chars"))
+    if chars is not None:
+        if isinstance(chars, bool) or not isinstance(chars, int):
+            raise ValueError(
+                "toolPolicy.progressRead.chars must be an integer or null.")
+        if chars < 1000:
+            raise ValueError(
+                "toolPolicy.progressRead.chars must be at least 1000.")
+    return {"chars": chars}
+
+
+def _clean_tool_policy(data, default) -> dict:
+    """Clean the ``toolPolicy`` settings key (the policy-block surface).
+
+    An explicit ``null`` block falls back to the full default (an
+    unconfigured file keeps today's behavior). Unknown member keys are
+    ignored — the same tolerance the rest of the validator follows.
+    """
+    raw = data.get("toolPolicy", default)
+    if raw is None:
+        return copy.deepcopy(default)
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "toolPolicy must be an object mapping member names to "
+            "their options, or null.")
+    ceiling_default = default.get("resultCeiling", {})
+    progress_default = default.get("progressRead", {})
+    return {
+        "resultCeiling": _clean_ceiling(
+            raw.get("resultCeiling"), ceiling_default),
+        "progressRead": _clean_progress_read(
+            raw.get("progressRead"), progress_default),
+    }
+
+
 def validate_settings(data) -> dict:
     """Validate a settings dict. Returns a clean dict or raises ValueError.
 
@@ -350,6 +453,8 @@ def validate_settings(data) -> dict:
             clean_langs.append(item.strip())
         ws_langs = clean_langs
     result["codeToolsWorkspaceLanguages"] = ws_langs
+
+    result["toolPolicy"] = _clean_tool_policy(data, result["toolPolicy"])
 
     result["skills"] = _clean_skills(data, result["skills"])
     result["skillsDir"] = _clean_skills_dir(data, result["skillsDir"])

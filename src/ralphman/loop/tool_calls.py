@@ -17,6 +17,7 @@ from ralphman.shared.context_stats import (
     build_context_stats,
 )
 from ralphman.shared.provider_capabilities import capabilities_for
+from tools.core import build_default_chain
 from tools.feature_board.loop_registry_v2 import execute_tool, tool_metadata
 from tools.chat_support.compact import LOOP_TOOL_NAME
 from tools.file_tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME
@@ -98,6 +99,19 @@ def execute_calls(state: _RunState, iteration: int, step: int,
     # in-memory tool message — the drop is deliberate, never silent.
     tool_result_images = (
         capabilities_for(state.settings.provider).tool_result_images)
+    # This run's tool-policy chain, built once from the engine
+    # Settings' ``tool_policy`` projection (the cross-tool result
+    # ceiling; ``max_output`` feeds run_command's override as the
+    # flat-key fallback — the loop engine has no board tools, so the
+    # cross-tool default stays disabled there. The compact summary
+    # cap is NOT fed to the chain: it is the compact tool's
+    # input-validation cap (resolved by the engine into its wired
+    # ``loop_compact_fn``), never a post-render truncation).
+    policy_chain = build_default_chain(
+        "loop", state.settings.tool_policy, flat_fallbacks={
+            "boardToolMaxChars": None,
+            "maxOutput": state.settings.max_output,
+        })
 
     for call in calls:
         if state.cancelled():
@@ -225,12 +239,15 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                             state.progress_store.replace
                             if state.progress_store is not None else None
                         ),
-                        progress_max_read=state.settings.max_output,
-                        compact_summary_max_chars=(
-                            state.settings.compact_summary_max_chars
-                        ),
+                        policy_chain=policy_chain,
                         loop_compact_fn=(
                             loop_compact_fn
+                            if name == LOOP_TOOL_NAME else None
+                        ),
+                        # The compact tool's input-validation cap is
+                        # a tool argument cap, not a chain ceiling.
+                        compact_summary_max_chars=(
+                            state.settings.compact_summary_max_chars
                             if name == LOOP_TOOL_NAME else None
                         ),
                         read_skill_fn=(

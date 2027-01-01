@@ -116,6 +116,13 @@ class SubagentSettings:
     #: ``Settings.context_window`` default): the runner computes the
     #: token budget (window minus ``max_tokens`` minus the reserve) for
     #: the nudge check.
+    #: The raw ``toolPolicy`` settings value (the composable
+    #: tool-policy block, ``tools/core/tool_policy.py``), projected
+    #: from the user's settings. ``None`` keeps the chain builder's
+    #: defaults; the builder is tolerant of malformed values, so the
+    #: stored value passes through without cleaning (the loop's
+    #: ``tool_policy`` field pattern).
+    tool_policy: dict | None = None
     context_window: int = 128000
 
     def __post_init__(self):
@@ -209,5 +216,6 @@ class SubagentSettings:
             # ``ralphman.chat_engine``'s import chain reaches this
             # package, so a module-level import would be circular.
             compact_mode=_resolve_compact_mode(settings),
+            tool_policy=settings.get("toolPolicy"),
             context_window=int(settings.get("contextWindow", 128000)),
         )
