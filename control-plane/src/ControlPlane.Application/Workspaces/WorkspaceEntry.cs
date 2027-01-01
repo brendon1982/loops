@@ -4,7 +4,7 @@ namespace ControlPlane.Application.Workspaces;
 
 /// <summary>
 /// One registry entry: the full row shape the API serves (snake_case
-/// on the wire; the host maps names). Field names mirror the
+/// as the host serves them; the host maps names). Field names mirror the
 /// <c>workspaces</c> table of the registry schema.
 /// </summary>
 public sealed record WorkspaceEntry(
@@ -38,7 +38,7 @@ public sealed record ValidatedWorkspace(
 /// uniqueness — collisions are the repository's job so the use case
 /// controls what the uniqueness check excludes (the entry being
 /// updated). Every failure is a <see cref="RegistryValidationError"/>
-/// carrying the same message the Python plane returns (400).
+/// carrying the same message the Python plane returns.
 /// </summary>
 public static class WorkspaceFields
 {
@@ -49,8 +49,8 @@ public static class WorkspaceFields
     public const long MaxPort = 65535;
 
     /// <summary>
-    /// Validates one id used on a lookup path. A malformed id is
-    /// "not found", never a bad request — the endpoint answers 404.
+    /// Validates one id used on a lookup path. A malformed id matches
+    /// no entry, so it reads as "not found", never as a bad value.
     /// </summary>
     public static string ValidateId(string? workspaceId)
     {

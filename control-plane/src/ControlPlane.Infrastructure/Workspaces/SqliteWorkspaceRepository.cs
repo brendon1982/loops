@@ -10,8 +10,8 @@ namespace ControlPlane.Infrastructure.Workspaces;
 /// user_version</c> — migrations are append-only, never edited), WAL +
 /// synchronous=NORMAL connections matching the Python store's
 /// conventions. Uniqueness is checked in the adapter before writing
-/// (the 409 producer), with the unique indexes as the raced-writer
-/// backstop translated into the same error.
+/// (the duplicate producer), with the unique indexes as the
+/// raced-writer backstop translated into the same error.
 /// </summary>
 public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
 {
@@ -174,8 +174,8 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
         catch (SqliteException exc) when (exc.SqliteErrorCode == 19)
         {
             // The unique-index backstop: a raced writer committed the
-            // same name/data dir. Same 409 message as the pre-write
-            // check produces.
+            // same name/data dir. Same message as the pre-write check
+            // produces.
             throw new DuplicateEntryError(
                 "A workspace with that name or data dir already exists.");
         }
@@ -186,7 +186,8 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
     public WorkspaceEntry Update(string workspaceId, string excludeId, ValidatedWorkspace fields, double now)
     {
         using var connection = Open();
-        // The entry must exist — same 404 the Python route answers.
+        // The entry must exist — a missing entry is an error, never a
+        // silent no-op.
         if (Find(connection, workspaceId) is null)
         {
             throw new WorkspaceNotFoundError($"Workspace not found: {workspaceId}");
@@ -236,7 +237,7 @@ public sealed class SqliteWorkspaceRepository : IWorkspaceRepository
     }
 
     /// <summary>
-    /// The store's pre-write uniqueness check (the 409 producer):
+    /// The store's pre-write uniqueness check (the duplicate producer):
     /// name compared case-insensitively, data_dir compared with
     /// case/case-folding normalization (normcase equivalent).
     /// </summary>

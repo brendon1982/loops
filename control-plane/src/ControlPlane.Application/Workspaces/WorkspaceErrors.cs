@@ -1,8 +1,8 @@
 namespace ControlPlane.Application.Workspaces;
 
 /// <summary>
-/// The entry failed validation (a value rule). The endpoint layer maps
-/// this to 400 — the message is served verbatim as <c>{"error": ...}</c>.
+/// The entry failed validation (a value rule). The message is caller-
+/// facing: it describes the offending value in full.
 /// </summary>
 public class RegistryValidationError : Exception
 {
@@ -13,7 +13,8 @@ public class RegistryValidationError : Exception
 
 /// <summary>
 /// The entry collides with another entry's name or data dir. Distinct
-/// from plain validation so the endpoint layer can answer 409.
+/// from plain validation so a collision is never reported as a bad
+/// value.
 /// </summary>
 public sealed class DuplicateEntryError : RegistryValidationError
 {
@@ -24,8 +25,8 @@ public sealed class DuplicateEntryError : RegistryValidationError
 
 /// <summary>
 /// No registry entry exists under the given id (unknown or malformed
-/// ids — malformed ids are "not found", never a bad request). Mapped
-/// to 404.
+/// ids — a malformed id simply does not match any entry, so it reads
+/// as "not found", never as a bad value).
 /// </summary>
 public sealed class WorkspaceNotFoundError : Exception
 {

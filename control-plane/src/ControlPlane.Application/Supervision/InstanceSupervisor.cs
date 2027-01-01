@@ -163,7 +163,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
     }
 
     /// <summary>
-    /// One entry's status payload. <c>running</c> reflects the pid
+    /// One entry's status summary. <c>running</c> reflects the pid
     /// liveness probe; <c>managed</c> says whether THIS control plane
     /// launched (or still holds a handle for) the instance — an
     /// externally started server on the entry's port is never

@@ -32,7 +32,7 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
     private WorkspaceUseCases UseCases { get; set; } = null!;
 
     // Wire-patch shorthands: the three-state markers mirror what the
-    // host's body parser builds from the JSON document.
+    // host's body parser builds from the request body.
     private static StringField S(string? value) => StringField.Of(value);
 
     private static StringField NS => StringField.Omitted;

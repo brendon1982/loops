@@ -189,7 +189,7 @@ public class WorkspaceCreateDefaultsTests : RegistryTempDirFixture
     public void An_exhausted_retry_budget_reraises_the_duplicate_error()
     {
         // Three colliding attempts exhaust the budget: the last
-        // collision is re-raised (the route layer maps it to 409).
+        // collision is re-raised.
         Repository.CollideBeforeSuccess = 3;
 
         var error = Assert.Catch<DuplicateEntryError>(
@@ -207,7 +207,7 @@ public class WorkspaceCreateDefaultsTests : RegistryTempDirFixture
     public void An_explicit_value_collision_never_retries()
     {
         // The caller supplied the colliding data dir explicitly: the
-        // collision is the normal 409, not a race — one attempt only.
+        // collision is a plain rejection, not a race — one attempt only.
         UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
         Repository.CollideBeforeSuccess = 5; // would retry if it were allowed to
 

@@ -20,9 +20,9 @@ namespace ControlPlane.Application.Workspaces;
 /// uniqueness race against a concurrent writer triggers a bounded
 /// re-resolve-and-retry (max <see cref="CreateMaxAttempts"/> total
 /// attempts); explicit values never retry — a caller-supplied
-/// collision is the normal 400/409.
+/// collision is simply rejected, not raced.
 ///
-/// Delete is refused with 409 while the entry's instance is running
+/// Delete is refused while the entry's instance is running
 /// under this control plane (the Python plane's gate: a workspace this
 /// control plane is serving can never be forgotten out from under it;
 /// only instances it launched count — an externally started server on
@@ -66,8 +66,8 @@ public sealed class WorkspaceUseCases
         var workspaceDirectory = patch.WorkspaceDirectory.RequireValue("workspace_directory");
 
         // Only the omitted (default-resolved) fields participate in the
-        // race retry: a caller-supplied collision stays the normal
-        // 400/409. The per-attempt re-resolution is driven by the
+        // race retry: a caller-supplied collision stays a plain
+        // rejection. The per-attempt re-resolution is driven by the
         // omitted-ness flags: after a raced attempt resets them, the
         // next attempt resolves against fresh registry state instead
         // of re-inserting values known to be stale.
@@ -119,8 +119,7 @@ public sealed class WorkspaceUseCases
             }
         }
 
-        // The attempts are exhausted: re-raise the last collision
-        // (the route layer maps DuplicateEntryError to 409).
+        // The attempts are exhausted: re-raise the last collision.
         throw lastError!;
     }
 

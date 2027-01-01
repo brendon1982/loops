@@ -1,8 +1,8 @@
 namespace ControlPlane.Application.Workspaces;
 
 /// <summary>
-/// A request-body field's wire state: the three states the Python
-/// handler's <c>field in body</c> checks distinguish.
+/// A field's presence state: the three states the Python handler's
+/// <c>field in body</c> checks distinguish.
 /// </summary>
 public enum WireState
 {
@@ -23,7 +23,7 @@ public enum WireState
 /// create-time default" for data_dir), explicit <c>null</c>
 /// (<see cref="Null"/>, a type error the field rules reject), and a
 /// string value (<see cref="Value"/>). The host builds this from the
-/// JSON document; the application layer never sees raw JSON.
+/// request body; how the body is parsed is the host's concern.
 /// </summary>
 public readonly record struct StringField(WireState State, string? Value)
 {
@@ -63,7 +63,7 @@ public readonly record struct LongField(WireState State, long? Value)
 }
 
 /// <summary>
-/// The update request's fields after wire parsing: every field carries
+/// The update request's fields once parsed: every field carries
 /// its three-state marker so the use cases can tell "absent" from
 /// "explicit null" from "value" — the distinction the Python handler's
 /// <c>field in body</c> checks make (create-time default resolution

@@ -11,7 +11,7 @@ public interface IClock
 }
 
 /// <summary>
-/// Seed use case that proves the wiring: the host's health endpoint
+/// Seed use case that proves the wiring: the host's health surface
 /// calls this through the interface, and tests inject a fake clock.
 /// </summary>
 public sealed class PingUseCase

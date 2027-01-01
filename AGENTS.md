@@ -321,6 +321,21 @@ Python tree stays Python — these rules never apply to it.
     live here.
   - **Infrastructure** — adapters behind the ports: SQLite repository,
     process spawner, clock, SSE writer.
+- **The Application layer knows nothing about the transport.** The use
+  cases could as easily be driven by a CLI or a message-bus handler;
+  that they happen to be invoked over HTTP is incidental. So: no HTTP
+  status codes, no route/endpoint/JSON/CORS vocabulary — in code,
+  comments, or docstrings — anywhere under `ControlPlane.Application`
+  (and no HTTP narration in Infrastructure either; a SQLite adapter has
+  no business talking about 409s). Transport translation belongs to the
+  Host layer and its single mapping table (`UseCaseExecutor`); the
+  status-code docs for a named exception live with that table, not in
+  the exception's own file. Be pragmatic, not dogmatic: the domain may
+  legitimately involve infrastructure-adjacent concepts it owns
+  (directories, paths, ports-as-numbers) — the strictness is about
+  TRANSPORT details (status codes, wire shapes), and about owning your
+  abstractions: ports are declared in Application/Domain and satisfied
+  by Infrastructure.
 - **Testing: NUnit — not xUnit.** Use a rich DSL for the
   system-under-test and for test-data setup; only data pertinent to the
   test case appears in the test method body.

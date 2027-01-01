@@ -1,7 +1,7 @@
 namespace ControlPlane.Application.Peers;
 
 /// <summary>
-/// One peer record on the wire: <c>{id, name, port, running}</c> —
+/// One peer record as the host serves it: <c>{id, name, port, running}</c> —
 /// every registry entry except the caller's. <c>running</c> is the
 /// supervision layer's pid-liveness answer for the entry.
 /// </summary>

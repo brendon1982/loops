@@ -129,7 +129,7 @@ public sealed class WorkspaceDefaults
     /// claims and passes <see cref="IPortProbe"/>. A registry-claimed
     /// port is skipped WITHOUT consulting the probe. A range dense
     /// enough to exhaust the scan raises <see cref="RegistryValidationError"/>
-    /// (the route layer maps it to 400) instead of looping.
+    /// instead of looping.
     /// </summary>
     public long DefaultPort(IEnumerable<long> existingPorts)
     {

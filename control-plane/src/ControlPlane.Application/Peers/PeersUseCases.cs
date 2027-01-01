@@ -4,7 +4,7 @@ using ControlPlane.Application.Workspaces;
 namespace ControlPlane.Application.Peers;
 
 /// <summary>
-/// The back-channel peer list (the C# twin of the Python routes'
+/// The back-channel peer list (the C# twin of the Python plane's
 /// <c>_peers_snapshot</c>): every registry entry EXCEPT the caller's,
 /// as <c>{id, name, port, running}</c> records. <c>running</c> is the
 /// supervision layer's pid-liveness answer.

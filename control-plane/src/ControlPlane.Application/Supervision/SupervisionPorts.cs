@@ -6,7 +6,7 @@ namespace ControlPlane.Application.Supervision;
 /// tests inject fakes and never boot a real server (the same seam the
 /// Python launch manager injects). Implementations return
 /// <see cref="SupervisedProcess"/>; a spawn failure surfaces as an
-/// exception (mapped to the launch refusal at the endpoint layer).
+/// exception — never as a half-launched instance.
 /// </summary>
 public interface IProcessSpawner
 {
