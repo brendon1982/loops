@@ -13,9 +13,9 @@ strings; no exception escapes a tool.
 
 Comments are append-only: there is no update or delete of individual
 comments. Commenting is allowed on goals in any column (unlike edits,
-which are backlog-only) — context can be added at any time. The output
-is always the goal's comment list after the operation (or for listing),
-each entry with author, text, and timestamp.
+which are backlog-only) — context can be added at any time. Adding a
+comment returns a short confirmation; listing (no ``add``) returns the
+goal's comment list, each entry with author, text, and timestamp.
 
 Registration
 ------------
@@ -43,8 +43,9 @@ TOOL_SPEC_COMMENT = {
             "'add' (the comment text, with optional 'author', default "
             "'assistant') to append a comment, or neither to list the "
             "goal's current comments. Comments are append-only and "
-            "may be added to goals in any column. Returns the goal's "
-            "comment list after the operation."
+            "may be added to goals in any column. Adding a comment "
+            "returns a short confirmation; listing returns the goal's "
+            "comment list."
         ),
         "parameters": {
             "type": "object",
@@ -98,7 +99,7 @@ def _fmt_comment_list(goal_id: str, comments: list[dict]) -> str:
 
 def goal_comment(store, goal_id: str, add: str = None,
                  author: str = None) -> str:
-    """Add or list the comments of one goal."""
+    """Add a comment to, or list the comments of, one goal."""
     goal_id = str(goal_id or "").strip()
     if not goal_id:
         return "error: goal_id is required"
@@ -112,8 +113,11 @@ def goal_comment(store, goal_id: str, add: str = None,
     try:
         if add is not None:
             store.add_comment(goal_id, author or DEFAULT_AUTHOR, add)
-        comments = store.comments_for_card(goal_id)
+        else:
+            return _fmt_comment_list(goal_id,
+                                     store.comments_for_card(goal_id))
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return "error: %s: %s" % (type(exc).__name__, exc)
 
-    return _fmt_comment_list(goal_id, comments)
+    return "comment added to goal %s" % goal_id
+

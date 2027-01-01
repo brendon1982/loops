@@ -331,11 +331,7 @@ def goal_update(store, goal_id: str, title: str = None,
         except Exception as exc:  # noqa: BLE001 — degrade to a tool result
             return _error(exc)
 
-    text = read_goal_text(_resolve_goal_db(goal))
-    lines = ["updated goal:", _fmt_goal_record(goal), "", "goal:"]
-    lines.append("  title: %s" % text["title"])
-    lines.append("  body: %s" % (text["body"] or "(empty)"))
-    return "\n".join(lines)
+    return "updated goal:\n" + _fmt_goal_record(goal)
 
 
 def goal_delete(store, goal_id: str, scheduler=None) -> str:

@@ -72,26 +72,29 @@ class GoalCommentAddTests(CommentToolTestCase):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_comment(self.store, goal_id=goal["id"],
                               add="a caveat")
-        self.assertIn("] assistant: a caveat", result)
-        self.assertIn("a caveat", result)
+        self.assertEqual(result, "comment added to goal %s" % goal["id"])
         comments = self.store.comments_for_card(goal["id"])
         self.assertEqual(len(comments), 1)
         self.assertEqual(comments[0]["author"], "assistant")
+        self.assertEqual(comments[0]["text"], "a caveat")
 
     def test_add_comment_with_explicit_author(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         result = goal_comment(self.store, goal_id=goal["id"],
                               add="a decision", author="ralph")
-        self.assertIn("] ralph: a decision", result)
-        self.assertIn("a decision", result)
+        self.assertEqual(result, "comment added to goal %s" % goal["id"])
+        comments = self.store.comments_for_card(goal["id"])
+        self.assertEqual(comments[0]["author"], "ralph")
+        self.assertEqual(comments[0]["text"], "a decision")
 
     def test_add_comment_is_append_only(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
         goal_comment(self.store, goal_id=goal["id"], add="first")
         result = goal_comment(self.store, goal_id=goal["id"],
                               add="second")
-        self.assertIn("first", result)
-        self.assertIn("second", result)
+        # The second add is a confirmation, not a re-listing.
+        self.assertEqual(result, "comment added to goal %s" % goal["id"])
+        self.assertNotIn("first", result)
         self.assertEqual(len(self.store.comments_for_card(goal["id"])), 2)
 
     def test_add_comment_allowed_on_any_column(self):
@@ -100,7 +103,19 @@ class GoalCommentAddTests(CommentToolTestCase):
         result = goal_comment(self.store, goal_id=goal["id"],
                               add="context at any time")
         self.assertFalse(result.startswith("error:"))
-        self.assertIn("context at any time", result)
+        self.assertEqual(result,
+                         "comment added to goal %s" % goal["id"])
+
+    def test_add_does_not_echo_existing_or_new_comment(self):
+        goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
+        sentinel = "sentinel " * 100
+        self.store.add_comment(goal["id"], "user", sentinel)
+        result = goal_comment(self.store, goal_id=goal["id"],
+                              add="short note")
+        self.assertNotIn(sentinel, result)
+        self.assertNotIn("short note", result)
+        self.assertEqual(result,
+                         "comment added to goal %s" % goal["id"])
 
     def test_add_blank_comment_is_a_noop_listing(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -127,7 +142,8 @@ class GoalCommentDispatchTests(CommentToolTestCase):
         outcome = self.dispatch("goal_comment", {
             "goal_id": goal["id"], "add": "a note", "author": "ralph"})
         self.assertFalse(outcome.result.startswith("error:"))
-        self.assertIn("a note", outcome.result)
+        self.assertEqual(outcome.result,
+                         "comment added to goal %s" % goal["id"])
         self.assertEqual(outcome.metadata["tool"], "goal_comment")
         self.assertEqual(outcome.metadata["board_path"], self.board_path)
 

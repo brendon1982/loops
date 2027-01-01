@@ -255,7 +255,10 @@ class GoalUpdateTests(GoalToolTestCase):
 
     def test_goal_text_update(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
-        goal_update(self.store, goal_id=goal["id"], body="new body")
+        result = goal_update(self.store, goal_id=goal["id"], body="new body")
+        self.assertIn("updated goal:", result)
+        # The written body is not echoed back in the result.
+        self.assertNotIn("new body", result)
         text = read_goal_text(goal["goal_db"])
         self.assertEqual(text["body"], "new body")
         # The goal title follows the goal title when only the goal
