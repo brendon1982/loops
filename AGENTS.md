@@ -348,10 +348,33 @@ Python tree stays Python — these rules never apply to it.
     domain concepts, never in primitives — no raw
     `Assert.That(x.Message, Is.EqualTo(...))` scattered at call sites
     for domain rules.
-  - **Rich test-data builders.** Test-data construction for a concept
-    may start as a private factory function; once used across more than
-    one test class it becomes a domain-speaking builder (fluent/rich
-    DSL), not primitive soup.
+  - **Test data construction: rich data builders.** Classic builder
+    pattern for domain data: `With*` methods per field, sane
+    domain-valid defaults (random where the domain permits), and static
+    factories — `Create()` (empty/default values) and `CreateRandom()`.
+    Construction may start as a private well-named factory function;
+    once a type's construction is needed in more than one test class it
+    promotes to a builder — the same promotion rule as named asserts
+    (above). Naked construction of domain data in test bodies is
+    chaos; tests speak in the builder's domain language, not primitive
+    soup.
+  - **Test structure.** One test project per production project
+    (contract/characterization test projects are separate and fine as
+    they are). Test infrastructure lives in its test project; when a
+    need arises to share harness code across test projects, extract an
+    `X.TestHarnesses` project (named after the production project whose
+    concepts it harnesses) rather than letting test projects reference
+    each other directly. Harnesses grow out of demonstrated need, not
+    speculatively. Shared test assets for central/kernel-owned concepts
+    (value objects, domain entities, kernel ports) live in the harness
+    of the project owning the concept, so every test project reaches
+    them without test-to-test references.
+  - **Clocks.** A clock seam exposes one time source per concept; when
+    two seams measure the same thing (e.g. UTC now and Unix seconds)
+    they consolidate into one kernel port offering both views. Fake
+    clocks offer natural-language convenience methods (e.g.
+    `AddOneHour()`) that advance every view the seam exposes
+    consistently — tests never poke raw settable fields directly.
   - **Fixture builders over setups/teardowns.** SetUp/TearDown are
     reserved exclusively for truly cross-cutting concerns (one place
     for the whole test base — e.g. process lifecycle); individual
@@ -394,6 +417,23 @@ Python tree stays Python — these rules never apply to it.
   sys.path twin-binding workarounds, no mirroring the Python `registry/`
   package as namespaces. Where Python's structure is a workaround for
   Python's weaknesses, do not port the workaround.
+- **Async C# is the default.** Modern asynchronous C# throughout:
+  I/O-bound work (database commands, process spawn/stop, streaming) is
+  `async Task`/`ValueTask` all the way down; endpoints and use cases
+  are async; the host runs via `await app.RunAsync()`.
+  - A CancellationToken flows to all plausibly-async boundaries —
+    including in-memory loops (heartbeat, SSE, stop-wait loops,
+    sleeper): an in-memory implementation today may become durable
+    tomorrow, and the signature should not need surgery.
+  - Temper it: something that can truly never be asynchronous (clocks,
+    interval getters) stays synchronous. Async is for plausibly-async
+    things, not everything.
+  - `Thread.Sleep` is an anti-pattern in modern C#: `Task.Delay` (which
+    accepts a CancellationToken) is the preferred wait primitive.
+- **File layout.** The codebase must be navigable by convention:
+  files/classes named after what they contain (`IdAdapters.cs`,
+  `TimeAdapters.cs`), never grab-bags like `Adapters.cs`; related
+  adapters get their own nameable files.
 
 ## Migration hygiene
 
