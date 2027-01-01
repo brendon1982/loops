@@ -20,13 +20,19 @@ The tool-result cap convention in this codebase is ``max_output``
 (``read_file`` caps at ``max_output`` bytes by default; ``run_command``
 no longer caps its own output — the tool-policy chain owns that cut).
 ``read`` mode follows
-the same convention: when the record exceeds ``max_read_size``
-characters, it is returned **sectioned** — the first ``max_read_size``
-characters, snapped back to a ``## `` heading boundary so no section is
-sliced, with a marker naming the omitted tail and how to fetch it
-(``mode="read"`` with ``offset``). ``offset`` pages through the record
-in ``max_read_size``-character windows, so a very large record is never
-truncated silently and never blows the tool-result cap.
+the same convention: ``max_read_size`` caps the tool's TOTAL rendered
+output — the header line, the window, AND the resume pointer together
+never exceed it. The window is sized by subtracting the overhead the
+tool itself inserts; when it ends mid-section it snaps back to a
+``## `` heading boundary so no section is sliced, and the resume
+pointer names the omitted tail and how to fetch it (``mode="read"``
+with ``offset``). ``offset`` pages through the record, so a very large
+record is never truncated silently and never blows the tool-result
+cap. When ``max_read_size`` is too small to carry the overhead, the
+output is the bare resume pointer (no header, no window), keeping
+paging alive. A ``None`` ``max_read_size`` disables the cap: the full
+record is returned, uncapped (the "disabled" semantics the
+``toolPolicy.progressRead.chars`` field documents).
 
 Pure module: the tool function takes ``read``/``write`` callables
 (``read() -> str``, ``write(text) -> None``) and the engine wires them
@@ -119,10 +125,18 @@ TOOL_SPEC = {
 }
 
 
-#: Default character cap for ``read`` mode output (the tool's own
-#: read-size cap; the cross-tool result ceiling is the policy chain's).
-#: ``max_output``-style convention, see the module docstring.
+#: Default character cap for ``read`` mode output, for callers that
+#: pass no budget at all. In production the feed side always resolves
+#: one (``toolPolicy.progressRead.chars``, falling back to the
+#: cross-tool result ceiling — see
+#: ``tools/core/tool_policy.py::resolve_effective_progress_read``) and
+#: passes it here; the chain's ceiling carries the SAME number as the
+#: tool's override, so a within-budget result passes through untouched.
 DEFAULT_MAX_READ_SIZE = 8000
+
+#: Offsets below this never name the offset position in the header
+#: (a sub-20 position is noise; the header stays plain).
+_MIN_POSITIONED_OFFSET = 20
 
 
 def progress_update(
@@ -131,7 +145,7 @@ def progress_update(
     write,
     max_write_size: int = DEFAULT_MAX_WRITE_SIZE,
     max_hunks: int = DEFAULT_MAX_HUNKS,
-    max_read_size: int = DEFAULT_MAX_READ_SIZE,
+    max_read_size: int | None = DEFAULT_MAX_READ_SIZE,
 ) -> str:
     """Apply one ``progress_update`` call; return a model-visible string.
 
@@ -139,8 +153,10 @@ def progress_update(
     text; ``write`` takes the new full text. ``max_write_size`` caps the
     content of a single call in bytes (``maxWriteSize``-style);
     ``max_hunks`` caps the number of hunks (``maxEditHunks``-style);
-    ``max_read_size`` caps the characters ``read`` mode returns per call
-    (the tool's own read-size cap; larger records are paged via ``offset``).
+    ``max_read_size`` caps the TOTAL characters ``read`` mode renders
+    per call — header, window, and resume pointer together stay at or
+    under it (larger records are paged via ``offset``). ``None``
+    disables the cap: the full record is returned uncapped.
     """
     mode = arguments.get("mode") or "append"
     if mode not in ("append", "replace", "read"):
@@ -149,7 +165,7 @@ def progress_update(
         return "error: max_write_size must be at least 1"
     if max_hunks < 1:
         return "error: max_hunks must be at least 1"
-    if max_read_size < 1:
+    if max_read_size is not None and max_read_size < 1:
         return "error: max_read_size must be at least 1"
 
     if mode == "read":
@@ -230,13 +246,31 @@ def progress_update(
     return f"progress replaced ({len(content)} characters)"
 
 
-def _read_mode(arguments: dict, read, max_read_size: int) -> str:
+def _pointer_template(total: int) -> str:
+    """The resume pointer's fixed template: shortest stable shape.
+
+    Every number is rendered at its upper-bound digit count, so the
+    template's length never changes as the real end shrinks — the
+    tiny-limit path measures it once and the paging walk's offset can
+    only advance within the limit.
+    """
+    width = len(str(total - 1))
+    return (f"... [{total - 1} characters omitted — continue with mode "
+            f"\"read\" and offset={total - 1:<{width}} to fetch the "
+            f"rest.] ...")
+
+
+def _read_mode(arguments: dict, read, max_read_size: int | None) -> str:
     """``read`` mode: the record text plus its character count.
 
-    The record is returned in ``max_read_size``-character windows
-    (sectioned at ``## `` heading boundaries when a window ends
-    mid-section); ``offset`` pages through the record. The header always
-    names the full character count so the model knows the total size.
+    ``max_read_size`` caps the TOTAL rendered output — header, window,
+    and resume pointer together stay at or under it (the window is
+    sized by subtracting the overhead; see the module docstring).
+    ``None`` disables the cap: the full record is returned with the
+    header only. ``offset`` pages through the record; the header names
+    the position when ``offset`` is meaningfully non-zero (at
+    ``offset=0`` the window starts at the record head, so the position
+    adds nothing).
     """
     offset = arguments.get("offset", 0)
     if isinstance(offset, bool) or not isinstance(offset, int) \
@@ -247,21 +281,103 @@ def _read_mode(arguments: dict, read, max_read_size: int) -> str:
     if offset >= total:
         return (f"progress record: {total} characters total; "
                 f"offset {offset} is past the end — nothing to read")
-    end = min(offset + max_read_size, total)
+
+    def header() -> str:
+        out = f"progress record: {total} characters total"
+        if offset >= _MIN_POSITIONED_OFFSET:
+            out += f" (showing characters {offset}-PLACEHOLDER)"
+        return out
+
+    if max_read_size is None:
+        # Cap disabled: the full record, no resume pointer.
+        return f"{header()}\n\n{text[offset:]}"
+
+    separator = "\n\n"
+
+    # The whole record fits under the limit INCLUDING the header (the
+    # tool's own text counts against the cap): no resume pointer.
+    fits_whole = (offset == 0
+                  and max_read_size >= len(header()) + len(separator)
+                  + total)
+    if fits_whole:
+        return f"{header()}{separator}{text}"
+
+    def pointer(end: int) -> str:
+        return (f"... [{total - end} characters omitted — continue with "
+                f"mode \"read\" and offset={end} "
+                f"to fetch the rest.] ...")
+
+    def shown_header(end: int) -> str:
+        return header().replace("PLACEHOLDER", str(end))
+
+    # The overhead is measured at the WORST-CASE shapes so it is a
+    # true bound for every render: the header carries the positioned
+    # suffix (longest) with its end at the upper bound, and the
+    # pointer with both of its numbers at their upper-bound digit
+    # counts — the omitted count shrinks by a digit exactly when the
+    # end drops a digit below the upper bound (end 99 -> 10), and the
+    # end's own digits never grow past ``len(str(total - 1))``. The
+    # rendered pointer uses natural digit counts, so the real render
+    # is never wider than the measured overhead.
+    end_width = len(str(total - 1))
+    pointer_upper = (f"... [{total - 1} characters omitted — continue "
+                     f"with mode \"read\" and "
+                     f"offset={total - 1:<{end_width}} "
+                     f"to fetch the rest.] ...")
+    overhead = (len(shown_header(total - 1)) + 2 * len(separator)
+                + len(pointer_upper))
+    budget = max_read_size - overhead
+    if budget < 1:
+        # No window fits under the limit: emit a bare pointer (no
+        # header, no record text) in progressively shorter shapes,
+        # each still carrying an ``offset=`` marker so paging keeps
+        # advancing and terminates. The shortest shape is
+        # ``... offset=N ...``; even that may exceed the limit only
+        # for pathological budgets, where the fixed template is
+        # hard-cut — the one sanctioned cut of the tool's own text.
+        def tiny_width(end: int, w: int) -> str:
+            return f"... offset={end:<{w}} ..."
+
+        def short_width(end: int, w: int) -> str:
+            ow = len(str(total))
+            return (f"... [{total - end:<{ow}} omitted — "
+                    f"read offset={end:<{w}} ...")
+
+        template = _pointer_template(total)
+        terminal = "... end of record ..."
+        for shape in (tiny_width, short_width):
+            if len(shape(0, end_width)) <= max_read_size:
+                end = offset
+                while end + 1 < total \
+                        and len(shape(min(end + 1, total), end_width)) \
+                        <= max_read_size:
+                    end += 1
+                # Termination: once the offset cannot advance (or has
+                # reached the end) emit the terminal note — no
+                # continuation marker, the walk stops here.
+                if end <= offset or end >= total:
+                    if len(terminal) <= max_read_size:
+                        return terminal
+                return shape(min(end, total), end_width)
+        # Even the shortest shape exceeds the limit: hard cut.
+        return template[:max_read_size]
+
+    end = min(offset + budget, total)
     # Section the window: when it ends mid-section, snap back to the
-    # nearest preceding ``## `` heading so no heading is sliced.
+    # nearest preceding ``## `` heading so no heading is sliced. The
+    # heading must leave a non-empty window (never snap to zero); a
+    # record with no ``## `` seam inside the budget keeps the raw end.
     if end < total:
         heading = text.rfind("\n## ", offset, end)
         if heading != -1 and heading + 1 > offset:
             end = heading + 1
     chunk = text[offset:end]
-    header = f"progress record: {total} characters total"
-    if offset:
-        header += f" (showing characters {offset}-{end})"
     if end < total:
-        return (
-            f"{header}\n\n{chunk}\n\n... [{total - end} characters "
-            f"omitted — continue with mode \"read\" and "
-            f"offset={end} to fetch the rest.] ..."
-        )
-    return f"{header}\n\n{chunk}"
+        return (f"{shown_header(end)}{separator}{chunk}{separator}"
+                f"{pointer(end)}")
+    return f"{shown_header(end)}{separator}{chunk}"
+
+
+
+
+

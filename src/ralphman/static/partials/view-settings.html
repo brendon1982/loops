@@ -97,8 +97,8 @@
                  placeholder="empty = cross-tool ceiling"
                  hint="Per-tool character ceiling on run_command results; empty applies the cross-tool result ceiling above."></stylized-field>
                 <stylized-field id="setting-tool-policy-progress-read-chars" label="progress_update read ceiling (chars)" kind="number" min="1000" step="1"
-                 placeholder="empty = disabled"
-                 hint="Character cap on the stored progress record a progress_update read returns (loop engines); empty disables it."></stylized-field>
+                 placeholder="empty = cross-tool ceiling"
+                 hint="Character cap on the total output a progress_update read returns, including the header and continuation pointer (loop engines); empty applies the cross-tool result ceiling above (uncapped when that is disabled too)."></stylized-field>
               </section>
               <section class="settings-section">
                 <h3>Command tool</h3>

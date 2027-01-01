@@ -26,11 +26,14 @@ from tools.core.dispatch import make_execute_tool  # noqa: E402
 from tools.core.outcome import ToolOutcome  # noqa: E402
 from tools.support.tools_helpers import detect_test_shell  # noqa: E402
 from tools.core.tool_policy import (  # noqa: E402
+    DEFAULT_CROSS_TOOL_RESULT_CEILING,
     PolicyContext,
     ResultCeilingPolicy,
     ToolPolicy,
     ToolPolicyChain,
     build_default_chain,
+    build_result_ceiling,
+    resolve_effective_progress_read,
 )
 
 
@@ -305,6 +308,94 @@ class ChainAtDispatchTests(unittest.TestCase):
                 max_output=100)
         self.assertIn("error: unknown tool", outcome.result)
         self.assertEqual(recorder.seen_tools, ["no_such_tool"])
+
+
+class ProgressReadBudgetResolutionTests(unittest.TestCase):
+    """``progress_update`` read-budget resolution — the two tiers (feed
+    ``max_read_size`` and chain override) must resolve to the SAME
+    number, with the fallback ladder: ``progressRead.chars`` wins;
+    empty falls back to the cross-tool ceiling; no ceiling anywhere
+    falls back to the shipped default; an explicitly disabled ceiling
+    means uncapped.
+    """
+
+    def test_configured_progress_read_wins(self):
+        settings = {"toolPolicy": {
+            "progressRead": {"chars": 4096},
+            "resultCeiling": {"chars": 32000}}}
+        # Feed side: the dedicated value governs.
+        self.assertEqual(
+            resolve_effective_progress_read(settings, engine="loop"), 4096)
+        # Chain side: the same number lands as the tool override.
+        ceiling = build_result_ceiling(settings, engine="loop")
+        self.assertEqual(ceiling.tool_overrides["progress_update"], 4096)
+
+    def test_empty_progress_read_falls_back_to_cross_tool_ceiling(self):
+        settings = {"toolPolicy": {
+            "progressRead": {"chars": None},
+            "resultCeiling": {"chars": 5000}}}
+        self.assertEqual(
+            resolve_effective_progress_read(settings, engine="loop"), 5000)
+        ceiling = build_result_ceiling(settings, engine="loop")
+        # Both tiers fed the same number: the chain sees a within-budget
+        # result and passes it through untouched.
+        self.assertEqual(ceiling.tool_overrides["progress_update"], 5000)
+        self.assertEqual(ceiling.default_chars, 5000)
+
+    def test_no_configuration_falls_back_to_the_shipped_default(self):
+        # Ceiling key absent entirely: the cross-tool default governs.
+        self.assertEqual(
+            resolve_effective_progress_read(None, engine="loop"),
+            DEFAULT_CROSS_TOOL_RESULT_CEILING)
+        self.assertEqual(
+            resolve_effective_progress_read({}, engine="loop"),
+            DEFAULT_CROSS_TOOL_RESULT_CEILING)
+        ceiling = build_result_ceiling({}, engine="loop")
+        self.assertEqual(ceiling.tool_overrides["progress_update"],
+                         DEFAULT_CROSS_TOOL_RESULT_CEILING)
+
+    def test_explicitly_disabled_ceiling_means_uncapped(self):
+        # ``resultCeiling.chars`` present but null (disabled): the read
+        # is uncapped on BOTH tiers — the feed gets ``None`` and the
+        # chain override is ``None``.
+        settings = {"toolPolicy": {
+            "progressRead": {"chars": None},
+            "resultCeiling": {"chars": None}}}
+        self.assertIsNone(
+            resolve_effective_progress_read(settings, engine="loop"))
+        ceiling = build_result_ceiling(settings, engine="loop")
+        self.assertIsNone(ceiling.tool_overrides["progress_update"])
+
+    def test_explicit_per_tool_entry_wins_on_the_chain_side(self):
+        # An explicit ``resultCeiling.tools.progress_update`` entry caps
+        # the rendered result regardless of the feed-side resolution
+        # (the feed budget still follows progressRead semantics).
+        settings = {"toolPolicy": {
+            "progressRead": {"chars": 4096},
+            "resultCeiling": {"tools": {"progress_update": 900}}}}
+        ceiling = build_result_ceiling(settings, engine="loop")
+        self.assertEqual(ceiling.tool_overrides["progress_update"], 900)
+        # The feed side ignores the explicit tool entry.
+        self.assertEqual(
+            resolve_effective_progress_read(settings, engine="loop",
+                                            include_explicit_tool_override=
+                                            False),
+            4096)
+
+    def test_within_budget_result_passes_through_the_chain(self):
+        # End-to-end shape check: a result sized to the effective budget
+        # (what the tool guarantees) carries no truncation marker once
+        # the chain carries the same number.
+        settings = {"toolPolicy": {"progressRead": {"chars": 200}}}
+        ceiling = build_result_ceiling(settings, engine="loop")
+        ctx = PolicyContext()
+        result = "x" * 200
+        out = ceiling.apply(_outcome(result, tool="progress_update"), ctx)
+        self.assertEqual(out.result, result)
+        # An over-budget result IS cut by the same member.
+        out = ceiling.apply(_outcome("x" * 500, tool="progress_update"), ctx)
+        self.assertLess(len(out.result), 500)
+        self.assertIn("truncated", out.result)
 
 
 if __name__ == "__main__":

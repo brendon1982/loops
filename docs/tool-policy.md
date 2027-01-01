@@ -65,7 +65,7 @@ Verified by reading every module. **Unit** is what the cap measures;
 | read/search byte budget | `read_file` | **bytes** | post | dispatch `max_output` → `default_max_bytes` (arg `max_bytes` wins) | `read_file.py`, encode-cut + marker header (retired flat key `maxOutput` formerly named this budget) |
 | read/search byte budget | `search_file` | **bytes** | accum | dispatch `max_output` → `default_max_bytes` | `search_file.py`, stops accumulation |
 | `codeSearchDefMaxBytes` | `code_search_def` | **bytes** | accum | `codeSearchDefMaxBytes` (102400) | `code_search_def.py` L239–250, drops trailing lines |
-| progress read cap (`max_read_size`) | `progress_update` (read mode) | chars | post | *(module default; the chain's `progressRead` member is not wired yet)* | `feature_board/progress_update.py`; `host_dispatch.py` conditional kwarg |
+| progress read cap (`max_read_size`) | `progress_update` (read mode) | chars | feed + post | `toolPolicy.progressRead.chars` (102400); empty falls back to `resultCeiling.chars` (32000 default; explicitly null = uncapped) | `feature_board/progress_update.py` (total-output sizing); `tool_policy.py::resolve_effective_progress_read` feeds BOTH tiers — the dispatch `max_read_size` kwarg and the chain's `progress_update` override — the same number |
 | compact summary cap | `compact` (summary text) | chars | post + input validation | `compactSummaryMaxChars` (8000) | `chat_support/compact.py` L79 `MAX_SUMMARY_CHARS`; chat resolves the flat key only (`chat_engine/compact_fn.py`) — the block's `tools.compact` key never feeds the input cap |
 | `MAX_PAYLOAD_CHARS` | `goal_events`, `subagent_transcript` | chars | row | *(none — hard constant 400)* | `board_insight/events.py` L33–34; `subagent/transcript.py` L92–93 |
 
@@ -198,7 +198,9 @@ replaces the limit-kwarg sprawl **for result caps only**:
   the resolved settings and injected at `make_execute_tool` time —
   the kwargs block at `loop/tool_calls.py` L185–240 stops carrying
   `max_board_tool_chars` and the progress-read ceiling; those become
-  chain members. **Implemented deviation:** `compact_summary_max_chars`
+  chain members (the progress-read ceiling is fed as `max_read_size`
+  AND mirrored into the ceiling's `progress_update` override — both
+  tiers carry the same number). **Implemented deviation:** `compact_summary_max_chars`
   stays a dispatch kwarg in every engine — it is the compact tool's
   INPUT-VALIDATION cap (the model's over-long summary argument is
   refused with the cap named; `_validate_summary`), a cap on the
@@ -289,7 +291,7 @@ Rationale for the shape:
 | ~~`maxOutput` (102400)~~ | run_command ceiling; read_file/search_file byte default | result ceiling → the `toolPolicy` block; byte budget → the dispatch `max_output` kwarg (no setting key) | **retired** — loads as an ignored orphan; no fallback remains |
 | `compactSummaryMaxChars` (8000) | summary cap | stays flat (input-validation cap + chain fallback) | the flat key is the compact tool's INPUT cap and its single source (the chain still reads it as the compact RESULT ceiling fallback); the settings view has no field for `toolPolicy.resultCeiling.tools.compact` — the key stays output-only if present in a settings file (§3) |
 | *(hard constant)* 400 | event/transcript row cut | `toolPolicy.resultCeiling.tools.goal_events` (+ `subagent_transcript`) | promoted |
-| ~~`maxOutput` via `progress_max_read`~~ | loop progress-read cap | `toolPolicy.progressRead.chars` (102400 default) | flat read retired. **Implemented deviation:** the member is not yet wired — `progress_update` read mode is uncapped until a second member consumes `toolPolicy.progressRead`. |
+| ~~`maxOutput` via `progress_max_read`~~ | loop progress-read cap | `toolPolicy.progressRead.chars` (102400 default) | **wired**: the effective budget feeds both tiers — the dispatch `max_read_size` kwarg and the chain's `progress_update` override (same number via `resolve_effective_progress_read`). Empty falls back to `resultCeiling.chars` (32000 default); an explicitly null ceiling disables the cap entirely (uncapped). |
 | `searchMaxMatches` / `searchContextLines` / `searchLineMaxChars` | search_file fetch/print knobs | stay flat (tool-local knobs) | unchanged |
 | `boardQueryLimit` / `boardSearchLimit` | row defaults (clamped) | stay flat (fetch-shaping) | unchanged |
 | `maxWriteSize`, `maxEditHunks`, `readImageMaxSizeMB`, `codeToolsMaxFileSize`, `codeEditNodeMaxReplacements`, `codeOutlineMaxEntries`, `codeSearchDefMaxResults`, `codeSearchNodeMaxResults`, `codeSearchDefMaxBytes` | gates / tool-local budgets | stay flat | unchanged |

@@ -128,11 +128,13 @@ class Settings:
     #: registered language plugin is available.
     code_workspace_languages: list | None = None
     #: The raw ``toolPolicy`` settings value (the composable
-    #: tool-policy block, ``tools/core/tool_policy.py``). ``None``
-    #: keeps the chain builder's defaults (cross-tool ceiling
-    #: ``None`` — uncapped — until the scheduler projects the block
-    #: in). The chain builder is tolerant of malformed values, so the
-    #: stored value is passed through without cleaning here.
+    #: tool-policy block, ``tools/core/tool_policy.py``). The chain
+    #: builder and the progress-read feed both resolve their budgets
+    #: from it. ``None`` (standalone CLI use) keeps the resolver's
+    #: defaults — the cross-tool ceiling default, uncapped when the
+    #: block explicitly disables it. The builder is tolerant of
+    #: malformed values, so the stored value is passed through without
+    #: cleaning here.
     tool_policy: dict | None = None
     #: Character cap for the progress record in the system prompt
     #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``

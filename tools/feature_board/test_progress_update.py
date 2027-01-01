@@ -188,18 +188,133 @@ class ReadModeTests(unittest.TestCase):
         # Page through the record until the continuation marker is gone.
         offset = 0
         seen = ""
-        for _ in range(20):
+        for _ in range(50):
             page = progress_update({"mode": "read", "offset": offset},
                                    record.read, record.write,
                                    max_read_size=1200)
+            self.assertLessEqual(len(page), 1200)
             seen += page
             if "offset=" not in page:
                 break
-            offset = int(page.split("offset=")[1].split(" ")[0])
+            nxt = int(page.split("offset=")[1].split(" ")[0])
+            self.assertGreater(nxt, offset)
+            offset = nxt
         # Paging covers the whole record: the last section is reachable
         # and the final page carries no continuation marker.
         self.assertIn("## Section 9", seen)
         self.assertNotIn("offset=", page)
+
+class ReadModeTotalBudgetTests(unittest.TestCase):
+    """The TOTAL rendered output (header + window + resume pointer) never
+    exceeds ``max_read_size``, whichever position in the record the
+    window starts at."""
+
+    def _record(self, sections: int = 10, body: int = 480) -> Record:
+        return Record("".join(
+            "## Section %d\n\n%s\n" % (i, "y" * body) for i in range(sections)))
+
+    def _page_offsets(self, record: Record, limit: int) -> list[int]:
+        """Every offset a paged walk visits (the offsets the feed pins)."""
+        offsets = [0]
+        offset = 0
+        for _ in range(200):
+            page = progress_update({"mode": "read", "offset": offset},
+                                   record.read, record.write,
+                                   max_read_size=limit)
+            self.assertLessEqual(len(page), limit,
+                                 "page at offset %d exceeds the limit" % offset)
+            if "offset=" not in page:
+                break
+            nxt = int(page.split("offset=")[1].split(" ")[0])
+            self.assertGreater(nxt, offset)
+            offset = nxt
+            offsets.append(offset)
+        return offsets
+
+    def test_total_output_within_limit_across_sizes_and_positions(self):
+        for limit in (200, 1000, 1200, 1201, 8000, 102400):
+            record = self._record()
+            total = len(record.read())
+            for offset in self._page_offsets(record, limit):
+                self.assertLess(offset, total)
+                out = progress_update({"mode": "read", "offset": offset},
+                                      record.read, record.write,
+                                      max_read_size=limit)
+                self.assertLessEqual(
+                    len(out), limit,
+                    "offset %d of a %d-char record at limit %d" % (
+                        offset, total, limit))
+
+    def test_record_smaller_than_limit_returns_whole_record(self):
+        record = Record("x" * 100)
+        out = progress_update({"mode": "read"}, record.read, record.write,
+                              max_read_size=1000)
+        self.assertIn("x" * 100, out)
+        self.assertNotIn("omitted", out)
+        self.assertLessEqual(len(out), 1000)
+
+    def test_offset_near_end_stays_within_limit(self):
+        record = self._record()
+        total = len(record.read())
+        for limit in (200, 1000, 8000):
+            for offset in range(total - 50, total):
+                out = progress_update({"mode": "read", "offset": offset},
+                                      record.read, record.write,
+                                      max_read_size=limit)
+                self.assertLessEqual(len(out), limit)
+
+    def test_tiny_limit_renders_pointer_only_and_paging_terminates(self):
+        # A record far larger than any pointer-only limit: the output
+        # is the bare resume pointer (no header, no record text) and
+        # paging still advances and terminates within the limit.
+        record = self._record()
+        out = progress_update({"mode": "read"}, record.read, record.write,
+                              max_read_size=60)
+        self.assertLessEqual(len(out), 60)
+        self.assertNotIn("progress record:", out)
+        # Paging under a pointer-only limit still advances and ends.
+        offsets = [0]
+        offset = 0
+        for _ in range(10):
+            page = progress_update({"mode": "read", "offset": offset},
+                                   record.read, record.write,
+                                   max_read_size=60)
+            self.assertLessEqual(len(page), 60)
+            if "offset=" not in page:
+                break
+            nxt = int(page.split("offset=")[1].split(" ")[0])
+            self.assertGreater(nxt, offset)
+            offset = nxt
+            offsets.append(offset)
+        self.assertGreater(len(offsets), 1)
+
+    def test_limit_smaller_than_the_pointer_template_hard_cuts(self):
+        # The absolute floor: even the shortest pointer template does
+        # not fit — the tool's own text is hard-cut to the limit (the
+        # one sanctioned cut of the tool's inserted text).
+        record = Record("abc\n")
+        out = progress_update({"mode": "read"}, record.read, record.write,
+                              max_read_size=10)
+        self.assertLessEqual(len(out), 10)
+
+    def test_none_limit_disables_the_cap(self):
+        record = self._record()
+        total = len(record.read())
+        out = progress_update({"mode": "read"}, record.read, record.write,
+                              max_read_size=None)
+        self.assertIn(record.read(), out)
+        self.assertIn("%d characters total" % total, out)
+        self.assertNotIn("omitted", out)
+
+    def test_default_offset_zero_omitted_pointer_names_real_offset(self):
+        # A mid-section window at offset 0: the resume pointer's offset
+        # must be the snapped end (re-reading from it must not replay).
+        record = Record("\n\n".join("line %d" % i for i in range(50)))
+        out = progress_update({"mode": "read"}, record.read, record.write,
+                              max_read_size=200)
+        nxt = int(out.split("offset=")[1].split(" ")[0])
+        self.assertIn("omitted", out)
+        self.assertLess(nxt, len(record.read()))
 
     def test_read_offset_past_end(self):
         record = Record("short")
@@ -276,6 +391,50 @@ class RegistryIsolationTests(unittest.TestCase):
             )
         self.assertIn("progress appended", outcome.result)
         self.assertEqual(record.text, "first\n\nsecond\n")
+
+    def test_v2_dispatch_feed_reaches_the_tool_and_chain_passes_it_through(
+            self):
+        # Feed side: the resolved budget (``max_read_size``) reaches the
+        # tool through dispatch. Chain side: the chain built from the
+        # same settings carries the SAME number as the tool's ceiling,
+        # so a within-budget read passes through with no marker.
+        import tempfile
+        from tools.core import build_default_chain
+        sections = ["## Section %d\n\n%s\n" % (i, "y" * 480)
+                    for i in range(10)]
+        record = Record("".join(sections))
+        settings = {"toolPolicy": {"progressRead": {"chars": 2000}}}
+        chain = build_default_chain("loop", settings)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            outcome = v2_execute_tool(
+                TOOL_NAME, {"mode": "read"},
+                workspace=Path(tmpdir), shell=["/bin/sh"],
+                shell_kind="posix", timeout=5, max_output=1000,
+                progress_read=record.read, progress_write=record.write,
+                max_read_size=2000, policy_chain=chain,
+            )
+        self.assertLessEqual(len(outcome.result), 2000)
+        self.assertIn("offset=", outcome.result)
+        self.assertNotIn("truncated", outcome.result)
+
+    def test_v2_dispatch_without_max_read_size_keeps_the_module_default(
+            self):
+        # A dispatch that feeds no budget (standalone callers): the
+        # module default caps the read, and the chain-less default
+        # never bites.
+        sections = ["## Section %d\n\n%s\n" % (i, "y" * 480)
+                    for i in range(20)]
+        record = Record("".join(sections))
+        from tools.feature_board.progress_update import DEFAULT_MAX_READ_SIZE
+        with tempfile.TemporaryDirectory() as tmpdir:
+            outcome = v2_execute_tool(
+                TOOL_NAME, {"mode": "read"},
+                workspace=Path(tmpdir), shell=["/bin/sh"],
+                shell_kind="posix", timeout=5, max_output=1000,
+                progress_read=record.read, progress_write=record.write,
+                policy_chain=None,
+            )
+        self.assertLessEqual(len(outcome.result), DEFAULT_MAX_READ_SIZE)
 
     def test_v2_metadata_labels_progress_update(self):
         metadata = v2_tool_metadata(TOOL_NAME, {"mode": "replace"})

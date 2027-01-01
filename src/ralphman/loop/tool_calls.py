@@ -18,6 +18,7 @@ from ralphman.shared.context_stats import (
 )
 from ralphman.shared.provider_capabilities import capabilities_for
 from tools.core import build_default_chain
+from tools.core.tool_policy import resolve_effective_progress_read
 from tools.feature_board.loop_registry_v2 import execute_tool, tool_metadata
 from tools.chat_support.compact import LOOP_TOOL_NAME
 from tools.file_tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME
@@ -108,6 +109,17 @@ def execute_calls(state: _RunState, iteration: int, step: int,
     # truncation).
     policy_chain = build_default_chain(
         "loop", state.settings.tool_policy)
+    # The feed-side progress-read budget: the SAME effective number the
+    # chain's ceiling carries as the tool's override (both resolve
+    # through ``resolve_effective_progress_read`` — ``progressRead.chars``,
+    # falling back to the cross-tool ceiling), so the tool sizes its
+    # total rendered output to the budget and the chain passes a
+    # within-budget result through untouched. An explicitly disabled
+    # resolution (``None``) means uncapped: the feed disables the cap
+    # too, never falls to the module default. Standalone runs without a
+    # settings block (``tool_policy=None``) keep the module default.
+    progress_read_budget = resolve_effective_progress_read(
+        state.settings.tool_policy, engine="loop")
 
     for call in calls:
         if state.cancelled():
@@ -205,6 +217,7 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                         taskkill_timeout=state.settings.taskkill_timeout,
                         max_write_size=state.settings.max_write_size,
                         max_hunks=state.settings.max_edit_hunks,
+                        max_read_size=progress_read_budget,
                         read_image_max_size=state.settings.read_image_max_size,
                         search_skip_dirs=state.settings.search_skip_dirs,
                         search_context_lines=state.settings.search_context_lines,

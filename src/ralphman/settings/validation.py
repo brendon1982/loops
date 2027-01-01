@@ -308,7 +308,11 @@ def _clean_progress_read(raw, default) -> dict:
 
     ``chars`` is an integer of at least 1000 (the progress-read cap
     measures a stored record; the floor matches the ceiling member) or
-    ``null`` (the tool module's default cap applies).
+    ``null`` — empty means "no dedicated override": the effective
+    budget then falls back to the cross-tool result ceiling
+    (``toolPolicy.resultCeiling.chars``), which caps the read when set.
+    When that ceiling is also explicitly ``null`` (disabled) the read
+    is uncapped.
     """
     if raw is None:
         return {"chars": None}

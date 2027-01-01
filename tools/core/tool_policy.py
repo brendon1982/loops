@@ -52,11 +52,24 @@ from tools.support.hedge_truncation import (
 
 logger = logging.getLogger("ralphman.tools.policy")
 
+#: The cross-tool result ceiling's default value, stated here so the
+#: settings-free resolver below can honour "no configured block"
+#: (``settings=None``) with the same number ``DEFAULTS`` carries.
+#: ``ralphman.settings.defaults.DEFAULTS`` stays the authoritative
+#: source; ``test_default_matches_tool_policy_module`` pins the pair.
+DEFAULT_CROSS_TOOL_RESULT_CEILING = 32000
+
+#: The ``progress_update`` tool name, as the ceiling's override map and
+#: marker table key it (the feed side mirrors it through
+#: ``progress_update.TOOL_NAME``).
+PROGRESS_UPDATE_TOOL = "progress_update"
+
 #: Per-tool marker names for the block-path keys a per-tool override
 #: reads; the marker must name the key that actually capped the result.
 _TOOL_MARKER_SETTINGS = {
     "run_command": "toolPolicy.resultCeiling.tools.run_command",
     "compact": "toolPolicy.resultCeiling.tools.compact",
+    PROGRESS_UPDATE_TOOL: "toolPolicy.progressRead.chars",
 }
 
 
@@ -212,6 +225,69 @@ def _as_optional_int(value):
         return None
 
 
+def _tool_policy_block(settings):
+    """The ``toolPolicy`` dict of a settings mapping ({} when absent)."""
+    settings = settings or {}
+    block = settings.get("toolPolicy")
+    return block if isinstance(block, dict) else {}
+
+
+def resolve_effective_progress_read(settings=None, engine: str = "chat",
+                                    flat_fallbacks: dict | None = None,
+                                    default_chars: int | None = None,
+                                    include_explicit_tool_override: bool = True):
+    """Resolve the effective ``progress_update`` read budget from settings.
+
+    Both tiers of the wire must be fed the SAME number (the feed side
+    passes it as ``progress_update``'s ``max_read_size``; the chain's
+    ceiling carries it as the tool's override so a within-budget result
+    passes through untouched). Resolution order:
+
+    1. ``toolPolicy.progressRead.chars`` — the dedicated override;
+    2. empty/null → the cross-tool ceiling ``toolPolicy.resultCeiling.chars``;
+    3. cross-tool ceiling absent from the block (no configuration at
+       all, e.g. ``settings=None``) → ``DEFAULT_CROSS_TOOL_RESULT_CEILING``
+       (the same number the settings defaults carry);
+    4. cross-tool ceiling explicitly ``None`` (disabled) → ``None``
+       (uncapped: a disabled ceiling means no cap anywhere).
+
+    ``include_explicit_tool_override`` (chain side only) makes an
+    explicit ``resultCeiling.tools.progress_update`` entry win over the
+    ``progressRead`` resolution: the feed side passes ``False`` (the
+    feed budget follows ``progressRead`` semantics) while the chain side
+    passes ``True`` (an explicit per-tool entry caps the rendered
+    result regardless). ``default_chars`` overrides only step 3 (used
+    by the chain builder, whose caller may know a different fallback).
+    """
+    block = _tool_policy_block(settings)
+    progress_read = (block.get("progressRead")
+                     if isinstance(block.get("progressRead"), dict) else {})
+    chars = _as_optional_int(progress_read.get("chars"))
+    if chars is not None:
+        return chars
+
+    ceiling = (block.get("resultCeiling")
+               if isinstance(block.get("resultCeiling"), dict) else None)
+    ceiling_present = "chars" in ceiling if ceiling is not None else False
+    ceiling_chars = (_as_optional_int(ceiling.get("chars"))
+                     if ceiling is not None else None)
+
+    if include_explicit_tool_override and ceiling is not None:
+        tools_block = (ceiling.get("tools")
+                       if isinstance(ceiling.get("tools"), dict) else {})
+        if PROGRESS_UPDATE_TOOL in tools_block:
+            return _as_optional_int(tools_block[PROGRESS_UPDATE_TOOL])
+
+    if ceiling_present:
+        # ``ceiling.chars`` configured: its value decides — ``None``
+        # there is an explicit disable → uncapped.
+        return ceiling_chars
+    # No ceiling configured anywhere (key absent / no settings at all):
+    # the cross-tool default governs.
+    return (default_chars if default_chars is not None
+            else DEFAULT_CROSS_TOOL_RESULT_CEILING)
+
+
 def build_result_ceiling(settings=None, engine: str = "chat",
                          flat_fallbacks: dict | None = None):
     """Resolve the ``ResultCeilingPolicy`` from a settings mapping.
@@ -242,6 +318,16 @@ def build_result_ceiling(settings=None, engine: str = "chat",
             tools[name] = None  # explicit opt-out
         else:
             tools[name] = _as_optional_int(value)
+    # The progress_update ceiling mirrors the effective read budget the
+    # feed side hands the tool (``resolve_effective_progress_read``):
+    # the tool sizes its TOTAL rendered output to that number, so the
+    # ceiling must carry the same number or it would re-cut a
+    # within-budget result. An explicit ``resultCeiling.tools.progress_update``
+    # entry wins over the resolution.
+    if PROGRESS_UPDATE_TOOL not in tools:
+        tools[PROGRESS_UPDATE_TOOL] = resolve_effective_progress_read(
+            settings, engine=engine, flat_fallbacks=flat_fallbacks,
+            default_chars=default_chars, include_explicit_tool_override=True)
     if "compact" not in tools:
         flat_compact = None
         if engine != "chat" and flat_fallbacks:

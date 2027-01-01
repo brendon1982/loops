@@ -17,7 +17,8 @@ from tools.chat_support.chat_rename import chat_rename
 from tools.chat_support.chat_scope import TOOL_NAME as SCOPE_TOOL_NAME, set_workspace_scope
 from tools.chat_support.compact import compact, loop_compact
 from tools.core.outcome import ToolOutcome
-from tools.feature_board.progress_update import progress_update
+from tools.feature_board.progress_update import (DEFAULT_MAX_READ_SIZE,
+                                                 progress_update)
 from tools.file_tools.read_skill import TOOL_NAME as READ_SKILL_TOOL_NAME, read_skill_tool
 
 
@@ -31,6 +32,7 @@ def _host_dispatch(
     progress_write=None,
     max_write_size=None,
     max_hunks=None,
+    max_read_size=None,
     chat_id: str | None = None,
     chat_rename_fn=None,
     workspace_scope_fn=None,
@@ -46,9 +48,14 @@ def _host_dispatch(
     ``ProgressStore`` callables the ``progress_update`` tool operates
     on (the v2 loop engine wires them from its ``progress_store``);
     when either is ``None`` the tool reports an error instead of
-    writing. The mode-``read`` character ceiling is a tool-policy
-    chain member's job now (see ``tools/core/tool_policy.py``), not a
-    dispatch kwarg.
+    writing. The mode-``read`` character ceiling arrives as
+    ``max_read_size``: the engine resolves the effective budget
+    (``toolPolicy.progressRead.chars``, falling back to the cross-tool
+    ceiling — see
+    ``tools/core/tool_policy.py::resolve_effective_progress_read``)
+    and feeds it here; the chain's ceiling carries the SAME number as
+    the tool's override so a within-budget result passes through
+    untouched. ``None`` keeps the tool module's default.
 
     ``chat_id`` / ``chat_rename_fn`` (optional) are the chat context
     the ``chat_rename`` tool operates on; when either is ``None`` the
@@ -89,6 +96,8 @@ def _host_dispatch(
                 result = progress_update(
                     arguments, progress_read, progress_write,
                     max_write_size=max_write_size, max_hunks=max_hunks,
+                    max_read_size=(max_read_size if max_read_size is not None
+                                  else DEFAULT_MAX_READ_SIZE),
                 )
             except Exception as exc:  # noqa: BLE001 - never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
