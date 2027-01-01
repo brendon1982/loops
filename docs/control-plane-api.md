@@ -113,7 +113,10 @@ launch_command, port`); unknown fields are rejected with 400. Semantics:
 > unparseable `launch_command` template (shlex). The C# plane never
 > parses that field (validated and stored for schema parity, never
 > acted on — see "Migration hygiene" in `AGENTS.md`), so it omits that
-> finding. Every other rule and the finding strings are identical.
+> finding. Every other rule and the finding strings are identical. The
+> verdict may therefore differ — "drift" in Python, "ok" in C# — for
+> an entry with a malformed template. Accepted; the field is ripped
+> out when the Python plane is gone.
 
 `{"verdict": "ok"|"drift", "checked": <n>, "entries": [<report>, ...]}`
 — one per-entry report in registry order (name order); aggregate

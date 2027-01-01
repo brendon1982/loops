@@ -339,6 +339,32 @@ Python tree stays Python — these rules never apply to it.
 - **Testing: NUnit — not xUnit.** Use a rich DSL for the
   system-under-test and for test-data setup; only data pertinent to the
   test case appears in the test method body.
+  - **Named asserts for domain concepts.** Any assertion checking a
+    domain concept goes through a named assert (e.g.
+    `entry.IsNamed("alpha")`, `assert.IsRejectedAsDuplicateName()`).
+    They may start as simple private functions in the test class; once
+    one is used across more than one test class the concept is
+    suite-wide and it moves into an assertion library that speaks in
+    domain concepts, never in primitives — no raw
+    `Assert.That(x.Message, Is.EqualTo(...))` scattered at call sites
+    for domain rules.
+  - **Rich test-data builders.** Test-data construction for a concept
+    may start as a private factory function; once used across more than
+    one test class it becomes a domain-speaking builder (fluent/rich
+    DSL), not primitive soup.
+  - **Fixture builders over setups/teardowns.** SetUp/TearDown are
+    reserved exclusively for truly cross-cutting concerns (one place
+    for the whole test base — e.g. process lifecycle); individual
+    tests get their SUT from rich fixture BUILDERS that set up
+    everything that particular fixture needs. Policy: zero shared
+    state between tests — not even state that hypothetically gets
+    reset by setup/teardown.
+  - **Shared kernel.** Truly shared abstractions and contracts (fan-in
+    candidates: `IClock` and friends), shared value objects, and truly
+    shared domain entities live in a shared kernel usable across
+    domains/projects/solutions. Eligibility rule: high FAN-IN is a
+    good candidate; anything with high fan-out (pulls in many other
+    things) is disqualified.
 - **Endpoints invoke use cases through `UseCaseExecutor`** (Host
   `Execution/`): the global exception→status mapping lives in ONE
   table there, endpoints stay translate-only, and no endpoint method
