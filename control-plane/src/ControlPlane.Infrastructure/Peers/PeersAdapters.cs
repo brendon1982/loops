@@ -76,7 +76,7 @@ public sealed class LoopbackPortProbe : IPortProbe
         }
         catch (Exception exc) when (exc is SocketException || exc is ObjectDisposedException)
         {
-            _log.Debug($"port probe failed for port {port}; skipping", exc);
+            _log.Debug(exc, "Port probe failed for port {Port}; skipping", port);
             return false;
         }
         finally
@@ -87,7 +87,7 @@ public sealed class LoopbackPortProbe : IPortProbe
             }
             catch (Exception exc) when (exc is SocketException || exc is ObjectDisposedException)
             {
-                _log.Debug($"closing probe socket for port {port} failed", exc);
+                _log.Debug(exc, "Closing probe socket for port {Port} failed", port);
             }
         }
     }

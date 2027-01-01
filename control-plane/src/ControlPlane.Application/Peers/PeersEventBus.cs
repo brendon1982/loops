@@ -102,7 +102,7 @@ public sealed class PeersEventBus : IPeersEventStream
             {
                 // One bad subscriber never breaks the publish for the
                 // rest (the Python bus's per-queue best effort).
-                _log.Debug($"peers publish for channel '{channel}' failed", exc);
+                _log.Debug(exc, "Peers publish for channel '{WorkspaceId}' failed", channel);
             }
         }
     }

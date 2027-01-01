@@ -240,7 +240,9 @@ public class InstanceSupervisorTests : RegistryTempDirFixture
         });
         // The grace boundary is honored on virtual time: the sleeper
         // advanced the clock past the deadline.
-        Assert.That(Log.HasWarningContaining("did not stop within 5.0s"), Is.True);
+        // Identifying payload survives into the rendered record:
+        // the pid of the instance that overran the grace period.
+        Assert.That(Log.HasWarningContaining("pid=4242 did not stop within 5.0s"), Is.True);
     }
 
     [Test]

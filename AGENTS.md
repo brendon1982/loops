@@ -348,6 +348,12 @@ Python tree stays Python — these rules never apply to it.
   matters more than one less line, and the executor is the seam for
   future cross-cutting policy (logging, validation, governance) on
   use-case invocation.
+- **Structured logging.** Application code logs through the `ILog`
+  port with message templates plus named placeholders
+  (`log.Warning("Launch refused for workspace {WorkspaceId}", id)`),
+  never interpolated or concatenated strings; the host adapter
+  forwards template, args, and exception to `ILogger` as-is so the
+  structured payload survives downstream.
 - **Dependencies are conservative.** The approved set for the control
   plane: ASP.NET Core (framework, no NuGet), Microsoft.Data.Sqlite (the
   only runtime NuGet dependency), NUnit (test-only). No ORM — the

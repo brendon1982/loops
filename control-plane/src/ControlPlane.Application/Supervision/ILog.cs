@@ -18,9 +18,21 @@ public interface IInstanceRunningProbe
 /// control flow — logging only (the repo's failure-logging
 /// discipline). Implemented by the host's <see cref="ILogger"/>
 /// adapter; tests inject a capturing fake.
+///
+/// Structured logging: call sites pass a message template with named
+/// placeholders plus the values ({WorkspaceId}, {Port}, ...) — never a
+/// pre-formatted string — so the host can forward the template and its
+/// arguments into the logging pipeline, where aggregators can still
+/// query on the individual fields. An exception travels through the
+/// first-argument overload.
 /// </summary>
 public interface ILog
 {
-    void Debug(string message, Exception? error = null);
-    void Warning(string message, Exception? error = null);
+    void Debug(string messageTemplate, params object?[] args);
+
+    void Debug(Exception error, string messageTemplate, params object?[] args);
+
+    void Warning(string messageTemplate, params object?[] args);
+
+    void Warning(Exception error, string messageTemplate, params object?[] args);
 }

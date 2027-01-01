@@ -110,19 +110,64 @@ public static class SupervisionFakes
         }
     }
 
-    /// <summary>Captures the log records for assertions.</summary>
+    /// <summary>
+    /// Captures the log records for assertions. The template and its
+    /// arguments are captured unrendered — the structured payload is
+    /// what tests assert on (the same discipline the host's adapter
+    /// forwards), so <see cref="Rendered"/> stands in for the message
+    /// a downstream logger would produce.
+    /// </summary>
     public sealed class FakeLog : ILog
     {
         public List<(string Level, string Message)> Records { get; } = [];
 
-        public void Debug(string message, Exception? error = null) =>
-            Records.Add(("debug", message));
+        public void Debug(string messageTemplate, params object?[] args) =>
+            Records.Add(("debug", Rendered(messageTemplate, args)));
 
-        public void Warning(string message, Exception? error = null) =>
-            Records.Add(("warning", message));
+        public void Debug(Exception error, string messageTemplate, params object?[] args) =>
+            Records.Add(("debug", Rendered(messageTemplate, args)));
+
+        public void Warning(string messageTemplate, params object?[] args) =>
+            Records.Add(("warning", Rendered(messageTemplate, args)));
+
+        public void Warning(Exception error, string messageTemplate, params object?[] args) =>
+            Records.Add(("warning", Rendered(messageTemplate, args)));
 
         public bool HasWarningContaining(string fragment) =>
             Records.Any(r => r.Level == "warning" && r.Message.Contains(fragment));
+
+        /// <summary>Template with the named placeholders replaced by their arguments (the .NET renderer's result).</summary>
+        private static string Rendered(string messageTemplate, object?[] args)
+        {
+            var rendered = messageTemplate;
+            for (var i = 0; i < args.Length; i++)
+            {
+                rendered = rendered.Replace("{" + i + "}", args[i]?.ToString() ?? "null");
+            }
+
+            // Named placeholders: the convention's arguments are
+            // positional, so match them in order — the first unfilled
+            // "{Name}" takes the next argument.
+            foreach (var arg in args)
+            {
+                var hole = rendered.IndexOf('{');
+                if (hole < 0)
+                {
+                    break;
+                }
+
+                var closing = rendered.IndexOf('}', hole);
+                if (closing < 0)
+                {
+                    break;
+                }
+
+                rendered = string.Concat(rendered[..hole],
+                    arg?.ToString() ?? "null", rendered[(closing + 1)..]);
+            }
+
+            return rendered;
+        }
     }
 
     /// <summary>

@@ -23,9 +23,17 @@ public class PeersEventBusTests
 
         public List<string> Warnings { get; } = [];
 
-        public void Debug(string message, Exception? error = null) => Debugs.Add(message);
+        public void Debug(string messageTemplate, params object?[] args) =>
+            Debugs.Add(messageTemplate);
 
-        public void Warning(string message, Exception? error = null) => Warnings.Add(message);
+        public void Debug(Exception error, string messageTemplate, params object?[] args) =>
+            Debugs.Add(messageTemplate);
+
+        public void Warning(string messageTemplate, params object?[] args) =>
+            Warnings.Add(messageTemplate);
+
+        public void Warning(Exception error, string messageTemplate, params object?[] args) =>
+            Warnings.Add(messageTemplate);
     }
 
     private static PeerEvent Updated(params string[] peerIds) =>
@@ -194,11 +202,19 @@ public class PeersHeartbeatDeadlineTests
 
     private sealed class CapturingLog : ILog
     {
-        public void Debug(string message, Exception? error = null)
+        public void Debug(string messageTemplate, params object?[] args)
         {
         }
 
-        public void Warning(string message, Exception? error = null)
+        public void Debug(Exception error, string messageTemplate, params object?[] args)
+        {
+        }
+
+        public void Warning(string messageTemplate, params object?[] args)
+        {
+        }
+
+        public void Warning(Exception error, string messageTemplate, params object?[] args)
         {
         }
     }

@@ -81,7 +81,7 @@ public sealed class UseCaseExecutor
             }
         }
 
-        _log.Warning(GenericErrorMessage, exception);
+        _log.Warning(exception, "{Message}", GenericErrorMessage);
         return ErrorResult(GenericErrorMessage, 500);
     }
 

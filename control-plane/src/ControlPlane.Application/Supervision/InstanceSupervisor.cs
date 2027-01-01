@@ -117,9 +117,9 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
                 // schema parity but never acted on. Silence would
                 // make the ignored field look honored.
                 _log.Warning(
-                    $"entry '{entry.Name}' declares launch_command; "
+                    "Entry '{WorkspaceName}' declares launch_command; "
                     + "ignored by the C# control plane (the derived "
-                    + "command is used).");
+                    + "command is used).", entry.Name);
             }
 
             var argv = DerivedArgv(entry);
@@ -228,7 +228,8 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
             }
             catch (Exception exc)
             {
-                _log.Warning($"stopping instance '{entry.Name}' during shutdown failed", exc);
+                _log.Warning(exc, "Stopping instance '{WorkspaceName}' during shutdown failed",
+                    entry.Name);
             }
         }
     }
@@ -256,7 +257,8 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
 
         if (!_liveness.IsAlive(proc.Pid))
         {
-            _log.Debug($"instance '{entryId}' (pid={proc.Pid}) died externally; reaping");
+            _log.Debug("Instance '{WorkspaceId}' (pid={Pid}) died externally; reaping",
+                entryId, proc.Pid);
             _procs.Remove(entryId);
             return null;
         }
@@ -278,7 +280,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
         }
         catch (Exception exc)
         {
-            _log.Warning($"graceful stop request failed for pid={pid}", exc);
+            _log.Warning(exc, "Graceful stop request failed for pid={Pid}", pid);
         }
 
         var deadline = _clock.MonotonicSeconds + graceSeconds;
@@ -293,7 +295,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
             {
                 // A process surface without timeout support: fall back
                 // to the exit-code probe.
-                _log.Debug($"wait for pid={pid} failed; probing exit code", exc);
+                _log.Debug(exc, "Wait for pid={Pid} failed; probing exit code", pid);
                 code = proc.ExitCode;
             }
 
@@ -305,8 +307,10 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
             if (_clock.MonotonicSeconds >= deadline)
             {
                 // Grace expired with the process still up: fallback kill.
-                _log.Warning($"instance pid={pid} did not stop within "
-            + $"{graceSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)}s; killing");
+                _log.Warning("Instance pid={Pid} did not stop within "
+                    + "{GraceSeconds}s; killing",
+                    pid, graceSeconds.ToString("0.0",
+                        System.Globalization.CultureInfo.InvariantCulture));
                 try
                 {
                     proc.Kill();
@@ -314,7 +318,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
                 }
                 catch (Exception exc)
                 {
-                    _log.Warning($"fallback kill failed for pid={pid}", exc);
+                    _log.Warning(exc, "Fallback kill failed for pid={Pid}", pid);
                 }
 
                 return proc.ExitCode;
@@ -350,7 +354,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
         }
         catch (Exception exc) when (exc is IOException || exc is UnauthorizedAccessException)
         {
-            _log.Debug($"launcher log write failed for '{entryName}'", exc);
+            _log.Debug(exc, "Launcher log write failed for '{WorkspaceName}'", entryName);
         }
     }
 }

@@ -68,7 +68,7 @@ public sealed class PeersUseCases
             }
             catch (Exception exc)
             {
-                _log.Debug($"peers_updated publish for '{channel}' failed", exc);
+                _log.Debug(exc, "peers_updated publish for '{WorkspaceId}' failed", channel);
             }
         }
     }
