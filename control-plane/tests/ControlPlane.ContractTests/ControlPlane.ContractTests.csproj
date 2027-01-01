@@ -19,6 +19,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="StubServer.cmd" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\ControlPlane.Application\ControlPlane.Application.csproj" />
     <ProjectReference Include="..\..\src\ControlPlane.Infrastructure\ControlPlane.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\ControlPlane.Host\ControlPlane.Host.csproj" />

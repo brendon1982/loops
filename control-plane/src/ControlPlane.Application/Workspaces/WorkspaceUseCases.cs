@@ -1,3 +1,5 @@
+using ControlPlane.Application.Supervision;
+
 namespace ControlPlane.Application.Workspaces;
 
 /// <summary>
@@ -7,20 +9,27 @@ namespace ControlPlane.Application.Workspaces;
 /// patch field means "leave unchanged"; <c>""</c> on worktree_root /
 /// dist_dir / launch_command is an explicit reset value. Delete only
 /// forgets the entry — the workspace's data location is never touched.
-/// Supervision concerns (running-instance refusal, launch_command at
-/// launch time) belong to later goals and are deliberately absent.
+///
+/// Delete is refused with 409 while the entry's instance is running
+/// under this control plane (the Python plane's gate: a workspace this
+/// control plane is serving can never be forgotten out from under it;
+/// only instances it launched count — an externally started server on
+/// the entry's port does not block deletion).
 /// </summary>
 public sealed class WorkspaceUseCases
 {
     private readonly IWorkspaceRepository _repository;
     private readonly IIdGenerator _ids;
     private readonly IClock _clock;
+    private readonly IInstanceRunningProbe? _runningProbe;
 
-    public WorkspaceUseCases(IWorkspaceRepository repository, IIdGenerator ids, IClock clock)
+    public WorkspaceUseCases(IWorkspaceRepository repository, IIdGenerator ids, IClock clock,
+        IInstanceRunningProbe? runningProbe = null)
     {
         _repository = repository;
         _ids = ids;
         _clock = clock;
+        _runningProbe = runningProbe;
     }
 
     public IReadOnlyList<WorkspaceEntry> List() => _repository.List();
@@ -68,6 +77,15 @@ public sealed class WorkspaceUseCases
 
     public void Delete(string workspaceId)
     {
-        _repository.Delete(WorkspaceFields.ValidateId(workspaceId));
+        var id = WorkspaceFields.ValidateId(workspaceId);
+        var entry = _repository.Get(id);
+        if (_runningProbe?.IsRunning(id) == true)
+        {
+            throw new InstanceRunningDeleteRefusalError(
+                $"Cannot delete workspace '{entry.Name}' while its instance is running "
+                + "(pid held by the launch manager). Stop it first.");
+        }
+
+        _repository.Delete(id);
     }
 }

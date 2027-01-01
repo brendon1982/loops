@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 
 namespace ControlPlane.Host.Endpoints;
@@ -97,6 +98,13 @@ public static class WorkspaceEndpoints
             catch (WorkspaceNotFoundError exc)
             {
                 return Error(exc.Message, 404);
+            }
+            catch (InstanceRunningDeleteRefusalError exc)
+            {
+                // The entry's instance is running under this control
+                // plane: refuse so a served workspace is never
+                // forgotten out from under it.
+                return Error(exc.Message, 409);
             }
         });
     }

@@ -328,6 +328,18 @@ injectable (tests never boot a real server).
   force-kill after a **10-second** grace period. Once the process is
   gone the exit line is appended, completing the evidence pair.
 
+> **C# port divergences** (settled in `AGENTS.md` "Migration hygiene"
+> and this port):
+> - `launch_command` is **never** honored by the C# plane — it is
+>   validated and stored (schema parity) but the derived command is
+>   always used, with a warning logged at launch time. The
+>   "template wins wholly" rule above applies to the Python plane
+>   only.
+> - On Windows .NET, `Process.Kill()` (the graceful request) and the
+>   fallback kill are both hard kills — same for Python's
+>   `terminate()`; the grace-poll structure and payload parity are
+>   unchanged. The accepted asymmetry is deliberate; parity first.
+
 ### Launcher log
 
 Every launch appends to `<name>-launch.log` in the **control plane's

@@ -21,6 +21,13 @@ public sealed class ControlPlaneHostFixture
 
     public string DataDir { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The supervision stub the host was booted with (path to the
+    /// .cmd stand-in, passed via CONTROL_PLANE_STUB_SPAWN). Empty when
+    /// the suite is re-pointed at a remote plane (CP_BASE_URL).
+    /// </summary>
+    public string StubSpawnPath { get; private set; } = string.Empty;
+
     public async Task SetUpAsync()
     {
         var overrideUrl = Environment.GetEnvironmentVariable("CP_BASE_URL");
@@ -34,6 +41,12 @@ public sealed class ControlPlaneHostFixture
         DataDir = Path.Combine(Path.GetTempPath(),
             "cp-contract-" + Path.GetFileName(Path.GetRandomFileName()));
         Directory.CreateDirectory(DataDir);
+
+        // The test-only launch seam: the host spawns this stub instead
+        // of the workspace server, so supervision routes are exercised
+        // end-to-end without ever booting a real server.
+        StubSpawnPath = Path.Combine(DataDir, "StubServer.cmd");
+        File.Copy(StubSourcePath(), StubSpawnPath);
 
         var port = FreePort();
         var exePath = LocateHostExe();
@@ -51,10 +64,31 @@ public sealed class ControlPlaneHostFixture
         Process.StartInfo.ArgumentList.Add(DataDir);
         Process.StartInfo.ArgumentList.Add("--port");
         Process.StartInfo.ArgumentList.Add(port.ToString());
+        Process.StartInfo.Environment["CONTROL_PLANE_STUB_SPAWN"] = StubSpawnPath;
         Process.Start();
 
         BaseUrl = $"http://127.0.0.1:{port}";
         await WaitForReadyAsync(Process);
+    }
+
+    /// <summary>
+    /// The stub script shipped with this test project (copied into
+    /// the fixture's data dir per boot).
+    /// </summary>
+    private static string StubSourcePath()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+             directory is not null;
+             directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "StubServer.cmd");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("StubServer.cmd not found above the test binary.");
     }
 
     private static int FreePort()
@@ -140,6 +174,7 @@ public sealed class ControlPlaneHostFixture
         }
 
         Process?.Dispose();
+        StubSpawnPath = string.Empty;
         if (DataDir.Length > 0 && Directory.Exists(DataDir))
         {
             try

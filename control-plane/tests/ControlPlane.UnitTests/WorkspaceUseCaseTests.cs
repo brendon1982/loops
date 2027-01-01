@@ -1,3 +1,4 @@
+using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Infrastructure.Workspaces;
 
@@ -32,11 +33,28 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
 
     private FakeRegistryClock Clock { get; } = new();
 
-    [SetUp]
-    public void BuildUseCases()
+    /// <summary>The running-instance probe the delete gate consults.</summary>
+    private FakeRunningProbe Probe { get; } = new();
+
+    /// <summary>
+    /// Scripted running probe for the delete gate: "running" is a set
+    /// the test drives directly — no process is ever spawned.
+    /// </summary>
+    private sealed class FakeRunningProbe : IInstanceRunningProbe
     {
-        UseCases = new WorkspaceUseCases(
-            new SqliteWorkspaceRepository(DataDir), new FakeIdGenerator(), Clock);
+        public HashSet<string> RunningIds { get; } = [];
+
+        public bool IsRunning(string entryId) => RunningIds.Contains(entryId);
+    }
+
+    private WorkspaceUseCases BuildUseCases()
+        => new(
+            new SqliteWorkspaceRepository(DataDir), new FakeIdGenerator(), Clock, Probe);
+
+    [SetUp]
+    public void WireUseCases()
+    {
+        UseCases = BuildUseCases();
     }
 
     private static WorkspacePatch Alpha(
@@ -188,6 +206,34 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
 
         Assert.That(UseCases.List(), Is.Empty);
         Assert.Catch<WorkspaceNotFoundError>(() => UseCases.Delete(created.Id));
+    }
+
+    [Test]
+    public void Delete_is_refused_while_the_instances_is_running_under_this_plane()
+    {
+        var created = CreateAlpha();
+        Probe.RunningIds.Add(created.Id);
+
+        var error = Assert.Catch<InstanceRunningDeleteRefusalError>(
+            () => UseCases.Delete(created.Id));
+
+        Assert.That(error, Is.Not.Null);
+        Assert.That(error!.Message, Does.Contain("Cannot delete workspace 'alpha'"));
+        Assert.That(error!.Message, Does.Contain("Stop it first."));
+        // The refusal leaves the entry in place.
+        Assert.That(UseCases.List(), Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Delete_proceeds_once_the_instance_is_no_longer_running()
+    {
+        var created = CreateAlpha();
+        Probe.RunningIds.Add(created.Id);
+        Probe.RunningIds.Remove(created.Id);
+
+        UseCases.Delete(created.Id);
+
+        Assert.That(UseCases.List(), Is.Empty);
     }
 
     [Test]

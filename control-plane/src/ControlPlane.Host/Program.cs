@@ -1,11 +1,15 @@
 using ControlPlane.Application.Health;
+using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using HealthClock = ControlPlane.Application.Health.IClock;
 using RegistryClock = ControlPlane.Application.Workspaces.IClock;
 using ControlPlane.Host.Endpoints;
+using ControlPlane.Host.Logging;
 using ControlPlane.Infrastructure;
 using ControlPlane.Infrastructure.Locking;
+using ControlPlane.Infrastructure.Supervision;
 using ControlPlane.Infrastructure.Workspaces;
+using Microsoft.Extensions.Logging;
 
 
 // Composition root: parse CLI arguments, register services, map
@@ -38,10 +42,11 @@ if (staticRoot is null)
 }
 
 // The data-dir lock first: a contended start never binds the port.
+var resolvedDataDir = dataDir ?? DefaultDataDir();
 DataDirLock dirLock;
 try
 {
-    dirLock = new DataDirLock(dataDir ?? DefaultDataDir()).Acquire();
+    dirLock = new DataDirLock(resolvedDataDir).Acquire();
 }
 catch (DataDirLockedException exc)
 {
@@ -51,23 +56,64 @@ catch (DataDirLockedException exc)
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls($"http://{host}:{port}");
-
 builder.Services.AddSingleton<HealthClock, SystemClock>();
 builder.Services.AddSingleton<PingUseCase>();
 builder.Services.AddSingleton<RegistryClock, UnixTimestampClock>();
 builder.Services.AddSingleton<IIdGenerator, GuidIdGenerator>();
 builder.Services.AddSingleton<IWorkspaceRepository>(
-    _ => new SqliteWorkspaceRepository(dataDir ?? DefaultDataDir()));
-builder.Services.AddSingleton<WorkspaceUseCases>();
+    _ => new SqliteWorkspaceRepository(resolvedDataDir));
+
+// Instance supervision: the only spawn boundary is the spawner; the
+// liveness probe, clock, sleeper, and log are all ports so tests
+// inject fakes. The manager holds no persistent state — running-ness
+// comes from the pid probe, so a control-plane restart reports
+// externally started instances as unmanaged.
+builder.Services.AddSingleton<ControlPlane.Application.Supervision.ILog>(sp =>
+    new MicrosoftLogAdapter(sp.GetRequiredService<ILoggerFactory>()
+        .CreateLogger("ControlPlane.Supervision")));
+// Test-only seam: the contract suite boots the host with
+// CONTROL_PLANE_STUB_SPAWN set so POST /start spawns a harmless stub
+// instead of the workspace server. The env var is read by the host
+// alone; nothing in production ever sets it.
+var stubSpawn = Environment.GetEnvironmentVariable("CONTROL_PLANE_STUB_SPAWN");
+builder.Services.AddSingleton<IProcessSpawner, DetachedProcessSpawner>();
+builder.Services.AddSingleton<IProcessLivenessProbe, PidLivenessProbe>();
+builder.Services.AddSingleton<IStopwatchClock, MonotonicStopwatchClock>();
+builder.Services.AddSingleton<ISleeper, ThreadSleeper>();
+builder.Services.AddSingleton(sp => new InstanceSupervisor(
+    sp.GetRequiredService<IProcessSpawner>(),
+    sp.GetRequiredService<IProcessLivenessProbe>(),
+    sp.GetRequiredService<IStopwatchClock>(),
+    sp.GetRequiredService<ISleeper>(),
+    sp.GetRequiredService<ControlPlane.Application.Supervision.ILog>())
+{
+    // The bound address the launched instances get their
+    // --control-plane-url from, and the control plane's own checkout
+    // as the server.py fallback. Both are fixed at composition time.
+    ControlPlaneBase = $"http://{host}:{port}",
+    DefaultServerDirectory = FindServerDirectory(AppContext.BaseDirectory)
+        ?? FindRepoRoot(AppContext.BaseDirectory)
+        ?? AppContext.BaseDirectory,
+    DataDir = resolvedDataDir,
+    TestSpawnOverride = stubSpawn is null
+        ? null
+        : new StubSpawnAdapter(stubSpawn),
+});
+builder.Services.AddSingleton(sp => new WorkspaceUseCases(
+    sp.GetRequiredService<IWorkspaceRepository>(),
+    sp.GetRequiredService<IIdGenerator>(),
+    sp.GetRequiredService<RegistryClock>(),
+    sp.GetRequiredService<InstanceSupervisor>()));
 
 var app = builder.Build();
 
 app.MapGet("/api/health", (PingUseCase ping) => Results.Json(ping.Ping()));
 app.MapWorkspaceEndpoints();
+app.MapSupervisionEndpoints();
 app.MapShellEndpoints(staticRoot);
 
 Console.WriteLine($"RalphMan control plane (C#) serving on http://{host}:{port} "
-    + $"(data dir: {dataDir ?? DefaultDataDir()})");
+    + $"(data dir: {resolvedDataDir})");
 
 try
 {
@@ -75,9 +121,31 @@ try
 }
 finally
 {
+    // Teardown order mirrors the Python plane: ask every launched
+    // instance to stop (best-effort courtesy — they are detached
+    // siblings), THEN release the data-dir lock.
+    ShutdownInstancesAndRelease(app);
     dirLock.Dispose();
 }
 return 0;
+
+static void ShutdownInstancesAndRelease(WebApplication app)
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var supervisor = scope.ServiceProvider.GetRequiredService<InstanceSupervisor>();
+        var workspaces = scope.ServiceProvider.GetRequiredService<WorkspaceUseCases>();
+        supervisor.Shutdown(workspaces.List());
+    }
+    catch (Exception exc)
+    {
+        // Teardown must never raise: a failed stop is logged, never
+        // fatal, and the lock release below always happens.
+        Console.Error.WriteLine(
+            $"[control-plane] instance shutdown during stop failed: {exc.Message}");
+    }
+}
 
 static string? ArgValue(string[] args, string name)
 {
@@ -106,6 +174,27 @@ static string? FindStaticRoot(string startDirectory)
     return null;
 }
 
+// The server.py the derived launch command falls back to when an
+// entry declares no dist location: the control plane's own checkout —
+// under the repo's src layout the server package lives at
+// src/ralphman/ (the Python plane resolved it the same way, relative
+// to its registry module).
+static string? FindServerDirectory(string startDirectory)
+{
+    for (var directory = new DirectoryInfo(startDirectory);
+         directory is not null;
+         directory = directory.Parent)
+    {
+        var candidate = Path.Combine(directory.FullName, "src", "ralphman");
+        if (Directory.Exists(candidate) && File.Exists(Path.Combine(candidate, "server.py")))
+        {
+            return candidate;
+        }
+    }
+
+    return null;
+}
+
 static string? FindRepoRoot(string startDirectory)
 {
     for (var directory = new DirectoryInfo(startDirectory);
@@ -119,4 +208,47 @@ static string? FindRepoRoot(string startDirectory)
     }
 
     return null;
+}
+
+/// <summary>
+/// Test-only spawner (set via <c>CONTROL_PLANE_STUB_SPAWN</c>): spawns
+/// the configured stub executable with the derived argv appended
+/// verbatim. The stub exits on stdin close (the host's redirected
+/// pipe), so stop's graceful kill plus the pipe-close race is
+/// deterministic enough for the contract flow without ever booting
+/// a real workspace server.
+/// </summary>
+file sealed class StubSpawnAdapter : IProcessSpawner
+{
+    private readonly string _stubPath;
+
+    public StubSpawnAdapter(string stubPath) => _stubPath = stubPath;
+
+    public SupervisedProcess Spawn(IReadOnlyList<string> argv)
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo(_stubPath)
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        if (OperatingSystem.IsWindows())
+        {
+            startInfo.CreateNewProcessGroup = true;
+        }
+
+        foreach (var argument in argv)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        var process = System.Diagnostics.Process.Start(startInfo)
+            ?? throw new InvalidOperationException($"Failed to start stub: {_stubPath}");
+        // Keep the stub alive until the host stops it: its exit path is
+        // the redirected stdin pipe closing when the process dies.
+        _ = process.StandardInput;
+        return new SupervisedProcess(process.Id, new ProcessAdapter(process));
+    }
 }
