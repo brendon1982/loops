@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 from tools.chat_support.chat_registry import TOOLS, execute_tool, tool_metadata
 from tools.support.tools_helpers import detect_test_shell
@@ -17,8 +17,8 @@ from tools.support.db_template import (
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
+import ralphman.events_log as events_log_top
 import ralphman.events_log as events_log_pkg
-import events_log as events_log_top
 
 
 class RegistryTests(unittest.TestCase):
@@ -423,8 +423,9 @@ class CreateChatIdDurableEventTests(BoardToolTemplateMixin,
 
     def setUp(self):
         super().setUp()
-        self.log = events_log_top.EventLog(self.board_path,
-                                           journal_mode="OFF")
+        self.log = events_log_top.EventLog(
+            self.board_path, journal_mode="OFF"
+        )
         for module in (events_log_top, events_log_pkg):
             module.set_default_log(self.log)
 

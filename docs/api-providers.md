@@ -4,7 +4,7 @@ How the system talks to a chat model, and how the provider is selected.
 
 Every surface that needs a model — the chat engine, the v2 loop,
 and the chat classifier — goes through one resolver,
-`shared/api_router.py`. The resolver picks between three clients that
+`src/ralphman/shared/api_router.py`. The resolver picks between three clients that
 implement the same contract, so call sites never learn which API
 dialect answered.
 
@@ -14,32 +14,32 @@ dialect answered.
         provider setting ("openai-compatible" | "anthropic" | "openai-responses")
                               |
                               v
-   call sites  -------->  shared/api_router.py  (the resolver)
+   call sites  -------->  src/ralphman/shared/api_router.py  (the resolver)
    (chat turn,               |            |            |
     v2 loop,                 |            |            |
     agent run,               v            v            v
-    classifier)     shared/api_client.py  shared/anthropic_client.py  shared/responses_client.py
+    classifier)     src/ralphman/shared/api_client.py  src/ralphman/shared/anthropic_client.py  src/ralphman/shared/responses_client.py
                     (OpenAI-compatible)   (Anthropic Messages API)   (OpenAI Responses API)
                     POST /chat/completions POST /v1/messages         POST /v1/responses
 ```
 
-- **`shared/api_client.py`** — the OpenAI-compatible client. Posts to
+- **`src/ralphman/shared/api_client.py`** — the OpenAI-compatible client. Posts to
   `{baseUrl}/chat/completions` with a `Bearer` key. This is the
   historical path; it is the fallback for any unknown or missing
   provider value.
-- **`shared/anthropic_client.py`** — the Anthropic Messages API
+- **`src/ralphman/shared/anthropic_client.py`** — the Anthropic Messages API
   client. Posts to `{baseUrl}/v1/messages` with `x-api-key` and an
   `anthropic-version` header. It is self-contained (its own retry
   loop, its own model cache) but deliberately mirrors the OpenAI
   client's posture: same retryable codes (429/5xx), same backoff,
   same default token cap.
-- **`shared/responses_client.py`** — the OpenAI Responses API
+- **`src/ralphman/shared/responses_client.py`** — the OpenAI Responses API
   client. Posts to `{baseUrl}/v1/responses` with a `Bearer` key. It
   is self-contained on the HTTP side (own retry loop, own model
   cache) and mirrors the OpenAI client's posture: same retryable
   codes (429/5xx), same backoff. Its pure request-side translation
-  lives in `shared/responses_translation.py`.
-- **`shared/api_router.py`** — the resolver. Deliberately thin: no
+  lives in `src/ralphman/shared/responses_translation.py`.
+- **`src/ralphman/shared/api_router.py`** — the resolver. Deliberately thin: no
   HTTP, no translation, no retry logic of its own. It only picks the
   client and (when the caller's key is empty) fills in the API key
   from `RALPH_API_KEY` for the anthropic path.
@@ -75,20 +75,20 @@ The anthropic client translates in both directions:
 
 ## The setting
 
-`provider` is a global setting (`ralphman/settings/defaults.py`,
+`provider` is a global setting (`src/ralphman/settings/defaults.py`,
 default `"openai-compatible"`), validated against
 `PROVIDER_CHOICES = ("openai-compatible", "anthropic",
-"openai-responses")` in `ralphman/settings/validation.py` (the first
+"openai-responses")` in `src/ralphman/settings/validation.py` (the first
 value stays the fallback), and exposed as a dropdown in the settings
-UI (`ralphman/static/partials/view-settings.html`). It flows to every
+UI (`src/ralphman/static/partials/view-settings.html`). It flows to every
 surface:
 
-- chat engine turn (`ralphman/chat_engine/turn.py`) reads
+- chat engine turn (`src/ralphman/chat_engine/turn.py`) reads
   `settings.get("provider")` and binds it into the default `chat_fn`;
-- v2 loop (`ralphman/loop/api.py` + `loop/engine.py`) — the loop
+- v2 loop (`src/ralphman/loop/api.py` + `loop/engine.py`) — the loop
   `Settings` dataclass carries `provider`, built by
   `coordinator/defaults.py` and `scheduler_service/loop_runner.py`;
-- chat classifier (`ralphman/chat_support/chat_classifier.py`) binds
+- chat classifier (`src/ralphman/chat_support/chat_classifier.py`) binds
   `provider=settings.get("provider")` into its default `chat_fn`.
 
 Every surface keeps its injected-fake seam (`chat_fn=`, `chat=`,
@@ -125,14 +125,14 @@ Each client caches its resolved default per `base_url` (thread-safe,
 one round-trip per endpoint); each module's `clear_model_cache()`
 drops its own cache after a settings change. The cached-resolve /
 clear semantics live in one shared wrapper
-(`shared/model_cache.py`), but each client owns its OWN cache dict and
+(`src/ralphman/shared/model_cache.py`), but each client owns its OWN cache dict and
 lock and passes its own `resolve_model` in — one client's
 clear never affects another's. An endpoint with no models raises
 `ModelResolutionError`.
 
 ## Provider capabilities
 
-Not every dialect accepts every feature. `shared/provider_capabilities.py`
+Not every dialect accepts every feature. `src/ralphman/shared/provider_capabilities.py`
 is a hard-coded, network-free table that maps the ``provider`` setting to
 a frozen :class:`ProviderCapabilities`; call sites ask "does this
 provider support X?" before offering a feature. There is deliberately
@@ -164,7 +164,7 @@ provider supports is preferred over offering one it would reject.
   capability-gated session's visible list.
 
 The v2 loop computes its tool list **per turn** via
-``tools_for(capabilities_for(settings.provider))`` (``ralphman/loop/
+``tools_for(capabilities_for(settings.provider))`` (``src/ralphman/loop/
 engine.py``), so a settings change takes effect immediately. The chat
 engine's gate is split in two: it always offers the conservative
 ``TOOLS`` list (the chat path historically passed a static list, and a
@@ -185,7 +185,7 @@ engines attach the images to the ``tool``-role message under the
 ``attachments`` key when — and only when — the provider's
 ``tool_result_images`` capability is on.
 
-- **Anthropic** (``shared/anthropic_client.py``): images are supported,
+- **Anthropic** (``src/ralphman/shared/anthropic_client.py``): images are supported,
   and the client translates them onto the wire. A ``tool``-role
   message becomes a ``tool_result`` block whose content is the
   block-array form the Messages API supports: a ``text`` block for the
@@ -196,7 +196,7 @@ engines attach the images to the ``tool``-role message under the
   rebuilds messages from their stored form). Text-only results stay
   plain strings; unsupported entries (missing data or mime) are
   skipped.
-- **OpenAI-compatible** (``shared/api_client.py``): the tool-result
+- **OpenAI-compatible** (``src/ralphman/shared/api_client.py``): the tool-result
   shape has no image channel. ``read_image`` is absent from the tool
   list entirely (the registry's conservative list is all this path
   ever offers), and the engine-level gate means no image is ever
@@ -208,7 +208,7 @@ engines attach the images to the ``tool``-role message under the
   strip never touches inline user-message images — the attachment
   feature's user images ride the normal ``image_url`` user-content
   path and are unaffected.
-- **OpenAI Responses** (``shared/responses_client.py``): images are
+- **OpenAI Responses** (``src/ralphman/shared/responses_client.py``): images are
   supported, and the client translates them onto the wire. A
   ``function_call_output`` item whose result carries images uses the
   content-array output form: a ``text`` part plus ``input_image``
@@ -225,11 +225,11 @@ engines attach the images to the ``tool``-role message under the
    the shared `chat` contract above (OpenAI-shaped in, normalised
    dict out). Keep it self-contained; mirror the retry posture.
    Decide what the dialect supports in tool-result content and record
-   it in `shared/provider_capabilities.py` (a provider absent from
+   it in `src/ralphman/shared/provider_capabilities.py` (a provider absent from
    the table conservatively gets no capability-gated tools).
 2. Add the provider value to `PROVIDER_CHOICES` in
-   `ralphman/settings/validation.py` and to the settings UI dropdown.
-3. Extend `shared/api_router.py` with a branch for the new value.
+   `src/ralphman/settings/validation.py` and to the settings UI dropdown.
+3. Extend `src/ralphman/shared/api_router.py` with a branch for the new value.
    Keep the resolver thin — no HTTP or translation there.
 4. No call-site changes are needed: they already pass the provider
    value through.

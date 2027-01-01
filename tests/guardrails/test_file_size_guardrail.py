@@ -4,9 +4,9 @@
 This test walks every Python file in the repository (skipping
 ``__pycache__``, ``.venv``, ``node_modules``, ``dist``, and vendored
 directories) plus every JS/CSS file under the client-side roots
-(``ralphman/static/js``, ``ralphman/static/css``, ``ralphman/tests``),
-and fails if any file exceeds ``MAX_LINES`` unless it appears in the
-relevant allowlist.
+(``src/ralphman/static/js``, ``src/ralphman/static/css``,
+``src/ralphman/tests``), and fails if any file exceeds ``MAX_LINES``
+unless it appears in the relevant allowlist.
 
 Allowlist policy
 ----------------
@@ -77,9 +77,9 @@ EXCLUDED_DIRS = {
 # Client-side roots scanned for *.js and *.css. An explicit list rather
 # than "everywhere", so future asset types are added deliberately.
 CLIENT_ROOTS = (
-    "ralphman/static/js",
-    "ralphman/static/css",
-    "ralphman/tests",
+    "src/ralphman/static/js",
+    "src/ralphman/static/css",
+    "src/ralphman/tests",
 )
 
 # Legacy oversized files (grandfathered). See module docstring: this list

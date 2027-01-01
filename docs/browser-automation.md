@@ -9,7 +9,7 @@ in every agent
 registry — chat and loop — so any running agent can drive a headless
 Chromium page. This document describes how the
 system works and why; the code is the source of truth
-(`ralphman/browser/`, `tools/support/browser_tools.py`, `tools/core/host_dispatch.py`).
+(`src/ralphman/browser/`, `tools/support/browser_tools.py`, `tools/core/host_dispatch.py`).
 
 ## The unit of browser ownership: the session
 
@@ -31,8 +31,8 @@ Each host maps its natural stable id onto the session id:
 
 | Host | Source of the id | Session id |
 |------|------------------|------------|
-| Chat engine (`ralphman/chat_engine/turn.py`) | `run_chat_turn`'s `chat_id` argument | the chat id |
-| Loop engine (`ralphman/loop/engine.py`) | the scheduler passes the goal id from `loop_runner` | the goal id |
+| Chat engine (`src/ralphman/chat_engine/turn.py`) | `run_chat_turn`'s `chat_id` argument | the chat id |
+| Loop engine (`src/ralphman/loop/engine.py`) | the scheduler passes the goal id from `loop_runner` | the goal id |
 
 Conventions stated below are written against the contract and read the
 same for every host: a chat agent's "turn" and a loop agent's
@@ -58,27 +58,27 @@ same for every host: a chat agent's "turn" and a loop agent's
                                          └───────────────────────────────┘
 ```
 
-- **`ralphman/browser/pool.py` — `BrowserPool`.** A bounded pool of
+- **`src/ralphman/browser/pool.py` — `BrowserPool`.** A bounded pool of
   warm headless Chromium processes. Processes are spawned lazily on
   first use; an idle unleased process is reaped after its idle TTL so
   idle memory shrinks back to zero. The pool cap is the memory guard:
   when every process is leased and the bounded acquire wait expires, a
   retryable `PoolExhausted` error surfaces — acquire never blocks
   unboundedly.
-- **`ralphman/browser/session.py` — `SessionManager`.** Turns a session
+- **`src/ralphman/browser/session.py` — `SessionManager`.** Turns a session
   into a lease: a claim on one *fresh* browser context taken from a
   pooled process. Enforces ownership (a lease is visible and releasable
   only by the session id that acquired it), the sliding TTL, and
   expiry/reaping of lapsed leases.
-- **`ralphman/browser/tools.py` — `BrowserTools`.** The twelve tool
+- **`src/ralphman/browser/tools.py` — `BrowserTools`.** The twelve tool
   implementations, one cached instance per session id.
-- **`ralphman/browser/runtime.py`.** The process-wide lifecycle: one
+- **`src/ralphman/browser/runtime.py`.** The process-wide lifecycle: one
   shared pool and session manager per process, built lazily on first
   use; `shutdown_browser()` at server teardown releases every live
   lease and stops the pool (idempotent; failures logged at debug).
-- **`ralphman/browser/artifacts.py`.** Screenshot files are written
+- **`src/ralphman/browser/artifacts.py`.** Screenshot files are written
   under `<OS temp dir>/browser-artifacts/<lease_id>/...` (the root
-  comes from the shared `shared/browser_paths.py` resolver, which
+  comes from the shared `src/ralphman/shared/browser_paths.py` resolver, which
   `tools/file_tools/read_image.py` exempts from its workspace-escape guard).
   A lease's directory is deleted when the lease ends (release or
   reaping) via a best-effort hook in the session teardown path;
@@ -209,7 +209,7 @@ rather than guessing a lease owner.
 Each host maps its own identity onto `session_id`: the chat engine
 passes its chat id, the loop engine the scheduler-mapped goal id, and
 the subagent runner the per-run `subagent:<run_id>` string (built in
-`ralphman/subagent/tools_exec.py` and forwarded by `registry_kwargs`
+`src/ralphman/subagent/tools_exec.py` and forwarded by `registry_kwargs`
 into every dispatch) — so concurrent subagent runs never share a lease.
 
 Best-effort failures inside the browser layer (a failed publish, a

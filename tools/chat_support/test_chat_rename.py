@@ -18,9 +18,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ralphman"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]
+                 / "src" / "ralphman"))
 
-from shared import chat_store_guard, network_guard  # noqa: E402
+from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -105,7 +106,7 @@ class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
         super().setUp()
         self.tmpdir = tempfile.mkdtemp()
         self._orig = {}
-        import paths
+        import ralphman.paths as paths
         for name in _PATH_ATTRS:
             self._orig[name] = getattr(paths, name)
         # The DB-template harness (tools.support.db_template.PathsTemplateMixin)
@@ -134,8 +135,8 @@ class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
         super().tearDown()
 
     def test_wired_rename_updates_store_and_publishes_chat_updated(self):
-        import chat_api
-        import events as events_module
+        import ralphman.chat_api as chat_api
+        import ralphman.events as events_module
         q = events_module.bus.subscribe(self.chat_id)
         try:
             outcome = _execute(

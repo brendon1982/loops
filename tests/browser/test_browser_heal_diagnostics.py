@@ -23,7 +23,8 @@ from pathlib import Path
 _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
-_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent / "ralphman")
+_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent
+                 / "src" / "ralphman")
 if _RALPHMAN_DIR not in sys.path:
     sys.path.insert(0, _RALPHMAN_DIR)
 
@@ -33,7 +34,7 @@ from browser_resilience_helpers import (
     FakeProcess,
 )
 
-from shared.testing import FakeClock
+from ralphman.shared.testing import FakeClock
 
 
 def _spawn_then_exit() -> int:
@@ -74,7 +75,7 @@ class HealDiagnosticsTests(unittest.TestCase):
             return proc
 
         driver = driver if driver is not None else FakePlaywright()
-        from browser.pool import BrowserPool
+        from ralphman.browser.pool import BrowserPool
         pool = BrowserPool(
             process_factory=process_factory,
             playwright_factory=lambda: driver,
@@ -92,7 +93,7 @@ class HealDiagnosticsTests(unittest.TestCase):
         # spawn: the idle-since field must read 40.0s (driver last
         # round-tripped at the first spawn, then sat idle).
         clock.advance(40.0)
-        with self.assertLogs("browser.pool", level="WARNING") as logs:
+        with self.assertLogs("ralphman.browser.pool", level="WARNING") as logs:
             proc = pool.acquire_process()
         self.assertIn(proc, created)
 
@@ -121,7 +122,7 @@ class HealDiagnosticsTests(unittest.TestCase):
         with pool._state_lock:
             pool._build_driver_locked()
         clock.advance(3600.0)
-        with self.assertLogs("browser.pool", level="WARNING") as logs:
+        with self.assertLogs("ralphman.browser.pool", level="WARNING") as logs:
             pool.acquire_process()
         message = " ".join(r.getMessage() for r in logs.records
                            if r.levelno == logging.WARNING)
@@ -137,7 +138,7 @@ class HealDiagnosticsTests(unittest.TestCase):
 
         pool, clock, driver, _ = self._poison_pool(driver=PidDriver())
         pool._ensure_driver_locked()  # no-op: no driver yet
-        with self.assertLogs("browser.pool", level="DEBUG") as logs:
+        with self.assertLogs("ralphman.browser.pool", level="DEBUG") as logs:
             pool.acquire_process()
         debug = " ".join(r.getMessage() for r in logs.records
                          if r.levelno == logging.DEBUG)
@@ -165,7 +166,7 @@ class PidVerdictTests(unittest.TestCase):
     """Dead-pid vs. alive-pid vs. unknown-pid verdict branches."""
 
     def test_dead_pid_verdict(self):
-        from browser.heallog import driver_liveness_verdict
+        from ralphman.browser.heallog import driver_liveness_verdict
 
         class DeadPidDriver(FakePlaywright):
             pid = _spawn_then_exit()
@@ -176,7 +177,7 @@ class PidVerdictTests(unittest.TestCase):
         self.assertIn("external kill or crash", verdict)
 
     def test_alive_pid_verdict(self):
-        from browser.heallog import driver_liveness_verdict
+        from ralphman.browser.heallog import driver_liveness_verdict
 
         class AlivePidDriver(FakePlaywright):
             pid = os.getpid()
@@ -186,13 +187,13 @@ class PidVerdictTests(unittest.TestCase):
         self.assertIn("in-process failure", verdict)
 
     def test_unknown_pid_verdict(self):
-        from browser.heallog import driver_liveness_verdict
+        from ralphman.browser.heallog import driver_liveness_verdict
 
         verdict = driver_liveness_verdict(FakePlaywright())
         self.assertIn("driver pid unknown", verdict)
 
     def test_verdicts_distinguish_the_two_failure_modes(self):
-        from browser.heallog import driver_liveness_verdict
+        from ralphman.browser.heallog import driver_liveness_verdict
 
         dead = driver_liveness_verdict(_DeadPidDriver())
         alive = driver_liveness_verdict(_AlivePidDriver())
@@ -203,7 +204,7 @@ class HeallogFormatTests(unittest.TestCase):
     """``format_heal_context`` field coverage and failure degradation."""
 
     def test_never_round_tripped(self):
-        from browser.heallog import format_heal_context
+        from ralphman.browser.heallog import format_heal_context
 
         line = format_heal_context(
             FakePlaywright(),
@@ -216,14 +217,13 @@ class HeallogFormatTests(unittest.TestCase):
         self.assertIn("2 active lease(s), 3 open context(s)", line)
 
     def test_diagnostics_failure_degrades(self):
-        from browser import heallog
-
+        from ralphman.browser import heallog
         class Hostile:
             @property
             def pid(self):
                 raise RuntimeError("boom")
 
-        with self.assertLogs("browser.heallog", level="DEBUG") as logs:
+        with self.assertLogs("ralphman.browser.heallog", level="DEBUG") as logs:
             line = heallog.format_heal_context(
                 Hostile(),
                 last_roundtrip=1000.0,
@@ -250,8 +250,7 @@ class PidLivenessSafetyTests(unittest.TestCase):
 
     def test_windows_platform_never_calls_os_kill(self):
         """On win32 the probe delegates to the read-only Windows path."""
-        from browser import connhealth
-
+        from ralphman.browser import connhealth
         calls = []
         real_kill = connhealth.os.kill
         real_platform = connhealth.sys.platform
@@ -264,6 +263,7 @@ class PidLivenessSafetyTests(unittest.TestCase):
             calls.append(("windows_probe", pid))
             return True
 
+        real_windows_probe = connhealth._windows_pid_alive
         connhealth.os.kill = spy_kill
         connhealth.sys.platform = "win32"
         connhealth._windows_pid_alive = fake_windows_probe
@@ -272,6 +272,9 @@ class PidLivenessSafetyTests(unittest.TestCase):
         finally:
             connhealth.os.kill = real_kill
             connhealth.sys.platform = real_platform
+            # The fake probe always answers "alive"; leaving it bound
+            # would poison later verdict tests in this module.
+            connhealth._windows_pid_alive = real_windows_probe
 
         self.assertTrue(verdict)
         # The Windows probe ran; os.kill was never touched.
@@ -284,8 +287,7 @@ class PidLivenessSafetyTests(unittest.TestCase):
 
     def test_posix_platform_still_uses_signal_zero(self):
         """On POSIX the signal-0 probe is preserved (it is safe there)."""
-        from browser import connhealth
-
+        from ralphman.browser import connhealth
         calls = []
         real_kill = connhealth.os.kill
         real_platform = connhealth.sys.platform

@@ -1,9 +1,9 @@
 # Live Updates: Multi-Stream SSE Architecture
 
 How the client stays current without refresh buttons, based on
-`ralphman/static/js/events.js`, `ralphman/static/js/board.js`,
-`ralphman/static/js/chat.js`, `ralphman/sse.py`, `ralphman/events/`,
-and `ralphman/board_api/`.
+`src/ralphman/static/js/events.js`, `src/ralphman/static/js/board.js`,
+`src/ralphman/static/js/chat.js`, `src/ralphman/sse.py`, `src/ralphman/events/`,
+and `src/ralphman/board_api/`.
 
 This doc is the pattern to follow when migrating a "refresh button"
 screen to live updates.
@@ -156,12 +156,12 @@ event is self-sufficient AND a recovery refetch path still exists.
  health view:  channel:health attached on show (onShow) and closed
               per-key on view leave (onLeave) — subscribe-when-screen-
               open, unlike the board's permanent attach. Server side
-              ralphman/health/bridge.py observes the health aggregator
+              src/ralphman/health/bridge.py observes the health aggregator
               and publishes a lightweight health_updated signal on the
               SSE bus; the client refetches /api/health on receipt.
  events view:  channel:events attached on show (onShow) and closed
               per-key on view leave (onLeave) — same subscribe-when-
-              screen-open model. Server side ralphman/events_log/store.py
+              screen-open model. Server side src/ralphman/events_log/store.py
               publishes queue_event / dead_letter_event notifies on the
               durable write; each notify refetches ONLY the list it
               names from /api/events/queue or /api/events/dead-letter.
@@ -171,7 +171,7 @@ event is self-sufficient AND a recovery refetch path still exists.
               per-key on view leave (onLeave) — same subscribe-when-
               screen-open model, and the view replaced its old 10s
               poll with this stream. Server side
-              ralphman/log_exporter/__init__.py publishes runs_updated once
+              src/ralphman/log_exporter/__init__.py publishes runs_updated once
               per flush that actually appended rows to the .ralph
               tree (the files this view reads); the client refetches
               /api/runs on receipt.
@@ -254,7 +254,7 @@ refetches.
 
 ### Health — bridge an existing in-memory bus
 
-- **Publish point:** `ralphman/health/bridge.py`. The health
+- **Publish point:** `src/ralphman/health/bridge.py`. The health
   aggregator has its own in-process bus (`health/bus.py`); the bridge
   registers one aggregator observer (`install_sse_bridge`, wired from
   `scheduler_service.get_health_aggregator`) that re-publishes every
@@ -269,14 +269,14 @@ refetches.
 - **Client:** `health-view.js` subscribes `health_updated` →
   `refresh()` (full `/api/health` refetch). The server is the
   authority; the payload is a trigger only.
-- **Tested:** `ralphman/tests/health/test_health_sse_bridge.py` (server-side:
+- **Tested:** `src/ralphman/tests/health/test_health_sse_bridge.py` (server-side:
   report → bus publish, observer ordering, failure isolation) and
-  `ralphman/tests/health-view-live.test.js` (client-side: attach on
+  `src/ralphman/tests/health-view-live.test.js` (client-side: attach on
   show, refetch on event, per-key close on leave).
 
 ### Events — publish on durable write in the store
 
-- **Publish point:** `ralphman/events_log/store.py`.
+- **Publish point:** `src/ralphman/events_log/store.py`.
   `EventLog.publish()` commits the durable row first, then fans the
   raw event out on its own channel, then calls
   `events_log/views.py::publish_notify` — which rides a *second*
@@ -293,14 +293,14 @@ refetches.
   exactly the list it names (`refreshList("queue")` /
   `refreshList("deadLetter")`) — not both, so a queue write never
   refetches the dead-letter panel.
-- **Tested:** `ralphman/tests/events/test_events_sse_notify.py` (notify shape,
+- **Tested:** `src/ralphman/tests/events/test_events_sse_notify.py` (notify shape,
   board-channel skip, best-effort failure) and
-  `ralphman/tests/events-view-live.test.js` (per-list refetch, attach
+  `src/ralphman/tests/events-view-live.test.js` (per-list refetch, attach
   on show, per-key close).
 
 ### Logs/runs — publish on file-append in the exporter
 
-- **Publish point:** `ralphman/log_exporter/__init__.py`. The exporter is a
+- **Publish point:** `src/ralphman/log_exporter/__init__.py`. The exporter is a
   background daemon that appends goal-loop events into the `.ralph`
   run tree — files this view reads, with no mutation hook in a store
   to piggyback on. `flush_once()` publishes `runs_updated` **once per
@@ -315,9 +315,9 @@ refetches.
   a flush can land while the user is reading a run. The subscription
   is attached/detached per view-show like the other two; the old 10s
   poll was replaced, not kept.
-- **Tested:** `ralphman/tests/logging/test_log_exporter_publish.py` (one publish per
+- **Tested:** `src/ralphman/tests/logging/test_log_exporter_publish.py` (one publish per
   non-empty pass, none on empty passes, failure isolation) and
-  `ralphman/tests/runs.test.js` (attach on show, scroll-preserving
+  `src/ralphman/tests/runs.test.js` (attach on show, scroll-preserving
   refetch, per-key close).
 
 ### The three publish-point patterns, as templates

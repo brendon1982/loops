@@ -1,8 +1,8 @@
 # Health bus — architecture and design decisions
 
 How the server's background services report their liveness, and why
-the design looks the way it does. Distilled from `ralphman/health/`,
-`ralphman/scheduler/health.py`, `ralphman/coordinator/health.py`, and
+the design looks the way it does. Distilled from `src/ralphman/health/`,
+`src/ralphman/scheduler/health.py`, `src/ralphman/coordinator/health.py`, and
 the consumer modules.
 
 ## The pieces
@@ -56,7 +56,7 @@ the consumer modules.
 
 The five consumers are `ThreadedService` subclasses sharing the
 watchdog registry and heartbeat loop. The scheduler
-(the `ralphman/scheduler` package) and coordinator (`ralphman/coordinator/core.py`)
+(the `src/ralphman/scheduler` package) and coordinator (`src/ralphman/coordinator/core.py`)
 run on raw `threading.Thread` objects with their own loops, so each
 publishes from its own loop via a small helper module
 (`scheduler/health.py`, `coordinator/health.py`).

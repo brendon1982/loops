@@ -2,14 +2,20 @@
 
 Discovery lives in ``run_tests_discovery.discover_tasks(root)`` and
 recurses into subfolders of every test tree (``tests/``, ``tools/``,
-``shared/tests/``, ``ralphman/tests/``, ``ralphman/loop/tests/``). This
-test proves discovery with synthetic trees in a temp dir -- no
-permanent probe subfolders live in the repo -- for both conventions:
+``src/ralphman/shared/tests/``, ``src/ralphman/tests/``,
+``src/ralphman/loop/tests/``). This test proves discovery with
+synthetic trees in a temp dir -- no permanent probe subfolders live in
+the repo -- for both conventions:
 
 * package trees (dotted module labels; subfolder must have
   ``__init__.py``), and
-* ``ralphman/tests/`` (per-file ``unittest discover`` labels, no
+* ``src/ralphman/tests/`` (per-file ``unittest discover`` labels, no
   ``__init__.py`` required).
+
+The synthetic trees mirror the real layout, so the ``src/`` prefix in
+the discovery directories is exercised here too; the task labels stay
+tree-relative (``ralphman/tests/...``), the runner's documented
+convention.
 
 The sequential ``run_tests.py`` SUITES rely on ``unittest discover``'s
 own recursion from each suite's tree root; a separate check asserts each
@@ -73,9 +79,9 @@ class SubfolderDiscoveryTests(unittest.TestCase):
         self.assertNotIn("tools/loose/test_orphan", self._labels())
 
     def test_ralphman_tests_tree_finds_nested_module(self):
-        # ralphman/tests/ is NOT a package: per-file discover tasks,
+        # src/ralphman/tests/ is NOT a package: per-file discover tasks,
         # recursed, no __init__.py needed.
-        rm_sub = os.path.join(self._tmp.name, "ralphman", "tests",
+        rm_sub = os.path.join(self._tmp.name, "src", "ralphman", "tests",
                               "sub")
         _write(os.path.join(rm_sub, "test_nested.py"))
         tasks = self._labels()
@@ -87,17 +93,17 @@ class SubfolderDiscoveryTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("-p") + 1], "test_nested.py")
 
     def test_non_test_files_ignored(self):
-        _write(os.path.join(self._tmp.name, "shared", "tests",
-                            "__init__.py"))
-        _write(os.path.join(self._tmp.name, "shared", "tests", "deep",
-                            "__init__.py"))
-        _write(os.path.join(self._tmp.name, "shared", "tests", "deep",
-                            "helper_module.py"))
-        _write(os.path.join(self._tmp.name, "shared", "tests", "deep",
-                            "test_ok.py"))
+        _write(os.path.join(self._tmp.name, "src", "ralphman", "shared",
+                            "tests", "__init__.py"))
+        _write(os.path.join(self._tmp.name, "src", "ralphman", "shared",
+                            "tests", "deep", "__init__.py"))
+        _write(os.path.join(self._tmp.name, "src", "ralphman", "shared",
+                            "tests", "deep", "helper_module.py"))
+        _write(os.path.join(self._tmp.name, "src", "ralphman", "shared",
+                            "tests", "deep", "test_ok.py"))
         tasks = self._labels()
         self.assertIn("shared/tests/deep/test_ok", tasks)
-        self.assertIn("shared.tests.deep.test_ok",
+        self.assertIn("ralphman.shared.tests.deep.test_ok",
                       tasks["shared/tests/deep/test_ok"][2])
         self.assertFalse(any("helper_module" in label for label in tasks))
 
@@ -114,8 +120,9 @@ class SequentialSuitesDiscoveryTests(unittest.TestCase):
         roots = {
             "tests": os.path.join(REPO_ROOT, "tests"),
             "tools": os.path.join(REPO_ROOT, "tools"),
-            "ralphman": os.path.join(REPO_ROOT, "ralphman", "tests"),
-            "loop": os.path.join(REPO_ROOT, "ralphman", "loop",
+            "ralphman": os.path.join(REPO_ROOT, "src", "ralphman",
+                                     "tests"),
+            "loop": os.path.join(REPO_ROOT, "src", "ralphman", "loop",
                                  "tests"),
         }
         seen = set()

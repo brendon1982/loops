@@ -23,10 +23,10 @@ from pathlib import Path
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _ROOT)
-sys.path.insert(0, os.path.join(_ROOT, "ralphman", "tests"))
-sys.path.insert(0, os.path.join(_ROOT, "ralphman", "migrations"))
+sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman", "tests"))
+sys.path.insert(0, os.path.join(_ROOT, "src", "ralphman", "migrations"))
 
-from shared import network_guard  # noqa: E402
+from ralphman.shared import network_guard  # noqa: E402
 
 
 def setUpModule():
@@ -38,7 +38,7 @@ def tearDownModule():
 
 from unittest import mock  # noqa: E402
 
-import chat_migrations  # noqa: E402,F401  (registers the schemas)
+from ralphman.migrations import chat_migrations  # noqa: E402,F401  (registers the schemas)
 from chats_helpers import ChatTemplateMixin  # noqa: E402
 from tools.support.test_db import inspect_connect  # noqa: F401,E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402

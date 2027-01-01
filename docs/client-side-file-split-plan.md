@@ -40,7 +40,7 @@ Two script orders exist, in the foot partials:
   `workspaces.js` and vice versa.
 
 Both HTML pages are assembled from `<!-- partial: NAME -->` markers by
-`ralphman/server_support/index_render.py:14,17` (`_render_index`), so **adding a JS
+`src/ralphman/server_support/index_render.py:14,17` (`_render_index`), so **adding a JS
 file means editing the relevant foot partial** — the skeleton
 `index.html` / `control_plane.html` themselves never mention scripts.
 
@@ -65,14 +65,14 @@ the assembled page's stylesheet list).
 
 ### 1.3 JS tests: per-file child processes, vm-loaded client code
 
-- Discovery: `ralphman/tests/run-all.js:12-13` globs **top-level**
-  `*.test.js` in `ralphman/tests/` (non-recursive, sorted) and runs
+- Discovery: `src/ralphman/tests/run-all.js:12-13` globs **top-level**
+  `*.test.js` in `src/ralphman/tests/` (non-recursive, sorted) and runs
   each as a child process via `node`.
 - Runner wiring: `run_tests.py:63-64` defines the `js` suite as
-  `node ralphman/tests/run-all.js`; `run_tests_parallel.py:430-446`
+  `node src/ralphman/tests/run-all.js`; `run_tests_parallel.py:430-446`
   runs it after the Python modules and parses the `JS_TOTALS` line
   from run-all.js. Node missing → suite skipped.
-- Client code under test: `ralphman/tests/load.js`
+- Client code under test: `src/ralphman/tests/load.js`
   (`loadClientModules`, `:146`) runs the plain scripts **in a vm
   context in the same order as foot.html**, via an explicit
   `MODULES` array; callers pass their own list to mirror
@@ -159,7 +159,7 @@ Wiring: script line in `foot.html` after `chat-queue.js`, before
 
 | New file | Area (current functions) |
 |---|---|
-| `settings-validation.js` | `validate` (:364-532) — pure rule mirroring the server's; no DOM. Note `ralphman/tests/settings/test_settings_parity.py` pins client/server rule parity, so keep the rules' text byte-identical when moving |
+| `settings-validation.js` | `validate` (:364-532) — pure rule mirroring the server's; no DOM. Note `src/ralphman/tests/settings/test_settings_parity.py` pins client/server rule parity, so keep the rules' text byte-identical when moving |
 | `settings.js` (remainder) | Element map, `renderSkills`/`mergeSkillEntries`, `render`, `collect`, `reset`, `isFieldModified`, `markModified`, `paintButtonIcons`, `wire`, `registerView` |
 
 Wiring: script line in `foot.html` before `settings.js`; mirrored in
@@ -269,7 +269,7 @@ third_party` and walks `*.py` only under `resolve_scan_root()`
 
 When the scan root extends to `*.js` / `*.css`:
 
-- **`dist/` must be added.** `build_dist.py` copies `ralphman/static/`
+- **`dist/` must be added.** `build_dist.py` copies `src/ralphman/static/`
   (and more) into `dist/`, so every source file exists twice; without
   the exclusion the guardrail would flag copies it does not own and
   the split allowlist would have to list dist paths.

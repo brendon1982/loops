@@ -27,8 +27,8 @@ wires the tool with its own consumer's enable map (``chat`` for chats,
 
 from __future__ import annotations
 
-from shared.skills import (DEFAULT_MAX_SKILL_CHARS, read_skill_header,
-                           read_skill_text)
+from ralphman.shared.skills import (DEFAULT_MAX_SKILL_CHARS,
+                                    read_skill_header, read_skill_text)
 
 TOOL_NAME = "read_skill"
 

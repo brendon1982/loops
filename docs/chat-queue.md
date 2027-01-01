@@ -1,11 +1,11 @@
 # The Queued-Chat-Messages Lifecycle
 
 How a message sent while a chat is busy is stored, held, and eventually
-delivered — based on `ralphman/chats/queued.py`,
-`ralphman/chat_api/` (package: `__init__.py`, `routes.py`),
-`ralphman/chat_api/turns.py`, `ralphman/queue_dispatch.py`,
-`ralphman/chat_engine/turn.py`, and
-`ralphman/static/js/chat-queue.js`.
+delivered — based on `src/ralphman/chats/queued.py`,
+`src/ralphman/chat_api/` (package: `__init__.py`, `routes.py`),
+`src/ralphman/chat_api/turns.py`, `src/ralphman/queue_dispatch.py`,
+`src/ralphman/chat_engine/turn.py`, and
+`src/ralphman/static/js/chat-queue.js`.
 
 A queued message has ONE lifecycle with two delivery paths. **Mid-turn
 injection** is the primary: a running turn picks the whole queue up at
@@ -73,7 +73,7 @@ watch call.
 ## Storage: a separate table on purpose
 
 Queued items live in the chat's `queued_messages` table
-(`ralphman/chats/queued.py`, created by chat-migration 6): three columns
+(`src/ralphman/chats/queued.py`, created by chat-migration 6): three columns
 — `id`, `text`, `created` — in the per-chat database, so the queue is
 chat-scoped implicitly and dies with the chat. The separation from the
 `messages` table is the whole point: queued items are *intent*, not
@@ -106,7 +106,7 @@ restart the user sees the queue in the strip and the next completed
 turn of the chat drains it in order.
 
 **Depth cap.** Each chat's queue is limited to `QUEUE_DEPTH_CAP` rows
-(20, defined in `ralphman/chats/queued.py` — the one place the number
+(20, defined in `src/ralphman/chats/queued.py` — the one place the number
 lives). `enqueue` raises `QueueFullError` when the cap would be
 exceeded, and the busy-send path in `POST /api/chats/<id>/messages`
 maps that to a 429 with the server's message, which the UI surfaces on
@@ -118,14 +118,14 @@ on the chat row in the side list.
 
 ## API surface
 
-- **Enqueue-on-busy** (`ralphman/chat_api/turns.py`):
+- **Enqueue-on-busy** (`src/ralphman/chat_api/turns.py`):
   `send_chat_message` checks the turn manager; if a turn is running it
   calls `store.enqueue` and `queue_dispatch.arm_queue_dispatch`, then
   returns the chat record — attachments included: a busy send with
   attachments enqueues like a plain busy send, and the queued item
   carries the attachment metadata through to the dispatched turn.
   The chat-level stop flag is deliberately **not** cleared on this path.
-- **GET `/api/chats/<id>/queued`** (`ralphman/chat_api/routes.py`) —
+- **GET `/api/chats/<id>/queued`** (`src/ralphman/chat_api/routes.py`) —
   the strip's refresh endpoint: `{"queued": [...]}`.
 - **DELETE `/api/chats/<id>/queued/<message_id>`** — per-row delete;
   404 for an unknown id or chat, 400 for a non-integer id.
@@ -135,13 +135,13 @@ on the chat row in the side list.
 - **`queuedCount` in the list payload** — each record in
   `GET /api/chats` carries `queuedCount` (the per-chat queue length),
   which the side list renders as a badge on the chat row.
-- **`queued` in the getChat payload** (`ralphman/chat_api/`):
+- **`queued` in the getChat payload** (`src/ralphman/chat_api/`):
   `get_chat_full` attaches `chat["queued"] = store.list_queued(chat_id)`
   so the UI strip renders on chat open without a second fetch.
 
 ## Mid-turn injection: the primary delivery path
 
-`ralphman/chat_engine/turn.py` receives two injected seams from the
+`src/ralphman/chat_engine/turn.py` receives two injected seams from the
 `_run_engine_turn` wiring: `drain_queued` (the store's shared
 `drain_queued` helper, bound to the chat) and `clear_stop_flag` (the
 manager's clear). At every **injection boundary** the engine pops the
@@ -174,7 +174,7 @@ watch guard defers both paths is picked up when the turn completes —
 the queue is normally empty at that point, and the chain stops on an
 empty queue.
 
-`ralphman/queue_dispatch.py` is the lifecycle half. Five fixed design
+`src/ralphman/queue_dispatch.py` is the lifecycle half. Five fixed design
 decisions shape it:
 
 **Dispatch after every terminal state.** The completion hook fires for
@@ -253,7 +253,7 @@ cannot deadlock.
 
 ## The UI strip
 
-`ralphman/static/js/chat-queue.js` renders the queue between the
+`src/ralphman/static/js/chat-queue.js` renders the queue between the
 transcript and the attachment tray:
 
 - **Render source:** the chat record's `queued` list on open

@@ -49,7 +49,7 @@ detailed in `03-future-phases.md`.
   command deliberately omits `--instance`); cross-workspace navigation
   is a plain browser navigation to each server's own port. The
   source-tree launchers and the bridge launcher are gone — the control
-  plane is the launch path, with `python server.py` from the source
+  plane is the launch path, with `python src/ralphman/server.py` from the source
   checkout as the disaster-recovery fallback.
 - **Open / parked** (nothing here is a numbered phase):
   - **UI scoping is a standing contract**, not a completed task — any

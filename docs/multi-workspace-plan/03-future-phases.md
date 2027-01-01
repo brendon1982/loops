@@ -113,7 +113,7 @@ and nothing in this piece was absorbed by the skills feature.
 
 Landed as the second goal of the skills mechanism feature, right
 after C's foundation. Outcome: `BOARD_GUIDANCE_NOTE`
-(`ralphman/chat_engine/prompt_constants.py`) trimmed from ~2.9 KB to
+(`src/ralphman/chat_engine/prompt_constants.py`) trimmed from ~2.9 KB to
 the mechanics core with a closing pointer at the skills; the moved
 playbooks are absorbed by the `working-with-the-board` built-in skill
 (the authoritative machine-readable copy). Original analysis:
@@ -167,7 +167,7 @@ body read on demand; resources deeper). Agreed properties:
   section or sibling — they are used together) and the merge-chat /
   validation recipes that are currently re-derived in chats.
 - **Follow-up (open)**: the built-in playbooks live in
-  `ralphman/skills/` today because the workspace data location did
+  `src/ralphman/skills/` today because the workspace data location did
   not exist as a skills home before Phase 6's scope swap. Per the
   convention above, the resolver's workspace root (`.skills/`,
   override semantics) should become the real home once it is a known
@@ -279,7 +279,7 @@ prompt/skill/tool-spec updates). Originally recorded as an idea only
 ## Phase 7 — Control-plane extraction (done)
 
 **Done.** The control plane exists as its own entry point,
-`ralphman/control_plane.py` (a standalone module rather than a flag on
+`src/ralphman/control_plane.py` (a standalone module rather than a flag on
 `server.py` — the server's import graph pulls the board/chat/scheduler
 stack, which the control plane must never import):
 
@@ -409,7 +409,7 @@ Retained concepts for a later "full distribution" phase:
   cannot be re-derived (the scope is user-supplied), so a stale or
   moved scope degrades to the server default per turn, logged at
   debug — settled as silent-by-design rather than surfaced to the
-  chat (see `ralphman/chat_engine/turn.py`).
+  chat (see `src/ralphman/chat_engine/turn.py`).
 - Any migration is built and tested against a snapshot of the live
   board.db, not a fresh dir — fresh DBs run migrations from 0 and pass
   silently (the trap AGENTS.md calls out).
@@ -440,7 +440,7 @@ action, not after.
   see `00-status.md`): `build_dist.cmd` rebuilds (stop any server
   first — its venv holds files open); the data dir is independent of
   the source tree, so no manual copy is needed. Launch is via the
-  control plane (`ralphman/control_plane.py`, own `--data-dir`), which
+  control plane (`src/ralphman/control_plane.py`, own `--data-dir`), which
   registers workspaces and starts workspace servers from the switcher.
   The bridge launcher `ralphman-shared-data.cmd` was removed once the
   relocation landed. **Recovery**: if the control-plane launch ever

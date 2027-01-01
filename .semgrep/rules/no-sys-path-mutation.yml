@@ -1,0 +1,27 @@
+rules:
+  - id: no-sys-path-mutation
+    languages: [python]
+    severity: ERROR
+    message: >
+      New sys.path mutations (insert/append/remove) are gated: the
+      legacy set is frozen in .semgrep/allowlist-sys-path.txt and the
+      allowlist only shrinks. Test modules get src/ and src/ralphman/
+      on PYTHONPATH from the runner (run_tests_parallel.py
+      _task_env), and production code resolves its imports relative to
+      __file__ — neither needs a per-file path hack. If you believe a
+      new mutation is unavoidable, fix the import strategy instead;
+      do not add an allowlist entry. (Semgrep cannot diff, so files
+      already on the allowlist keep matching silently; the wrapper
+      filters them out of the repo scan and a guardrail test keeps the
+      allowlist from growing.)
+    paths:
+      include:
+        - "*.py"
+      exclude:
+        - ".semgrep/tests/*"
+        - "build/*"
+        - "dist/*"
+    pattern-either:
+      - pattern: sys.path.insert(...)
+      - pattern: sys.path.append(...)
+      - pattern: sys.path.remove(...)

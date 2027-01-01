@@ -27,14 +27,16 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for _p in (os.path.join(_ROOT, "ralphman"), os.path.join(_ROOT, "ralphman", "tests")):
+for _p in (os.path.join(_ROOT, "src", "ralphman"),
+           os.path.join(_ROOT, "src", "ralphman", "tests")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 # Fail-fast network guard: block non-loopback egress for this module.
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401
 
-import paths  # noqa: E402
+import ralphman.paths  # noqa: E402
+paths = ralphman.paths  # noqa: F811
 
 from ralphman.browser.pool import BrowserPool  # noqa: E402
 from ralphman.browser.session import SessionManager  # noqa: E402

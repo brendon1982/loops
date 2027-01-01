@@ -99,7 +99,7 @@ C4 turn 2  note=C:\tmp-p6val\serverws  tool=run_command     -> fallback after sc
    Harness artifact, not a product defect.
 4. **Isolation.** The scratch server ran from the throwaway source
    copy with `PYTHONPATH` cleared and `__pycache__` purged, so imports
-   resolved only within the copy. The live `ralphman/data/` directory
+   resolved only within the copy. The live `src/ralphman/data/` directory
    was never read or written by the harness, and ports 8740/8741
    verified free after teardown.
 

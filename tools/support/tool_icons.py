@@ -114,7 +114,7 @@ def registered_tool_names() -> set[str]:
     capability-gated slot is part of the key set the moment it lands in
     a registry.
     """
-    from shared.provider_capabilities import ProviderCapabilities
+    from ralphman.shared.provider_capabilities import ProviderCapabilities
     from tools.chat_support.chat_registry import tools_for as chat_tools_for
     from tools.feature_board.loop_registry_v2 import tools_for as loop_tools_for
 

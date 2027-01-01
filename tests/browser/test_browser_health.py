@@ -21,8 +21,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 # ralphman/ itself joins sys.path: the health modules import their
 # siblings bare under the server-style layout, so both roots must be
-# importable (same dual-import pattern as ralphman/tests).
-_RALPHMAN_DIR = Path(__file__).resolve().parent.parent.parent / "ralphman"
+# importable (same dual-import pattern as src/ralphman/tests).
+_RALPHMAN_DIR = (Path(__file__).resolve().parent.parent.parent
+                 / "src" / "ralphman")
 if str(_RALPHMAN_DIR) not in sys.path:
     sys.path.insert(0, str(_RALPHMAN_DIR))
 
@@ -33,7 +34,7 @@ from tests.browser.test_browser_resilience import (  # noqa: E402
     _counter_id_factory,
     make_pool,
 )
-from shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
 
 
 class HealthSnapshotTests(unittest.TestCase):
@@ -47,10 +48,7 @@ class HealthSnapshotTests(unittest.TestCase):
         runtime._shared_instances.update(self._saved[2])
 
     def _snapshot(self, hook, bus) -> dict:
-        try:
-            from ralphman.health.aggregator import HealthAggregator
-        except ImportError:
-            from health.aggregator import HealthAggregator
+        from ralphman.health.aggregator import HealthAggregator
         aggregator = HealthAggregator(bus)
         hook._health_bus = bus
         hook.tick()
@@ -64,10 +62,7 @@ class HealthSnapshotTests(unittest.TestCase):
         return aggregator.snapshot()
 
     def _bus(self):
-        try:
-            from ralphman.health.bus import HealthBus
-        except ImportError:
-            from health.bus import HealthBus
+        from ralphman.health.bus import HealthBus
         return HealthBus()
 
     def test_snapshot_carries_browser_payload_when_unbuilt(self):

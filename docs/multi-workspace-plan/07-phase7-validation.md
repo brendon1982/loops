@@ -3,7 +3,7 @@
 Validation of the Phase 7 control-plane extraction, run end to end
 against a **scratch control plane + scratch workspace instance** on a
 throwaway data dir and scratch ports. A scripted harness boots
-`ralphman/control_plane.py` on its own scratch data dir, registers a
+`src/ralphman/control_plane.py` on its own scratch data dir, registers a
 scratch workspace entry, launches the workspace server from the control
 plane, checks navigation and supervision, drives the drift check both
 ways, and verifies the `/api/workspaces*` route split. Every check
@@ -15,7 +15,7 @@ launcher exit-log line on graceful stop — see Deviations).
 
 ## Setup
 
-- Control plane: `python ralphman/control_plane.py --host 127.0.0.1
+- Control plane: `python src/ralphman/control_plane.py --host 127.0.0.1
   --port 8971 --data-dir C:\tmp-p7val\cp-data`, run from the feature
   checkout. Its registry database and the instance's launcher log land
   in that scratch data dir — never in a workspace data location.
@@ -58,7 +58,7 @@ launcher exit-log line on graceful stop — see Deviations).
    no exit record. `stop()` now writes the exit line on the graceful
    path as well (comment and docstring updated in the same change).
    This is a product fix, covered by unit tests in
-   `ralphman/tests/server/test_launch_manager.py`, separate from this record.
+   `src/ralphman/tests/server/test_launch_manager.py`, separate from this record.
 2. **Windows exit code after a graceful stop.** On Windows the
    graceful stop path escalates to `TerminateProcess`, so the launcher's
    recorded exit code is 1 even though the shutdown was clean. The
@@ -81,7 +81,7 @@ launcher exit-log line on graceful stop — see Deviations).
    shell matches this checkout's files. This is a runner-environment
    caveat, not a product bug: the control plane launches with the
    declared argv and inherits its environment.
-5. **Isolation.** The live `ralphman/data/` directory was never read
+5. **Isolation.** The live `src/ralphman/data/` directory was never read
    or written; scratch ports 8971/8972 were verified free before the
    run and free after teardown; every spawned process was killed by
    PID. The harness itself is scratch-only (gitignored) and was not

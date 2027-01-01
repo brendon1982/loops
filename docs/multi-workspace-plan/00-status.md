@@ -49,7 +49,7 @@ validation record is `09-skills-validation.md`.
   source checkout is now just a normal workspace directory; the dist
   artifact can live anywhere.
 - **Launch path**: a separate **control-plane process**
-  (`ralphman/control_plane.py`, its own `--data-dir` for the registry
+  (`src/ralphman/control_plane.py`, its own `--data-dir` for the registry
   and launcher logs) registers workspaces and launches workspace
   servers as supervised sibling processes; the switcher UI navigates
   to each workspace's UI on its port. The bridge launcher
@@ -141,7 +141,7 @@ manual/experimental use.
 | Follow-up — skills mechanism | **Landed 2026-12-19** (3-goal feature: resolver + `read_skill` tool + level-1 listing, mechanics-only board note, end-to-end validation — record in `09-skills-validation.md`). Went straight to skills per user decision — no intermediary stopgap. See `03-future-phases.md` pieces B/C. |
 | Follow-up — skills enable/disable | **Landed and validated 2026-12-19**: settings API + settings-page toggles (`skills` map; `GET /api/skills`); validated end to end on a scratch instance, including the workspace-override win over a built-in (evidence in `09-skills-validation.md`). |
 | Follow-up — prompt consolidation | **Scheduled as a board feature** (2026-12-19): loop-prompt collapse + pipeline-tables drop. Orthogonal to skills; not absorbed by the skills feature. |
-| **7 — Control-plane extraction** | **Done** (3 goals: `ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
+| **7 — Control-plane extraction** | **Done** (3 goals: `src/ralphman/control_plane.py` thin process serving registry CRUD/drift/instance-supervision + the switcher UI shell, registry DB and launcher logs in its own `--data-dir`; workspace servers retired the registry routes (404 by construction). Validation record: `07-phase7-validation.md` — scratch-instance launch/supervise/drift/route-split all verified) |
 | **8 — UI scoping** | **Done** (audit of the delivered UIs against the contract found no gaps — no behavior change; the UI scoping contract is codified in `03-future-phases.md` Phase 8 and pinned by `test_control_plane.py` + `workspaces.test.js`) |
 
 **`--instance` board isolation is complete** (2026-12-19, commit
@@ -174,7 +174,7 @@ a crash.
   as part of testing. Use scratch ports and hard timeouts for any test
   server; `data_dir_lock` allows one server per data dir.
 - **The live data dir is not in the source tree.** It was relocated out
-  of `ralphman/data/` (the old in-source location, gitignored) to an
+  of `src/ralphman/data/` (the old in-source location, gitignored) to an
   arbitrary path; the registry entry's `data_dir` is the authority on
   where it is. An off-machine backup of the data exists for disaster
   recovery. Do not read or write the old in-source path in tests — the

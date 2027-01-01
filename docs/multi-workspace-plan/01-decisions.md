@@ -48,7 +48,7 @@ appears only in user-facing strings.
 6. **Invariant: loop board tools always use the server-supplied absolute
    board path**, never anything resolved relative to the workspace
    directory. A worktree of another project never contains
-   `ralphman/data/`, so relative resolution fails loudly — but the
+   `src/ralphman/data/`, so relative resolution fails loudly — but the
    invariant gets stated in tool docs anyway.
 7. **Migration is a standalone idempotent script** (stop server → move
    data dir → repoint). Runs once on the dev machine; kept and pruned
@@ -89,5 +89,5 @@ appears only in user-facing strings.
 - The chat engine's `workspace` is already a per-turn parameter
   (`chat_api_turns.py` → `run_chat_turn`); every tool threads it. Chat
   scoping is a hardcoded-value problem, not an architectural one.
-- `.gitignore` covers `ralphman/data/`, so the default worktree
+- `.gitignore` covers `src/ralphman/data/`, so the default worktree
   location is invisible to git status.

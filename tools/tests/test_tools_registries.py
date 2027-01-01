@@ -134,7 +134,7 @@ class ToolGatingTests(unittest.TestCase):
             self.assertNotIn("read_image", names)
 
     def test_chat_tools_for_anthropic_includes_read_image(self):
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
         from tools.chat_support.chat_registry import tools_for
 
         names = {spec["function"]["name"]
@@ -148,7 +148,7 @@ class ToolGatingTests(unittest.TestCase):
         """The openai-responses provider accepts tool-result images, so
         both the chat and v2-loop registries offer the ``read_image``
         slot for it."""
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
         from tools.chat_support.chat_registry import tools_for as chat_tools_for
         from tools.feature_board.loop_registry_v2 import tools_for as loop_tools_for
 
@@ -160,7 +160,7 @@ class ToolGatingTests(unittest.TestCase):
         self.assertIn("read_image", loop_names)
 
     def test_chat_tools_for_openai_compatible_excludes_read_image(self):
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
         from tools.chat_support.chat_registry import tools_for
 
         gated = tools_for(capabilities_for("openai-compatible"))
@@ -168,7 +168,7 @@ class ToolGatingTests(unittest.TestCase):
                          {spec["function"]["name"] for spec in gated})
 
     def test_v2_loop_tools_for_gates_read_image(self):
-        from shared.provider_capabilities import (
+        from ralphman.shared.provider_capabilities import (
             CONSERVATIVE_CAPABILITIES,
             ProviderCapabilities,
         )
@@ -186,7 +186,7 @@ class ToolGatingTests(unittest.TestCase):
 
     def test_gated_lists_do_not_mutate_the_module_level_list(self):
         """``tools_for`` returns a fresh list; ``TOOLS`` stays intact."""
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
         from tools.chat_support.chat_registry import TOOLS as CHAT_TOOLS
         from tools.chat_support.chat_registry import tools_for
         from tools.feature_board.loop_registry_v2 import TOOLS as LOOP_V2_TOOLS
@@ -202,7 +202,7 @@ class ToolGatingTests(unittest.TestCase):
                          {spec["function"]["name"] for spec in LOOP_V2_TOOLS})
 
     def test_v2_tools_for_returns_a_new_list_each_call(self):
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
         from tools.feature_board.loop_registry_v2 import tools_for
 
         first = tools_for(capabilities_for("anthropic"))

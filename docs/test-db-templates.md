@@ -2,7 +2,7 @@
 
 How the Python test suites build throwaway SQLite databases without
 paying for a full migration run per test — and the rules that keep the
-real `ralphman/data/` directory out of the test world.
+real `src/ralphman/data/` directory out of the test world.
 
 ## Why templates exist
 
@@ -18,7 +18,7 @@ frames were the top project frames.
 The fix is a **pre-migrated template pattern**, extracted into two
 shared harness modules:
 
-- `ralphman/tests/db_template.py` — the ralphman suite.
+- `src/ralphman/tests/db_template.py` — the ralphman suite.
 - `tools/support/db_template.py` — the tools suites (board-tool tests).
 
 The pattern is the same everywhere:
@@ -92,7 +92,7 @@ confusingly is worse.
 These are hard rules (AGENTS.md, "Test discipline"); the guardrail below
 enforces the mechanical part:
 
-1. **No test may read or write the real `ralphman/data/` directory**
+1. **No test may read or write the real `src/ralphman/data/` directory**
    (`chats.db`, `board.db`, `settings.json`, pid/log files). A leaking
    test interferes with the running server: SQLite I/O errors on the
    shared files, consumer threads killed, events silently lost.

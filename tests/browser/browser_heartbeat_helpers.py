@@ -23,7 +23,8 @@ from pathlib import Path
 _TESTS_DIR = str(Path(__file__).resolve().parent)
 if _TESTS_DIR not in sys.path:
     sys.path.insert(0, _TESTS_DIR)
-_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent / "ralphman")
+_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent
+                 / "src" / "ralphman")
 if _RALPHMAN_DIR not in sys.path:
     sys.path.insert(0, _RALPHMAN_DIR)
 
@@ -53,7 +54,7 @@ class BlockingLoopScheduler:
         try:
             from ralphman import scheduler as scheduler_module
         except ImportError:  # running with ralphman/ itself on sys.path
-            import scheduler as scheduler_module
+            import ralphman.scheduler as scheduler_module
         self._module = scheduler_module
         self._release = release
         self.store = self

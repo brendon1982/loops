@@ -16,7 +16,7 @@ from pathlib import Path
 # as well as via discovery from the repository root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from shared import network_guard
+from ralphman.shared import network_guard
 
 
 class NetworkGuardTests(unittest.TestCase):

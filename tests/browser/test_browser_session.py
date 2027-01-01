@@ -20,7 +20,7 @@ from ralphman.browser.session import (  # noqa: E402
     SessionManager,
 )
 from ralphman.browser.types import LEASE_EXPIRED_ERROR  # noqa: E402
-from shared.testing import FakeClock  # noqa: E402
+from ralphman.shared.testing import FakeClock  # noqa: E402
 
 
 class FakeContext:

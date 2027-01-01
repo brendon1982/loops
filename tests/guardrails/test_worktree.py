@@ -23,10 +23,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 import ralphman.worktree as wt  # noqa: E402
+worktree = wt  # noqa: F811  # noqa: E402
 
 # Fail-fast network guard: a missed mock must fail immediately, not
 # hang until the harness timeout (per-module installation required).
-from shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: E402,F401
 
 
 def _git(args, cwd):

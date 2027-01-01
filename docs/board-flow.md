@@ -1,7 +1,7 @@
 # Board Flow: Scheduler & Coordinator
 
-How work moves through the board, based on the `ralphman/scheduler` package
-and `ralphman/coordinator/`.
+How work moves through the board, based on the `src/ralphman/scheduler` package
+and `src/ralphman/coordinator/`.
 
 ```
                         ┌─────────────────────────────────────────────────────┐
@@ -165,7 +165,7 @@ are done, how watches park a turn, and a closing pointer at the skills.
 The authoring playbooks (feature composition choreography, depends_on
 chaining, worktrees and merging, goal-brief quality) live in the
 `working-with-the-board` and `goal-drafting` skills under
-`ralphman/skills/` — loaded on demand via `read_skill`, with the
+`src/ralphman/skills/` — loaded on demand via `read_skill`, with the
 level-1 listing riding the same gate. The note ends by pointing there
 so a board-using chat knows the deeper guidance is one tool call away.
 

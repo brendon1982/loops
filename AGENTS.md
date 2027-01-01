@@ -9,8 +9,8 @@ system prompt (tool usage, work loop, promise markers); does not repeat it.
   **max 500 lines**. Enforced by `tests/guardrails/test_file_size_guardrail.py`
   (fails the suite on any over-limit file not in the allowlist). The
   guardrail walks every Python file repo-wide plus JS/CSS under the
-  client-side roots (`ralphman/static/js`, `ralphman/static/css`,
-  `ralphman/tests`).
+  client-side roots (`src/ralphman/static/js`, `src/ralphman/static/css`,
+  `src/ralphman/tests`).
 - Legacy files are in a grandfathered allowlist; it only shrinks. Never
   add entries (the test rejects it). The JS/CSS allowlist is empty.
 - Editing an over-limit file: split it as part of the change if the
@@ -85,7 +85,7 @@ Entry points: `python run_tests.py` (parallel by default) or
   message.** "Duplicate coverage" without naming the surviving test and
   showing the assertion there is not acceptable. Moving a test between
   modules requires a cohesion justification, not a line-count one.
-- **No test may read or write the real `ralphman/data/`** (`chats.db`,
+- **No test may read or write the real `src/ralphman/data/`** (`chats.db`,
   `board.db`, `settings.json`, pid/log files) — a leak interferes with
   the running server (SQLite I/O errors on shared DB files, consumer
   threads killed, events silently lost).
@@ -110,7 +110,7 @@ Entry points: `python run_tests.py` (parallel by default) or
   `pkill <pattern>`): a bulk kill takes down the user's processes, the
   running server, and other agents' work. Cleanup is scoped to the exact
   PIDs you spawned (`taskkill /PID <n>`, `kill <pid>`). The rule is
-  enforced in every agent prompt too (`shared/prompts.BULK_KILL_RULE_TEXT`).
+  enforced in every agent prompt too (`src/ralphman/shared/prompts.BULK_KILL_RULE_TEXT`).
 - **Sandbox paths with the `paths_snapshot` helpers**
   (`snapshot_paths`/`restore_paths`, `PathsSnapshotMixin`) and the
   `journal_mode="OFF"` seam; never call a bare `paths.configure()` without
@@ -123,11 +123,11 @@ Entry points: `python run_tests.py` (parallel by default) or
   — model calls (`classify_fn`/`chat_fn`/`chat=`/`agent_runner=`), HTTP,
   filesystem. A service at its production defaults is one stray event row
   or lazily-resolved `paths` lookup away from a real API call or a real
-  `ralphman/data/` read; "nothing triggers it today" is not isolation.
+  `src/ralphman/data/` read; "nothing triggers it today" is not isolation.
   When a seam is missing, add one rather than relying on the default never
   firing.
 - **Time-dependent assertions must use the clock seam** —
-  `shared/clock.py`; `FakeClock` from `shared/testing.py`. Never patch
+  `src/ralphman/shared/clock.py`; `FakeClock` from `src/ralphman/shared/testing.py`. Never patch
   `time` globally; never assert on real wall-clock values. Protocol:
   `docs/clock-seam.md`.
 - **Every test module that can reach the network must install a fail-fast
@@ -172,7 +172,20 @@ Semgrep:
   feature code (`no-raw-sqlite-connect`), goal/file numbers in comments
   (`no-goal-numbers-in-comments`), `icon()` as a direct `h()` child
   (`icon-not-direct-h-child`), hand-rolled durable publish payloads
-  (`durable-publish-typed-payload`).
+  (`durable-publish-typed-payload`), `sys.path` mutations
+  (`no-sys-path-mutation`).
+- **Allowlist-gated rules only shrink.** `no-sys-path-mutation` freezes
+  the ~401 legacy `sys.path.insert`/`append`/`remove` sites in
+  `.semgrep/allowlist-sys-path.txt` (semgrep cannot diff); the wrapper
+  (`tools/semgrep_run.py`) filters allowlisted findings out of the repo
+  scan. Entries may be deleted, never added — a guardrail test
+  (`tests/guardrails/test_flat_import_guardrail.py`) enforces the
+  sorted/no-stale/no-growth invariants. That same test gates NEW flat
+  production imports (`import board_api`, `from paths import ...`) in
+  production files via `.semgrep/allowlist-flat-imports.txt`; it is a
+  Python guard, not a semgrep rule, because the ban is file-class
+  scoped (test-tree runtime imports stay allowed) and semgrep
+  allowlists exempt whole files, not statements.
 - **Every rule needs fixture tests** (`.semgrep/tests/`, one bad + one
   good) running before the repo scan, so a rule that stops matching fails
   loudly. A new mechanically-checkable convention belongs in a rule with
@@ -198,7 +211,7 @@ Semgrep:
   `no-raw-sqlite-connect` semgrep rule.
 - **Migrations are append-only**: never edit a shipped migration; add a
   new one at the next version number. Per-chat and catalogue databases
-  have separate schema lists in `ralphman/migrations/chat_migrations.py`
+  have separate schema lists in `src/ralphman/migrations/chat_migrations.py`
   — check which database a table belongs to before registering, and say
   so in the comment.
 - **Every schema change needs a step-up test** against an existing

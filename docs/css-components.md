@@ -1,8 +1,8 @@
 # CSS: tokens and shared component classes
 
 How the shared CSS layer works: the `:root` palette tokens in
-`ralphman/static/css/base.css` and the pattern classes in
-`ralphman/static/css/components.css`. The goal of the layer: a new
+`src/ralphman/static/css/base.css` and the pattern classes in
+`src/ralphman/static/css/components.css`. The goal of the layer: a new
 surface can be styled using only tokens and component classes, without
 grepping for precedent. The stylesheets' load order and the file-split
 rules live in `docs/client-side-conventions.md`; this doc covers what

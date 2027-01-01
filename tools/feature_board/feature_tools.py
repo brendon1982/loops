@@ -23,7 +23,7 @@ the loops.
 
 from __future__ import annotations
 
-from shared.timefmt import format_utc
+from ralphman.shared.timefmt import format_utc
 
 from tools.feature_board.feature_stop_support import stop_feature_loop
 from tools.feature_board.int_argument_support import positive_int
@@ -430,12 +430,11 @@ def feature_delete(store, feature_id: str) -> str:
 def _resolve_scheduler():
     """Return the in-server scheduler, or None when none exists.
 
-    The scheduler is a module-level slot on the ``paths`` module that
-    the scheduler service writes (bare ``import paths`` — the server
-    puts ``ralphman/`` on ``sys.path``). The resolver prefers that
-    loaded module object over a package-qualified fork (the twin
-    hazard, see ``tools/feature_board/scheduler_slot.py``); a standalone workspace
-    gets ``None`` and the guards report "Scheduler is not running."
+    The scheduler is a module-level slot on the ``ralphman.paths``
+    module that the scheduler service writes. The resolver reads that
+    loaded module object (see ``tools/feature_board/scheduler_slot.py``);
+    a standalone workspace gets ``None`` and the guards report
+    "Scheduler is not running."
     The thin module-level wrapper also serves as the test seam: tests
     patch this module's attribute to inject a fake scheduler.
     """

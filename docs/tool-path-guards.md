@@ -3,7 +3,7 @@
 Every tool the model can call is dispatched through
 `tools/core/dispatch.py::make_execute_tool` (loop v2:
 `tools/feature_board/loop_registry_v2.py`; chat engine:
-`ralphman/chat_engine/tools_fn.py`; subagent host:
+`src/ralphman/chat_engine/tools_fn.py`; subagent host:
 `tools/core/host_dispatch.py`). This doc is the audit record: one row
 per tool whose arguments can name a filesystem path, the exact guard
 each applies, and the intended policy. The policy is
@@ -37,7 +37,7 @@ except ValueError:
 
 `tools/file_tools/read_image.py` adds one exemption on top of the workspace
 guard: the browser automation artifact directory returned by
-`shared/browser_paths.browser_artifact_base()`
+`src/ralphman/shared/browser_paths.browser_artifact_base()`
 (`<OS temp dir>/browser-artifacts`). Rationale: `browser_screenshot`
 writes screenshots there, and the agent must be able to
 `read_image` the path it just received. The exemption list comes from
@@ -71,7 +71,7 @@ the argument is not a path; **deliberate** = no guard, by design.
 | board tools (`goal_*`, `feature_*`, `board_query`, `board_search`, `board_insight`, `*_watch`) | ids (`goal_id`, `feature_id`, …) | n/a | — | ids, not paths. The board DB itself is resolved server-side (`resolve_board_path`); see "Deliberate non-changes". | n/a — no path argument exists |
 | `subagent_spawn` / `subagent_report` / `subagent_transcript` | `brief`, `label`, `run_id`, … | n/a | — | text and ids, not paths. The spawned run's file tools still get the workspace guard from dispatch. | n/a — no path argument exists |
 | `progress_update`, `compact`, `nudge`, `chat_rename`, `goal_comment`, `goal_tag`, `goal_link`, `feature_link` | text / ids / offsets | n/a | — | no filesystem path argument exists | n/a |
-| browser tools (`browser_navigate`, `browser_click`, `browser_type`, `browser_press_key`, `browser_evaluate`, `browser_screenshot`) | `url`, `selector`, `text`, `key`, `expression` | n/a | — | no path argument. `browser_screenshot` *writes* under the artifact root via the server-side capture path (`shared/browser_paths`), which is why `read_image` exempts that root. | n/a |
+| browser tools (`browser_navigate`, `browser_click`, `browser_type`, `browser_press_key`, `browser_evaluate`, `browser_screenshot`) | `url`, `selector`, `text`, `key`, `expression` | n/a | — | no path argument. `browser_screenshot` *writes* under the artifact root via the server-side capture path (`src/ralphman/shared/browser_paths`), which is why `read_image` exempts that root. | n/a |
 
 ### Non-tool modules with path arguments (not model-callable)
 
@@ -89,8 +89,8 @@ spec; the model cannot pass them paths.
    `board_path` onto the workspace and accepts absolute paths as-is —
    but the kwarg is never taken from the model's arguments: the chat
    engine injects `paths.BOARD_DB_FILE`
-   (`ralphman/chat_engine/tools_fn.py::_server_board_path`), the loop
-   scheduler injects the same (`ralphman/scheduler_service/
+   (`src/ralphman/chat_engine/tools_fn.py::_server_board_path`), the loop
+   scheduler injects the same (`src/ralphman/scheduler_service/
    loop_runner.py::_build_loop_settings`), and the field defaults to
    `None`. No tool schema exposes it. A guard here would guard against
    the host, not the model — recorded, not changed.
@@ -126,7 +126,7 @@ spec; the model cannot pass them paths.
 - **Generalising the exemption**: if a second read tool ever needs an
   exempt root (e.g. a log directory), extract the `read_image`
   pattern — a resolver-backed `_extra_roots()` consulted on `ValueError`
-  — into a shared helper (e.g. `shared/path_guards.py`) rather than
+  — into a shared helper (e.g. `src/ralphman/shared/path_guards.py`) rather than
   copying the block. Do not refactor the other tools' guards now:
   their behaviour is correct as-is, and the exemption concept has
   exactly one user today.

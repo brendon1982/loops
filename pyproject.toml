@@ -53,8 +53,50 @@ dev = [
     "pytest==9.2.0",
 ]
 
-# Flat-layout stub: this repo is run from the checkout (scripts and
-# launchers add the root / ralphman directories to sys.path themselves),
-# so no package discovery is configured.
+# Src layout: the production package tree lives under ``src/``. Every
+# real subpackage -- including ``ralphman.shared``, the folded-in former
+# root-level ``shared/`` tree -- is enumerated explicitly below, so
+# auto-discovery stays irrelevant and the test trees stay out of the
+# distribution; ``pip install -e .`` makes the dotted ``ralphman.*``
+# names importable from an installed environment.
+#
+# The test runners put ``src/`` on ``PYTHONPATH`` once
+# (run_tests.py / run_tests_parallel.py), so a checkout runs the suite
+# without an install step; running the server from a checkout needs
+# ``src/`` plus the repo root (the ``tools`` package lives there), e.g.
+# ``python -m ralphman.server`` with ``src/`` and the repo root on
+# ``PYTHONPATH``.
 [tool.setuptools]
-packages = []
+# Src layout: package roots live under ``src/``.
+package-dir = {"" = "src"}
+packages = [
+    "ralphman",
+    "ralphman.board",
+    "ralphman.board_api",
+    "ralphman.browser",
+    "ralphman.chat_api",
+    "ralphman.chat_engine",
+    "ralphman.chat_support",
+    "ralphman.chats",
+    "ralphman.consumers",
+    "ralphman.coordinator",
+    "ralphman.events",
+    "ralphman.events_log",
+    "ralphman.health",
+    "ralphman.log_exporter",
+    "ralphman.loop",
+    "ralphman.migrations",
+    "ralphman.registry",
+    "ralphman.scheduler",
+    "ralphman.scheduler_service",
+    "ralphman.server_support",
+    "ralphman.settings",
+    "ralphman.shared",
+    "ralphman.subagent",
+    "ralphman.watch_dispatcher",
+]
+
+# Ship the client-side assets inside the package: the static tree
+# (index.html, js/, css/, partials/) is served by the server at runtime.
+[tool.setuptools.package-data]
+ralphman = ["static/**", "static/**/*"]

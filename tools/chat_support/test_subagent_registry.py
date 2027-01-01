@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
+from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
 from tools.chat_support.subagent_registry import TOOLS, execute_tool, tool_metadata
 from tools.chat_support.subagent_registry import tools_for
@@ -108,7 +108,7 @@ class SubagentGatingTests(unittest.TestCase):
                          {spec["function"]["name"] for spec in TOOLS})
 
     def test_capable_provider_includes_read_image(self):
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
 
         gated = tools_for(capabilities_for("anthropic"))
         names = {spec["function"]["name"] for spec in gated}
@@ -118,7 +118,7 @@ class SubagentGatingTests(unittest.TestCase):
         self.assertEqual(names - set(EXPECTED_NAMES), {"read_image"})
 
     def test_conservative_capabilities_exclude_read_image(self):
-        from shared.provider_capabilities import (
+        from ralphman.shared.provider_capabilities import (
             CONSERVATIVE_CAPABILITIES,
         )
 
@@ -127,7 +127,7 @@ class SubagentGatingTests(unittest.TestCase):
         self.assertNotIn("read_image", conservative)
 
     def test_tools_for_returns_a_new_list_each_call(self):
-        from shared.provider_capabilities import capabilities_for
+        from ralphman.shared.provider_capabilities import capabilities_for
 
         first = tools_for(capabilities_for("anthropic"))
         second = tools_for(capabilities_for("anthropic"))

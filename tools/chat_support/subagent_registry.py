@@ -34,7 +34,7 @@ owned by that run.
 
 from __future__ import annotations
 
-from shared.provider_capabilities import (
+from ralphman.shared.provider_capabilities import (
     CONSERVATIVE_CAPABILITIES,
     ProviderCapabilities,
 )

@@ -36,7 +36,7 @@ from tools.chat_support.compact import TOOL_SPEC as COMPACT_SPEC
 from tools.file_tools.read_skill import TOOL_SPEC as READ_SKILL_SPEC
 from tools.core import (CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome,
                         make_execute_tool, make_tool_metadata)
-from shared.provider_capabilities import (
+from ralphman.shared.provider_capabilities import (
     CONSERVATIVE_CAPABILITIES,
     ProviderCapabilities,
 )

@@ -68,7 +68,7 @@ override — implemented earlier but untested in the wild — was included
 in it.
 
 **Setup**: scratch instance on a scratch port
-(`python ralphman/server.py --port <scratch> --data-dir <temp> --root
+(`python src/ralphman/server.py --port <scratch> --data-dir <temp> --root
 <scratch workspace> --instance <scratch name>`); the scratch workspace
 carried a `.skills/goal-drafting/SKILL.md` override marked with a
 scratch-only marker. The live data dir was never touched, and the

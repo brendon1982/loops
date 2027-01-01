@@ -27,7 +27,7 @@ there. Do not manufacture a fake event just to block.
 
 ## The two homes
 
-Both shared helpers live in `ralphman/tests/` and are the *only* places
+Both shared helpers live in `src/ralphman/tests/` and are the *only* places
 these wait patterns should be implemented. New call sites import them;
 they never re-invent a wait loop.
 

@@ -3,7 +3,7 @@
 Investigation of the post-summary `sqlite3.OperationalError: unable to open
 database file` tracebacks seen on full-suite runs, and of the
 `PytestUnhandledThreadExceptionWarning` warnings attributed to
-`ralphman/tests/scheduler/test_scheduler_crash_stamp.py`. These are two separate
+`src/ralphman/tests/scheduler/test_scheduler_crash_stamp.py`. These are two separate
 phenomena with two separate causes; only the first is a real leak.
 
 ## Symptom 1: post-summary dispatcher tracebacks (the real leak)
@@ -31,7 +31,7 @@ Reproduced with a module-scoped probe (run `test_coordinator_api` alone
 with an `atexit` thread dump): **4 tests, 3 leaked
 `ralphman-watch-dispatcher` daemon threads**, each followed within
 ~0.3 s of process exit by the exact traceback above. The leaking tests
-are all in `ralphman/tests/coordinator/test_coordinator_api.py`:
+are all in `src/ralphman/tests/coordinator/test_coordinator_api.py`:
 
 - `test_system_start_stop_starts_both_components`
 - `test_system_start_stop_is_idempotent`
@@ -46,16 +46,16 @@ is still alive, and a second interpreter exit reproduces the traceback.
 ### Mechanism
 
 1. `POST /api/system/start` → `scheduler_service.system_start()`
-   (`ralphman/scheduler_service/lifecycle.py`) starts the scheduler, the
+   (`src/ralphman/scheduler_service/lifecycle.py`) starts the scheduler, the
    coordinator, the chat consumer, the card-link consumer **and the
    watch dispatcher** (`_start_watch_dispatcher()`).
-2. `get_watch_dispatcher()` (`ralphman/scheduler_service/services.py`)
+2. `get_watch_dispatcher()` (`src/ralphman/scheduler_service/services.py`)
    builds the module-level dispatcher lazily from
    `paths.get_board_store()` / `paths.get_chat_store()` and caches it on
    `paths.watch_dispatcher`. The dispatcher's `EventLog` captures
    `db_path` **at construction**
    (`self.db_path = db_path or _default_db_path()`,
-   `ralphman/events_log/store.py`) — it is pinned to the first test's
+   `src/ralphman/events_log/store.py`) — it is pinned to the first test's
    sandboxed `paths.BOARD_DB_FILE`.
 3. `DELETE /api/system/stop` → `system_stop()` stops the scheduler, the
    coordinator, the chat consumer and the card-link consumer — but

@@ -2,7 +2,7 @@
 
 How the system answers the question "where does this work go", and
 how the model is taught to answer it. The authoritative playbook is the
-`subagent-delegation` skill (`ralphman/skills/subagent-delegation/
+`subagent-delegation` skill (`src/ralphman/skills/subagent-delegation/
 SKILL.md`); this doc is the cross-cutting view — the routing model, the
 three adoption layers, and the mechanics the layers teach.
 
@@ -73,7 +73,7 @@ when delegation is actually about to happen.
   the call dangles in the persisted history, the conversation pauses
   (`subagent_parked` event).
 - **Run**: each call becomes a durable run record; the worker executes
-  the brief off its dedicated queue (`ralphman/subagent/worker.py`).
+  the brief off its dedicated queue (`src/ralphman/subagent/worker.py`).
   Batches are grouped per message for delivery purposes; the worker's
   execution scheduling is an internal detail no adoption layer teaches.
 - **Workspace scope**: every spawn carries a mandatory `workspace`
@@ -86,17 +86,17 @@ when delegation is actually about to happen.
   a different directory than its own chat (a git worktree, a sibling
   checkout) and the subagent operates there directly.
 - **Digest**: when the parked batch settles, the delivery layer
-  (`ralphman/subagent/parking.py`) appends ONE tool result per dangling
+  (`src/ralphman/subagent/parking.py`) appends ONE tool result per dangling
   call — a bounded digest: status, run id, iteration count, error, the
   report fields, and a character-capped transcript tail
-  (`ralphman/subagent/digest.py`) — then fires ONE resume for the
+  (`src/ralphman/subagent/digest.py`) — then fires ONE resume for the
   batch, never one per run. Settlement is batch-scoped: one assistant
   message's `tool_calls` array is the batch, the chat's message table
-  is the source of truth (`ralphman/chat_engine/batch_settle.py`), and
+  is the source of truth (`src/ralphman/chat_engine/batch_settle.py`), and
   the resume starts only when every announced call — including watch
   siblings from the same message — has a tool result.
 - **Durability**: runs persist and are recovered after a restart by
-  resuming from their transcript (`ralphman/subagent/recovery.py`).
+  resuming from their transcript (`src/ralphman/subagent/recovery.py`).
 - **The report channel**: the subagent's REQUIRED final act is filing
   `subagent_report` (summary, status, files_touched, test_results,
   open_questions); a run that ends without filing is treated as failed.
@@ -108,7 +108,7 @@ when delegation is actually about to happen.
 
 Skills are shared across three consumers — the chat turn, the board
 loop, and a subagent run — with a per-consumer enable map
-(`settings["skills"][<consumer>]`, `shared/skills.py`). A subagent run
+(`settings["skills"][<consumer>]`, `src/ralphman/shared/skills.py`). A subagent run
 gets a level-1 skills listing built with the `subagent` consumer, can
 call `read_skill`, and workspace skills work as anywhere else. Every
 built-in skill ships **disabled by default** for the subagent: the

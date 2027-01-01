@@ -81,7 +81,7 @@ Does **not** limit it:
 
 2. **Promote the read-only probe to a shared utility.** The
    platform-branched `pid_is_alive` pattern in
-   `ralphman/browser/connhealth.py` (Windows → read-only
+   `src/ralphman/browser/connhealth.py` (Windows → read-only
    `OpenProcess`/`GetExitCodeProcess`; POSIX → signal-0 probe, chosen
    *before* any signal call) should become the house standard — a
    shared helper, not a hand-rolled one-off. Every workspace should

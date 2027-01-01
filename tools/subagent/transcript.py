@@ -42,26 +42,19 @@ from tools.feature_board.feature_tools import _fmt_time
 def _default_run_transcripts(run_id):
     """Project one run's stored transcript rows for the seam.
 
-    The store is resolved through the SAME ``paths`` module the server
-    configured (the plain name — ``chat_api`` reads it the same way):
-    the ``ralphman.paths`` twin is a distinct, unconfigured module
-    object whose ``chat_store`` slot is always ``None``, so reading the
-    twin would report "no store" against a configured server (the
-    twin hazard AGENTS.md documents for events_log, different organ).
-    An unconfigured ``paths`` module (no chat store constructed) has no
-    reachable persistence: report it the same way the ``None`` binding
-    does rather than building a store over default (real-data) paths.
+    The store is resolved through ``ralphman.paths`` — the ONE paths
+    module production code configures and reads (server shutdown,
+    consumers), so it is the same module object the server configured.
+    An unconfigured module (no chat store constructed) has no reachable
+    persistence: report it the same way the ``None`` binding does
+    rather than building a store over default (real-data) paths.
     """
     try:
-        import paths
+        from ralphman import paths
     except ImportError:
-        try:
-            from ralphman import paths
-        except ImportError:
-            # Running without either import flavour on sys.path (the
-            # tools suites import this module standalone): no store is
-            # reachable.
-            return None
+        # Running without the package importable (the tools suites
+        # import this module standalone): no store is reachable.
+        return None
     store = paths.chat_store
     if store is None:
         # Unconfigured paths module: never construct a store here (that

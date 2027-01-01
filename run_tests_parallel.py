@@ -31,6 +31,13 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
+#: The src-layout directory: ``src/`` joins ``sys.path``/``PYTHONPATH``
+#: for every test-module subprocess (see ``_task_env``), making the
+#: package-qualified ``ralphman.*`` names importable. The per-file
+#: sys.path hacks in test modules are untouched legacy and keep
+#: working on top of it.
+SRC_DIR = os.path.join(ROOT, "src")
+
 sys.path.insert(0, ROOT)
 import run_tests_discovery  # noqa: E402
 import scan_root  # noqa: E402
@@ -63,8 +70,6 @@ def discover_tasks():
     return run_tests_discovery.discover_tasks(ROOT)
 
 
-
-
 def shard(tasks, n):
     """Split ``tasks`` into ``n`` balanced shards (round-robin over the
     sorted list). Every task appears exactly once."""
@@ -90,6 +95,23 @@ def _count_tests(output):
     return int(matches[-1]) if matches else None
 
 
+def _task_env():
+    """The child environment: ``src/`` prepended to ``PYTHONPATH``.
+
+    One place adds the src-layout root for every test subprocess (see
+    :data:`SRC_DIR`), making the dotted ``ralphman.*`` names
+    importable. An existing ``PYTHONPATH`` is preserved after the
+    prepended entry.
+    """
+    env = dict(os.environ)
+    existing = env.get("PYTHONPATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    if SRC_DIR not in parts:
+        parts.insert(0, SRC_DIR)
+    env["PYTHONPATH"] = os.pathsep.join(parts)
+    return env
+
+
 def _run_one(task):
     """Worker entry point: run one task in a fresh subprocess.
 
@@ -101,7 +123,8 @@ def _run_one(task):
     label, cwd, argv = task
     start = time.monotonic()
     try:
-        proc = subprocess.run(argv, cwd=cwd, stdout=subprocess.PIPE,
+        proc = subprocess.run(argv, cwd=cwd, env=_task_env(),
+                              stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT)
         ok = proc.returncode == 0
         output = proc.stdout.decode("utf-8", "replace")
@@ -332,7 +355,7 @@ def _run_js_suite():
         return js
     print("\n=== js ===", flush=True)
     proc = subprocess.run(
-        ["node", os.path.join("ralphman", "tests", "run-all.js")],
+        ["node", os.path.join("src", "ralphman", "tests", "run-all.js")],
         cwd=ROOT, capture_output=True, text=True)
     print(proc.stdout, end="", flush=True)
     if proc.stderr:

@@ -55,7 +55,7 @@ def _imports_contract(tree: ast.AST) -> bool:
             ):
                 return True
         elif isinstance(node, ast.ImportFrom) and node.module:
-            if node.module == "events_log.contract":
+            if node.module in ("events_log.contract", "ralphman.events_log.contract"):
                 return True
             if node.module in ("events_log", "ralphman.events_log"):
                 if any(a.name == "contract" for a in node.names):

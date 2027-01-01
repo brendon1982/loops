@@ -36,13 +36,12 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "ralphman"))
 
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import SqliteEventSink  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402
 
-from board import BoardStore  # noqa: E402
+from ralphman.board import BoardStore  # noqa: E402
 from ralphman.log_exporter import LogExporter  # noqa: E402
 
 

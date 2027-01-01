@@ -1,22 +1,22 @@
 # Data-Dir Ownership: Serving Pages Safely from a Loop Goal
 
 How a loop goal serves a page for visual QA without touching live
-server state, based on `ralphman/server.py`, `ralphman/paths.py`, and
-`ralphman/data_dir_lock.py`.
+server state, based on `src/ralphman/server.py`, `src/ralphman/paths.py`, and
+`src/ralphman/data_dir_lock.py`.
 
 ## The rule
 
 A loop goal that needs to serve a page for visual QA must NOT launch
 the full `server.py` with default flags.
 
-Booting `python server.py` with no arguments opens the **live data
-directory** (`ralphman/data/`): the board database, the chat
+Booting `python -m ralphman.server` with no arguments opens the **live data
+directory** (`src/ralphman/data/`): the board database, the chat
 catalogue, the goal databases, `settings.json`, and the server log —
 whatever the running instance owns. A second full server pointed at
 that directory is a second writer, and two writers on one data dir is
 exactly the corruption the system is built to prevent:
 
-- The **data-dir lock** (`ralphman/data_dir_lock.py`) enforces one
+- The **data-dir lock** (`src/ralphman/data_dir_lock.py`) enforces one
   server per data directory at startup. It takes an OS-level advisory
   lock (`LockFileEx` on Windows, `fcntl.flock` on POSIX) over
   `server.lock` inside the data dir and stamps `server.pid` with the
@@ -25,7 +25,7 @@ exactly the corruption the system is built to prevent:
   booting, so the second server simply fails to start. (A contended
   start against a *verifiably dead* holder takes over — the lock dies
   with its process, so a crash never wedges the directory.)
-- The scheduler **recovery sweep** (`ralphman/scheduler/recovery.py`)
+- The scheduler **recovery sweep** (`src/ralphman/scheduler/recovery.py`)
   runs on every server startup: it consults liveness evidence to fail
   stranded wip cards from a previous run. A second server booting
   against the live board can therefore mutate the first instance's
@@ -40,7 +40,7 @@ is unchanged; only the failure mode improved.
 1. **Full server on an isolated data directory:**
 
    ```
-   python server.py --port <free port> --data-dir <temp dir>
+   python -m ralphman.server --port <free port> --data-dir <temp dir>
    ```
 
    This is the pattern used successfully by prototype goals (a scratch
@@ -53,7 +53,7 @@ is unchanged; only the failure mode improved.
 2. **Full server under an instance name:**
 
    ```
-   python server.py --port <free port> --instance <name>
+   python -m ralphman.server --port <free port> --instance <name>
    ```
 
    `--instance` suffixes the pid/log/settings files, so multiple
@@ -74,7 +74,7 @@ is unchanged; only the failure mode improved.
 
 ## Orphan cleanup: record the PID, kill it before completing
 
-A server started in the background (`nohup python server.py ... &`)
+A server started in the background (`nohup python -m ralphman.server ... &`)
 outlives the goal that spawned it — the shell exits, the process does
 not. Orphan servers hold ports, keep writing to their data dir, and
 hold the data-dir lock, which then blocks legitimate boot attempts

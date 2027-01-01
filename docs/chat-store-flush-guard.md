@@ -7,11 +7,11 @@ the rest of the process: it pins sqlite connections and temp dirs, and
 it corrupts any later test that patches the global `time` module. The
 parallel runner isolates modules into separate processes, so a
 cross-module tripwire cannot catch these leaks — the guard must be
-installed **per module**, the same rule as `shared/network_guard.py`.
+installed **per module**, the same rule as `src/ralphman/shared/network_guard.py`.
 
 ## Mechanism
 
-`shared/chat_store_guard.py` provides `setUpModule` / `tearDownModule`
+`src/ralphman/shared/chat_store_guard.py` provides `setUpModule` / `tearDownModule`
 plus two helper functions. A store-constructing test module installs
 the guard next to its network guard:
 
@@ -36,7 +36,7 @@ At install time the guard wraps `chats.ChatStore.__init__` and
   turn workers) are attributed through `TestCase.run` /
   `_Outcome.testPartExecutor` wrappers that stamp the running test on
   the thread. A first-tick hook in the flush-timer loop
-  (`ralphman/chats/messages.py`) proves the thread actually started —
+  (`src/ralphman/chats/messages.py`) proves the thread actually started —
   the production seam is observation-only and can never kill the timer.
 * **`close()`** marks the record closed.
 * **`tearDownModule`** sweeps: every record whose `close()` never ran
@@ -47,7 +47,7 @@ At install time the guard wraps `chats.ChatStore.__init__` and
   store path and the test that constructed it. There is no
   environment-variable escape hatch; the guard never weakens itself.
 
-Self-tests for the guard live in `shared/tests/test_chat_store_guard.py`.
+Self-tests for the guard live in `src/ralphman/shared/tests/test_chat_store_guard.py`.
 
 ## Fixing a module the guard indicts
 
@@ -71,7 +71,7 @@ shapes cover everything observed so far:
 ## Rollout
 
 Installed in the 56 store-constructing modules/helpers under
-`ralphman/tests/` (chats, chat-engine, chat-endpoints, classifier,
+`src/ralphman/tests/` (chats, chat-engine, chat-endpoints, classifier,
 queue-dispatch, watchdog, consumer-shutdown, server configure/shutdown,
 watch-dispatcher modules and the shared test helpers — modules sharing
 a helper base inherit its installation) and the two `tools/` scripts

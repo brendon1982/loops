@@ -77,24 +77,22 @@ class GoalStopTests(GoalToolTestCase):
         self.assertTrue(result.startswith("error:"))
         self.assertIn("Scheduler is not running", result)
 
-    def test_bare_paths_twin_scheduler_is_found(self):
-        # The server registers the scheduler on the bare-name ``paths``
-        # module (the scheduler service imports it as ``import paths``).
-        # A tool-side package-qualified ``ralphman.paths`` fork would be
-        # a distinct module with scheduler=None, and the stop guard
-        # would wrongly refuse while a loop runs; the resolver must
-        # read the loaded bare-name module object.
+    def test_canonical_paths_module_scheduler_is_found(self):
+        # The scheduler service registers the scheduler on the
+        # package-qualified ``ralphman.paths`` module (the resolver
+        # reads that canonical module object); the stop guard must
+        # find it there rather than refusing while a loop runs.
         import sys
         import tools.feature_board.scheduler_slot as slot
-        bare = sys.modules.get("paths")
-        if bare is None:
-            import paths as bare  # noqa: F401 — registers the module
-        saved = bare.scheduler
+        canonical = sys.modules.get("ralphman.paths")
+        if canonical is None:
+            import ralphman.paths as canonical  # noqa: F401
+        saved = canonical.scheduler
         try:
-            bare.scheduler = FakeScheduler(current_card_id="the-card")
-            self.assertIs(slot.resolve_scheduler(), bare.scheduler)
+            canonical.scheduler = FakeScheduler(current_card_id="the-card")
+            self.assertIs(slot.resolve_scheduler(), canonical.scheduler)
         finally:
-            bare.scheduler = saved
+            canonical.scheduler = saved
 
     def test_card_not_current_is_error(self):
         goal = self.store.create_card("Running", feature_id=_fid(self.store))
