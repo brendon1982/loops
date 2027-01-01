@@ -37,9 +37,25 @@ public static class SupervisionRegistration
         string serverDirectory,
         string dataDir)
     {
+
         // Host-only resolution of the test seam: the env var is read
         // here (the host alone); nothing in production ever sets it.
         var testSpawn = Environment.GetEnvironmentVariable("CONTROL_PLANE_STUB_SPAWN");
+
+        // The pid-parity test seam: a listening stub under a REAL
+        // interpreter, replacing the spawn for ports the seam claims
+        // (the derived argv's --port is preserved). Production never
+        // sets this. The port list narrows the seam to the parity
+        // test's entries — an unscoped listener replacement would
+        // hijack the shared fixture host's other supervision tests.
+        var stubListener = Environment.GetEnvironmentVariable("CONTROL_PLANE_STUB_LISTENER");
+        var stubListenerInterpreter =
+            (Environment.GetEnvironmentVariable("CONTROL_PLANE_STUB_LISTENER_PYTHON") ?? string.Empty).Trim();
+        var stubListenerPorts =
+            (Environment.GetEnvironmentVariable("CONTROL_PLANE_STUB_LISTENER_PORTS") ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var stubListenerPortsSet =
+            stubListenerPorts.ToHashSet(StringComparer.Ordinal);
 
         // The only spawn boundary is the spawner; the liveness probe,
         // clock, sleeper, and log are all ports so tests inject fakes.
@@ -50,12 +66,20 @@ public static class SupervisionRegistration
         services.AddSingleton<IProcessLivenessProbe, PidLivenessProbe>();
         services.AddSingleton<IStopwatchClock, MonotonicStopwatchClock>();
         services.AddSingleton<ISleeper, ThreadSleeper>();
+        // The interpreter is resolved once per host process (the
+        // host is long-lived; resolution is startup work): the
+        // RALPHMAN_PYTHON override when it is a real file, else the
+        // bare "python" name. Spawning the resolved interpreter keeps
+        // the tracked pid equal to the pid actually serving.
+        services.AddSingleton<IInterpreterResolver>(
+            sp => new CachedInterpreterResolver(HostLog.Bind(sp)));
         services.AddSingleton(sp => new InstanceSupervisor(
             sp.GetRequiredService<IProcessSpawner>(),
             sp.GetRequiredService<IProcessLivenessProbe>(),
             sp.GetRequiredService<IStopwatchClock>(),
             sp.GetRequiredService<ISleeper>(),
-            HostLog.Bind(sp))
+            HostLog.Bind(sp),
+            sp.GetRequiredService<IInterpreterResolver>())
         {
             // The bound address and server directory are fixed at
             // composition time.
@@ -65,6 +89,18 @@ public static class SupervisionRegistration
             TestSpawnOverride = testSpawn is null
                 ? null
                 : new StubSpawnAdapter(testSpawn),
+            TestSpawn = stubListener is null || stubListenerInterpreter.Length == 0
+                ? null
+                : argv =>
+                {
+                    var port = StubListenerSpawn.PortOf(argv);
+                    if (stubListenerPorts.Length > 0 && !stubListenerPortsSet.Contains(port))
+                    {
+                        return null;
+                    }
+
+                    return StubListenerSpawn.Spawn(argv, stubListener, stubListenerInterpreter);
+                },
         });
 
         // The peers back-channel: the in-memory bus (one channel per

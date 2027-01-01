@@ -172,15 +172,29 @@ public static class SupervisionFakes
         }
     }
 
+    /// <summary>Fixed interpreter value the tests inject (argv[0]).</summary>
+    public sealed class FixedInterpreter : IInterpreterResolver
+    {
+        private readonly string _interpreter;
+
+        public FixedInterpreter(string interpreter = "python") => _interpreter = interpreter;
+
+        public string Resolve() => _interpreter;
+    }
+
     /// <summary>
     /// Wires a supervisor over the fakes with the standard fixture
-    /// wiring: default server dir, data dir, and bound address.
+    /// wiring: default server dir, data dir, bound address, and a
+    /// fixed interpreter (the resolver seam — the builder never
+    /// pokes the environment itself).
     /// </summary>
     public static InstanceSupervisor Supervisor(
         FakeSpawner spawner, FakeLiveness liveness, FakeClock clock, FakeLog log,
         string dataDir, string defaultServerDirectory = "C:/checkout/src/ralphman",
-        string? controlPlaneBase = "http://127.0.0.1:8100") =>
-        new(spawner, liveness, clock, new VirtualSleeper(clock), log)
+        string? controlPlaneBase = "http://127.0.0.1:8100",
+        IInterpreterResolver? interpreter = null) =>
+        new(spawner, liveness, clock, new VirtualSleeper(clock), log,
+            interpreter ?? new FixedInterpreter())
         {
             DataDir = dataDir,
             DefaultServerDirectory = defaultServerDirectory,
@@ -205,23 +219,28 @@ public static class SupervisionFakes
     /// enclosing type's name (C# member lookup).
     /// </summary>
     public static SupervisorFixture CreateSupervisor(
-        string? controlPlaneBase = "http://127.0.0.1:8100") =>
-        new(TempDataDirFixture.Create(), controlPlaneBase);
+        string? controlPlaneBase = "http://127.0.0.1:8100",
+        IInterpreterResolver? interpreter = null) =>
+        new(TempDataDirFixture.Create(), controlPlaneBase, interpreter);
 
     /// <summary>Builder result for <see cref="SupervisorFixture"/>: the
-    /// wired supervisor over its fakes; dispose removes the temp dir.</summary>
+    /// wired supervisor over its fakes; dispose removes the temp dir. The
+    /// interpreter defaults to a fixed value; pass a resolver to override.</summary>
     public sealed class SupervisorFixture : IDisposable
     {
-        public SupervisorFixture(TempDataDirFixture dataDir, string? controlPlaneBase)
+        public SupervisorFixture(TempDataDirFixture dataDir, string? controlPlaneBase,
+            IInterpreterResolver? interpreter = null)
         {
             DataDir = dataDir;
             Spawner = new FakeSpawner();
             Liveness = new FakeLiveness();
             Clock = new FakeClock();
             Log = new FakeLog();
+            Interpreter = interpreter ?? new FixedInterpreter();
             Supervisor = Supervisor(Spawner, Liveness, Clock, Log, dataDir.DataDir,
                 defaultServerDirectory: RepoServerDirectory(),
-                controlPlaneBase: controlPlaneBase);
+                controlPlaneBase: controlPlaneBase,
+                interpreter: Interpreter);
         }
 
         public TempDataDirFixture DataDir { get; }
@@ -233,6 +252,8 @@ public static class SupervisionFakes
         public FakeClock Clock { get; }
 
         public FakeLog Log { get; }
+
+        public IInterpreterResolver Interpreter { get; }
 
         public InstanceSupervisor Supervisor { get; }
 

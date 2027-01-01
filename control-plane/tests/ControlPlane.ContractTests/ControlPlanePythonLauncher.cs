@@ -28,6 +28,26 @@ public sealed partial class ControlPlanePythonLauncher
 
     public string StubLaunchCommand { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// The listening stand-in for the workspace server
+    /// (StubListener.py, copied into the parity data dir per boot) —
+    /// see ControlPlaneHostFixture.ListenerPath.
+    /// </summary>
+    public string ListenerPath { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The interpreter the stub listener is spawned with (the real
+    /// interpreter — see ControlPlaneHostFixture.SystemPython).
+    /// </summary>
+    public string ListenerInterpreter { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// The listening-spawn seam: set by <see cref="ArmListenerSpawn"/>
+    /// when a real interpreter was found, empty otherwise (a
+    /// parity-test-only skip applies then).
+    /// </summary>
+    public string? ListenerSpawn { get; private set; }
+
     /// <summary>The repo root (found by walking up from the test binary).</summary>
     private static string RepoRoot()
     {
@@ -69,22 +89,69 @@ public sealed partial class ControlPlanePythonLauncher
             ? "cmd.exe /c " + StubSpawnPath
             : StubSpawnPath).Replace('\\', '/');
 
+        // The pid-parity stand-in is armed per test case by
+        // ArmListenerSpawn (a real interpreter must exist); the parity
+        // test's entry port is passed through the launch_command
+        // template so the listening stub binds exactly that port —
+        // the plane-reported pid can then be compared against the OS
+        // listener for it.
+
         var port = FreePort();
+        // The plane itself boots on the REAL interpreter (never the
+        // bare ``python`` PATH name — on a stub machine that is a
+        // forking launcher stub), the same resolution the parity
+        // proof uses for the listening stand-in. With no real
+        // interpreter available the bare name stays the last resort
+        // (the parity test skips on that machine anyway).
+        var interpreter = ControlPlaneHostFixture.SystemPython();
+        if (interpreter.Length == 0
+            || ControlPlaneHostFixture.IsLauncherStub(interpreter))
+        {
+            interpreter = "python";
+        }
+
+        // The plane's spawn path must also serve the parity
+        // launch_command template, which carries the SAME resolved
+        // interpreter as an ABSOLUTE path: spawning an absolute
+        // ``C:\...\python.exe`` works only when it is a real file, so
+        // an unresolved PATH alias named ``python`` (the WindowsApps /
+        // Python Manager shim) falls back to the bare name here too —
+        // the template and the plane must agree, and the parity
+        // test's ignore guard skips on such a machine.
+        if (Path.IsPathRooted(interpreter) && !File.Exists(interpreter))
+        {
+            interpreter = "python";
+        }
+
         Process = new Process
         {
-            StartInfo = new ProcessStartInfo("python")
+            StartInfo = new ProcessStartInfo(interpreter)
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                RedirectStandardInput = true,
                 WorkingDirectory = RepoRoot(),
             },
         };
-        // The Python plane resolves the registry through paths.DATA_DIR,
-        // which --data-dir relocates; the src layout needs src/ on the
-        // path (the env entry dies with the process).
-        Process.StartInfo.Environment["PYTHONPATH"] =
-            Path.Combine(RepoRoot(), "src");
+        // The src layout needs src/ on PYTHONPATH — but ONLY when the
+        // booting interpreter is not the repo's own: a venv interpreter
+        // (the typical resolution) already resolves ralphman through its
+        // site-packages, and a stale repo PYTHONPATH entry would SHADOW
+        // that install — mixing this checkout's source with the venv's
+        // compiled/installed state and crashing the boot. The venv case
+        // is the common one (the operator's real plane runs that way);
+        // a bare system interpreter gets the repo path so the checkout
+        // still boots.
+        if (!interpreter.StartsWith(
+                Path.Combine("venv", "Scripts"),
+                StringComparison.OrdinalIgnoreCase)
+            && !interpreter.Contains(".venv", StringComparison.OrdinalIgnoreCase)
+            && !interpreter.Contains("venv", StringComparison.OrdinalIgnoreCase))
+        {
+            Process.StartInfo.Environment["PYTHONPATH"] =
+                Path.Combine(RepoRoot(), "src");
+        }
         Process.StartInfo.ArgumentList.Add("-m");
         Process.StartInfo.ArgumentList.Add("ralphman.control_plane");
         Process.StartInfo.ArgumentList.Add("--host");
@@ -94,6 +161,13 @@ public sealed partial class ControlPlanePythonLauncher
         Process.StartInfo.ArgumentList.Add("--data-dir");
         Process.StartInfo.ArgumentList.Add(DataDir);
         Process.Start();
+        // The plane's own stdin pipe is closed right after start: the
+        // plane's Popen leaves stdin=None, so its children inherit
+        // the host's stdin — under ``dotnet test`` that handle is
+        // already dead, and the spawned stub would exit on any stdin
+        // read. A closed (not redirected-empty) pipe gives the stub
+        // its unambiguous "stdin is done" signal instead.
+        Process.StandardInput.Close();
 
         BaseUrl = $"http://127.0.0.1:{port}";
         var identity = await WaitForReadyAsync(Process, port);
@@ -104,6 +178,55 @@ public sealed partial class ControlPlanePythonLauncher
                 + $"/api/workspaces as the registry (got: {identity}). "
                 + "Another process likely owns the port.");
         }
+    }
+
+    /// <summary>
+    /// Arms the pid-parity listening stand-in for the test case's
+    /// reserved port: the launch_command template points at
+    /// StubListener.py with <c>--port &lt;reserved&gt;</c> (the Python
+    /// plane honors the template wholly), spawned with the REAL
+    /// interpreter — never a launcher stub on PATH — so the tracked
+    /// pid is the listening pid on stub machines too.
+    /// </summary>
+    public void ArmListenerSpawn(int port)
+    {
+        ListenerPath = Path.Combine(DataDir, "StubListener.py");
+        File.Copy(ListenerSourcePath(), ListenerPath);
+        ListenerInterpreter = ControlPlaneHostFixture.SystemPython();
+        if (ListenerInterpreter.Length == 0)
+        {
+            return;
+        }
+
+        var script = QuotedForShlex(ListenerPath);
+        var interpreterArg = QuotedForShlex(ListenerInterpreter);
+        // The WindowsApps/Python Manager launcher stubs fork into a
+        // different process — spawning through one would break the
+        // very pid-parity this stand-in proves (the tracked pid
+        // would be a stub that exits at hand-off). Without a real
+        // interpreter the parity test skips.
+        if (ControlPlaneHostFixture.IsLauncherStub(ListenerInterpreter))
+        {
+            return;
+        }
+
+        StubLaunchCommand = $"{interpreterArg} {script} --port {port}";
+        ListenerSpawn = ListenerPath;
+    }
+
+    /// <summary>
+    /// Quotes a path for the Python plane's POSIX-shlex template split:
+    /// backslashes become forward slashes (POSIX shlex treats a
+    /// backslash as an escape character and would eat them), and
+    /// spaces are escaped (``\ ``). The validation quote-ban forbids
+    /// surrounding quotes in a launch_command, so backslash-escaping
+    /// spaces is the only way to carry a spaced path (the temp dir can
+    /// contain spaces — ``C:\Users\<user>\...\Temp``). shlex.split
+    /// restores both forms to the original path.
+    /// </summary>
+    private static string QuotedForShlex(string path)
+    {
+        return path.Replace('\\', '/').Replace(" ", "\\ ");
     }
 
     private static string StubSourcePath()
@@ -120,6 +243,22 @@ public sealed partial class ControlPlanePythonLauncher
         }
 
         throw new InvalidOperationException("StubServer.cmd not found above the test binary.");
+    }
+
+    private static string ListenerSourcePath()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory);
+             directory is not null;
+             directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "StubListener.py");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException("StubListener.py not found above the test binary.");
     }
 
     private static int FreePort()
@@ -213,6 +352,9 @@ public sealed partial class ControlPlanePythonLauncher
         Process?.Dispose();
         StubSpawnPath = string.Empty;
         StubLaunchCommand = string.Empty;
+        ListenerPath = string.Empty;
+        ListenerInterpreter = string.Empty;
+        ListenerSpawn = null;
         // CP_KEEP_PARITY_DIR preserves the temp dir (and the plane's
         // server.log) for post-mortem debugging of a parity failure.
         if (DataDir.Length > 0 && Directory.Exists(DataDir)

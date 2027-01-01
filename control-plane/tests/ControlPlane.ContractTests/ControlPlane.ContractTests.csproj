@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <None Include="StubServer.cmd" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="StubListener.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
