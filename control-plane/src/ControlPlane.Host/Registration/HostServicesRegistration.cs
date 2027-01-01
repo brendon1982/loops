@@ -18,6 +18,8 @@ public static class HostServicesRegistration
     {
         services.AddHostLog();
         services.AddSingleton<IHeartbeatClock, SystemHeartbeatClock>();
+        services.AddSingleton<IPeersEventClock, SystemPeersEventClock>();
+        services.AddSingleton<PeersStreamHub>();
 
         // The single seam through which endpoints invoke use cases: it
         // owns the exception → status mapping in one global table.

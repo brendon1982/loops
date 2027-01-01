@@ -58,14 +58,13 @@ public static class BackchannelEndpoints
             }));
     }
 
-    private static async Task StreamPeersEvents(HttpContext context, string id,
-        WorkspaceUseCases workspaces, PeersUseCases peers, IPeersEventStream bus,
-        IHeartbeatClock heartbeat, ILoggerFactory loggers, UseCaseExecutor executor)
+    private static IResult StreamPeersEvents(HttpContext context, string id,
+        WorkspaceUseCases workspaces, PeersUseCases peers, PeersStreamHub hub,
+        ILoggerFactory loggers, UseCaseExecutor executor)
     {
         // The id lookup runs through the executor; a mapped failure
-        // is executed against the response, which writes the same
+        // returns as the route's result, writing the same
         // {"error": ...} JSON body the route served directly before.
-        // Null means the id is valid — keep streaming.
         IResult? failure = executor.Execute(() =>
         {
             workspaces.Get(id);
@@ -73,97 +72,70 @@ public static class BackchannelEndpoints
         });
         if (failure is not null)
         {
-            await failure.ExecuteAsync(httpContext: context);
-            return;
+            return failure;
         }
 
-        // The stream headers the framework does not own, exactly as
-        // the Python handler writes them. The cross-origin "*" comes
-        // from the CORS middleware instead (this route's RequireCors
-        // opt-in; see CorsPolicy.cs) — on this route the header is set
-        // regardless of the status, matching the Python stream's
-        // shape; "Connection: close" stays hand-set — the CORS
-        // middleware and Kestrel do not reproduce it here.
-        context.Response.StatusCode = 200;
-        context.Response.Headers["Content-Type"] = "text/event-stream; charset=utf-8";
-        context.Response.Headers["Cache-Control"] = "no-cache";
-        context.Response.Headers["Connection"] = "close";
+        // The stream itself is the framework's SSE result over the
+        // hub's item stream (frames written by net10.0's SSE writer).
+        // The cross-origin "*" comes from the CORS middleware instead
+        // (this route's RequireCors opt-in; see CorsPolicy.cs) — on
+        // this route the header is set regardless of the status,
+        // matching the Python stream's shape.
+        //
+        // The framework writer sets its own Content-Type
+        // ("text/event-stream", no charset) and Cache-Control
+        // ("no-store, no-cache") during execution, overwriting
+        // pre-set values; the contract-pinned ones are restored in
+        // an OnStarting hook, which runs after the result has set
+        // its headers and before Kestrel snapshots them (verified).
+        // "Connection: close" is contract-pinned too, but Kestrel
+        // drops it at send time (the connection lifecycle is the
+        // server's); it is set for header-parity visibility, the wire
+        // may not carry it.
+        context.Response.OnStarting(() =>
+        {
+            context.Response.Headers["Content-Type"] = "text/event-stream; charset=utf-8";
+            context.Response.Headers["Cache-Control"] = "no-cache";
+            context.Response.Headers["Connection"] = "close";
+            return Task.CompletedTask;
+        });
+        return new GoneClientGuardResult(TypedResults.ServerSentEvents(
+            hub.StreamAsync(id, new { peers = peers.Snapshot(id) },
+                context.RequestAborted)), loggers);
+    }
 
-        // Subscribe BEFORE the first snapshot is written: an update
-        // cannot slip between snapshot and subscription; a subscriber
-        // that briefly sees a duplicate snapshot is harmless because
-        // frames are replace-wholesale.
-        await using var subscription = bus.Subscribe(id, context.RequestAborted);
-        await WriteFrameAsync(context.Response.Body, "peers_snapshot",
-            new { peers = peers.Snapshot(id) });
-        await context.Response.Body.FlushAsync();
+    private static readonly JsonSerializerOptions SnakeCaseJson = WorkspaceEndpoints.SnakeCaseJson;
+}
 
-        var log = loggers.CreateLogger("ControlPlane.Peers");
+/// <summary>
+/// Runs the inner result (the framework SSE result), ending the
+/// stream calmly when the client is gone mid-write: the framework
+/// writer's final flush surfaces the disconnect as an IOException /
+/// HttpIOException there, which is a normal stream end, not a fault.
+/// </summary>
+file sealed class GoneClientGuardResult : IResult
+{
+    private readonly IResult _inner;
+    private readonly ILoggerFactory _loggers;
+
+    public GoneClientGuardResult(IResult inner, ILoggerFactory loggers)
+    {
+        _inner = inner;
+        _loggers = loggers;
+    }
+
+    public async Task ExecuteAsync(HttpContext context)
+    {
         try
         {
-            while (!context.RequestAborted.IsCancellationRequested)
-            {
-                PeerEvent? peerEvent;
-                try
-                {
-                    // The read waits up to one heartbeat of silence:
-                    // an event arrives, or the ping keeps the connection
-                    // (and intermediaries) honest.
-                    using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(
-                        context.RequestAborted);
-                    waitCts.CancelAfter(heartbeat.HeartbeatInterval);
-                    peerEvent = await subscription.ReadAsync(waitCts.Token);
-                }
-                catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
-                {
-                    // Heartbeat deadline: silence, not disconnect.
-                    await WriteRawAsync(context.Response.Body, ": ping\n\n");
-                    await context.Response.Body.FlushAsync();
-                    continue;
-                }
-
-                if (peerEvent is null)
-                {
-                    // Shutdown was requested (or the channel closed):
-                    // exit instead of waiting out the heartbeat.
-                    break;
-                }
-
-                await WriteFrameAsync(context.Response.Body, peerEvent.Type, peerEvent.Payload);
-                await context.Response.Body.FlushAsync();
-            }
+            await _inner.ExecuteAsync(context);
         }
         catch (Exception exc) when (exc is IOException || exc is HttpIOException)
         {
-            // The client is gone; just unsubscribe and exit.
-            log.LogDebug(exc, $"peers stream for '{id}' ended with the client");
+            // The client is gone mid-write; just end the stream.
+            _loggers.CreateLogger("ControlPlane.Peers")
+                .LogDebug(exc, "peers stream for '{Id}' ended with the client",
+                    context.Request.RouteValues["id"]);
         }
-        finally
-        {
-            await subscription.DisposeAsync();
-        }
-    }
-
-    private static readonly JsonSerializerOptions FrameJson = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-    };
-
-    private static readonly JsonSerializerOptions SnakeCaseJson = WorkspaceEndpoints.SnakeCaseJson;
-
-    /// <summary>
-    /// Writes one <c>event:</c>/<c>data:</c> SSE frame, exactly the
-    /// Python shape: <c>event: &lt;type&gt;\ndata: &lt;json&gt;\n\n</c>,
-    /// one write per frame, flushed by the caller.
-    /// </summary>
-    internal static async Task WriteFrameAsync(Stream stream, string eventType, object payload)
-    {
-        var data = JsonSerializer.Serialize(payload, FrameJson);
-        await WriteRawAsync(stream, $"event: {eventType}\ndata: {data}\n\n");
-    }
-
-    internal static async Task WriteRawAsync(Stream stream, string text)
-    {
-        await stream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(text));
     }
 }
