@@ -306,3 +306,91 @@ Semgrep:
 - Leave the workspace verifiable by the next iteration: uncommitted
   in-progress work is fine between iterations, but never leave the tree
   broken.
+
+## C# code conventions
+
+These apply to the control-plane port (the C# re-implementation of the
+Python control plane; its contract is `docs/control-plane-api.md`). The
+Python tree stays Python — these rules never apply to it.
+
+- **Hexagonal architecture + DDD.** Layering:
+  - **Host** — composition root and HTTP endpoints; translation only
+    (wire formats ↔ application types). Endpoints never contain domain
+    decisions.
+  - **Application** — use cases and ports (interfaces). Domain types
+    live here.
+  - **Infrastructure** — adapters behind the ports: SQLite repository,
+    process spawner, clock, SSE writer.
+- **The Application layer knows nothing about the transport.** The use
+  cases could as easily be driven by a CLI or a message-bus handler;
+  that they happen to be invoked over HTTP is incidental. So: no HTTP
+  status codes, no route/endpoint/JSON/CORS vocabulary — in code,
+  comments, or docstrings — anywhere under `ControlPlane.Application`
+  (and no HTTP narration in Infrastructure either; a SQLite adapter has
+  no business talking about 409s). Transport translation belongs to the
+  Host layer and its single mapping table (`UseCaseExecutor`); the
+  status-code docs for a named exception live with that table, not in
+  the exception's own file. Be pragmatic, not dogmatic: the domain may
+  legitimately involve infrastructure-adjacent concepts it owns
+  (directories, paths, ports-as-numbers) — the strictness is about
+  TRANSPORT details (status codes, wire shapes), and about owning your
+  abstractions: ports are declared in Application/Domain and satisfied
+  by Infrastructure.
+- **Testing: NUnit — not xUnit.** Use a rich DSL for the
+  system-under-test and for test-data setup; only data pertinent to the
+  test case appears in the test method body.
+- **Endpoints invoke use cases through `UseCaseExecutor`** (Host
+  `Execution/`): the global exception→status mapping lives in ONE
+  table there, endpoints stay translate-only, and no endpoint method
+  carries a per-route try/catch ladder (route-shaped success quirks and
+  route-shaped error messages are the exception, justified in-place).
+  Middleware was considered and rejected: per-route transparency
+  matters more than one less line, and the executor is the seam for
+  future cross-cutting policy (logging, validation, governance) on
+  use-case invocation.
+- **Structured logging.** Application code logs through the `ILog`
+  port with message templates plus named placeholders
+  (`log.Warning("Launch refused for workspace {WorkspaceId}", id)`),
+  never interpolated or concatenated strings; the host adapter
+  forwards template, args, and exception to `ILogger` as-is so the
+  structured payload survives downstream.
+- **Dependencies are conservative.** The approved set for the control
+  plane: ASP.NET Core (framework, no NuGet), Microsoft.Data.Sqlite (the
+  only runtime NuGet dependency), NUnit (test-only). No ORM — the
+  repository pattern (`IWorkspaceRepository` and friends) abstracts
+  database access. Adding ANY new NuGet dependency, or hand-rolling
+  something a known library already does, requires consulting the user
+  first.
+- **Code values, in order of application:** composability, cohesion,
+  simplicity, readability.
+- **Port the INTENT, not the Python shape.** Do not project Python
+  concepts into C#: no module-singleton stashing on a paths object, no
+  sys.path twin-binding workarounds, no mirroring the Python `registry/`
+  package as namespaces. Where Python's structure is a workaround for
+  Python's weaknesses, do not port the workaround.
+
+## Migration hygiene
+
+Rules for the strangler migration from the Python control plane to the
+C# one (settled at the migration kickoff; the contract each side must
+honour is `docs/control-plane-api.md`):
+
+- **The Python control plane stays untouched while the port runs.** Do
+  not modify `control_plane.py` or `src/ralphman/registry/` to
+  accommodate the C# work.
+- **Both implementations serve the same `registry.db` schema** — same
+  file, append-only migrations — so either implementation can be
+  launched against one data dir at a time (subject to the data-dir
+  lock's single-writer rule).
+- **Parity is proven by the contract test suite**, run against EITHER
+  implementation — never by code review.
+- **Documented divergence: `launch_command` at launch.** The C#
+  implementation ignores the registry field `launch_command` when
+  launching an instance: it still validates and stores the value
+  (schema parity) but never acts on it, and logs a warning when
+  launching an entry whose `launch_command` is non-empty. The Python
+  plane honors the field. The sole user (who never uses the field) has
+  accepted this asymmetry; the field is ripped out later, when the
+  Python plane is gone.
+- **Commits: local only, never push** — per the existing commit
+  hygiene above; the rule is unchanged during the migration.

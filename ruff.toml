@@ -15,10 +15,10 @@ extend-exclude = [
     # One-off investigation scripts: throwaway analysis drivers, not
     # production code. Linting them adds noise without guardrail value.
     "investigations",
-    # Scratch space: untracked working files, never committed.
+    # Scratch space: untracked working files, never committed
+    # (both are git-ignored agent scratch dirs).
     "scratch",
-    # Validation harness scratch dir (phase 7); never committed.
-    ".scratch-p7val",
+    ".scratch",
     # Per-file exclusion (not per-file-ignores): the code tools' tests
     # need deliberately unparseable input to exercise parse-error
     # paths; linting it only produces parser noise.
