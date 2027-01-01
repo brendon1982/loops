@@ -24,6 +24,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 # Shared test bootstrap: the sanctioned path setup.
 from ralphman.testing import bootstrap  # noqa: F401
@@ -172,7 +173,7 @@ class LaunchManagerTest(unittest.TestCase):
 
     def test_build_launch_command_all_flags(self):
         argv = build_launch_command(ENTRY, "http://127.0.0.1:8100")
-        self.assertEqual(argv[0], "python")
+        self.assertEqual(argv[0], launch.resolve_python_interpreter())
         self.assertTrue(
             argv[1].endswith(
                 os.path.join("src", "ralphman", "server.py")),
@@ -216,7 +217,52 @@ class LaunchManagerTest(unittest.TestCase):
         argv = launch.derive_launch_command(entry)
         self.assertEqual(argv[1],
                          os.path.join("D:/dist/ralphman", "server.py"))
-        self.assertEqual(argv[0], "python")
+        self.assertEqual(argv[0], launch.resolve_python_interpreter())
+
+    # -- interpreter resolution -------------------------------------------------
+
+    def test_resolved_interpreter_honors_the_env_override(self):
+        # RALPHMAN_PYTHON when it points at a real file (the escape
+        # hatch, mirroring the C# plane's resolution order).
+        with tempfile.NamedTemporaryFile(suffix=".exe") as fake:
+            with unittest.mock.patch.dict(
+                    os.environ,
+                    {launch.PYTHON_ENV_OVERRIDE: fake.name}):
+                self.assertEqual(
+                    launch.resolve_python_interpreter(), fake.name)
+
+    def test_resolved_interpreter_defaults_to_this_interpreter(self):
+        # With no usable override the plane's own interpreter serves
+        # its workspaces: spawning the real sys.executable keeps the
+        # tracked pid equal to the pid actually running the server
+        # even where PATH ``python`` is a forking launcher stub.
+        with unittest.mock.patch.dict(
+                os.environ, {launch.PYTHON_ENV_OVERRIDE: ""}):
+            self.assertEqual(launch.resolve_python_interpreter(),
+                             sys.executable)
+
+    def test_resolved_interpreter_falls_back_to_the_python_name(self):
+        # An override pointing at a missing file is ignored, and when
+        # sys.executable is not a real file the bare "python" name is
+        # the last resort (the pre-resolution behavior).
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, "gone.exe")
+            with unittest.mock.patch.dict(
+                    os.environ,
+                    {launch.PYTHON_ENV_OVERRIDE: missing}), \
+                    unittest.mock.patch.object(launch.sys, "executable", ""):
+                self.assertEqual(launch.resolve_python_interpreter(),
+                                 "python")
+
+    def test_derived_argv_zero_is_the_resolved_interpreter(self):
+        # The derived command spawns the resolved interpreter, not the
+        # bare "python" PATH name (which on a stub machine forks into
+        # a different, short-lived process).
+        with unittest.mock.patch.dict(
+                os.environ,
+                {launch.PYTHON_ENV_OVERRIDE: sys.executable}):
+            argv = build_launch_command(ENTRY)
+        self.assertEqual(argv[0], sys.executable)
 
     def test_declared_launch_command_wins_and_is_split_with_shlex(self):
         entry = dict(ENTRY,
@@ -340,7 +386,8 @@ class LaunchManagerTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(log_path))
         with open(log_path, encoding="utf-8") as fh:
             content = fh.read()
-        self.assertIn("launching: python", content)
+        self.assertIn("launching: %s" % launch.resolve_python_interpreter(),
+                      content)
         for flag in ("--root C:/workspaces/alpha",
                      "--data-dir C:/workspaces/alpha-data",
                      "--port 8123"):

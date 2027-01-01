@@ -37,6 +37,7 @@ from .launch import (
     build_launch_command,
     default_server_root,
     derive_launch_command,
+    resolve_python_interpreter,
     spawn_detached,
 )
 from .routes import (
@@ -70,6 +71,7 @@ __all__ = [
     "default_port",
     "default_server_root",
     "derive_launch_command",
+    "resolve_python_interpreter",
     "DuplicateEntryError",
     "get_launch_manager",
     "get_registry_store",

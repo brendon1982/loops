@@ -78,6 +78,24 @@ public interface ISupervisedProcess
 }
 
 /// <summary>
+/// The interpreter that launches workspace servers. The derived
+/// command must spawn the REAL interpreter, never the bare
+/// <c>python</c> PATH name: on a machine whose PATH <c>python</c> is a
+/// launcher stub (e.g. the Microsoft Store / Python Manager stub),
+/// the stub forks into a different process that then exits, so the
+/// pid the plane tracks is a dead stub while the server runs under a
+/// pid the plane never saw. Production resolves the environment
+/// override once and caches it; tests inject a fixed value.
+/// </summary>
+public interface IInterpreterResolver
+{
+    /// <summary>
+    /// The interpreter path (or <c>"python"</c> as the last resort).
+    /// </summary>
+    string Resolve();
+}
+
+/// <summary>
 /// The one spawned instance process the manager tracks per entry:
 /// the process surface plus its pid.
 /// </summary>
