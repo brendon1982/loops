@@ -4,6 +4,10 @@ How a loop goal serves a page for visual QA without touching live
 server state, based on `src/ralphman/server.py`, `src/ralphman/paths.py`, and
 `src/ralphman/data_dir_lock.py`.
 
+> The full data-dir file layout and SQLite/migration conventions live in
+> `docs/backend-boundary-contract.md` (§3); this doc stays focused on the
+> serving-QA rule and orphan cleanup.
+
 ## The rule
 
 A loop goal that needs to serve a page for visual QA must NOT launch
