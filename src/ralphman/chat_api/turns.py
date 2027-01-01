@@ -114,9 +114,17 @@ def _run_engine_turn(store, chat_id: str, text, settings, shell,
 
 
 def _handle_turn_error(turn, chat_id: str, exc) -> None:
-    """Record a turn failure on the turn object and publish the event."""
+    """Record a turn failure on the turn object and publish the event.
+
+    The failure is logged with its traceback: the turn state and the
+    bus event are in-memory only — without the log record a failed
+    turn (e.g. a watch-resume turn that cannot start its engine call)
+    leaves no trace anywhere diagnosable.
+    """
     turn.error = str(exc) or exc.__class__.__name__
     turn.state = "error"
+    logger.error("chat turn failed for chat %s: %s", chat_id, turn.error,
+                 exc_info=exc)
     event_bus_module.bus.publish(chat_id, "turn_error",
                                  {"chatId": chat_id,
                                   "error": turn.error})

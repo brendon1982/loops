@@ -131,10 +131,10 @@ class DeliveryMixin:
         still-open batch stores its result and returns (a later sibling
         delivery, the cancel path, or the replay starts the one resume).
 
-        A :class:`TurnBusyError` from the start (a turn slipped in
-        between the check and the start) degrades to a queue: the
-        result is removed again so it is re-appended at the queued
-        delivery (the result must never be stored twice).
+        A :class:`TurnBusyError` raised by the resume entry point (a
+        turn slipped in between the check and the resume) degrades to a
+        queue: the result is removed again so it is re-appended at the
+        queued delivery (the result must never be stored twice).
         """
         # The call id is resolved ONCE, before the append: the settle
         # check must inspect the SAME batch the result was appended
@@ -160,14 +160,22 @@ class DeliveryMixin:
             self._remove_notification(message)
             self._enqueue(sub["chat_id"], sub, target)
             return
-        # The completion hook is registered *before* the start: the
+        # The completion hook is registered *before* the resume: the
         # hook delivers any notifications queued during the turn (in
         # order) when the turn ends, and registering after the start
         # would race the worker's completion.
         self._register_completion(sub["chat_id"])
+        # The resume entry point owns its turn lifecycle: it starts the
+        # turn itself and raises ``TurnBusyError`` synchronously when a
+        # turn slipped in between the check above and the start. The
+        # dispatcher must NOT wrap the resume in its own
+        # ``start_turn``: both resolve to the same turn manager, so an
+        # outer turn would still be ``running`` when the inner start
+        # lands — a guaranteed self-collision (a past bug: the inner
+        # start raised, the wrapper swallowed it, and the chat never
+        # resumed).
         try:
-            self.turn_manager.start_turn(
-                sub["chat_id"], self._resume_worker(sub["chat_id"]))
+            self._resume(sub["chat_id"])
         except turn_manager_module.TurnBusyError:
             self._remove_notification(message)
             self._enqueue(sub["chat_id"], sub, target)
@@ -277,33 +285,34 @@ class DeliveryMixin:
             logger.debug("watch dispatcher: rollback delete of message "
                          "seq %s failed", seq, exc_info=True)
 
-    def _resume_worker(self, chat_id: str):
-        """The ``run(turn)`` body of a notification resume turn.
-
-        The turn itself is the resume entry point
-        (:func:`chat_api.resume_chat_turn`): the engine runs from the
-        persisted history (the appended tool result is already stored),
-        no user text is involved.
-        """
-        def run(turn):
-            try:
-                self._resume(chat_id)
-                turn.state = "completed"
-            except Exception as exc:  # noqa: BLE001 - reported via state
-                turn.error = str(exc) or exc.__class__.__name__
-                turn.state = "error"
-        return run
-
     def _resume(self, chat_id: str) -> None:
-        """Run the resume entry point (injectable seam)."""
+        """Run the resume entry point (injectable seam).
+
+        The entry point starts the turn itself (its own worker thread)
+        and raises synchronously — ``TurnBusyError`` included — so the
+        degrade paths in :meth:`_start_delivery` see the failure here.
+        A turn failure *inside* the resume turn is handled (and
+        logged) by the resume path itself, not here.
+        """
         if self._resume_fn is not None:
             self._resume_fn(chat_id)
             return
         try:
             import ralphman.chat_api as chat_api
-            chat_api.resume_chat_turn(chat_id)
         except ImportError:
-            pass  # no chat engine in this process; the pair is stored
+            # No chat engine in this process; the pair is stored.
+            # Best-effort by design: the log record keeps the swallow
+            # diagnosable instead of invisible.
+            logger.debug("watch dispatcher: chat engine unavailable; "
+                         "resume skipped for chat %s", chat_id,
+                         exc_info=True)
+            return
+        try:
+            chat_api.resume_chat_turn(chat_id)
+        except Exception:
+            logger.exception("watch dispatcher: resume failed for chat %s",
+                             chat_id)
+            raise
 
     def _register_completion(self, chat_id: str) -> None:
         """Register the turn-completion hook for one chat (once per chat).
