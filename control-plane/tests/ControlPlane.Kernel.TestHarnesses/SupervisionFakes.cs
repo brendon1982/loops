@@ -1,10 +1,10 @@
 using System.Globalization;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
-using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 using ControlPlane.Kernel.Ports;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Kernel.TestHarnesses;
 
 /// <summary>
 /// Supervision fakes and the DSL that makes fixtures readable: a fake

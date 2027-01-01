@@ -1,8 +1,8 @@
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Workspaces;
-using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 /// <summary>
 /// Create-time default resolution end-to-end through the use cases

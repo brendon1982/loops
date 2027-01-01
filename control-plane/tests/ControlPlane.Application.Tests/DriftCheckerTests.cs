@@ -2,7 +2,7 @@ using ControlPlane.Application.Peers;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Kernel.Ports;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 /// <summary>
 /// The drift check per rule, against an injected existence predicate:

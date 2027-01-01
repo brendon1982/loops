@@ -1,7 +1,7 @@
 using ControlPlane.Infrastructure.Shell;
-using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Infrastructure.Tests;
 
 /// <summary>
 /// The shell assembly and static-file resolution: partial markers are

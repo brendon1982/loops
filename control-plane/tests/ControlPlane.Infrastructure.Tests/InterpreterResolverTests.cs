@@ -1,7 +1,8 @@
+using ControlPlane.Kernel.TestHarnesses;
 using ControlPlane.Infrastructure.Supervision;
-using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Infrastructure.Tests;
 
 /// <summary>
 /// The interpreter-resolution adapters (env override + the per-process

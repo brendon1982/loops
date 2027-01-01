@@ -1,8 +1,8 @@
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
-using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 /// <summary>
 /// The CRUD use cases against the real SQLite adapter on a temp data

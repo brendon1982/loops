@@ -1,6 +1,6 @@
-using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
-namespace ControlPlane.UnitTests.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
 
 /// <summary>
 /// The shell renderer's static root under a temp dir: control_plane.html

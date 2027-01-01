@@ -1,6 +1,6 @@
 using ControlPlane.Application.Health;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 [TestFixture]
 public class PingUseCaseTests

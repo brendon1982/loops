@@ -3,7 +3,7 @@ using ControlPlane.Application.Workspaces;
 using ControlPlane.Infrastructure.Workspaces;
 using ControlPlane.Kernel.Ports;
 
-namespace ControlPlane.UnitTests.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
 
 /// <summary>
 /// The registry fixture under test: the CRUD use cases over the real

@@ -1,7 +1,8 @@
+using ControlPlane.Kernel.TestHarnesses;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 /// <summary>
 /// The instance supervisor against injected fakes only (the C# twin

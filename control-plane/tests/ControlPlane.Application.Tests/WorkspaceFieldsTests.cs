@@ -1,6 +1,6 @@
 using ControlPlane.Application.Workspaces;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 /// <summary>
 /// The entry's field rules (WorkspaceFields), message-for-message with
