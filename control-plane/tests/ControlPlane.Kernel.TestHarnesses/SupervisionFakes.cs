@@ -15,7 +15,8 @@ namespace ControlPlane.Kernel.TestHarnesses;
 /// </summary>
 public static class SupervisionFakes
 {
-    /// <summary>Entry-shaped factory for the supervision tests.</summary>
+    /// <summary>Entry-shaped factory for the supervision tests —
+    /// sugar over the shared entry builder's domain-valid defaults.</summary>
     public static WorkspaceEntry Entry(
         string name = "alpha",
         string workspaceDirectory = "C:/workspaces/alpha",
@@ -23,9 +24,17 @@ public static class SupervisionFakes
         long port = 8123,
         string distDir = "",
         string launchCommand = "",
-        string? id = null) =>
-        new(id ?? new string('a', 32), name, workspaceDirectory, dataDir, "", distDir,
-            launchCommand, port, 0, 0);
+        string? id = null)
+    {
+        var builder = WorkspaceEntryBuilder.Create()
+            .WithName(name)
+            .WithWorkspaceDirectory(workspaceDirectory)
+            .WithDataDir(dataDir)
+            .WithDistDir(distDir)
+            .WithLaunchCommand(launchCommand)
+            .WithPort(port);
+        return (id is null ? builder : builder.WithId(id)).Build();
+    }
 
     /// <summary>
     /// Records every spawned argv; hands out scripted fakes. NUnit

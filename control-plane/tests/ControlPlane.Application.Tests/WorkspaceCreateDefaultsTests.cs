@@ -51,11 +51,18 @@ public class WorkspaceCreateDefaultsTests
             InsertAttempts++;
             if (InsertAttempts <= CollideBeforeSuccess)
             {
-                _phantoms.Add(new WorkspaceEntry(
-                    "raced-" + InsertAttempts, fields.Name,
-                    fields.WorkspaceDirectory, fields.DataDir,
-                    fields.WorktreeRoot, fields.DistDir, fields.LaunchCommand,
-                    fields.Port, now, now));
+                _phantoms.Add(WorkspaceEntryBuilder.Create()
+                    .WithId("raced-" + InsertAttempts)
+                    .WithName(fields.Name)
+                    .WithWorkspaceDirectory(fields.WorkspaceDirectory)
+                    .WithDataDir(fields.DataDir)
+                    .WithWorktreeRoot(fields.WorktreeRoot)
+                    .WithDistDir(fields.DistDir)
+                    .WithLaunchCommand(fields.LaunchCommand)
+                    .WithPort(fields.Port)
+                    .WithCreated(now)
+                    .WithUpdated(now)
+                    .Build());
                 throw new DuplicateEntryError(
                     "Another workspace already uses the data dir: " + fields.DataDir);
             }
@@ -138,11 +145,26 @@ public class WorkspaceCreateDefaultsTests
     }
 
     private static WorkspacePatch Patch(
-        string? dataDir = null, long? port = 8080, string name = "alpha") =>
-        new(StringField.Of(name), StringField.Of(AlphaDirectory),
-            dataDir is null ? StringField.Omitted : StringField.Of(dataDir),
-            StringField.Omitted, StringField.Omitted, StringField.Omitted,
-            port is null ? LongField.Omitted : LongField.Of(port));
+        string? dataDir = null, long? port = 8080, string name = "alpha")
+    {
+        // The defaults scenarios key on OMITTED data_dir/port (the
+        // create-time resolution paths); a null argument means the
+        // field stays absent, not explicit-null.
+        var builder = WorkspacePatchBuilder.Create()
+            .WithName(name)
+            .WithWorkspaceDirectory(AlphaDirectory);
+        if (dataDir is not null)
+        {
+            builder = builder.WithDataDir(dataDir);
+        }
+
+        if (port is not null)
+        {
+            builder = builder.WithPort(port.Value);
+        }
+
+        return builder.Build();
+    }
 
     // -- scenarios -------------------------------------------------------------
 

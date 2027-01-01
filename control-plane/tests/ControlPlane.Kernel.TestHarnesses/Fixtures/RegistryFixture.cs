@@ -35,17 +35,20 @@ public sealed class RegistryFixture : IDisposable
 
     public static RegistryFixture Create() => new(TempDataDirFixture.Create());
 
-    /// <summary>A registry-entry patch for the "alpha" entry: the fluent
-    /// surface of the CRUD tests ("alpha" name/dirs, port 8080 default).</summary>
-    public WorkspacePatch AlphaPatch(
-        string? worktreeRoot = null, string? distDir = null, long? port = 8080)
-        => new(
-            StringField.Of("alpha"), StringField.Of("C:/wd/alpha"),
-            StringField.Of("C:/data/alpha"), StringField.Of(worktreeRoot),
-            StringField.Of(distDir), StringField.Omitted, LongField.Of(port));
+    /// <summary>Creates the "alpha" entry through the use cases —
+    /// fixture sugar over the patch builder (the CRUD tests' shape:
+    /// "alpha" name/dirs, port 8080).</summary>
+    public WorkspaceEntry CreateAlpha() => UseCases.Create(AlphaPatch);
 
-    /// <summary>Creates the "alpha" entry through the use cases.</summary>
-    public WorkspaceEntry CreateAlpha() => UseCases.Create(AlphaPatch());
+    /// <summary>The "alpha" patch the CRUD tests build on.</summary>
+    public static WorkspacePatch AlphaPatch => WorkspacePatchBuilder.Create()
+        .WithName("alpha")
+        .WithWorkspaceDirectory("C:/wd/alpha")
+        .WithDataDir("C:/data/alpha")
+        .WithWorktreeRoot("")
+        .WithDistDir("")
+        .WithPort(8080)
+        .Build();
 
     public void Dispose() => DataDir.Dispose();
 

@@ -1,6 +1,7 @@
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Kernel.Ports;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
 namespace ControlPlane.Application.Tests;
 
@@ -30,10 +31,13 @@ public class DriftCheckerTests
         string dataDir = "C:/data/alpha",
         string distDir = "",
         string worktreeRoot = "") =>
-        // WorkspaceEntry's parameter order is (..., WorktreeRoot,
-        // DistDir, ...) — positional order matters here.
-        new(new string('a', 32), "alpha", workspaceDirectory, dataDir,
-            worktreeRoot, distDir, "", 8000, 0, 0);
+        WorkspaceEntryBuilder.Create()
+            .WithId(new string('a', 32))
+            .WithWorkspaceDirectory(workspaceDirectory)
+            .WithDataDir(dataDir)
+            .WithWorktreeRoot(worktreeRoot)
+            .WithDistDir(distDir)
+            .Build();
 
     [Test]
     public void All_paths_present_is_ok_with_no_findings()

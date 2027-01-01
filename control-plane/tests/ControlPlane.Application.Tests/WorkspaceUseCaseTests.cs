@@ -16,14 +16,6 @@ public class WorkspaceUseCaseTests
 {
     private const string AlphaDataDir = "C:/data/alpha";
 
-    // Wire-patch shorthands: the three-state markers mirror what the
-    // host's body parser builds from the request body.
-    private static StringField S(string? value) => StringField.Of(value);
-
-    private static StringField NS => StringField.Omitted;
-
-    private static LongField P(long? value) => LongField.Of(value);
-
     // -- named asserts ---------------------------------------------------------
 
     /// <summary>Asserts the action fails as a duplicate entry with the exact message.</summary>
@@ -62,9 +54,11 @@ public class WorkspaceUseCaseTests
     public void List_is_ordered_by_name_case_insensitively()
     {
         using var fx = RegistryFixture.Create();
-        fx.UseCases.Create(new WorkspacePatch(S("beta"), S("C:/wd/beta"), S("C:/data/beta"), NS, NS, NS, P(8081)));
+        fx.UseCases.Create(WorkspacePatchBuilder.Create()
+            .WithName("beta").WithWorkspaceDirectory("C:/wd/beta").WithDataDir("C:/data/beta").WithPort(8081).Build());
         fx.CreateAlpha();
-        fx.UseCases.Create(new WorkspacePatch(S("Charlie"), S("C:/wd/charlie"), S("C:/data/charlie"), NS, NS, NS, P(8082)));
+        fx.UseCases.Create(WorkspacePatchBuilder.Create()
+            .WithName("Charlie").WithWorkspaceDirectory("C:/wd/charlie").WithDataDir("C:/data/charlie").WithPort(8082).Build());
 
         var names = fx.UseCases.List().Select(entry => entry.Name).ToList();
 
@@ -100,8 +94,8 @@ public class WorkspaceUseCaseTests
         using var fx = RegistryFixture.Create();
         fx.CreateAlpha();
 
-        AssertDuplicateName(() => fx.UseCases.Create(
-                new WorkspacePatch(S("ALPHA"), S("C:/wd/beta"), S("C:/data/beta"), NS, NS, NS, P(8081))),
+        AssertDuplicateName(() => fx.UseCases.Create(WorkspacePatchBuilder.Create()
+                .WithName("ALPHA").WithWorkspaceDirectory("C:/wd/beta").WithDataDir("C:/data/beta").WithPort(8081).Build()),
             "A workspace named 'ALPHA' already exists.");
     }
 
@@ -114,8 +108,8 @@ public class WorkspaceUseCaseTests
         // The collision message carries the normalized form (validated
         // fields), matching the Python plane's normpath'd rows.
         var normalizedDataDir = OperatingSystem.IsWindows() ? "C:\\data\\alpha" : AlphaDataDir;
-        AssertDuplicateName(() => fx.UseCases.Create(
-                new WorkspacePatch(S("beta"), S("C:/wd/beta"), S(AlphaDataDir), NS, NS, NS, P(8081))),
+        AssertDuplicateName(() => fx.UseCases.Create(WorkspacePatchBuilder.Create()
+                .WithName("beta").WithWorkspaceDirectory("C:/wd/beta").WithDataDir(AlphaDataDir).WithPort(8081).Build()),
             $"Another workspace already uses the data dir: {normalizedDataDir}");
     }
 
@@ -124,16 +118,16 @@ public class WorkspaceUseCaseTests
     {
         using var fx = RegistryFixture.Create();
         var created = fx.CreateAlpha();
-        fx.UseCases.Update(created.Id,
-            new WorkspacePatch(NS, NS, NS, S("C:/wt/main"), NS, NS, LongField.Omitted));
+        fx.UseCases.Update(created.Id, WorkspacePatchBuilder.Create()
+            .WithWorktreeRoot("C:/wt/main").Build());
 
         var afterSet = fx.UseCases.Get(created.Id);
         Assert.That(afterSet.WorktreeRoot, Is.Not.Empty);
         Assert.That(afterSet.Name, Is.EqualTo("alpha"));
 
         fx.Clock.NowUnixSeconds += 10;
-        var afterReset = fx.UseCases.Update(created.Id,
-            new WorkspacePatch(S("alpha2"), NS, NS, S(""), NS, NS, LongField.Omitted));
+        var afterReset = fx.UseCases.Update(created.Id, WorkspacePatchBuilder.Create()
+            .WithName("alpha2").WithWorktreeRoot("").Build());
 
         Assert.That(afterReset.Name, Is.EqualTo("alpha2"));
         Assert.That(afterReset.WorktreeRoot, Is.EqualTo(""));
@@ -148,11 +142,11 @@ public class WorkspaceUseCaseTests
     {
         using var fx = RegistryFixture.Create();
         fx.CreateAlpha();
-        var beta = fx.UseCases.Create(
-            new WorkspacePatch(S("beta"), S("C:/wd/beta"), S("C:/data/beta"), NS, NS, NS, P(8081)));
+        var beta = fx.UseCases.Create(WorkspacePatchBuilder.Create()
+            .WithName("beta").WithWorkspaceDirectory("C:/wd/beta").WithDataDir("C:/data/beta").WithPort(8081).Build());
 
         Assert.Catch<DuplicateEntryError>(() => fx.UseCases.Update(beta.Id,
-            new WorkspacePatch(S("ALPHA"), NS, NS, NS, NS, NS, LongField.Omitted)));
+            WorkspacePatchBuilder.Create().WithName("ALPHA").Build()));
     }
 
     [Test]
@@ -162,7 +156,7 @@ public class WorkspaceUseCaseTests
         var created = fx.CreateAlpha();
 
         var updated = fx.UseCases.Update(created.Id,
-            new WorkspacePatch(S("alpha"), NS, NS, NS, NS, NS, LongField.Omitted));
+            WorkspacePatchBuilder.Create().WithName("alpha").Build());
 
         Assert.That(updated.Name, Is.EqualTo("alpha"));
     }
@@ -173,7 +167,7 @@ public class WorkspaceUseCaseTests
         using var fx = RegistryFixture.Create();
 
         Assert.Catch<WorkspaceNotFoundError>(() =>
-            fx.UseCases.Update(new string('0', 32), fx.AlphaPatch()));
+            fx.UseCases.Update(new string('0', 32), RegistryFixture.AlphaPatch));
     }
 
     [Test]
