@@ -163,21 +163,59 @@ _FEATURE_DISPATCH = {
 
 
 def truncate_board_result(result, max_chars):
-    """Cut an over-long board/feature tool result at the char ceiling.
+    """Hedge-truncate an over-long board/feature tool result.
 
-    Results at or under ``max_chars`` are returned unchanged; longer
-    ones are cut to the ceiling with an explicit marker line naming
-    the cap (the same style the row-limit markers use). The cut is a
-    plain char cut — a partially cut JSON line stays readable up to
-    the marker; the marker is what tells the model content was lost.
+    Results at or under ``max_chars`` are returned unchanged. Over
+    the ceiling, BOTH the head and the tail are kept and the middle
+    is omitted behind a marker line (the same style the row-limit
+    markers use): a caller tailing a stream (e.g. ``goal_events``,
+    ``board_history``) wants the newest content, so keeping only the
+    head would be backwards.
+
+    Budget arithmetic: the result renders to
+    ``head + marker + tail`` with the total at most ``max_chars``.
+    The marker's own length counts against the ceiling, so each half
+    gets a budget of ``(max_chars - len(marker)) // 2`` (with
+    ``max_chars`` validation at 1000 and the marker under 100 chars,
+    both budgets stay positive).
+
+    Whole-line seams: the head budget lands on a newline boundary
+    (the head ends just after the last ``\n`` before its budget) and
+    the tail budget extends forward to the start of the next line
+    (the tail begins just after the first ``\n`` at or after its
+    budget), so a line is never cut mid-line and neither half
+    exceeds its budget. Edge case: a single-line result has no
+    newline seam at all, so both sides fall back to a raw char cut
+    at the budget.
     """
     if max_chars is None or result is None:
         return result
     if len(result) <= max_chars:
         return result
-    marker = ("\n... truncated: result exceeds boardToolMaxChars=%d "
-              "(showing %d chars)" % (max_chars, max_chars))
-    return result[:max_chars] + marker
+    # Build the marker with an upper-bound omitted count first, to
+    # learn its rendered length (the marker's own chars count against
+    # the ceiling). The digit count can only shrink once the real
+    # count is known, so the budgets stay stable.
+    marker_template = ("\n... truncated: %d chars omitted "
+                       "(boardToolMaxChars=%d) ...\n")
+    marker = marker_template % (len(result), max_chars)
+    budget = max((max_chars - len(marker)) // 2, 1)
+
+    head_cut = min(budget, len(result))
+    seam = result.rfind("\n", 0, head_cut)
+    if seam != -1:
+        head_cut = seam + 1  # end AFTER the newline: last whole line
+    head = result[:head_cut]
+
+    tail_start = max(len(result) - budget, 0)
+    seam = result.find("\n", tail_start)
+    if seam != -1:
+        tail_start = seam + 1  # begin AFTER the newline: first whole line
+    tail = result[tail_start:]
+
+    omitted = len(result) - len(head) - len(tail)
+    marker = marker_template % (omitted, max_chars)
+    return head + marker + tail
 
 
 def _board_dispatch_with_limits(name: str, query_limit, search_limit):
