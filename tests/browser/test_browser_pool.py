@@ -6,14 +6,11 @@ Every external boundary is a fake: process creation (via the
 no network, no filesystem access happens in this module.
 """
 
-import sys
 import threading
 import time
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser.pool import (  # noqa: E402
     BrowserPool,
     PoolExhausted,

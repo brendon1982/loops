@@ -1,14 +1,12 @@
 """Unit tests for `tools/file_tools/read_file.py`."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from tools.file_tools.read_file import read_file
-
 
 class ReadFileTests(unittest.TestCase):
     def setUp(self):
@@ -63,7 +61,6 @@ class ReadFileTests(unittest.TestCase):
             "big.txt", self.workspace, max_bytes=50, default_max_bytes=100
         )
         self.assertIn("truncated: true (max_bytes=50)", result)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,18 +6,16 @@ fake scheduler boundary are shared by the core-tool, stop, and
 registry-dispatch test modules.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
 )
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
-
 
 class GoalToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -38,7 +36,6 @@ class GoalToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.Tes
             board_path=self.board_path,
         )
 
-
 class FakeScheduler:
     """Test double for the scheduler boundary (never the real one)."""
 
@@ -51,7 +48,6 @@ class FakeScheduler:
     def stop_current(self):
         self.stop_calls += 1
         return self._stop_result
-
 
 class FakeStore:
     """Recording double for the board store boundary.

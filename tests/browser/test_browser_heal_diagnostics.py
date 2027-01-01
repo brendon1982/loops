@@ -18,17 +18,9 @@ import os
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
-_TESTS_DIR = str(Path(__file__).resolve().parent)
-if _TESTS_DIR not in sys.path:
-    sys.path.insert(0, _TESTS_DIR)
-_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent
-                 / "src" / "ralphman")
-if _RALPHMAN_DIR not in sys.path:
-    sys.path.insert(0, _RALPHMAN_DIR)
-
-from browser_resilience_helpers import (
+from ralphman.testing import bootstrap  # noqa: F401
+from tests.browser.browser_resilience_helpers import (
     ConnectionClosedError,
     FakePlaywright,
     FakeProcess,

@@ -9,6 +9,7 @@ Run with:  python -m unittest tools.chat_support.test_chat_rename -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import os
 import shutil
@@ -17,18 +18,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]
-                 / "src" / "ralphman"))
-
 from ralphman.shared import chat_store_guard, network_guard  # noqa: E402
-
 
 def setUpModule():
     """Install both per-module guards (network + chat-store flush)."""
     network_guard.setUpModule()
     chat_store_guard.setUpModule()
-
 
 def tearDownModule():
     """Uninstall both per-module guards; the store guard reports leaks."""
@@ -48,7 +43,6 @@ _PATH_ATTRS = ("ROOT_DIR", "RUNS_DIR",
                "DATA_DIR", "CHAT_DB_FILE", "chat_store",
                "settings_store")
 
-
 def _execute(name, arguments, **kwargs):
     """Call the chat registry's execute_tool with the required kwargs."""
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -58,7 +52,6 @@ def _execute(name, arguments, **kwargs):
             shell_kind="posix", timeout=5, max_output=1000,
             **kwargs,
         )
-
 
 class ToolFunctionTests(unittest.TestCase):
     def test_rename_calls_wired_callable_and_names_new_title(self):
@@ -95,7 +88,6 @@ class ToolFunctionTests(unittest.TestCase):
         parameters = TOOL_SPEC["function"]["parameters"]
         self.assertEqual(set(parameters["properties"]), {"title"})
         self.assertEqual(parameters["required"], ["title"])
-
 
 class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
     def setUp(self):
@@ -176,7 +168,6 @@ class ChatRegistryDispatchTests(PathsTemplateMixin, unittest.TestCase):
                          'chat_rename "SQLite WAL investigation"')
         self.assertEqual(metadata["title"], "SQLite WAL investigation")
 
-
 class RegistryIsolationTests(unittest.TestCase):
     def test_chat_registry_offers_chat_rename(self):
         names = {spec["function"]["name"] for spec in CHAT_TOOLS}
@@ -194,7 +185,6 @@ class RegistryIsolationTests(unittest.TestCase):
                 shell_kind="posix", timeout=5, max_output=1000,
             )
         self.assertIn("unknown tool", outcome.result)
-
 
 if __name__ == "__main__":
     unittest.main()

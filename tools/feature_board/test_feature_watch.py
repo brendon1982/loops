@@ -14,12 +14,11 @@ watched feature is deleted, dispatch through the chat registry, and proof that t
 chat-only (never dispatchable in the loop registry).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
@@ -30,7 +29,6 @@ from tools.feature_board.feature_watch import feature_watch
 from tools.feature_board.watch_support import expire_pending_for  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
-
 
 class FeatureWatchTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -73,7 +71,6 @@ class FeatureWatchTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest
             return [dict(row) for row in rows]
         finally:
             conn.close()
-
 
 class FeatureWatchSurfaceTests(FeatureWatchTestCase):
     """The tool spec surfaces ``any`` + ``iteration_completed`` only.
@@ -124,7 +121,6 @@ class FeatureWatchSurfaceTests(FeatureWatchTestCase):
                                until="complete", chat_id="chat-1")
         self.assertFalse(result.startswith("error:"))
         self.assertEqual(self.subscriptions()[0]["condition"], "complete")
-
 
 class FeatureWatchRegistrationTests(FeatureWatchTestCase):
     def test_registration_returns_immediately_with_subscription_id(self):
@@ -261,7 +257,6 @@ class FeatureWatchRegistrationTests(FeatureWatchTestCase):
         self.assertEqual([r["condition"] for r in rows],
                          ["complete", "attention"])
 
-
 class FeatureWatchConditionTests(FeatureWatchTestCase):
     """Each condition's predicate matches the documented DB state."""
 
@@ -303,7 +298,6 @@ class FeatureWatchConditionTests(FeatureWatchTestCase):
         self.assertTrue(self._condition_of("any", "draft"))
         self.assertFalse(self._condition_of("any", "running"))
 
-
 class FeatureWatchErrorTests(FeatureWatchTestCase):
     def test_missing_feature_id_is_error(self):
         result = feature_watch(self.store, feature_id="",
@@ -331,7 +325,6 @@ class FeatureWatchErrorTests(FeatureWatchTestCase):
         self.assertTrue(result.startswith("error:"))
         self.assertIn("invalid condition", result)
         self.assertEqual(self.subscriptions(), [])
-
 
 class FeatureWatchExpiryTests(FeatureWatchTestCase):
     def test_deleting_the_feature_expires_pending_subscriptions(self):
@@ -366,7 +359,6 @@ class FeatureWatchExpiryTests(FeatureWatchTestCase):
                                             feature["id"]), 0)
         rows = self.subscriptions()
         self.assertEqual(rows[0]["status"], "pending")
-
 
 class FeatureWatchDispatchTests(FeatureWatchTestCase):
     def test_dispatch_through_chat_registry(self):
@@ -424,8 +416,6 @@ class FeatureWatchDispatchTests(FeatureWatchTestCase):
         loop_names = {spec["function"]["name"] for spec in LOOP_TOOLS}
         self.assertIn("feature_watch", chat_names)
         self.assertNotIn("feature_watch", loop_names)
-
-
 
 if __name__ == "__main__":
     unittest.main()

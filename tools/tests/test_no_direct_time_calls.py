@@ -27,14 +27,13 @@ Run with:  python -m unittest tools.tests.test_no_direct_time_calls -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import os
 import re
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -55,7 +54,6 @@ PROD_TREES = (
 #: sleeps, settle windows) and are governed by their own conventions.
 TEST_DIR_NAMES = frozenset(("tests", "test"))
 
-
 def _is_excluded(rel_parts, filename):
     """True when the file is a test file or lives in a test tree."""
     if filename.startswith("test_") or filename.startswith("conftest"):
@@ -63,7 +61,6 @@ def _is_excluded(rel_parts, filename):
     if any(part in TEST_DIR_NAMES for part in rel_parts[:-1]):
         return True
     return False
-
 
 #: Needles that indicate direct timing/wait behaviour. ``time.time()``
 #: is deliberately absent: it is the stamping use the guard excludes.
@@ -90,7 +87,6 @@ FAIL_MESSAGE = (
     "FakeClock via ralphman.shared.testing) instead of calling the time module "
     "directly:\n{detail}")
 
-
 def _code_lines(text):
     """The module's text with full-line comments removed.
 
@@ -99,7 +95,6 @@ def _code_lines(text):
     """
     return [line for line in text.splitlines()
             if not line.lstrip().startswith("#")]
-
 
 def _scan_texts(sources):
     """Yield ``(relative_path, needles)`` for every violating module.
@@ -115,7 +110,6 @@ def _scan_texts(sources):
                           if p.search(code)})
         if needles:
             yield rel, needles
-
 
 def _iter_sources():
     """Yield ``(relative_path, text)`` for every scanned production file."""
@@ -134,7 +128,6 @@ def _iter_sources():
                 if _is_excluded(parts, name):
                     continue
                 yield rel, path.read_text(encoding="utf-8")
-
 
 class DirectTimeCallGuardrailTest(unittest.TestCase):
     def test_no_direct_time_calls_in_production_timing_code(self):
@@ -162,7 +155,6 @@ class DirectTimeCallGuardrailTest(unittest.TestCase):
                 hits,
                 "allowlist entry no longer violates the scan -- remove "
                 "it (shrink-only policy): %s" % rel)
-
 
 class ScannerSyntheticTest(unittest.TestCase):
     """The scanner itself: a synthetic violator is caught, a seam-using
@@ -214,7 +206,6 @@ class ScannerSyntheticTest(unittest.TestCase):
                                      "x_helpers.py"))
         self.assertTrue(_is_excluded(("tools",), "test_something.py"))
         self.assertFalse(_is_excluded(("ralphman",), "processes.py"))
-
 
 if __name__ == "__main__":
     unittest.main()

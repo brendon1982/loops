@@ -23,9 +23,9 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.join(REPO_ROOT, "src")
 
-# The sanctioned import setup: ``src/`` first (the bootstrap itself
-# needs ``ralphman`` importable, and guarantees the rest).
-sys.path.insert(0, SRC_DIR)
+# The sanctioned import setup: ``ralphman`` must be importable first
+# (the runners put ``src/`` on ``PYTHONPATH`` for every subprocess);
+# the bootstrap then guarantees ``src/`` and the repo root on the path.
 from ralphman.testing import bootstrap  # noqa: E402
 
 TESTS_DIR = os.path.join("src", "ralphman", "tests")

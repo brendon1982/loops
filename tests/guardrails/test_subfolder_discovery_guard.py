@@ -23,13 +23,15 @@ import sys
 import tempfile
 import unittest
 
-REPO_ROOT = os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__))))
-if REPO_ROOT not in sys.path:
-    sys.path.insert(0, REPO_ROOT)
-
+from ralphman.testing import bootstrap  # noqa: F401
 import run_tests  # noqa: E402
 import run_tests_discovery  # noqa: E402
+
+
+# The repository root, derived from this file's location (tests/
+# guardrails/ -> repo root); the SUITES roots are asserted against it.
+REPO_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))
 
 
 def _write(path, body="import unittest\n"):

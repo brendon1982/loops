@@ -7,11 +7,10 @@ the single authoritative name sets (``BOARD_TOOLS | FEATURE_TOOLS``,
 without touching callers.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from tools.core.registry_names import (
     BOARD_TOOL_NAMES,
@@ -23,12 +22,10 @@ from tools.core.registry_names import (
     has_subagent_tool,
 )
 
-
 def _spec(name):
     """A minimal OpenAI-style tool spec with the given name."""
     return {"type": "function", "function": {"name": name,
                                              "parameters": {}}}
-
 
 class HasBoardToolTests(unittest.TestCase):
     """``has_board_tool`` decides membership from ``BOARD_TOOL_NAMES``."""
@@ -73,7 +70,6 @@ class HasBoardToolTests(unittest.TestCase):
         for name in BOARD_TOOL_NAMES:
             self.assertTrue(has_board_tool([_spec(name)]), name)
 
-
 class HasSubagentToolTests(unittest.TestCase):
     """``has_subagent_tool`` decides membership from ``SUBAGENT_TOOLS``."""
 
@@ -115,7 +111,6 @@ class HasSubagentToolTests(unittest.TestCase):
         for name in SUBAGENT_TOOLS:
             self.assertTrue(has_subagent_tool([_spec(name)]), name)
         self.assertFalse(has_subagent_tool([_spec("board_query")]))
-
 
 if __name__ == "__main__":
     unittest.main()

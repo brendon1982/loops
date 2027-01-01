@@ -11,12 +11,11 @@ Split out of ``test_goal_tools.py`` (same pattern as
 ``tools/feature_board/goal_tools_helpers.py``.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.goal_tools import goal_create  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
@@ -26,12 +25,9 @@ from tools.feature_board.goal_tools_helpers import (  # noqa: E402
     GoalToolTestCase,
 )
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class SpecTextTests(unittest.TestCase):
     """The renamed specs use goal vocabulary and never mention databases."""
@@ -72,7 +68,6 @@ class SpecTextTests(unittest.TestCase):
             with self.subTest(tool=spec["name"]):
                 properties = spec["parameters"].get("properties", {})
                 self.assertNotIn("card_id", properties)
-
 
 class RegistryDispatchTests(GoalToolTestCase):
     """The tools are dispatchable through execute_tool()."""
@@ -150,7 +145,6 @@ class RegistryDispatchTests(GoalToolTestCase):
                      "goal_stop"):
             outcome = self.dispatch(name, {}, execute=loop_execute_tool)
             self.assertIn("error: unknown tool", outcome.result)
-
 
 if __name__ == "__main__":
     unittest.main()

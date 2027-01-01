@@ -5,9 +5,10 @@ exercise its reporting path through real ``unittest`` runs: a
 throwaway test module is generated in a temp dir and executed via
 ``TestLoader.loadTestsFromModule`` + ``TextTestRunner`` in-process.
 
-Run with:  python -m unittest shared.tests.test_chat_store_guard -v
+Run with:  python -m unittest ralphman.shared.tests.test_chat_store_guard -v
 """
 
+import importlib.util
 import io
 import os
 import sys
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import unittest
 
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared import network_guard  # noqa: F401 - installs the module guard
 from ralphman.shared import chat_store_guard
 
@@ -25,9 +27,6 @@ import sys
 import tempfile
 import threading
 import unittest
-
-_R = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, _R)
 
 from ralphman.shared import chat_store_guard
 from ralphman.chats import ChatStore
@@ -104,9 +103,13 @@ def _run_guard_module(src, module_name):
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(src)
 
-    sys.path.insert(0, d)
+    # Load the generated module by file location (importlib) instead of
+    # a sys.path insert: the module is found without mutating the path.
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
     try:
-        module = __import__(module_name)
+        spec.loader.exec_module(module)
         suite = unittest.defaultTestLoader.loadTestsFromModule(module)
         before = {t.name + "#" + str(t.ident)
                   for t in threading.enumerate()}
@@ -116,7 +119,6 @@ def _run_guard_module(src, module_name):
                  for t in threading.enumerate() if t.name == "chat-store-flush"}
         return result, sorted(after - before)
     finally:
-        sys.path.remove(d)
         sys.modules.pop(module_name, None)
 
 

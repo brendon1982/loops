@@ -10,13 +10,10 @@ writes here; the real-browser path is covered by
 """
 
 import os
-import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser.artifacts import default_artifact_base  # noqa: E402
 from ralphman.browser.tools import BrowserTools  # noqa: E402
 from ralphman.browser.types import LEASE_EXPIRED_ERROR  # noqa: E402

@@ -6,14 +6,13 @@ a seeded fixture board (including the empty-board case), and read-only
 enforcement (no writes occur).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import json
 import os
 import sys
 import time
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.board_insight import (  # noqa: E402
     board_history,
@@ -28,12 +27,9 @@ from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 from tools.support.test_db import inspect_connect  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 def insert_event(goal_db, iteration, kind, step, payload, created):
     """Seed one row into a goal database's events table."""
@@ -47,7 +43,6 @@ def insert_event(goal_db, iteration, kind, step, payload, created):
     finally:
         conn.close()
 
-
 def insert_iteration(goal_db, number, status="done"):
     """Seed one row into a goal database's iterations table."""
     conn = inspect_connect(goal_db)
@@ -58,7 +53,6 @@ def insert_iteration(goal_db, number, status="done"):
         conn.commit()
     finally:
         conn.close()
-
 
 class InsightToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -85,7 +79,6 @@ class InsightToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.
             return None
         with open(path, "rb") as handle:
             return handle.read()
-
 
 class BoardHistoryTests(InsightToolTestCase):
     def test_per_goal_history_oldest_first(self):
@@ -156,7 +149,6 @@ class BoardHistoryTests(InsightToolTestCase):
         result = board_history(self.store, goal_id=goal["id"], limit=9999)
         # Clamped to MAX_HISTORY_LIMIT (200); all 6 rows fit anyway.
         self.assertIn("6 row(s)", result)
-
 
 class GoalEventsTests(InsightToolTestCase):
     def setUp(self):
@@ -274,7 +266,6 @@ class GoalEventsTests(InsightToolTestCase):
         self.assertNotIn("seq=3", result)
         self.assertNotIn("seq=4", result)
 
-
 class BoardStatsTests(InsightToolTestCase):
     def test_empty_board(self):
         result = board_stats(self.store)
@@ -355,7 +346,6 @@ class BoardStatsTests(InsightToolTestCase):
         self.assertTrue(board_stats(self.store, since_days=0).startswith("error:"))
         self.assertTrue(board_stats(self.store, since_days="x").startswith("error:"))
 
-
 class ReadOnlyEnforcementTests(InsightToolTestCase):
     """The insight tools must never mutate any database."""
 
@@ -388,7 +378,6 @@ class ReadOnlyEnforcementTests(InsightToolTestCase):
             self.assertFalse(
                 os.path.isfile(self.board_path + suffix),
                 "board db %s sidecar was created" % suffix)
-
 
 class RegistryDispatchTests(InsightToolTestCase):
     """The three tools are dispatchable through execute_tool()."""
@@ -427,7 +416,6 @@ class RegistryDispatchTests(InsightToolTestCase):
         for name in ("board_history", "goal_events", "board_stats"):
             outcome = self.dispatch(name, {}, execute=loop_execute_tool)
             self.assertIn("error: unknown tool", outcome.result)
-
 
 if __name__ == "__main__":
     unittest.main()

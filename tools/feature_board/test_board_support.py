@@ -1,12 +1,11 @@
 """Unit tests for the defensive board store helper (tools/feature_board/board_support.py)."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.board_support import (  # noqa: E402
     DEFAULT_BOARD_PATH,
@@ -14,12 +13,9 @@ from tools.feature_board.board_support import (  # noqa: E402
     resolve_board_path,
 )
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class ResolveBoardPathTests(unittest.TestCase):
     def setUp(self):
@@ -51,7 +47,6 @@ class ResolveBoardPathTests(unittest.TestCase):
         absolute = os.path.join(str(self.workspace), "elsewhere", "b.db")
         self.assertEqual(resolve_board_path(absolute, self.workspace),
                          os.path.normpath(absolute))
-
 
 class GetBoardStoreTests(unittest.TestCase):
     # Left un-templated: constructing (and failing to construct) the
@@ -111,7 +106,6 @@ class GetBoardStoreTests(unittest.TestCase):
         self.assertIsInstance(store, str)
         self.assertTrue(store.startswith("error:"))
         self.assertIn("cannot import ralphman.board.BoardStore", store)
-
 
 if __name__ == "__main__":
     unittest.main()

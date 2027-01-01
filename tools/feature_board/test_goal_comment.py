@@ -7,12 +7,11 @@ comments section, and proof that the tool is chat-only (never
 dispatchable in the loop registry).
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.goal_comment import goal_comment  # noqa: E402
 from tools.support.db_template import (  # noqa: E402
@@ -23,12 +22,9 @@ from tools.feature_board.goal_tools import goal_read  # noqa: E402
 from tools.chat_support.chat_registry import execute_tool  # noqa: E402
 from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_tool  # noqa: E402
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class CommentToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -48,7 +44,6 @@ class CommentToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.
             max_output=8000,
             board_path=self.board_path,
         )
-
 
 class GoalCommentListTests(CommentToolTestCase):
     def test_listing_uncommented_goal(self):
@@ -71,7 +66,6 @@ class GoalCommentListTests(CommentToolTestCase):
         self.store.add_comment(goal["id"], "user", "second")
         result = goal_comment(self.store, goal_id=goal["id"])
         self.assertLess(result.index("first"), result.index("second"))
-
 
 class GoalCommentAddTests(CommentToolTestCase):
     def test_add_comment_defaults_to_assistant_author(self):
@@ -114,7 +108,6 @@ class GoalCommentAddTests(CommentToolTestCase):
         self.assertIn("no comments", result)
         self.assertEqual(self.store.comments_for_card(goal["id"]), [])
 
-
 class GoalCommentErrorTests(CommentToolTestCase):
     def test_missing_goal_id_is_error(self):
         result = goal_comment(self.store, goal_id="")
@@ -127,7 +120,6 @@ class GoalCommentErrorTests(CommentToolTestCase):
     def test_add_on_unknown_goal_is_error(self):
         result = goal_comment(self.store, goal_id="nope", add="note")
         self.assertTrue(result.startswith("error:"))
-
 
 class GoalCommentDispatchTests(CommentToolTestCase):
     def test_dispatch_through_chat_registry(self):
@@ -162,7 +154,6 @@ class GoalCommentDispatchTests(CommentToolTestCase):
                                 execute=loop_execute_tool)
         self.assertIn("error: unknown tool", outcome.result)
 
-
 class GoalReadCommentsTests(CommentToolTestCase):
     def test_goal_read_shows_comments_section(self):
         goal = self.store.create_card("Alpha", feature_id=_fid(self.store))
@@ -176,7 +167,6 @@ class GoalReadCommentsTests(CommentToolTestCase):
         result = goal_read(self.store, goal_id=goal["id"])
         self.assertIn("comments:", result)
         self.assertIn("(no comments)", result)
-
 
 if __name__ == "__main__":
     unittest.main()

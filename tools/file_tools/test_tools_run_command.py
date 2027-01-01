@@ -1,11 +1,10 @@
 """Unit tests for `tools/file_tools/run_command.py`."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from unittest import mock
 
@@ -25,7 +24,6 @@ SHELL_TRIPLES = {
     "cmd": (["C:/Windows/cmd.exe"], "cmd", "cmd.exe"),
 }
 from tools.support.tools_helpers import detect_test_shell
-
 
 class RunCommandTests(unittest.TestCase):
     def setUp(self):
@@ -92,7 +90,6 @@ class RunCommandTests(unittest.TestCase):
             shell_argv(["pwsh"], "powershell", "dir"),
             ["pwsh", "-NoProfile", "-NonInteractive", "-Command", "dir"],
         )
-
 
 class DetectShellTests(unittest.TestCase):
     def test_override_pwsh_classifies_powershell(self):
@@ -165,7 +162,6 @@ class DetectShellTests(unittest.TestCase):
         self.assertEqual(kind, "posix")
         self.assertEqual(label, "Git Bash")
 
-
 class BuildShellAwareDescriptionTests(unittest.TestCase):
     """The description builder is pure and argument-driven."""
 
@@ -204,7 +200,6 @@ class BuildShellAwareDescriptionTests(unittest.TestCase):
         ):
             self.assertEqual(base, build_shell_aware_description(
                 ["/bin/bash"], "posix", "Git Bash"))
-
 
 if __name__ == "__main__":
     unittest.main()

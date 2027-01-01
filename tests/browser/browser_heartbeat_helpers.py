@@ -18,15 +18,8 @@ No Playwright, browser, network, or filesystem access happens here.
 
 import sys
 import threading
-from pathlib import Path
 
-_TESTS_DIR = str(Path(__file__).resolve().parent)
-if _TESTS_DIR not in sys.path:
-    sys.path.insert(0, _TESTS_DIR)
-_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent
-                 / "src" / "ralphman")
-if _RALPHMAN_DIR not in sys.path:
-    sys.path.insert(0, _RALPHMAN_DIR)
+from ralphman.testing import bootstrap  # noqa: F401
 
 
 class NullContext:

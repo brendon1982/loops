@@ -1,13 +1,12 @@
 """Unit tests for `tools/file_tools/read_image.py` and the ToolOutcome images field."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import base64
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.core.outcome import ToolOutcome
 from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE, read_image
@@ -21,7 +20,6 @@ _PNG_BYTES = (
     b"\x0d\n\xb5\x00"
     b"\x00\x00\x00\x00IEND\xaeB`\x82"
 )
-
 
 class ToolOutcomeImagesTests(unittest.TestCase):
     def test_images_defaults_to_none(self):
@@ -38,7 +36,6 @@ class ToolOutcomeImagesTests(unittest.TestCase):
             command="read_image x.png", metadata={}, images=[payload],
         )
         self.assertEqual(outcome.images, [payload])
-
 
 class ReadImageTests(unittest.TestCase):
     def setUp(self):
@@ -105,7 +102,6 @@ class ReadImageTests(unittest.TestCase):
 
     def test_default_max_image_size_is_ten_megabytes(self):
         self.assertEqual(DEFAULT_MAX_IMAGE_SIZE, 10 * 1024 * 1024)
-
 
 class BrowserArtifactExemptionTests(unittest.TestCase):
     """Screenshot paths under the browser artifacts root are allowed.
@@ -174,7 +170,6 @@ class BrowserArtifactExemptionTests(unittest.TestCase):
         self.assertNotIn("error", result)
         self.assertEqual(len(images), 1)
         self.assertEqual(images[0]["mime"], "image/png")
-
 
 if __name__ == "__main__":
     unittest.main()

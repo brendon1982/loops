@@ -6,11 +6,10 @@ goal_id, scheduler not running, no scheduler at all, card not current,
 ``stop_current()`` refusing), all against a fake scheduler boundary.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.feature_board.goal_tools import goal_stop  # noqa: E402
 from tools.feature_board.goal_tools_helpers import (  # noqa: E402
@@ -18,12 +17,9 @@ from tools.feature_board.goal_tools_helpers import (  # noqa: E402
     GoalToolTestCase,
 )
 
-
 def _fid(store):
     """Create a feature and return its id (every card needs a parent)."""
     return store.create_feature("Feature")["id"]
-
-
 
 class GoalStopTests(GoalToolTestCase):
     def test_happy_path_stops_current_loop(self):
@@ -113,7 +109,6 @@ class GoalStopTests(GoalToolTestCase):
         result = goal_stop(self.store, goal_id=goal["id"], scheduler=sched)
         self.assertTrue(result.startswith("error:"))
         self.assertIn("No loop is running", result)
-
 
 if __name__ == "__main__":
     unittest.main()

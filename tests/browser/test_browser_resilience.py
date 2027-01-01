@@ -25,23 +25,11 @@ No Playwright, browser, network, or filesystem access happens here
 (the health-snapshot half lives in ``test_browser_health.py``).
 """
 
-import sys
 import threading
 import time
 import unittest
-from pathlib import Path
 
-# Both import roots must be live: this module's directory (for the
-# shared fakes sibling) and ralphman/ (the server-style modules --
-# scheduler, health -- import their siblings bare).
-_TESTS_DIR = str(Path(__file__).resolve().parent)
-if _TESTS_DIR not in sys.path:
-    sys.path.insert(0, _TESTS_DIR)
-_RALPHMAN_DIR = str(Path(__file__).resolve().parent.parent.parent
-                 / "src" / "ralphman")
-if _RALPHMAN_DIR not in sys.path:
-    sys.path.insert(0, _RALPHMAN_DIR)
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.browser import runtime  # noqa: E402
 from ralphman.browser.connhealth import (  # noqa: E402
     default_health_probe,
@@ -54,10 +42,10 @@ from ralphman.browser.tools import BrowserTools  # noqa: E402
 from ralphman.browser.types import BROWSER_UNHEALTHY_ERROR  # noqa: E402
 from ralphman.shared.testing import FakeClock  # noqa: E402
 
-from browser_heartbeat_helpers import (  # noqa: E402
+from tests.browser.browser_heartbeat_helpers import (  # noqa: E402
     BlockingLoopScheduler,
 )
-from browser_resilience_helpers import (  # noqa: E402
+from tests.browser.browser_resilience_helpers import (  # noqa: E402
     ConnectionClosedError,
     FakePlaywright,
     FakeProcess,

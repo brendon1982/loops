@@ -34,9 +34,18 @@ import tempfile
 import threading
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+# Standalone entry point: ``python tools/support/verify_log_exporter.py``
+# from a bare checkout has no ``src/`` on the path, so the bootstrap's
+# own import could not resolve. Seed the checkout's ``src/`` first (this
+# file is grandfathered in the sys-path allowlist); the bootstrap still
+# runs and guarantees the full path contract afterwards.
+_REPO_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))
+_src = os.path.join(_REPO_ROOT, "src")
+if _src not in sys.path:
+    sys.path.insert(0, _src)
 
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.loop.engine import run_loop  # noqa: E402
 from ralphman.loop.sinks import SqliteEventSink  # noqa: E402
 from ralphman.loop.settings import Settings  # noqa: E402

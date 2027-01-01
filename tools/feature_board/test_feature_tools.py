@@ -8,12 +8,11 @@ the loop registry's blindness to feature tools.
 Run with:  python -m unittest tools.feature_board.test_feature_tools -v
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
@@ -33,7 +32,6 @@ from tools.feature_board.loop_registry_v2 import execute_tool as loop_execute_to
 FEATURE_TOOL_NAMES = ("feature_create", "feature_list", "feature_read",
                       "feature_update", "feature_delete", "feature_stop",
                       "feature_link")
-
 
 class FeatureToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.TestCase):
     """Base case: a real BoardStore in a temp workspace."""
@@ -57,7 +55,6 @@ class FeatureToolTestCase(BoardToolTemplateMixin, ShellDetectionMixin, unittest.
     def _create(self, title="Alpha", **kwargs):
         return self.store.create_feature(title, **kwargs)
 
-
 class FeatureCreateTests(FeatureToolTestCase):
     def test_happy_path_defaults_to_draft(self):
         result = feature_create(self.store, "New Feature")
@@ -75,7 +72,6 @@ class FeatureCreateTests(FeatureToolTestCase):
 
     def test_empty_title_is_error(self):
         self.assertTrue(feature_create(self.store, "   ").startswith("error:"))
-
 
 class FeatureListTests(FeatureToolTestCase):
     def test_empty_board_lists_all_statuses(self):
@@ -128,7 +124,6 @@ class FeatureListTests(FeatureToolTestCase):
     def test_bad_limit_is_error(self):
         self.assertTrue(feature_list(self.store, limit=0).startswith("error:"))
 
-
 class FeatureReadTests(FeatureToolTestCase):
     def test_happy_path_includes_goals_and_history(self):
         feature = self._create("Alpha")
@@ -159,7 +154,6 @@ class FeatureReadTests(FeatureToolTestCase):
         self.assertTrue(
             feature_read(self.store, feature["id"], history_limit=0)
             .startswith("error:"))
-
 
 class FeatureUpdateTests(FeatureToolTestCase):
     def test_title_update(self):
@@ -194,7 +188,6 @@ class FeatureUpdateTests(FeatureToolTestCase):
         self.assertTrue(feature_update(self.store, "", title="x")
                         .startswith("error:"))
 
-
 class FeatureDeleteTests(FeatureToolTestCase):
     def test_happy_path_cascades_non_done_cards(self):
         feature = self._create("Alpha")
@@ -222,7 +215,6 @@ class FeatureDeleteTests(FeatureToolTestCase):
     def test_missing_feature_id_is_error(self):
         self.assertTrue(feature_delete(self.store, "").startswith("error:"))
 
-
 class GoalCreateFeatureTests(FeatureToolTestCase):
     """goal_create requires a feature_id: every goal has a feature parent."""
 
@@ -239,7 +231,6 @@ class GoalCreateFeatureTests(FeatureToolTestCase):
         outcome = self.dispatch("goal_create", {
             "title": "Goal One", "feature_id": "0" * 32})
         self.assertTrue(outcome.result.startswith("error:"))
-
 
 class RegistryDispatchTests(FeatureToolTestCase):
     """The tools are dispatchable through the chat registry only."""
@@ -282,7 +273,6 @@ class RegistryDispatchTests(FeatureToolTestCase):
             outcome = self.dispatch(name, {}, execute=loop_execute_tool)
             self.assertIn("error: unknown tool", outcome.result)
 
-
 class FeatureCreateChatIdTests(unittest.TestCase):
     """``feature_create`` forwards its optional ``chat_id`` to the store.
 
@@ -309,7 +299,6 @@ class FeatureCreateChatIdTests(unittest.TestCase):
         self.assertEqual(store.feature_kwargs["description"], "desc")
         self.assertIsNone(store.feature_kwargs["chat_id"])
         self.assertNotIn("status", store.feature_kwargs)
-
 
 if __name__ == "__main__":
     unittest.main()

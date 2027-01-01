@@ -10,13 +10,12 @@ Playwright, no browser, and no real network. Lease failures surface as
 tool errors (``ok=False`` envelopes), never crashes.
 """
 
+from ralphman.testing import bootstrap  # noqa: F401
 import json
 import sys
 import types
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
@@ -27,13 +26,11 @@ from ralphman.browser.types import (  # noqa: E402
 )
 from tools.core.dispatch import make_execute_tool  # noqa: E402
 
-
 class _Calls:
     """Records every call the dispatcher makes into the fake layer."""
 
     def __init__(self):
         self.calls = []
-
 
 class _FakeInstance:
     """The fake ``BrowserTools`` instance: records, answers envelopes."""
@@ -93,7 +90,6 @@ class _FakeInstance:
     def status(self):
         return self._record("status")
 
-
 class _BrowserDispatchTestBase(unittest.TestCase):
     registry_module = None
     #: The session identity each host mapping supplies to the seam.
@@ -133,7 +129,6 @@ class _BrowserDispatchTestBase(unittest.TestCase):
         return [spec["function"]["name"]
                 for spec in self.registry_module.TOOLS]
 
-
 def _assert_browser_specs(module):
     """Every browser spec is registered, JSON-serializable, well-formed."""
     expected = bt.BROWSER_TOOLS
@@ -151,7 +146,6 @@ def _assert_browser_specs(module):
         assert isinstance(schema.get("required", []), list), fn["name"]
         json.dumps(spec)  # every spec must be JSON-serializable
 
-
 class TestBrowserSpecsRegistered(unittest.TestCase):
     def test_chat_registry(self):
         import tools.chat_support.chat_registry as mod
@@ -160,7 +154,6 @@ class TestBrowserSpecsRegistered(unittest.TestCase):
     def test_loop_registry_v2(self):
         import tools.feature_board.loop_registry_v2 as mod
         _assert_browser_specs(mod)
-
 
 class TestChatSessionMapping(_BrowserDispatchTestBase):
     import tools.chat_support.chat_registry as _mod
@@ -254,7 +247,6 @@ class TestChatSessionMapping(_BrowserDispatchTestBase):
         self.assertEqual(kwargs["width"], 800)
         self.assertEqual(kwargs["height"], 600)
 
-
 class TestLoopSessionMapping(_BrowserDispatchTestBase):
     import tools.feature_board.loop_registry_v2 as _mod
     registry_module = _mod
@@ -269,7 +261,6 @@ class TestLoopSessionMapping(_BrowserDispatchTestBase):
         out = self.call("browser_status", session_id=None)
         self.assertIn("not bound to a session", out.result)
         self.assertEqual(self.calls.calls, [])
-
 
 class TestToolResultChannel(_BrowserDispatchTestBase):
     import tools.chat_support.chat_registry as _mod
@@ -306,7 +297,6 @@ class TestToolResultChannel(_BrowserDispatchTestBase):
         # registry, even though dispatch has the branch.
         out = self.call("browser_nonexistent", chat_id="chat-7")
         self.assertIn("unknown tool", out.result)
-
 
 if __name__ == "__main__":
     unittest.main()

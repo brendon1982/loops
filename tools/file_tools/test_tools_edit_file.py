@@ -1,14 +1,12 @@
 """Unit tests for `tools/file_tools/edit_file.py`."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from tools.file_tools.edit_file import edit_file
-
 
 class EditFileTests(unittest.TestCase):
     def setUp(self):
@@ -84,7 +82,6 @@ class EditFileTests(unittest.TestCase):
             "f.txt", [{"find": "a", "replace": "b"}], self.workspace, max_hunks=0
         )
         self.assertIn("error: max_hunks must be at least 1", result)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,12 +16,10 @@ reach in a future change fails immediately instead of hanging.
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+from ralphman.testing import bootstrap  # noqa: F401
 import ralphman.worktree as wt  # noqa: E402
 worktree = wt  # noqa: F811  # noqa: E402
 

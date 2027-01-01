@@ -25,24 +25,16 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-# ``paths`` (the module under test's ROOT_DIR seam) lives under the
-# src layout (``src/ralphman/``), not at the repo root, so that
-# directory must be importable too.
-for _p in (str(REPO_ROOT), str(REPO_ROOT / "tools"),
-           str(REPO_ROOT / "src" / "ralphman")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+from ralphman.testing import bootstrap  # noqa: F401
 
 # Fail-fast network guard: block non-loopback egress for this module.
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: E402
 
-import ralphman.paths  # noqa: E402
-paths = ralphman.paths  # noqa: F811
 import dup_lint as ds  # noqa: E402
-import semgrep_run as sg  # noqa: E402
+from tools import semgrep_run as sg  # noqa: E402
 import run_tests_parallel as rtp  # noqa: E402
 from ralphman import source_root as sr  # noqa: E402
+import ralphman.paths as paths  # noqa: E402
 from tests.guardrails import test_file_size_guardrail as fsg  # noqa: E402
 
 SCAN_ENV = sr.SCAN_ROOT_ENV          # RALPH_SCAN_ROOT

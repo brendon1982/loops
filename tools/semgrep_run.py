@@ -21,10 +21,15 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # ``scan_root`` (repo root, stdlib-only) owns the scan-root precedence
-# rule; import it before any sys.path filtering so the wrapper never
-# depends on the repo package being importable at scan time.
-sys.path.insert(0, ROOT)
-import scan_root  # noqa: E402
+# rule; import it by file location from the repo root (this script is
+# stdlib-only by design, so the repo package must not be a dependency
+# at scan time), and load it without touching sys.path.
+import importlib.util  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location(
+    "scan_root", os.path.join(ROOT, "scan_root.py"))
+scan_root = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(scan_root)
 
 #: Local rule set (each rule file documents its convention). Always
 #: loaded from the checkout this wrapper lives in, never from the scan

@@ -8,14 +8,9 @@ with an ``AssertionError``, loopback connections pass through, and
 
 import os
 import socket
-import sys
 import unittest
-from pathlib import Path
 
-# Allow running this module directly (`python tests/guardrails/test_network_guard.py`)
-# as well as via discovery from the repository root.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.shared import network_guard
 
 

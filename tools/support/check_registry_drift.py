@@ -31,10 +31,18 @@ import argparse
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.insert(0, ROOT)
+# Standalone entry point: ``python tools/support/check_registry_drift.py``
+# from a bare checkout has no ``src/`` on the path, so the bootstrap's
+# own import could not resolve. Seed the checkout's ``src/`` first (this
+# file is grandfathered in the sys-path allowlist); the bootstrap still
+# runs and guarantees the full path contract afterwards.
+_REPO_ROOT = os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))
+_src = os.path.join(_REPO_ROOT, "src")
+if _src not in sys.path:
+    sys.path.insert(0, _src)
 
+from ralphman.testing import bootstrap  # noqa: F401
 from ralphman.registry.drift import check_registry_drift  # noqa: E402
 from ralphman.registry.store import (  # noqa: E402
     DEFAULT_DB_FILENAME,

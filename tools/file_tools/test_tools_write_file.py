@@ -1,14 +1,12 @@
 """Unit tests for `tools/file_tools/write_file.py`."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from tools.file_tools.write_file import write_file
-
 
 class WriteFileTests(unittest.TestCase):
     def setUp(self):
@@ -59,7 +57,6 @@ class WriteFileTests(unittest.TestCase):
     def test_max_write_size_invalid_value(self):
         result = write_file("a.txt", "x", self.workspace, max_write_size=0)
         self.assertIn("error: max_write_size must be at least 1", result)
-
 
 if __name__ == "__main__":
     unittest.main()

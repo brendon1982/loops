@@ -1,13 +1,12 @@
 """Dispatch and metadata tests for the chat tool registry."""
 
+from ralphman.testing import bootstrap  # noqa: F401
 import os
 import sys
 import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F401,E402
 
@@ -19,7 +18,6 @@ from tools.support.db_template import (
 )
 import ralphman.events_log as events_log_top
 import ralphman.events_log as events_log_pkg
-
 
 class RegistryTests(unittest.TestCase):
     def setUp(self):
@@ -341,7 +339,6 @@ class RegistryTests(unittest.TestCase):
         meta = tool_metadata("goal_move", {"goal_id": "abc", "column": "todo"})
         self.assertEqual(meta["label"], "goal_move abc -> todo")
 
-
 class _RecordingStore:
     """Fake board store recording the ``chat_id`` the dispatch forwards."""
 
@@ -361,7 +358,6 @@ class _RecordingStore:
         return {"id": "feature-1", "title": title, "description": "",
                 "status": "draft", "created": "2026-01-01T00:00:00",
                 "updated": None}
-
 
 class CreateChatIdDispatchTests(unittest.TestCase):
     """The dispatcher forwards ``chat_id`` to the two create tools."""
@@ -408,7 +404,6 @@ class CreateChatIdDispatchTests(unittest.TestCase):
         self.assertIsNone(self.store.card_kwargs["chat_id"])
         self.dispatch("feature_create", {"title": "F"})
         self.assertIsNone(self.store.feature_kwargs["chat_id"])
-
 
 class CreateChatIdDurableEventTests(BoardToolTemplateMixin,
                                     ShellDetectionMixin, unittest.TestCase):
@@ -478,7 +473,6 @@ class CreateChatIdDurableEventTests(BoardToolTemplateMixin,
         created = [row for row in rows if row["type"] == "card_created"]
         self.assertEqual(len(created), 1)
         self.assertNotIn("chatId", created[0]["payload"])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,13 +4,12 @@ Run with:  python -m unittest tools.feature_board.test_progress_update -v
 """
 
 from __future__ import annotations
+from ralphman.testing import bootstrap  # noqa: F401
 
 import os
 import sys
 import unittest
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import tempfile
 
@@ -18,7 +17,6 @@ from tools.feature_board.loop_registry_v2 import TOOLS as V2_TOOLS
 from tools.feature_board.loop_registry_v2 import execute_tool as v2_execute_tool
 from tools.feature_board.loop_registry_v2 import tool_metadata as v2_tool_metadata
 from tools.feature_board.progress_update import TOOL_NAME, TOOL_SPEC, progress_update
-
 
 class Record:
     """A minimal in-memory progress record with read/write callables."""
@@ -33,7 +31,6 @@ class Record:
     def write(self, text: str) -> None:
         self.text = text
         self.writes.append(text)
-
 
 class AppendModeTests(unittest.TestCase):
     def test_append_to_empty(self):
@@ -63,7 +60,6 @@ class AppendModeTests(unittest.TestCase):
         self.assertIn("exceeds", result)
         self.assertEqual(record.writes, [])
 
-
 class ReplaceContentTests(unittest.TestCase):
     def test_replace_wholesale(self):
         record = Record("old text")
@@ -86,7 +82,6 @@ class ReplaceContentTests(unittest.TestCase):
                                  max_write_size=100)
         self.assertIn("exceeds", result)
         self.assertEqual(record.writes, [])
-
 
 class ReplaceHunksTests(unittest.TestCase):
     def test_single_hunk(self):
@@ -143,7 +138,6 @@ class ReplaceHunksTests(unittest.TestCase):
              "edits": [{"find": "old", "replace": "new"}]},
             record.read, record.write)
         self.assertEqual(record.text, "new\n")
-
 
 class ReadModeTests(unittest.TestCase):
     def test_read_returns_full_text_and_count(self):
@@ -227,7 +221,6 @@ class ReadModeTests(unittest.TestCase):
                                  max_read_size=0)
         self.assertIn("error", result)
 
-
 class ValidationTests(unittest.TestCase):
     def test_invalid_mode(self):
         record = Record()
@@ -254,7 +247,6 @@ class ValidationTests(unittest.TestCase):
             {"mode": "replace", "edits": [{"find": "a"}]},
             record.read, record.write)
         self.assertIn("error", result)
-
 
 class RegistryIsolationTests(unittest.TestCase):
     def test_v2_registry_offers_progress_update(self):
@@ -295,7 +287,6 @@ class RegistryIsolationTests(unittest.TestCase):
         properties = TOOL_SPEC["function"]["parameters"]["properties"]
         self.assertEqual(set(properties),
                          {"mode", "content", "edits", "offset"})
-
 
 if __name__ == "__main__":
     unittest.main()
