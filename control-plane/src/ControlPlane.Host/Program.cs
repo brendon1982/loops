@@ -4,6 +4,7 @@ using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using HealthClock = ControlPlane.Application.Health.IClock;
 using RegistryClock = ControlPlane.Application.Workspaces.IClock;
+using ControlPlane.Host.Cors;
 using ControlPlane.Host.Endpoints;
 using ControlPlane.Host.Execution;
 using ControlPlane.Host.Logging;
@@ -131,7 +132,17 @@ builder.Services.AddSingleton<IHeartbeatClock, SystemHeartbeatClock>();
 builder.Services.AddSingleton(sp => new UseCaseExecutor(
     sp.GetRequiredService<ControlPlane.Application.Supervision.ILog>()));
 
+// The single CORS policy (scoping rationale: CorsPolicy.cs): any
+// origin, opted into per route with RequireCors. The identity
+// route's "200 only" scoping rides on a response-start gate the
+// route registers (CorsPolicy.ApplySuccessOnlyHeaders) — the
+// middleware applies headers eagerly, on error statuses alike.
+builder.Services.AddCors(options => options.AddPolicy(CorsPolicy.IdScopedRead, policy =>
+    policy.AllowAnyOrigin()));
+
 var app = builder.Build();
+
+app.UseCors(CorsPolicy.IdScopedRead);
 
 app.MapGet("/api/health", (PingUseCase ping) => Results.Json(ping.Ping()));
 app.MapWorkspaceEndpoints();

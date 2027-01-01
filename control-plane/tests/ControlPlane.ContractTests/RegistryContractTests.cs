@@ -112,11 +112,55 @@ public class RegistryContractTests
     {
         var id = await CreateAsync("alpha", "C:/data/alpha");
 
-        var response = await Client.Get($"/api/workspaces/{id}");
+        // From an Origin: the header only exists on requests a browser
+        // would actually send.
+        var response = await Client.GetFromOrigin($"/api/workspaces/{id}");
 
         Assert.That(response.Status, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(response.Headers, Contains.Key("Access-Control-Allow-Origin"));
         Assert.That(response.Headers["Access-Control-Allow-Origin"], Is.EqualTo("*"));
+    }
+
+    [Test]
+    public async Task Duplicate_name_409_carries_no_cors_header()
+    {
+        await CreateAsync("alpha", "C:/data/alpha");
+
+        var response = await Client.Post("/api/workspaces",
+            CreateBody("ALPHA", "C:/wd/beta", "C:/data/beta", 8081));
+
+        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Conflict));
+        Assert.That(response.Headers.Keys, Is.Empty, "CORS belongs on success only");
+    }
+
+    [Test]
+    public async Task Non_scoped_routes_carry_no_cors_header()
+    {
+        // The policy is opted into exactly the three id-scoped reads;
+        // every other route stays header-free (the contract doc's CORS
+        // scoping). Probed on 200s and on errors alike — both planes,
+        // so the route set stays the routes both serve.
+        var id = await CreateAsync("alpha", "C:/data/alpha");
+
+        var probes = new List<(HttpStatusCode status, ControlPlaneClient.Response response)>
+        {
+            (HttpStatusCode.OK, await Client.Get("/api/workspaces")),
+            (HttpStatusCode.OK, await Client.Get($"/api/workspaces/{id}/drift")),
+            (HttpStatusCode.OK, await Client.Get("/api/workspaces/drift")),
+            (HttpStatusCode.OK, await Client.Get($"/api/workspaces/{id}/status")),
+            (HttpStatusCode.NotFound, await Client.Get("/api/workspaces/nope/status")),
+            (HttpStatusCode.NotFound, await Client.Delete($"/api/workspaces/nope")),
+        };
+
+        Assert.Multiple(() =>
+        {
+            foreach (var (expected, response) in probes)
+            {
+                Assert.That(response.Status, Is.EqualTo(expected));
+                Assert.That(response.Headers.Keys, Is.Empty,
+                    $"no CORS header outside the scoped reads: {response.Status} {response.Body}");
+            }
+        });
     }
 
     [Test]

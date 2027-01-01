@@ -15,7 +15,22 @@ public sealed class ControlPlaneClient
 
     public ControlPlaneClient(string baseUrl)
     {
-        _http = new HttpClient { BaseAddress = new Uri(baseUrl) };
+        // Connection pooling off: the Python plane speaks HTTP/1.0 and
+        // closes every connection after one response, so the pool only
+        // ever hands out dead sockets — and .NET reuses a dead pooled
+        // socket roughly every other request ("The response ended
+        // prematurely"), which would make the suite's verdict depend on
+        // the transport instead of the plane under test. The C# host
+        // (Kestrel, HTTP/1.1) keeps working either way; per-request
+        // connections keep both targets honest.
+        _http = new HttpClient(new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.Zero,
+            PooledConnectionIdleTimeout = TimeSpan.Zero,
+        })
+        {
+            BaseAddress = new Uri(baseUrl),
+        };
         _http.Timeout = TimeSpan.FromSeconds(10);
     }
 
@@ -23,6 +38,12 @@ public sealed class ControlPlaneClient
     {
         public JsonDocument Json => JsonDocument.Parse(Body);
     }
+
+    /// <summary>GET with a browser-style <c>Origin</c> request header: only
+    /// such requests trigger the plane's CORS machinery, so the
+    /// CORS-scoping assertions must send one to be meaningful.</summary>
+    public Task<Response> GetFromOrigin(string path, string origin = "http://example.test")
+        => SendAsync(HttpMethod.Get, path, body: null, origin);
 
     public Task<Response> Get(string path) => SendAsync(HttpMethod.Get, path, body: null);
 
@@ -34,9 +55,14 @@ public sealed class ControlPlaneClient
     public Task<Response> Put(string path, string json) =>
         SendAsync(HttpMethod.Put, path, json);
 
-    private async Task<Response> SendAsync(HttpMethod method, string path, string? body)
+    private async Task<Response> SendAsync(HttpMethod method, string path, string? body,
+        string? origin = null)
     {
         using var request = new HttpRequestMessage(method, path);
+        if (origin is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Origin", origin);
+        }
         if (body is not null)
         {
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");

@@ -1,5 +1,7 @@
 using System.Text.Json;
 using ControlPlane.Application.Peers;
+using ControlPlane.Host.Cors;
+using Microsoft.AspNetCore.Builder;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Host.Execution;
 using Microsoft.Extensions.Logging;
@@ -28,20 +30,23 @@ public static class BackchannelEndpoints
 
     public static void MapBackchannelEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/workspaces/{id}/peers", (HttpContext context, string id,
+        // The CORS opt-in (policy scoping: CorsPolicy.cs): any origin
+        // may read this id-scoped route, on every status — the Python
+        // plane's peers route sets the header before the lookup, so a
+        // mapped 404 carries it there too (contract suite proves the
+        // parity). The route maps a 404 IResult like any other, so no
+        // success-only gate is needed here.
+        app.MapGet("/api/workspaces/{id}/peers", (string id,
             WorkspaceUseCases workspaces, PeersUseCases peers, UseCaseExecutor executor) =>
             executor.Execute(() =>
             {
                 workspaces.Get(id);
-
-                // The cross-origin "*" header: this route is id-scoped
-                // read-only, so any origin may read it (contract doc).
-                context.Response.Headers["Access-Control-Allow-Origin"] = "*";
                 return Results.Json(new { peers = peers.Snapshot(id) }, SnakeCaseJson,
                     statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
-            }));
+            })).RequireCors(CorsPolicy.IdScopedRead);
 
-        app.MapGet("/api/workspaces/{id}/events", StreamPeersEvents);
+        app.MapGet("/api/workspaces/{id}/events", StreamPeersEvents)
+            .RequireCors(CorsPolicy.IdScopedRead);
 
         app.MapGet("/api/workspaces/{id}/drift", (string id, WorkspaceUseCases workspaces,
             IDirectoryExists exists, UseCaseExecutor executor) =>
@@ -72,13 +77,17 @@ public static class BackchannelEndpoints
             return;
         }
 
-        // The stream headers, exactly as the Python handler writes
-        // them — including the cross-origin "*" this route owns itself.
+        // The stream headers the framework does not own, exactly as
+        // the Python handler writes them. The cross-origin "*" comes
+        // from the CORS middleware instead (this route's RequireCors
+        // opt-in; see CorsPolicy.cs) — on this route the header is set
+        // regardless of the status, matching the Python stream's
+        // shape; "Connection: close" stays hand-set — the CORS
+        // middleware and Kestrel do not reproduce it here.
         context.Response.StatusCode = 200;
         context.Response.Headers["Content-Type"] = "text/event-stream; charset=utf-8";
         context.Response.Headers["Cache-Control"] = "no-cache";
         context.Response.Headers["Connection"] = "close";
-        context.Response.Headers["Access-Control-Allow-Origin"] = "*";
 
         // Subscribe BEFORE the first snapshot is written: an update
         // cannot slip between snapshot and subscription; a subscriber

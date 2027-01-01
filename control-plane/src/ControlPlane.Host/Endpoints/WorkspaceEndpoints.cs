@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControlPlane.Application.Peers;
+using ControlPlane.Host.Cors;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Host.Execution;
 
@@ -14,7 +15,8 @@ namespace ControlPlane.Host.Endpoints;
 /// per-route try/catch. JSON casing matches the Python payloads exactly
 /// (snake_case) — the existing JS client consumes them. The CORS
 /// identity header is emitted ONLY on a successful GET of one entry by
-/// id, exactly as the Python plane scopes it.
+/// id — the IdScopedRead policy opt-in on the identity route (policy
+/// scoping: CorsPolicy.cs), exactly as the Python plane scopes it.
 /// </summary>
 public static class WorkspaceEndpoints
 {
@@ -35,17 +37,22 @@ public static class WorkspaceEndpoints
                 Results.Json(DriftChecker.CheckRegistry(workspaces.List(), exists),
                     SnakeCaseJson, statusCode: 200, contentType: JsonContentType)));
 
-        // The one CORS-scoped identity route: the header is set only
-        // after a successful lookup — every error (including the
-        // malformed-id 404) stays header-free.
-        app.MapGet("/api/workspaces/{id}",
-            (HttpContext context, string id, WorkspaceUseCases workspaces, UseCaseExecutor executor) =>
+        // The one CORS-scoped identity route: the header lands only on
+        // a 200 — every error (including the malformed-id 404) stays
+        // header-free. The success-only gate runs as a response-start
+        // callback (policy scoping: CorsPolicy.cs): the CORS
+        // middleware's own pass happens before the executor maps any
+        // failure, so the middleware alone cannot tell success from
+        // error here.
+        app.MapGet("/api/workspaces/{id}", (HttpContext context,
+            string id, WorkspaceUseCases workspaces, UseCaseExecutor executor) =>
                 executor.Execute(() =>
                 {
                     var entry = workspaces.Get(id);
-                    context.Response.Headers["Access-Control-Allow-Origin"] = "*";
+                    context.Response.OnStarting(() =>
+                        Task.Run(() => CorsPolicy.ApplySuccessOnlyHeaders(context)));
                     return Results.Json(entry, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
-                }));
+                })).RequireCors(CorsPolicy.IdScopedRead);
 
         app.MapPost("/api/workspaces", async (HttpContext context, WorkspaceUseCases workspaces,
             PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers,

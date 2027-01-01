@@ -62,7 +62,9 @@ public class BackchannelContractTests
         var caller = await CreateAsync("alpha", Path.Combine(Host.DataDir, "data-alpha"));
         var other = await CreateAsync("beta", Path.Combine(Host.DataDir, "data-beta"), 8081);
 
-        var response = await Client.Get($"/api/workspaces/{caller}/peers");
+        // From an Origin: the CORS-scoping assertions only mean
+        // something on a request a browser would actually send.
+        var response = await Client.GetFromOrigin($"/api/workspaces/{caller}/peers");
 
         Assert.That(response.Status, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(response.Headers["Access-Control-Allow-Origin"], Is.EqualTo("*"));
@@ -144,8 +146,13 @@ public class BackchannelContractTests
         var other = await CreateAsync("beta", Path.Combine(Host.DataDir, "data-beta"), 8081);
 
         var connection = new HttpClient { BaseAddress = new Uri(Host.BaseUrl) };
-        using var response = await connection.GetAsync(
-            $"/api/workspaces/{caller}/events", HttpCompletionOption.ResponseHeadersRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            $"/api/workspaces/{caller}/events");
+        // From an Origin: the CORS header only exists on requests a
+        // browser would actually send.
+        request.Headers.TryAddWithoutValidation("Origin", "http://example.test");
+        using var response = await connection.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead);
 
         Assert.Multiple(() =>
         {
