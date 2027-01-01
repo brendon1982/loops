@@ -80,7 +80,11 @@ depends_on sequencing.
 
 Ordering lives in links (`depends_on`), not in prose — `depends_on`
 is the sole sequencing edge (read from the dependent toward its
-prerequisite; there is no `blocks` kind). At
+prerequisite; there is no `blocks` kind). An inverted link is a cycle,
+not a reorder: after linking a chain, verify the direction from each
+goal's own perspective (`goal_link` with no args lists its links — the
+dependent should show `out depends_on <prerequisite>`) before promoting
+anything to todo. At
 the goal level, the scheduler skips a goal until its `depends_on`
 links are done — this is what lets you queue a whole linked chain
 into todo at once instead of promoting each goal as its predecessor
@@ -156,6 +160,13 @@ lets the orchestrator (or a reviewer it delegates to) review finished
 work and send the goal back for the findings to be addressed — the
 same primitives, composed:
 
+A stopped or interrupted loop (user stop, server restart) can leave its
+iteration's uncommitted or half-applied changes behind, and the findings
+it produced may exist only in its progress note. The next run of that
+goal (or of any goal touching the same tree) must re-check `git status`
+before trusting a note about half-applied edits, and re-derive lost
+fixes rather than assume they survived.
+
 1. **Watch for completion.** Register a `goal_watch` (or a
    `feature_watch` when reviewing at feature level) on the goal and
    park the turn. The watch firing is the review trigger — never poll.
@@ -189,6 +200,13 @@ Choreography details that bite:
   goal is mis-scoped, not that the loop is slow. Cap review rounds;
   when the cap is hit, move the goal to **failed** (or comment what
   is blocking and escalate) instead of starting another round.
+- **Scope each goal's verification to what it can prove.** A goal whose
+  success criterion references a suite or proof that only a later goal
+  can satisfy will chase red and stall. Keep cross-cutting proofs (e.g.
+  cross-implementation parity) in a final goal. When re-scoping a
+  mis-scoped goal, remember `goal_update` edits backlog goals only —
+  move the goal back to backlog to correct its body, or use a comment
+  for everything else.
 
 This workflow is deliberately orchestrator-driven: the scheduler never
 reviews anything. It plugs into other playbooks wherever a finished
