@@ -28,17 +28,15 @@ The contract (docs/tool-policy.md, the settled blueprint):
 Chain construction from settings is a separate factory step
 (:func:`build_default_chain`): each engine builds its own chain from
 its resolved settings and injects it at ``make_execute_tool`` time.
-The read-side resolution (:func:`build_result_ceiling`) honors the
-``toolPolicy`` settings block first and falls back to the flat keys
-(``boardToolMaxChars`` / ``compactSummaryMaxChars`` / ``maxOutput``)
-exactly as they are read today — the migration contract: block wins
-per key, flat keys honored until normalized.
+The read-side resolution (:func:`build_result_ceiling`) reads the
+``toolPolicy`` settings block — the ceiling's only source. (The
+retired flat keys ``maxOutput`` / ``boardToolMaxChars`` no longer feed
+it; settings files carrying them load as ignored orphans.)
 
 Tool-specific behavior comes from the per-tool override map or a
 member's ``applies()`` condition — never from tool-name if-chains in
-the policy core. Per-tool truncation that stays inside the tool
-(``run_command``'s own hedge cut) composes freely with the chain: the
-ceiling simply sees the already-cut text.
+the policy core. Result truncation is purely a policy concern: tools
+return their full output and the chain does every cut.
 """
 
 from __future__ import annotations
@@ -47,22 +45,18 @@ import logging
 from dataclasses import dataclass, field
 
 from tools.core.outcome import ToolOutcome
-from tools.support.hedge_truncation import truncate_hedged
+from tools.support.hedge_truncation import (
+    DEFAULT_MARKER_SETTING,
+    truncate_hedged,
+)
 
 logger = logging.getLogger("ralphman.tools.policy")
 
-#: The marker setting name the ceiling quotes for tools WITHOUT a
-#: per-tool override: the flat ``boardToolMaxChars`` key is the
-#: cross-tool default's home, so the marker names that setting.
-DEFAULT_MARKER_SETTING = "boardToolMaxChars"
-
-#: Per-tool marker names for the keys a per-tool override reads on
-#: the read-side mapping. ``run_command``'s override reads the flat
-#: ``maxOutput`` key (the doc's migration decision), so its marker
-#: must name that key, not the cross-tool default's.
+#: Per-tool marker names for the block-path keys a per-tool override
+#: reads; the marker must name the key that actually capped the result.
 _TOOL_MARKER_SETTINGS = {
-    "run_command": "maxOutput",
-    "compact": "compactSummaryMaxChars",
+    "run_command": "toolPolicy.resultCeiling.tools.run_command",
+    "compact": "toolPolicy.resultCeiling.tools.compact",
 }
 
 
@@ -158,8 +152,8 @@ class ResultCeilingPolicy(ToolPolicy):
     per-tool override map (chars, or ``None`` for an explicit
     opt-out). The cut runs through the shared
     :func:`~tools.support.hedge_truncation.truncate_hedged` helper;
-    the marker names the setting the ceiling read (a per-tool
-    override reads a flat key — the marker says which one; see
+    the marker names the ``toolPolicy`` block key the ceiling read
+    (a per-tool override names its own key; see
     :data:`_TOOL_MARKER_SETTINGS`).
 
     ``applies`` is False ONLY for an explicit per-tool opt-out
@@ -222,14 +216,15 @@ def build_result_ceiling(settings=None, engine: str = "chat",
                          flat_fallbacks: dict | None = None):
     """Resolve the ``ResultCeilingPolicy`` from a settings mapping.
 
-    Read-side mapping per the migration contract: the ``toolPolicy``
-    block wins, per key; the flat keys are honored exactly as the
-    pre-chain call sites read them. ``flat_fallbacks`` is the caller's
-    already-resolved view of the flat keys (the loop/engine dataclass
-    path); when a flat value is absent there, the raw ``settings``
-    mapping is consulted (the chat dict path). A chain built without
-    any configuration keeps today's behavior: the cross-tool default
-    ``None`` (uncapped) with no per-tool overrides.
+    The ``toolPolicy`` block is the ceiling's only source: a missing
+    member or key disables what it names (no cross-tool default, no
+    per-tool override), and the retired flat keys (``maxOutput`` /
+    ``boardToolMaxChars``) are ignored wherever they appear. A chain
+    built without any configuration stays uncapped. ``engine`` and
+    ``flat_fallbacks`` are accepted for call-site compatibility; only
+    the still-live ``compactSummaryMaxChars`` flat key is read (from
+    ``settings`` / ``flat_fallbacks``) as the compact result ceiling's
+    fallback override.
     """
     settings = settings or {}
     block = (settings.get("toolPolicy")
@@ -237,31 +232,23 @@ def build_result_ceiling(settings=None, engine: str = "chat",
     ceiling = (block.get("resultCeiling")
                if isinstance(block.get("resultCeiling"), dict) else {})
 
-    def _flat(key):
-        if engine != "chat" and flat_fallbacks:
-            value = flat_fallbacks.get(key)
-        else:
-            value = settings.get(key)
-        if value is None and flat_fallbacks:
-            value = settings.get(key)
-        return _as_optional_int(value)
-
     default_chars = _as_optional_int(ceiling.get("chars"))
-    if "chars" not in ceiling:
-        default_chars = _flat("boardToolMaxChars")
 
     tools_block = (ceiling.get("tools")
                    if isinstance(ceiling.get("tools"), dict) else {})
-    flat_compact = _flat("compactSummaryMaxChars")
-    flat_max_output = _flat("maxOutput")
     tools: dict = {}
     for name, value in (tools_block or {}).items():
         if value is None:
             tools[name] = None  # explicit opt-out
         else:
             tools[name] = _as_optional_int(value)
-    tools.setdefault("compact", flat_compact)
-    tools.setdefault("run_command", flat_max_output)
+    if "compact" not in tools:
+        flat_compact = None
+        if engine != "chat" and flat_fallbacks:
+            flat_compact = flat_fallbacks.get("compactSummaryMaxChars")
+        if flat_compact is None and flat_fallbacks:
+            flat_compact = settings.get("compactSummaryMaxChars")
+        tools["compact"] = _as_optional_int(flat_compact)
     return ResultCeilingPolicy(default_chars=default_chars, tools=tools)
 
 
@@ -275,7 +262,8 @@ def build_default_chain(engine: str, settings=None,
     ``settings`` is the engine's settings view (the chat dict, or a
     projection of the ``toolPolicy`` block); ``flat_fallbacks`` is
     the flat-key view when the engine reads its caps from a
-    dataclass rather than the settings dict.
+    dataclass rather than the settings dict (only
+    ``compactSummaryMaxChars`` still has a flat-key fallback).
     """
     chain = ToolPolicyChain()
     chain.add(build_result_ceiling(settings, engine=engine,

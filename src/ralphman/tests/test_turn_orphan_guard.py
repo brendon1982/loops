@@ -57,7 +57,6 @@ SETTINGS = {
     "model": "test-model",
     "baseUrl": "http://127.0.0.1:8080/v1",
     "commandTimeout": 120,
-    "maxOutput": 102400,
 }
 
 
@@ -100,7 +99,6 @@ class OrphanGuardTest(ChatTemplateMixin, unittest.TestCase):
             "shell": self.shell,
             "shell_kind": self.shell_kind,
             "command_timeout": 30,
-            "max_output": 102400,
             "chat_fn": chat_fn,
         }
         kwargs.update(overrides)

@@ -146,8 +146,8 @@ describe("Settings view: tool policy block", () => {
           settings: JSON.parse((options && options.body) || "{}") }) },
     ]);
     await mod.refresh();
-    // Clearing the run_command override falls back to the flat key:
-    // the saved shape is an explicit null, not a missing entry.
+    // Clearing the run_command override removes the override: the
+    // saved shape is an explicit null, not a missing entry.
     el.settingToolPolicyCeilingRunCommand.value = "";
     el.settingToolPolicyCeilingRunCommand.control
       .dispatchEvent({ type: "input" });
@@ -308,22 +308,6 @@ describe("Settings view: tool policy block", () => {
       .dispatchEvent({ type: "input" });
     expect(el.settingToolPolicyCeilingRunCommand.hasClass("modified"))
       .toBe(false);
-  });
-
-  // -- superseded flat-key hints ------------------------------------------
-  // (The compact summary cap's hint names the block only to say its
-  // tools.compact key is output truncation — the flat setting is the
-  // input cap's single source — so it is asserted separately below.)
-  it("the superseded flat fields' hints name the policy equivalent",
-     async () => {
-    setupRoutes();
-    await mod.refresh();
-    for (const id of ["setting-board-tool-max-chars", "setting-max-output"]) {
-      const hint = (dom.getElementById(id).getAttribute("hint") || "")
-        .toLowerCase();
-      expect(hint).toContain("tool policy");
-      expect(hint).toContain("tool policy section");
-    }
   });
 
   it("the compact summary field's hint marks the flat cap as the input source",

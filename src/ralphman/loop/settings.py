@@ -62,12 +62,6 @@ class Settings:
     max_steps: int = 25
     progress_steps: int = DEFAULT_PROGRESS_STEPS
     command_timeout: float = 120.0
-    #: Char cap on ``run_command`` output. Post-chain this is ONLY the
-    #: run_command path's budget: it feeds ``run_command``'s own in-tool
-    #: hedge cut, and the chain builder maps it onto the ceiling's
-    #: ``run_command`` per-tool override (the marker names this key).
-    #: The cross-tool result ceiling is ``tool_policy``'s job now.
-    max_output: int = 8000
     max_tokens: int = 16384
     #: Size of the model's context window in tokens. There is no standard
     #: API field for it (/models returns ids, not context lengths), so it

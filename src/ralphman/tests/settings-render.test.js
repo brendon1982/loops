@@ -71,7 +71,7 @@ describe("Settings view: rendering", () => {
       "setting-verbose",
       "setting-progress-steps",
       "setting-progress-prompt-limit", "setting-command-timeout",
-      "setting-max-output", "setting-max-write-size",
+      "setting-max-write-size",
       "setting-max-edit-hunks", "setting-read-image-max-size-mb",
       "setting-poll-interval",
       "setting-kill-grace-timeout", "setting-taskkill-timeout",
@@ -83,7 +83,6 @@ describe("Settings view: rendering", () => {
       "setting-anthropic-thinking-budget-medium",
       "setting-anthropic-thinking-budget-high",
       "setting-board-query-limit", "setting-board-search-limit",
-      "setting-board-tool-max-chars",
       "setting-tool-policy-ceiling-chars",
       "setting-tool-policy-ceiling-run-command",
       "setting-tool-policy-progress-read-chars",
@@ -98,7 +97,7 @@ describe("Settings view: rendering", () => {
       "setting-compact-mode",
       "setting-date-format",
     ];
-    expect(fieldIds).toHaveLength(45);
+    expect(fieldIds).toHaveLength(43);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();
@@ -212,7 +211,6 @@ describe("Settings view: rendering", () => {
     expect(el.settingMaxSteps.value).toBe("250");
     expect(el.settingProgressSteps.value).toBe("5");
     expect(el.settingCommandTimeout.value).toBe("120");
-    expect(el.settingMaxOutput.value).toBe("102400");
     expect(el.settingMaxTokens.value).toBe("16384");
     expect(el.settingContextWindow.value).toBe("128000");
     expect(el.settingPollInterval.value).toBe("0.25");
@@ -222,7 +220,6 @@ describe("Settings view: rendering", () => {
     expect(el.settingMaxEditHunks.value).toBe("50");
     expect(el.settingBoardQueryLimit.value).toBe("100");
     expect(el.settingBoardSearchLimit.value).toBe("20");
-    expect(el.settingBoardToolMaxChars.value).toBe("32000");
     expect(el.settingSearchSkipDirs.value).toBe(".git, __pycache__, node_modules, .ralph");
     expect(el.settingSearchContextLines.value).toBe("5");
     expect(el.settingSearchMaxMatches.value).toBe("20");
@@ -463,7 +460,6 @@ describe("Settings view: rendering", () => {
     el.settingReadImageMaxSizeMB.value = "8";
     el.settingBoardQueryLimit.value = "25";
     el.settingBoardSearchLimit.value = "5";
-    el.settingBoardToolMaxChars.value = "2000";
     el.settingProgressPromptLimit.value = "30000";
     el.btnSaveSettings.click();
     await flush();
@@ -477,7 +473,6 @@ describe("Settings view: rendering", () => {
     expect(fetchMock.lastBody.readImageMaxSizeMB).toBe(8);
     expect(fetchMock.lastBody.boardQueryLimit).toBe(25);
     expect(fetchMock.lastBody.boardSearchLimit).toBe(5);
-    expect(fetchMock.lastBody.boardToolMaxChars).toBe(2000);
     expect(fetchMock.lastBody.progressPromptLimit).toBe(30000);
   });
 

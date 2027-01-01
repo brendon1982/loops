@@ -28,6 +28,15 @@ class ValidateSettingsTest(unittest.TestCase):
         result = loop_settings.validate_settings({"nonsense": 1})
         self.assertNotIn("nonsense", result)
 
+    def test_retired_flat_keys_load_as_ignored_orphans(self):
+        # The retired flat keys no longer exist in validation: a
+        # settings file still carrying them must load without error
+        # and without the keys surviving (orphan tolerance).
+        result = loop_settings.validate_settings(
+            {"maxOutput": 50000, "boardToolMaxChars": 5000})
+        self.assertNotIn("maxOutput", result)
+        self.assertNotIn("boardToolMaxChars", result)
+
     # -- skills per-consumer enable maps ------------------------------
 
     def test_skills_defaults_to_empty_per_consumer_maps(self):
@@ -235,7 +244,7 @@ class ValidateSettingsTest(unittest.TestCase):
                 self.assertIn("Date format", str(ctx.exception))
 
     def test_int_fields_must_be_integers(self):
-        for field in ("maxIterations", "maxSteps", "progressSteps", "maxOutput"):
+        for field in ("maxIterations", "maxSteps", "progressSteps"):
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({field: "10"})
             with self.assertRaises(ValueError):
@@ -249,35 +258,6 @@ class ValidateSettingsTest(unittest.TestCase):
                 loop_settings.validate_settings({field: True})
             with self.assertRaises(ValueError):
                 loop_settings.validate_settings({field: 0})
-
-    def test_board_tool_max_chars_must_be_int_and_at_least_1000(self):
-        # ``boardToolMaxChars`` lives in ``_INT_FIELDS``, so a string
-        # value is rejected before the minimum check ever runs (the
-        # default fallback is the int default, never the string).
-        with self.assertRaises(ValueError):
-            loop_settings.validate_settings(
-                {"boardToolMaxChars": "10"})
-        with self.assertRaises(ValueError):
-            loop_settings.validate_settings(
-                {"boardToolMaxChars": True})
-        with self.assertRaises(ValueError):
-            loop_settings.validate_settings(
-                {"boardToolMaxChars": 1.5})
-        with self.assertRaises(ValueError):
-            loop_settings.validate_settings(
-                {"boardToolMaxChars": 999})
-        ok = loop_settings.validate_settings(
-            {"boardToolMaxChars": 1000})
-        self.assertEqual(ok["boardToolMaxChars"], 1000)
-        for bad in ("10", True, 1.5):
-            with self.assertRaises(ValueError):
-                loop_settings.validate_settings(
-                    {"boardToolMaxChars": bad})
-        with self.assertRaises(ValueError):
-            loop_settings.validate_settings({"boardToolMaxChars": 999})
-        ok = loop_settings.validate_settings(
-            {"boardToolMaxChars": 1000})
-        self.assertEqual(ok["boardToolMaxChars"], 1000)
 
     def test_chat_image_max_size_must_be_int_and_at_least_1(self):
         for bad in ("10", True, 1.5):
@@ -435,7 +415,6 @@ class ValidateSettingsTest(unittest.TestCase):
             ({"maxSteps": 0}, "Max steps"),
             ({"progressSteps": 0}, "Progress steps"),
             ({"commandTimeout": 0}, "Command timeout"),
-            ({"maxOutput": 499}, "Max output"),
             ({"interval": -1}, "Interval"),
             ({"contextWindow": 0}, "Context window"),
         ]

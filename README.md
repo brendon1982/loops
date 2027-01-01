@@ -129,7 +129,6 @@ Settings view. Key fields (defaults in `src/ralphman/settings/defaults.py`):
 | `maxIterations` | `10` | Fresh-context iterations |
 | `maxSteps` | `25` | Model/tool turns per iteration |
 | `commandTimeout` | `120` | Seconds before a command is killed |
-| `maxOutput` | `8000` | Output bytes returned to the model |
 | `interval` | `1` | Seconds between iterations |
 | `promptFiles` | `["AGENTS.md"]` | Workspace files injected as prompt guidance |
 

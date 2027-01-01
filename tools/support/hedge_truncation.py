@@ -1,11 +1,12 @@
 """The shared hedge-truncation helper for over-long rendered results.
 
-ONE contract for both over-long-result paths — ``run_command`` output
-and board/feature tool results — so the two call sites cannot drift
-apart:
+ONE contract for every over-long-result path — the tool-policy chain's
+cross-tool result ceiling (every tool's rendered result, including
+command output and board/feature tool results) — so the call sites
+cannot drift apart:
 
 - measured in CHARACTERS (the unit every user-facing result cap uses;
-  see ``compactSummaryMaxChars`` and ``boardToolMaxChars``);
+  see ``toolPolicy.resultCeiling`` and ``compactSummaryMaxChars``);
 - hedge split: the head keeps the first third of the ceiling, the tail
   keeps the rest (two-thirds minus the marker), and the middle is
   omitted behind an explicit marker — a caller tailing a stream (e.g.
@@ -25,9 +26,14 @@ apart:
 from __future__ import annotations
 
 #: Default marker shape: the omitted count and the ceiling (with its
-#: setting name) are visible to the reader.
+#: settings-path name) are visible to the reader.
 DEFAULT_MARKER_TEMPLATE = (
     "\n... truncated: %d chars omitted (%s=%d) ...\n")
+
+#: The default marker's settings-path name: the cross-tool result
+#: ceiling's home in the ``toolPolicy`` block (the policy concept the
+#: marker names — retired flat keys are never quoted).
+DEFAULT_MARKER_SETTING = "toolPolicy.resultCeiling.chars"
 
 
 def truncate_hedged(text, max_chars, marker_setting_name,
@@ -96,10 +102,12 @@ def truncate_hedged(text, max_chars, marker_setting_name,
 
 
 
-def board_marker(result, max_chars, marker_setting_name="boardToolMaxChars"):
+def board_marker(result, max_chars,
+                 marker_setting_name=DEFAULT_MARKER_SETTING):
     """Hedge-truncate a board/feature tool result at ``max_chars``.
 
-    Thin call-site wrapper around :func:`truncate_hedged`: the board
-    marker names the ``boardToolMaxChars`` setting.
+    Thin call-site wrapper around :func:`truncate_hedged`: the default
+    marker names the block key path (the policy concept) that caps the
+    result.
     """
     return truncate_hedged(result, max_chars, marker_setting_name)

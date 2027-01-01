@@ -33,6 +33,7 @@ from tools.file_tools.edit_file import DEFAULT_MAX_HUNKS
 from tools.file_tools.edit_file import edit_file
 from tools.feature_board.feature_watch import feature_watch
 from tools.feature_board.goal_watch import goal_watch
+from tools.file_tools.read_file import DEFAULT_MAX_BYTES
 from tools.file_tools.read_file import read_file
 from tools.file_tools.read_image import DEFAULT_MAX_IMAGE_SIZE
 from tools.file_tools.read_image import read_image
@@ -103,7 +104,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False,
         shell: list[str],
         shell_kind: str,
         timeout: float,
-        max_output: int,
+        max_output: int = DEFAULT_MAX_BYTES,
         cancel_check=None,
         poll_interval: float = DEFAULT_POLL_INTERVAL,
         kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT,
@@ -145,7 +146,10 @@ def make_execute_tool(tools: list, *, board_tools: bool = False,
         settings (see ``ralphman/loop/settings.py`` /
         ``ralphman/settings.py``); each defaults to the value the tool
         module used to hard-code. Per-knob detail lives with the branch
-        that consumes it.
+        that consumes it. ``max_output`` is the byte budget behind
+        ``read_file``/``search_file``'s ``default_max_bytes``: an
+        internal read/search budget, not a result cap (result
+        truncation is purely the policy chain's job, never a tool's).
         """
         # The policy chain runs over EVERY outcome this closure
         # returns — one wrapper, not per-branch calls: the result
@@ -172,14 +176,12 @@ def make_execute_tool(tools: list, *, board_tools: bool = False,
             ))
 
         if name == "run_command":
-            # ``run_command`` keeps its OWN in-tool hedge cut under its
-            # per-call ``max_output`` (deliberate per the doc's decision:
-            # the cut lands before the render header and the tool reports
-            # ``output_truncated``); the chain's ceiling composes on top
-            # under the same setting, it does not replace the in-tool cut.
+            # ``run_command`` returns its FULL output; the truncation is
+            # purely a policy concern — the chain's result ceiling cuts
+            # the rendered result at this choke point.
             command = str(arguments.get("command", ""))
             result, exit_code, elapsed, timed_out = run_command(
-                command, workspace, shell, shell_kind, timeout, max_output,
+                command, workspace, shell, shell_kind, timeout,
                 cancel_check=cancel_check,
                 poll_interval=poll_interval,
                 kill_grace_timeout=kill_grace_timeout,

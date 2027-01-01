@@ -38,7 +38,6 @@ SETTINGS = {
     "baseUrl": "http://127.0.0.1:8080/v1",
     "provider": "anthropic",
     "commandTimeout": 120,
-    "maxOutput": 102400,
 }
 
 SHELL = ["sh", "-c"] if os.name != "nt" else ["cmd", "/c"]

@@ -146,7 +146,6 @@ class ChatEngineSystemMessageTest(ChatEngineTestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             chat_fn=chat_fn,
             poll_interval=TEST_POLL_INTERVAL,
         )

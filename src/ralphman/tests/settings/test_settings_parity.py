@@ -44,7 +44,6 @@ class ChannelParityTest(unittest.TestCase):
                            "RALPH_PROGRESS_STEPS"),
         "command_timeout": ("commandTimeout", "--command-timeout",
                             "RALPH_COMMAND_TIMEOUT"),
-        "max_output": ("maxOutput", "--max-output", "RALPH_MAX_OUTPUT"),
         "max_tokens": ("maxTokens", "--max-tokens", "RALPH_MAX_TOKENS"),
         "context_window": ("contextWindow", "--context-window",
                            "RALPH_CONTEXT_WINDOW"),

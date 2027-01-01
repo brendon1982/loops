@@ -90,8 +90,9 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(store.load()["compactSummaryMaxChars"], 12000)
 
     def test_tool_policy_roundtrip(self):
-        """The toolPolicy block survives a save/load round-trip, with
-        the flat superseded keys kept alongside it."""
+        """The toolPolicy block survives a save/load round-trip; a
+        retired flat key alongside it is dropped as an orphan (the
+        validation output carries known keys only)."""
         block = {"resultCeiling": {
                      "chars": 50000,
                      "tools": {"run_command": 200000, "compact": None}},
@@ -99,15 +100,14 @@ class SettingsStoreTest(unittest.TestCase):
         store = loop_settings.SettingsStore(path=self.path)
         saved = store.save({"toolPolicy": block, "maxOutput": 102400})
         self.assertEqual(saved["toolPolicy"], block)
-        # The flat key stays readable: read-side compatibility is the
-        # chain's contract until a later normalization retires it.
-        self.assertEqual(saved["maxOutput"], 102400)
+        # The orphan does not crash the save and is not preserved.
+        self.assertNotIn("maxOutput", saved)
         self.assertEqual(store.load()["toolPolicy"], block)
 
-    def test_legacy_file_without_tool_policy_loads_with_block_defaults(self):
+    def test_legacy_file_with_retired_flat_keys_loads_cleanly(self):
         """A settings.json predating the toolPolicy block loads with the
-        block at its defaults; the flat keys it supersedes keep their
-        file values (the block's fallbacks)."""
+        block at its defaults; the retired flat keys it carries load
+        as ignored orphans — no crash, no fallback effect."""
         legacy = {"maxSteps": 9, "boardToolMaxChars": 5000,
                   "maxOutput": 50000, "compactSummaryMaxChars": 9000}
         store = loop_settings.SettingsStore(path=self.path)
@@ -117,10 +117,10 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(loaded["maxSteps"], 9)
         defaults = loop_settings.default_settings()
         self.assertEqual(loaded["toolPolicy"], defaults["toolPolicy"])
-        # The flat keys are untouched by the block's arrival: the
-        # chain reads them as fallbacks until normalized.
-        self.assertEqual(loaded["boardToolMaxChars"], 5000)
-        self.assertEqual(loaded["maxOutput"], 50000)
+        # The retired keys are not preserved (validation emits known
+        # keys only); the still-live flat key survives untouched.
+        self.assertNotIn("boardToolMaxChars", loaded)
+        self.assertNotIn("maxOutput", loaded)
         self.assertEqual(loaded["compactSummaryMaxChars"], 9000)
 
     def test_legacy_settings_without_compact_summary_cap_load(self):

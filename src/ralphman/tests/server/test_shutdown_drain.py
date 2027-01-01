@@ -69,7 +69,6 @@ SETTINGS = {
     "model": "test-model",
     "baseUrl": "http://127.0.0.1:8080/v1",
     "commandTimeout": 30,
-    "maxOutput": 102400,
 }
 
 # Canonical snapshot list: every mutable ``paths`` attribute (see
@@ -155,7 +154,7 @@ class ShutdownDrainTest(PathsTemplateMixin, unittest.TestCase):
                     store=store, chat_id=chat_id, user_text="hello",
                     settings=SETTINGS, workspace=self.tmpdir,
                     shell=["cmd", "/c"], shell_kind="cmd",
-                    command_timeout=30, max_output=102400,
+                    command_timeout=30,
                     chat_fn=chat_fn,
                     should_cancel=lambda: (turn.cancel.is_set()
                                            or turns.shutdown_event.is_set()),
@@ -221,7 +220,6 @@ class ShutdownDrainTest(PathsTemplateMixin, unittest.TestCase):
                 shell=["cmd", "/c"],
                 shell_kind="cmd",
                 command_timeout=30,
-                max_output=102400,
                 chat_fn=chat_fn,
                 emit=lambda event_type, payload: events_out.append(event_type),
                 # Exactly the wiring chat_api.send_chat_message uses.
@@ -255,7 +253,7 @@ class ShutdownDrainTest(PathsTemplateMixin, unittest.TestCase):
                     store=store, chat_id=chat_id, user_text="hello",
                     settings=SETTINGS, workspace=self.tmpdir,
                     shell=["cmd", "/c"], shell_kind="cmd",
-                    command_timeout=30, max_output=102400,
+                    command_timeout=30,
                     chat_fn=chat_fn,
                     should_cancel=lambda: (turn.cancel.is_set()
                                            or turns.shutdown_event.is_set()),

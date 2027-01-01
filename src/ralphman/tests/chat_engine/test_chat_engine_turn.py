@@ -197,7 +197,6 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             chat_fn=chat_fn,
         )
         self.assertEqual(calls["messages"][0]["role"], "system")
@@ -219,7 +218,6 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             chat_fn=chat_fn,
         )
         self.assertIn("RalphMan chat", calls["messages"][0]["content"])
@@ -258,7 +256,6 @@ class ChatEngineTurnTest(ChatEngineTestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             chat_fn=chat_fn,
         )
         # The configured prompt leads (inside the base section's tags);

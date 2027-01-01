@@ -94,7 +94,6 @@ def _build_loop_settings() -> _loop_settings.Settings:
         max_steps=data["maxSteps"],
         progress_steps=data["progressSteps"],
         command_timeout=float(data["commandTimeout"]),
-        max_output=int(data["maxOutput"]),
         max_tokens=int(data["maxTokens"]),
         context_window=int(data["contextWindow"]),
         compact_summary_max_chars=int(data["compactSummaryMaxChars"]),

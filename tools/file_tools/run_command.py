@@ -10,7 +10,6 @@ import tempfile
 from pathlib import Path
 
 from ralphman.shared.clock import Clock, RealClock
-from tools.support.hedge_truncation import truncate_hedged
 
 TOOL_NAME = "run_command"
 
@@ -172,7 +171,6 @@ def run_command(
     shell: list[str],
     shell_kind: str,
     timeout: float,
-    max_output: int,
     cancel_check=None,
     poll_interval: float = DEFAULT_POLL_INTERVAL,
     kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT,
@@ -249,20 +247,10 @@ def run_command(
         elapsed = clock.monotonic() - started
         output.seek(0)
         raw = output.read()
-        # Character ceiling, applied to the DECODED text: ``max_output``
-        # is a CHAR cap (the unit every user-facing result cap uses).
-        # Decode-first is deliberate: the stream is fully captured by
-        # the subprocess lifetime anyway, and cutting bytes could split
-        # a multi-byte char at a seam; cutting decoded chars cannot.
-        text = raw.decode("utf-8", errors="replace")
-        total_chars = len(text)
-        truncated = total_chars > max_output
-        if truncated:
-            text = truncate_hedged(
-                text, max_output, "maxOutput",
-                marker_template=("\n... truncated: %d chars omitted "
-                                 "(%s=%d) ...\n"))
-        text = text.rstrip()
+        # Full output, decoded: over-long results are the tool-policy
+        # chain's job (ResultCeilingPolicy at the dispatch choke
+        # point) — truncation is policy, not tool logic.
+        text = raw.decode("utf-8", errors="replace").rstrip()
     header = [
         f"exit_code: {process.returncode}",
         f"duration: {elapsed:.2f}s",
@@ -271,9 +259,6 @@ def run_command(
         header.append(f"timed_out: true (limit {timeout:g}s)")
     if cancelled:
         header.append("cancelled: true")
-    if truncated:
-        header.append(f"output_truncated: true "
-                      f"({total_chars} chars total)")
     header.append("output:")
     header.append(text or "(no output)")
     return "\n".join(header), process.returncode, elapsed, timed_out

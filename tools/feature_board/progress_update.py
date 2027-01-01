@@ -17,9 +17,9 @@ Size guard on ``read``
 ----------------------
 
 The tool-result cap convention in this codebase is ``max_output``
-(``run_command`` hedge-truncates its output to ``max_output``
-characters;
-``read_file`` caps at ``max_output`` by default). ``read`` mode follows
+(``read_file`` caps at ``max_output`` bytes by default; ``run_command``
+no longer caps its own output — the tool-policy chain owns that cut).
+``read`` mode follows
 the same convention: when the record exceeds ``max_read_size``
 characters, it is returned **sectioned** — the first ``max_read_size``
 characters, snapped back to a ``## `` heading boundary so no section is
@@ -119,8 +119,9 @@ TOOL_SPEC = {
 }
 
 
-#: Default character cap for ``read`` mode output (the tool-result cap
-#: convention: ``max_output``-style, see the module docstring).
+#: Default character cap for ``read`` mode output (the tool's own
+#: read-size cap; the cross-tool result ceiling is the policy chain's).
+#: ``max_output``-style convention, see the module docstring.
 DEFAULT_MAX_READ_SIZE = 8000
 
 
@@ -139,7 +140,7 @@ def progress_update(
     content of a single call in bytes (``maxWriteSize``-style);
     ``max_hunks`` caps the number of hunks (``maxEditHunks``-style);
     ``max_read_size`` caps the characters ``read`` mode returns per call
-    (``max_output``-style; larger records are paged via ``offset``).
+    (the tool's own read-size cap; larger records are paged via ``offset``).
     """
     mode = arguments.get("mode") or "append"
     if mode not in ("append", "replace", "read"):

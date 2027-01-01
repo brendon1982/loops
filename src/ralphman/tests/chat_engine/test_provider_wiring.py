@@ -139,7 +139,7 @@ class ChatTurnProviderWiringTests(unittest.TestCase):
             settings=settings, workspace=self.tmpdir,
             shell=["sh", "-c"] if os.name != "nt" else ["cmd", "/c"],
             shell_kind="posix" if os.name != "nt" else "cmd",
-            command_timeout=30, max_output=102400,
+            command_timeout=30,
             api_key="", poll_interval=TEST_POLL_INTERVAL)
 
     def test_anthropic_setting_routes_to_anthropic_client(self):
@@ -184,7 +184,7 @@ class ChatTurnProviderWiringTests(unittest.TestCase):
                 settings=settings, workspace=self.tmpdir,
                 shell=["sh", "-c"] if os.name != "nt" else ["cmd", "/c"],
                 shell_kind="posix" if os.name != "nt" else "cmd",
-                command_timeout=30, max_output=102400, api_key="",
+                command_timeout=30, api_key="",
                 chat_fn=fake_chat_fn, poll_interval=TEST_POLL_INTERVAL)
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(anthropic.calls), 0)
@@ -360,7 +360,7 @@ class ThinkingLevelWiringTests(unittest.TestCase):
             settings=settings, workspace=self.tmpdir,
             shell=["sh", "-c"] if os.name != "nt" else ["cmd", "/c"],
             shell_kind="posix" if os.name != "nt" else "cmd",
-            command_timeout=30, max_output=102400,
+            command_timeout=30,
             api_key="", poll_interval=TEST_POLL_INTERVAL)
 
     def test_chat_auto_setting_sends_reasoning_effort_none(self):

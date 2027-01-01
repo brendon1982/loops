@@ -73,8 +73,7 @@ def registry_kwargs(context) -> dict:
     call passes the same list from its own settings): process/timeout,
     output caps, write guards, the code-tool surface, the run's
     tool-policy chain (built once per run from the ``toolPolicy``
-    projection with the flat-key fallbacks — ``max_output`` fed
-    run_command's override), and the per-run host session identity
+    projection), and the per-run host session identity
     (:func:`session_identity`) so browser tools bind a lease owned by
     this run. The compact callable is the run-scoped one
     (:func:`.compaction.make_run_compact_fn`). ``read_skill_fn`` is
@@ -83,11 +82,7 @@ def registry_kwargs(context) -> dict:
     with the rest).
     """
     settings = context.settings
-    policy_chain = build_default_chain(
-        "subagent", settings.tool_policy, flat_fallbacks={
-            "boardToolMaxChars": None,
-            "maxOutput": settings.max_output,
-        })
+    policy_chain = build_default_chain("subagent", settings.tool_policy)
     return dict(
         policy_chain=policy_chain,
         # The compact tool's input-validation cap (its argument cap,
@@ -98,7 +93,6 @@ def registry_kwargs(context) -> dict:
         shell=context.shell,
         shell_kind=context.shell_kind,
         timeout=settings.command_timeout,
-        max_output=settings.max_output,
         cancel_check=context.cancelled,
         poll_interval=settings.poll_interval,
         kill_grace_timeout=settings.kill_grace_timeout,

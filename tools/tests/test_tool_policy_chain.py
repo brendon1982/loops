@@ -24,6 +24,7 @@ from ralphman.shared.network_guard import setUpModule, tearDownModule  # noqa: F
 
 from tools.core.dispatch import make_execute_tool  # noqa: E402
 from tools.core.outcome import ToolOutcome  # noqa: E402
+from tools.support.tools_helpers import detect_test_shell  # noqa: E402
 from tools.core.tool_policy import (  # noqa: E402
     PolicyContext,
     ResultCeilingPolicy,
@@ -241,15 +242,18 @@ class ChainAtDispatchTests(unittest.TestCase):
         return outcome
 
     def test_baked_chain_truncates_the_result(self):
-        chain = build_default_chain("chat", {"boardToolMaxChars": 500})
+        chain = build_default_chain("chat", {"toolPolicy": {
+            "resultCeiling": {"chars": 500}}})
         outcome = self._build(chain=chain)
-        self.assertIn("chars omitted (boardToolMaxChars=500)",
+        self.assertIn("chars omitted (toolPolicy.resultCeiling.chars=500)",
                       outcome.result)
         self.assertLessEqual(len(outcome.result), 500)
 
     def test_per_call_chain_overrides_the_baked_one(self):
-        baked = build_default_chain("chat", {"boardToolMaxChars": 500})
-        per_call = build_default_chain("chat", {"boardToolMaxChars": 100000})
+        baked = build_default_chain("chat", {"toolPolicy": {
+            "resultCeiling": {"chars": 500}}})
+        per_call = build_default_chain("chat", {"toolPolicy": {
+            "resultCeiling": {"chars": 100000}}})
         outcome = self._build(chain=baked, per_call_chain=per_call)
         # The per-call chain wins: the small baked ceiling never bites.
         self.assertNotIn("omitted", outcome.result)
@@ -258,6 +262,35 @@ class ChainAtDispatchTests(unittest.TestCase):
         outcome = self._build()
         self.assertNotIn("omitted", outcome.result)
         self.assertGreater(len(outcome.result), 300)
+
+    def test_run_command_result_is_truncated_by_the_chain(self):
+        # run_command returns its FULL output (the tool does no
+        # in-tool cut); the chain's ceiling does the cut at the
+        # dispatch choke point, with the marker naming the block
+        # key that capped the result.
+        chain = build_default_chain("chat", {"toolPolicy": {
+            "resultCeiling": {"chars": 1000}}})
+        shell, shell_kind = detect_test_shell()
+        specs = [{"type": "function", "function": {
+            "name": "run_command",
+            "parameters": {"type": "object", "properties": {}}}}]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            outcome = make_execute_tool(
+                specs, policy_chain=chain)(
+                "run_command", {"command": "echo %s" % ("x" * 4000,)},
+                workspace=Path(tmpdir),
+                shell=shell, shell_kind=shell_kind, timeout=30)
+        # The tool returns the full output; the chain cut it, and the
+        # marker names the block key that capped the result (the
+        # run_command per-tool override path — the override read the
+        # cross-tool chars here, so the marker names the key it read).
+        # The total may exceed the ceiling by exactly one marker line
+        # (the helper's tail-seam arithmetic).
+        self.assertIn(
+            "chars omitted (toolPolicy.resultCeiling.tools.run_command=1000)",
+            outcome.result)
+        marker_at = outcome.result.index("... truncated:") - 1
+        self.assertLessEqual(marker_at, 1000)
 
     def test_unknown_tool_outcome_still_runs_through_the_chain(self):
         # EVERY return of the closure is a chain point — including the

@@ -177,10 +177,6 @@ describe("Settings view: validation", () => {
     expect(saveCall).toBeFalsy();
   });
 
-  it("rejects a max output below 500", async () => {
-    await expectRejected("settingMaxOutput", "100", "Max output");
-  });
-
   it("rejects a max tokens below 1", async () => {
     await expectRejected("settingMaxTokens", "0", "Max tokens");
   });
@@ -215,29 +211,6 @@ describe("Settings view: validation", () => {
 
   it("rejects a board search limit below 1", async () => {
     await expectRejected("settingBoardSearchLimit", "0", "Board search limit");
-  });
-
-  it("rejects a board tool max chars below 1000", async () => {
-    await expectRejected("settingBoardToolMaxChars", "999",
-      "Board tool max chars must be at least 1000.");
-  });
-
-  it("rejects a non-integer board tool max chars", async () => {
-    await expectRejected("settingBoardToolMaxChars", "abc",
-      "Board tool max chars must be at least 1000.");
-  });
-
-  it("accepts a board tool max chars of exactly 1000", async () => {
-    setup([
-      { method: "GET", url: "/api/settings", body: { settings: SETTINGS, defaults: SETTINGS } },
-      { method: "POST", url: "/api/settings",
-        body: (url, options) => ({ ok: true, settings: SETTINGS }) },
-    ]);
-    await mod.refresh();
-    el.settingBoardToolMaxChars.value = "1000";
-    const ok = await mod.save();
-    expect(ok).toBe(true);
-    expect(fetchMock.lastBody.boardToolMaxChars).toBe(1000);
   });
 
   it("rejects a search context lines below 0", async () => {

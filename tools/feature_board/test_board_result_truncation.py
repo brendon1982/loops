@@ -10,9 +10,9 @@ ceiling are byte-identical to the uncapped behavior; a ``None``
 ceiling (explicit per-tool opt-out, or an unconfigured chain) disables
 it entirely.
 
-The read-side mapping is covered too: the ``boardToolMaxChars`` flat
-key keeps working as the ceiling's default while the ``toolPolicy``
-block is the normalized home (docs/tool-policy.md).
+The read-side mapping is covered too: the ``toolPolicy`` block is the
+ceiling's ONLY source — settings files still carrying the retired flat
+keys load as ignored orphans (docs/tool-policy.md).
 """
 
 from ralphman.testing import bootstrap  # noqa: F401
@@ -26,6 +26,7 @@ from tools.core.tool_policy import (  # noqa: E402
     build_result_ceiling,
 )
 from tools.core.outcome import ToolOutcome  # noqa: E402
+from ralphman.settings.defaults import DEFAULTS  # noqa: E402
 from tools.support.db_template import (  # noqa: E402
     BoardToolTemplateMixin,
     ShellDetectionMixin,
@@ -50,8 +51,8 @@ def _fid(store):
 
 def _marker(omitted, max_chars):
     """The truncation marker for ``omitted`` chars at a ``max_chars`` cap."""
-    return "\n... truncated: %d chars omitted (boardToolMaxChars=%d) ...\n" % (
-        omitted, max_chars)
+    return ("\n... truncated: %d chars omitted "
+            "(toolPolicy.resultCeiling.chars=%d) ...\n" % (omitted, max_chars))
 
 
 def _outcome(result, tool="goal_list"):
@@ -77,34 +78,40 @@ class ResultCeilingMemberTests(unittest.TestCase):
     def test_over_ceiling_keeps_head_and_tail_with_marker(self):
         policy = ResultCeilingPolicy(default_chars=100)
         result = "abcdefghij" * 12  # 120 chars, no newlines
-        # Shared-helper arithmetic: head budget 100 // 3 = 33;
-        # placeholder marker (3-digit omitted) is 62 chars, so the
-        # tail budget is 100 - 62 - 33 = 5. One line, no seam: both
-        # sides are raw char cuts. Retained 33 + 5 = 38 <= 100.
+        # Shared-helper arithmetic: head budget 100 // 3 = 33; the
+        # placeholder marker (3-digit omitted) is 73 chars, so the
+        # tail budget is 100 - 73 - 33 = max(-6, 1) = 1. One line,
+        # no seam: both sides are raw char cuts — the tail is the
+        # single last char, the marker's own newline.
         out = policy.apply(_outcome(result), PolicyContext())
         self.assertEqual(
             out.result,
-            result[:33] + _marker(82, 100) + result[-5:])
-        self.assertLessEqual(len(out.result), 100)
+            result[:33] + _marker(86, 100) + "j")
+        # The retained content (everything but the marker line) fits
+        # the ceiling; the marker line adds its own length on top —
+        # the shared helper's documented bound.
+        self.assertLessEqual(len(out.result) - len(_marker(0, 100)), 100)
 
     def test_whole_line_seams_honored(self):
         # 17-char lines ("lineNNN\n" + "y" * 9), 20 lines = 340
-        # chars; a 200-char ceiling leaves a 62-char placeholder
+        # chars; a 200-char ceiling leaves a 75-char placeholder
         # marker (3-digit omitted), so the budgets are 66 (head) and
-        # 200 - 62 - 66 = 72 (tail). The head budget lands 8 chars
-        # into line 003; the seam trims back to a line END (head =
-        # 3 whole lines + 8 chars of line 3 = 59). The tail budget
-        # point is 340 - 72 = 268 (4 chars into line 016), so the
-        # tail extends forward to a line START — just after the
-        # newline ending line 016 — leaving 9 y-chars + 3 whole
-        # lines = 60. Retained is 59 + 60 = 119 <= 200.
+        # 200 - 75 - 66 = 59 (tail). The head budget (66) lands 8
+        # chars into line 003's y-run — the newline ending line 003
+        # sits at index 68, outside the budget — so no seam applies
+        # to the head and it is a raw cut: 3 whole lines + 8 y-chars
+        # = 59 chars. The tail budget point is 340 - 59 = 281 (mid
+        # line 016's y-run), so the tail seam extends forward to the
+        # newline ending line 017, leaving the 9 y-chars of line
+        # 017, lines 018 and 019 = 43 chars. Retained is 59 + 43 =
+        # 102 <= 200.
         policy = ResultCeilingPolicy(default_chars=200)
         result = "".join("line%03d\n" % i + "y" * 9 for i in range(20))
         out = policy.apply(_outcome(result), PolicyContext())
         line = lambda i: "line%03d\n" % i + "y" * 9  # noqa: E731
         head = line(0) + line(1) + line(2) + line(3)[:8]
-        tail = line(16)[8:] + line(17) + line(18) + line(19)
-        expected = head + _marker(221, 200) + tail
+        tail = line(17)[8:] + line(18) + line(19)
+        expected = head + _marker(238, 200) + tail
         self.assertEqual(out.result, expected)
         # The retained content never exceeds the ceiling; the marker
         # line adds its own length on top (the helper's invariant).
@@ -131,13 +138,13 @@ class ResultCeilingMemberTests(unittest.TestCase):
         # a raw char cut at the budget.
         policy = ResultCeilingPolicy(default_chars=1000)
         out = policy.apply(_outcome("a" * 1500), PolicyContext())
-        # Placeholder marker is 64 chars -> head 333, tail budget
-        # 1000 - 64 - 333 = 603; retained 333 + 603 = 936 <= 1000
-        # (no newline exists, so no seam adjustment applies), 564
+        # Placeholder marker is 77 chars -> head 333, tail budget
+        # 1000 - 77 - 333 = 590; retained 333 + 590 = 923 <= 1000
+        # (no newline exists, so no seam adjustment applies), 577
         # omitted.
         self.assertEqual(out.result.count("\n"), 2)  # only the marker's own
-        self.assertEqual(out.result, "a" * 333 + _marker(564, 1000)
-                         + "a" * 603)
+        self.assertEqual(out.result, "a" * 333 + _marker(577, 1000)
+                         + "a" * 590)
         self.assertLessEqual(len(out.result) - len(_marker(0, 1000)), 1000)
 
     def test_none_ceiling_or_none_result_passes_through(self):
@@ -167,21 +174,28 @@ class ResultCeilingMemberTests(unittest.TestCase):
         self.assertIs(policy.apply(outcome, PolicyContext()), outcome)
 
     def test_per_tool_override_wins_over_the_default(self):
-        # ``run_command`` reads the flat ``maxOutput`` override: the
-        # member truncates under the override AND the marker names the
-        # setting the override read (not the cross-tool default's).
+        # A ``run_command`` per-tool override: the member truncates
+        # under the override AND the marker names the per-tool block
+        # key the override read (not the cross-tool default's).
         policy = ResultCeilingPolicy(default_chars=100,
                                      tools={"run_command": 100})
         result = "abcdefghij" * 12  # 120 chars
         out = policy.apply(
             _outcome(result, tool="run_command"), PolicyContext())
-        self.assertIn("maxOutput=100", out.result)
-        self.assertLessEqual(len(out.result), 100)
+        self.assertIn(
+            "toolPolicy.resultCeiling.tools.run_command=100", out.result)
+        # Retained content fits the ceiling (the marker line adds its
+        # own length on top — the helper's documented bound).
+        self.assertLessEqual(
+            len(out.result)
+            - len(_marker(0, 100).replace("resultCeiling.chars",
+                                          "resultCeiling.tools.run_command")),
+            100)
         # The default still governs tools without an override: a
         # tighter default cuts the same text under its own marker.
         tight = ResultCeilingPolicy(default_chars=66)
         other = tight.apply(_outcome(result), PolicyContext())
-        self.assertIn("boardToolMaxChars=66", other.result)
+        self.assertIn("toolPolicy.resultCeiling.chars=66", other.result)
         self.assertEqual(
             other.result,
             result[:22] + _marker(97, 66) + result[-1:])
@@ -204,63 +218,68 @@ class ResultCeilingMemberTests(unittest.TestCase):
 
 
 class BuildResultCeilingTests(unittest.TestCase):
-    """The read-side mapping: ``toolPolicy`` block wins per key."""
+    """The read-side mapping: the ``toolPolicy`` block is the only source."""
 
     def _policy(self, settings=None, engine="chat", flat_fallbacks=None):
         return build_result_ceiling(settings, engine=engine,
                                     flat_fallbacks=flat_fallbacks)
 
-    def test_flat_board_key_is_the_default_when_block_absent(self):
-        policy = self._policy({"boardToolMaxChars": 2000})
-        self.assertEqual(policy.default_chars, 2000)
-        # Flat compact/maxOutput keys map onto per-tool overrides.
-        policy = self._policy({"compactSummaryMaxChars": 1500,
-                               "maxOutput": 2500})
-        self.assertEqual(policy.tool_overrides.get("compact"), 1500)
-        self.assertEqual(policy.tool_overrides.get("run_command"), 2500)
+    def test_retired_flat_keys_are_ignored_orphans(self):
+        # The flat keys are retired: a settings file still carrying
+        # them loads without crash, but they do NOT feed the ceiling
+        # (no fallback mapping, no per-tool override).
+        policy = self._policy({"boardToolMaxChars": 2000, "maxOutput": 2500})
+        self.assertIsNone(policy.default_chars)
+        self.assertIsNone(policy.tool_overrides.get("run_command"))
+        self.assertFalse(policy.applies("goal_list", PolicyContext()))
 
-    def test_block_wins_over_the_flat_key(self):
-        policy = self._policy({
-            "boardToolMaxChars": 2000,
-            "toolPolicy": {"resultCeiling": {"chars": 5000}},
-        })
+    def test_block_chars_is_the_default(self):
+        policy = self._policy({"toolPolicy": {"resultCeiling": {
+            "chars": 5000}}})
         self.assertEqual(policy.default_chars, 5000)
 
-    def test_block_per_tool_override_wins_over_flat_key(self):
-        policy = self._policy({
-            "maxOutput": 2500,
-            "toolPolicy": {
-                "resultCeiling": {
-                    "tools": {"run_command": 900, "goal_list": None}}},
-        })
+    def test_block_per_tool_overrides(self):
+        policy = self._policy({"toolPolicy": {"resultCeiling": {
+            "tools": {"run_command": 900, "goal_list": None}}}})
         self.assertEqual(policy.tool_overrides.get("run_command"), 900)
         self.assertIsNone(policy.tool_overrides.get("goal_list"))
-        # The flat key still fills the override the block does not set.
-        self.assertEqual(policy.tool_overrides.get("compact"), None)
+        # The override the block does not set stays unset (no flat-key
+        # fallback fills it).
+        self.assertIsNone(policy.tool_overrides.get("compact"))
 
     def test_unconfigured_settings_keep_today_behavior(self):
-        # No block, no flat keys: the cross-tool default is ``None``
-        # (uncapped) — an unconfigured call behaves exactly as before.
+        # No block: the cross-tool default is ``None`` (uncapped) —
+        # an unconfigured call behaves exactly as before.
         policy = self._policy({})
         self.assertIsNone(policy.default_chars)
         self.assertFalse(policy.applies("goal_list", PolicyContext()))
 
+    def test_defaults_block_carries_the_shipped_ceiling(self):
+        # The block default is now the only ceiling source: the
+        # shipped defaults resolve to a real ceiling.
+        policy = self._policy({"toolPolicy": DEFAULTS["toolPolicy"]})
+        self.assertEqual(policy.default_chars, 32000)
+
     def test_flat_fallbacks_view_for_dataclass_engines(self):
         # The loop/subagent engines read their caps from a dataclass,
-        # not the settings dict: the resolved flat view rides in as
-        # ``flat_fallbacks``.
+        # not the settings dict: only the still-live
+        # ``compactSummaryMaxChars`` flat key still rides in as a
+        # ``flat_fallbacks`` compact override.
         policy = self._policy(
             None, engine="loop",
-            flat_fallbacks={"boardToolMaxChars": None, "maxOutput": 2500})
+            flat_fallbacks={"compactSummaryMaxChars": 2500})
         self.assertIsNone(policy.default_chars)
-        self.assertEqual(policy.tool_overrides.get("run_command"), 2500)
+        self.assertIsNone(policy.tool_overrides.get("run_command"))
+        self.assertEqual(policy.tool_overrides.get("compact"), 2500)
 
     def test_malformed_values_are_tolerated(self):
         # A bool or a non-numeric string never breaks a turn: the
         # tolerant coercion resolves it to ``None`` (disabled).
-        policy = self._policy({"boardToolMaxChars": True})
+        policy = self._policy({"toolPolicy": {"resultCeiling": {
+            "chars": True}}})
         self.assertIsNone(policy.default_chars)
-        policy = self._policy({"boardToolMaxChars": "abc"})
+        policy = self._policy({"toolPolicy": {"resultCeiling": {
+            "chars": "abc"}}})
         self.assertIsNone(policy.default_chars)
 
 
@@ -305,13 +324,13 @@ class BoardResultCeilingTests(BoardToolTemplateMixin, ShellDetectionMixin,
         self.assertGreater(len(uncapped.result), _BIG_CEILING)
         capped = self.dispatch(
             "goal_list", {"limit": _MANY_ROWS},
-            ceiling_policy=self._chain_with({"boardToolMaxChars":
-                                             _BIG_CEILING}))
+            ceiling_policy=self._chain_with({"toolPolicy": {
+                "resultCeiling": {"chars": _BIG_CEILING}}}))
         # The total rendered result never exceeds the ceiling.
         self.assertLessEqual(len(capped.result), _BIG_CEILING)
         # The marker names the omitted count and the setting.
-        self.assertIn("chars omitted (boardToolMaxChars=%d)" % _BIG_CEILING,
-                      capped.result)
+        self.assertIn("chars omitted (toolPolicy.resultCeiling.chars=%d)"
+                      % _BIG_CEILING, capped.result)
         # The head half survives: the first rendered line is intact
         # (the head cut lands on a newline boundary).
         self.assertTrue(capped.result.startswith("backlog"))
@@ -331,8 +350,8 @@ class BoardResultCeilingTests(BoardToolTemplateMixin, ShellDetectionMixin,
         self._seed_card()
         result = self.dispatch(
             "goal_list", {},
-            ceiling_policy=self._chain_with({"boardToolMaxChars":
-                                             _BIG_CEILING}))
+            ceiling_policy=self._chain_with({"toolPolicy": {
+                "resultCeiling": {"chars": _BIG_CEILING}}}))
         # A one-card board renders well under the ceiling; the result
         # carries no marker and dispatches unchanged.
         self.assertNotIn("truncated", result.result)
@@ -342,8 +361,8 @@ class BoardResultCeilingTests(BoardToolTemplateMixin, ShellDetectionMixin,
         self._seed_big_rows()
         capped = self.dispatch(
             "goal_list", {"limit": _MANY_ROWS},
-            ceiling_policy=self._chain_with({"boardToolMaxChars":
-                                             _BIG_CEILING}))
+            ceiling_policy=self._chain_with({"toolPolicy": {
+                "resultCeiling": {"chars": _BIG_CEILING}}}))
         without = self.dispatch(
             "goal_list", {"limit": _MANY_ROWS},
             ceiling_policy=self._chain_with({}))
@@ -367,10 +386,10 @@ class BoardResultCeilingTests(BoardToolTemplateMixin, ShellDetectionMixin,
         self.assertGreater(len(uncapped.result), _BIG_CEILING)
         capped = self.dispatch(
             "feature_list", {},
-            ceiling_policy=self._chain_with({"boardToolMaxChars":
-                                             _BIG_CEILING}))
-        self.assertIn("chars omitted (boardToolMaxChars=%d)" % _BIG_CEILING,
-                      capped.result)
+            ceiling_policy=self._chain_with({"toolPolicy": {
+                "resultCeiling": {"chars": _BIG_CEILING}}}))
+        self.assertIn("chars omitted (toolPolicy.resultCeiling.chars=%d)"
+                      % _BIG_CEILING, capped.result)
         # Single giant line: the raw-char fallback applies, and the
         # total still respects the ceiling.
         self.assertLessEqual(len(capped.result), _BIG_CEILING)
@@ -384,14 +403,15 @@ class BoardResultCeilingTests(BoardToolTemplateMixin, ShellDetectionMixin,
             fh.write("a" * 1500 + "\n")
         capped = self.dispatch(
             "read_file", {"path": "big.txt"},
-            ceiling_policy=self._chain_with({"boardToolMaxChars": 1000}))
-        # The tool's own byte cap (max_output=8000) does not cut this
-        # result; the chain ceiling does — through the SAME shared
-        # helper the board case uses (the one contract; the member
-        # must not fork it): reconstruct the uncapped rendering, run
-        # ``truncate_hedged`` with the same ceiling and marker setting,
-        # and require byte-for-byte equality.
-        self.assertIn("chars omitted (boardToolMaxChars=1000)",
+            ceiling_policy=self._chain_with({"toolPolicy": {
+                "resultCeiling": {"chars": 1000}}}))
+        # The tool does not cut its own result at all; the chain
+        # ceiling does — through the SAME shared helper the board case
+        # uses (the one contract; the member must not fork it):
+        # reconstruct the uncapped rendering, run ``truncate_hedged``
+        # with the same ceiling and marker setting, and require
+        # byte-for-byte equality.
+        self.assertIn("chars omitted (toolPolicy.resultCeiling.chars=1000)",
                       capped.result)
         self.assertLessEqual(
             len(capped.result) - len(_marker(0, 1000)), 1000)
@@ -399,7 +419,37 @@ class BoardResultCeilingTests(BoardToolTemplateMixin, ShellDetectionMixin,
         uncapped_render = header + "a" * 1500 + "\n"
         self.assertEqual(
             capped.result,
-            truncate_hedged(uncapped_render, 1000, "boardToolMaxChars"))
+            truncate_hedged(uncapped_render, 1000,
+                            "toolPolicy.resultCeiling.chars"))
+
+    def test_defaults_block_is_the_shipped_ceiling_in_action(self):
+        # The block default (DEFAULTS["toolPolicy"] — resultCeiling.chars
+        # 32000) is now the ONLY ceiling source: a chain built from
+        # the shipped defaults caps a big board result at 32000, with
+        # the marker naming the block key path.
+        default_chars = DEFAULTS["toolPolicy"]["resultCeiling"]["chars"]
+        self._seed_big_rows()
+        capped = self.dispatch(
+            "goal_list", {"limit": _MANY_ROWS},
+            ceiling_policy=self._chain_with({"toolPolicy": DEFAULTS["toolPolicy"]}))
+        self.assertIn("chars omitted (toolPolicy.resultCeiling.chars=%d)"
+                      % default_chars, capped.result)
+        self.assertLessEqual(len(capped.result), default_chars)
+        self.assertIn("Card 199", capped.result)
+
+    def test_defaults_chain_caps_nothing_when_the_key_is_removed(self):
+        # The contract's other side: with the block key removed the
+        # ceiling disables itself (None) — the member is a
+        # pass-through and the full rendering comes back.
+        block = {"toolPolicy": {"resultCeiling": {
+            "chars": None, "tools": {}}}}
+        self._seed_big_rows()
+        uncapped = self.dispatch(
+            "goal_list", {"limit": _MANY_ROWS},
+            ceiling_policy=self._chain_with(block))
+        self.assertGreater(len(uncapped.result),
+                           DEFAULTS["toolPolicy"]["resultCeiling"]["chars"])
+        self.assertNotIn("omitted", uncapped.result)
 
 
 if __name__ == "__main__":

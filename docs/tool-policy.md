@@ -27,7 +27,7 @@ Call sites that build a registry / call the closure:
 | Path | Where | Notes |
 | --- | --- | --- |
 | Chat registry | `tools/chat_support/chat_registry.py` (~L94) | `make_execute_tool(_ALL_SPECS, board_tools=True)`; settings threaded per call via `src/ralphman/chat_api/turns.py` (L44–80) → `chat_engine/tools_fn.py` (L133) → `chat_engine/turn.py` (L180) |
-| Subagent registry | `tools/chat_support/subagent_registry.py` (~L96) | same factory; settings via `src/ralphman/subagent/tool_dispatch.py` (L206) → `tools_exec.py::registry_kwargs` (L80–120). Passes **no** board kwargs; `max_output` defaults to 8000 (`subagent/settings.py` L68, L163) |
+| Subagent registry | `tools/chat_support/subagent_registry.py` (~L96) | same factory; settings via `src/ralphman/subagent/tool_dispatch.py` → `tools_exec.py::registry_kwargs`. Passes **no** board kwargs; `max_output` (the dispatch closure's byte-budget default for `read_file`/`search_file`) stays 8000 |
 | Loop engine | `src/ralphman/loop/tool_calls.py` (L185–240) | one big kwargs block straight from the `Settings` dataclass (`ralphman/loop/settings.py`) |
 
 **The one existing post-render seam** was in the board branch of
@@ -36,11 +36,11 @@ max_board_tool_chars)`, delegating to
 `tools/support/hedge_truncation.py::truncate_hedged` — char-based,
 1/3 head / 2/3 tail, whole-line seams, marker arithmetic
 (`len(head) + len(tail) <= max_chars`). It has since been replaced by
-the policy chain (§3): the board branch renders, and a single wrap
+the policy chain (§3): every tool branch renders, and a single wrap
 point runs the chain over every outcome. `truncate_hedged` remains
-the engine; its callers today are
-`tools/file_tools/run_command.py` (the tool-local cut) and
-`tools/core/tool_policy.py::ResultCeilingPolicy` (the chain member).
+the engine; its sole caller today is
+`tools/core/tool_policy.py::ResultCeilingPolicy` (the chain member) —
+no tool cuts its own output any more.
 
 > Note: the sections below describe the pre-implementation inventory
 > and design as settled; the implemented shape is summarized in
@@ -61,20 +61,19 @@ Verified by reading every module. **Unit** is what the cap measures;
 
 | Cap | Tool(s) | Unit | Seam | Setting | Enforcement |
 | --- | --- | --- | --- | --- | --- |
-| `maxOutput` | `run_command` | chars | post | `maxOutput` (102400) | `run_command.py` L252–263, `truncate_hedged` |
-| `maxOutput` | `read_file` | **bytes** | post | `maxOutput` via `default_max_bytes` (arg `max_bytes` wins) | `read_file.py` L108–118, encode-cut + marker header |
-| `maxOutput` | `search_file` | **bytes** | accum | `maxOutput` via `default_max_bytes` | `search_file.py` L249–283, stops accumulation |
+| result ceiling | `run_command` and every other tool | chars | post | `toolPolicy.resultCeiling.chars` (32000; per-tool overrides under `.tools`) | `tool_policy.py::ResultCeilingPolicy`, `truncate_hedged` (retired flat key `maxOutput` formerly named this cap) |
+| read/search byte budget | `read_file` | **bytes** | post | dispatch `max_output` → `default_max_bytes` (arg `max_bytes` wins) | `read_file.py`, encode-cut + marker header (retired flat key `maxOutput` formerly named this budget) |
+| read/search byte budget | `search_file` | **bytes** | accum | dispatch `max_output` → `default_max_bytes` | `search_file.py`, stops accumulation |
 | `codeSearchDefMaxBytes` | `code_search_def` | **bytes** | accum | `codeSearchDefMaxBytes` (102400) | `code_search_def.py` L239–250, drops trailing lines |
-| `boardToolMaxChars` | every board/feature tool | chars | post | `boardToolMaxChars` (32000, `None` disables) | `dispatch.py` board branch → `truncate_board_result` |
+| progress read cap (`max_read_size`) | `progress_update` (read mode) | chars | post | *(module default; the chain's `progressRead` member is not wired yet)* | `feature_board/progress_update.py`; `host_dispatch.py` conditional kwarg |
 | compact summary cap | `compact` (summary text) | chars | post + input validation | `compactSummaryMaxChars` (8000) | `chat_support/compact.py` L79 `MAX_SUMMARY_CHARS`; chat resolves the flat key only (`chat_engine/compact_fn.py`) — the block's `tools.compact` key never feeds the input cap |
 | `MAX_PAYLOAD_CHARS` | `goal_events`, `subagent_transcript` | chars | row | *(none — hard constant 400)* | `board_insight/events.py` L33–34; `subagent/transcript.py` L92–93 |
-| progress read cap (`max_read_size`) | `progress_update` (read mode) | chars | post | *(loop passes `maxOutput`; chat passes nothing → 8000 default)* | `feature_board/progress_update.py` L124; `host_dispatch.py` L89 conditional kwarg |
 
-Unit inconsistency to flag for implementers: three caps that share the
-`maxOutput` setting measure **bytes** (`read_file`, `search_file`) or
-accumulate before render, while `run_command` and the board ceiling
-measure **chars**. A cross-tool char ceiling (the first policy
-member) cannot reuse these knobs as-is — see §5.
+Unit note: the `read_file`/`search_file` caps measure **bytes** (a
+byte budget enforced inside the tool), while the result ceiling
+measures **chars** post-render. They are distinct concerns: the
+byte budget stays a tool-local knob (the dispatch `max_output`
+kwarg); result truncation is purely the chain's job.
 
 ### PER-ROW / PER-CALL gates (count clamps, mostly hard-coded)
 
@@ -181,15 +180,14 @@ with the existing `tools/support/hedge_truncation.py::truncate_hedged`
   which cap bit.
 - This member *replaces* the board-only `truncate_board_result` call
   in the board branch (same helper, same arithmetic, general scope).
-  It composes with the per-tool caps that stay tool-local
-  (`run_command` keeps its own hedge cut under its override — see §5).
+  No tool cuts its own output: every cut is a chain member's job.
 - Read-side mapping (`tools/core/tool_policy.py::build_result_ceiling`):
-  the `toolPolicy` block wins per key; the flat keys
-  (`boardToolMaxChars` → `resultCeiling.chars`, `maxOutput` →
-  `resultCeiling.tools.run_command`, `compactSummaryMaxChars` →
-  `resultCeiling.tools.compact`) are honored until normalized. A
-  chain built without any configuration keeps today's behavior (the
-  cross-tool default `None`: uncapped).
+  the `toolPolicy` block is the ceiling's ONLY source (the retired
+  flat keys `maxOutput` / `boardToolMaxChars` are ignored wherever
+  they appear; the still-live `compactSummaryMaxChars` flat key is
+  read only as the compact result ceiling's fallback override).
+  A chain built without any configuration stays uncapped (the
+  cross-tool default `None`: disabled).
 
 ### Factory injection
 
@@ -259,27 +257,27 @@ Rationale for the shape:
 
 ### Decisions on the ambiguous knobs
 
-- **`maxOutput` → `toolPolicy.resultCeiling.chars` for
-  `run_command` only; keep it flat for `read_file` / `search_file`.**
-  Justification: `run_command`'s cap *is* a post-render char ceiling
-  (same helper, same unit as the chain); `read_file`/`search_file`
+- **The post-render char ceiling lives ONLY in the chain; the
+  `read_file`/`search_file` byte budgets stay tool-local.** The
+  retired flat key `maxOutput` fed both roles; the split is now
+  complete: `run_command`'s cap is a post-render char ceiling (same
+  helper, same unit as the chain), while `read_file`/`search_file`
   caps are byte budgets enforced inside the tool during read/search
   (encode-cut, accumulation stop) — re-expressing them as a
   post-render chain member would change where the marker lands and
-  double-count against the ceiling. They become per-tool
-  *delegating* cases: the chain's `run_command` override reads
-  `maxOutput`, and the byte-budget knobs stay where they are.
+  double-count against the ceiling. The byte-budget knobs stay where
+  they are (the dispatch `max_output` kwarg → `default_max_bytes`).
 - **`MAX_PAYLOAD_CHARS` (400) becomes a per-tool override**
   (`resultCeiling.tools.goal_events` / `subagent_transcript`), keeping
   the constant as the fallback. It is a per-row cut, but applying it
   post-render through the ceiling produces the same visible behavior
   and removes a hard-coded constant from tool internals.
 - **The progress-read ceiling gets its own member** (`progressRead`)
-  rather than folding into `resultCeiling`: the loop and chat engines
-  disagree today (loop passes `maxOutput`; chat passes nothing and
-  gets the 8000 module default), and the cap is about a stored record,
-  not the tool's rendering. Folding it in would force one value where
-  two exist.
+  rather than folding into `resultCeiling`: the cap is about a stored
+  record, not the tool's rendering, and the engines historically
+  disagreed on its value. Folding it in would force one value where
+  two existed. (The flat `maxOutput` read that fed the loop side is
+  retired; see §6.)
 
 ## 6. Migration map
 
@@ -287,11 +285,11 @@ Rationale for the shape:
 
 | Setting | Today | Future home | Status |
 | --- | --- | --- | --- |
-| `boardToolMaxChars` (32000) | board-branch ceiling | `toolPolicy.resultCeiling.chars` | moves |
-| `maxOutput` (102400) | run_command ceiling; read_file/search_file byte default | `toolPolicy.resultCeiling.tools.run_command`; stays flat for read_file/search_file | splits |
+| ~~`boardToolMaxChars` (32000)~~ | board-branch ceiling | `toolPolicy.resultCeiling.chars` (32000 default) | **retired** — the block default is the only ceiling source; the flat key loads as an ignored orphan |
+| ~~`maxOutput` (102400)~~ | run_command ceiling; read_file/search_file byte default | result ceiling → the `toolPolicy` block; byte budget → the dispatch `max_output` kwarg (no setting key) | **retired** — loads as an ignored orphan; no fallback remains |
 | `compactSummaryMaxChars` (8000) | summary cap | stays flat (input-validation cap + chain fallback) | the flat key is the compact tool's INPUT cap and its single source (the chain still reads it as the compact RESULT ceiling fallback); the settings view has no field for `toolPolicy.resultCeiling.tools.compact` — the key stays output-only if present in a settings file (§3) |
 | *(hard constant)* 400 | event/transcript row cut | `toolPolicy.resultCeiling.tools.goal_events` (+ `subagent_transcript`) | promoted |
-| `maxOutput` via `progress_max_read` | loop progress-read cap | `toolPolicy.progressRead.chars` | block added; kwarg removed. **Implemented deviation:** the member is not yet wired — `progress_update` read mode is uncapped until a second member consumes `toolPolicy.progressRead` (the loop and chat disagree on the value today; see §5). |
+| ~~`maxOutput` via `progress_max_read`~~ | loop progress-read cap | `toolPolicy.progressRead.chars` (102400 default) | flat read retired. **Implemented deviation:** the member is not yet wired — `progress_update` read mode is uncapped until a second member consumes `toolPolicy.progressRead`. |
 | `searchMaxMatches` / `searchContextLines` / `searchLineMaxChars` | search_file fetch/print knobs | stay flat (tool-local knobs) | unchanged |
 | `boardQueryLimit` / `boardSearchLimit` | row defaults (clamped) | stay flat (fetch-shaping) | unchanged |
 | `maxWriteSize`, `maxEditHunks`, `readImageMaxSizeMB`, `codeToolsMaxFileSize`, `codeEditNodeMaxReplacements`, `codeOutlineMaxEntries`, `codeSearchDefMaxResults`, `codeSearchNodeMaxResults`, `codeSearchDefMaxBytes` | gates / tool-local budgets | stay flat | unchanged |
@@ -299,34 +297,22 @@ Rationale for the shape:
 
 ### Compatibility story for existing `settings.json` files
 
-**Pick: additive block + one-time normalization, flat keys honored
-until normalized.** Concretely:
+**Settled: the block is the only source; the retired flat keys are
+ignored orphans.** Concretely:
 
-1. `toolPolicy` is added to `DEFAULTS`; existing settings files simply
-   lack it, and resolution falls back to the flat keys (the board
-   ceiling, compact cap, and progress cap keep reading
-   `boardToolMaxChars` / `compactSummaryMaxChars` / `maxOutput`
-   exactly as today).
-2. Where both are present, **the `toolPolicy` block wins** — the
-   resolver checks the block first, per key. The one exception is the
-   compact INPUT cap: the model's summary argument is validated
-   against the flat `compactSummaryMaxChars` key alone; the block's
-   `tools.compact` key truncates the rendered result only (§3).
-3. A one-time normalization step (at settings load, guarded by a
-   version marker in the file) copies the flat result-cap values into
-   the block and *keeps* the flat keys for now — they remain the UI /
-   validation surface (`src/ralphman/settings/validation.py`, parity
-   gate `src/ralphman/tests/settings/test_settings_parity.py`
-   `ChannelParityTest`) until a later goal retires them.
-
-Justification over one-shot migration: the parity gate and the
-settings UI both key off flat names, and a one-shot move would break
-the chat UI surface and every hand-built settings dict in tests in a
-single step. The layered rule ("block wins, flat honored until
-normalized") degrades safely: an old file behaves exactly as today
-(step 1), a new file exercises the new path (steps 2–3), and no user
-data is rewritten destructively — normalization is copy-plus-marker,
-reversible by deleting the marker.
+1. `toolPolicy` is in `DEFAULTS`; a settings file lacking it (or a
+   block key) resolves to the block's defaults — the result ceiling
+   ships at `resultCeiling.chars` 32000 and simply applies.
+2. The retired flat keys (`maxOutput`, `boardToolMaxChars`) have no
+   field, no default, no validation entry, and no chain fallback:
+   validation emits known keys only, so an orphan in an existing
+   `settings.json` loads as ignored (no crash, no fallback effect)
+   and is dropped on the next save. The one still-live flat result
+   cap is `compactSummaryMaxChars` (input cap + the compact result
+   ceiling's fallback, §3).
+3. Settings files are never rewritten destructively: loading an old
+   file leaves the file on disk untouched; orphans disappear only
+   when the user saves from the settings view.
 
 ## 7. Implementation anchors (for the consuming goals)
 
@@ -397,17 +383,17 @@ minimal pattern, deliberately NOT a generic nested-form renderer:
   fields, render side), `collectToolPolicy()` (fields -> block, save
   side), and the client validation rules mirroring the server's
   `_clean_ceiling*` checks verbatim.
-- An empty field is an explicit `null` override ("no override, the
-  flat key applies"), matching the chain's read-side fallbacks;
-  the number control's empty-normalization (0) never leaks into the
+- An empty field is an explicit `null` override ("no override": the
+  cross-tool default applies to per-tool fields; a `null` chars
+  disables the ceiling), matching the chain's read-side mapping; the
+  number control's empty-normalization (0) never leaks into the
   block because the raw control value decides the mapping.
-- Superseded flat fields (`boardToolMaxChars`, `maxOutput`,
-  `compactSummaryMaxChars`) keep their fields and validation; the
-  board/run_command hint lines name the policy-block equivalent. The
+- The retired flat fields (`maxOutput`, `boardToolMaxChars`) are gone
+  from the view; their caps live entirely under the block. The
   compact summary field's hint says the opposite on purpose: the flat
   key is the tool's input cap, and the block's `tools.compact` key
   (output truncation) has no UI field at all.
 - Python coverage: `ralphman/tests/settings/test_settings_tool_policy.py`
   (block validation rules), `test_settings_persistence.py` (block
-  round-trip; a legacy file loads with the block at its defaults and
-  the flat keys untouched).
+  round-trip; orphan tolerance; a legacy file loads with the block at
+  its defaults and the retired flat keys dropped).

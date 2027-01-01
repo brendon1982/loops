@@ -67,12 +67,11 @@ THINKING_LEVELS = ("auto", "none", "low", "medium", "high")
 DATE_FORMAT_CHOICES = ("", "iso")
 
 # Validation rules mirror ralph.py's parse_args().
-_INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps", "maxOutput",
+_INT_FIELDS = ("maxIterations", "maxSteps", "progressSteps",
                "maxTokens", "contextWindow", "maxWriteSize", "maxEditHunks",
                "readImageMaxSizeMB",
                "chatImageMaxSizeMB",
                "boardQueryLimit", "boardSearchLimit",
-               "boardToolMaxChars",
                "progressPromptLimit", "searchContextLines", "searchMaxMatches",
                "searchLineMaxChars",
                "compactSummaryMaxChars", "promptFileLimit",
@@ -101,7 +100,6 @@ _MIN_FIELD_LIMITS = (
     ("maxSteps", 1, False),
     ("progressSteps", 1, False),
     ("commandTimeout", 0, True),
-    ("maxOutput", 500, False),
     ("maxTokens", 1, False),
     ("contextWindow", 1, False),
     ("pollInterval", 0, True),
@@ -116,7 +114,6 @@ _MIN_FIELD_LIMITS = (
     ("chatImageMaxSizeMB", 1, False),
     ("boardQueryLimit", 1, False),
     ("boardSearchLimit", 1, False),
-    ("boardToolMaxChars", 1000, False),
     ("searchContextLines", 0, False),
     ("searchMaxMatches", 1, False),
     ("searchLineMaxChars", 50, False),
@@ -137,7 +134,6 @@ _MIN_FIELD_LABELS = {
     "maxSteps": "Max steps",
     "progressSteps": "Progress steps",
     "commandTimeout": "Command timeout",
-    "maxOutput": "Max output",
     "maxTokens": "Max tokens",
     "contextWindow": "Context window",
     "pollInterval": "Poll interval",
@@ -152,7 +148,6 @@ _MIN_FIELD_LABELS = {
     "chatImageMaxSizeMB": "Chat image max size",
     "boardQueryLimit": "Board query limit",
     "boardSearchLimit": "Board search limit",
-    "boardToolMaxChars": "Board tool max chars",
     "searchContextLines": "Search context lines",
     "searchMaxMatches": "Search max matches",
     "searchLineMaxChars": "Search line max chars",
@@ -257,10 +252,9 @@ def _clean_skills_dir(data, default) -> str:
 def _clean_ceiling_tools(raw) -> dict:
     """Clean the ``resultCeiling.tools`` override map.
 
-    Every value is an integer of at least 1000 (the floor the flat
-    ``boardToolMaxChars`` key already carries — the same unit, the same
-    floor), or ``null`` for an explicit per-tool opt-out. Booleans and
-    non-integers are rejected.
+    Every value is an integer of at least 1000 (the same floor the
+    member's own ``chars`` carries — the same unit), or ``null`` for an
+    explicit per-tool opt-out. Booleans and non-integers are rejected.
     """
     if not isinstance(raw, dict):
         raise ValueError(
@@ -286,10 +280,9 @@ def _clean_ceiling_tools(raw) -> dict:
 def _clean_ceiling(raw, default) -> dict:
     """Clean the ``toolPolicy.resultCeiling`` member options.
 
-    ``chars`` is an integer of at least 1000 (the flat
-    ``boardToolMaxChars`` floor) or ``null`` (disabled); ``tools`` is
-    the per-tool override map. An explicit ``null`` member disables
-    the whole member.
+    ``chars`` is an integer of at least 1000 or ``null`` (disabled);
+    ``tools`` is the per-tool override map. An explicit ``null`` member
+    disables the whole member.
     """
     if raw is None:
         return {"chars": None, "tools": {}}

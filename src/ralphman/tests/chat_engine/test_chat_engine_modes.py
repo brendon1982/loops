@@ -48,7 +48,6 @@ SETTINGS = {
     "model": "test-model",
     "baseUrl": "http://127.0.0.1:8080/v1",
     "commandTimeout": 30,
-    "maxOutput": 102400,
 }
 
 
@@ -103,7 +102,6 @@ class TurnPhaseModeTest(ChatTemplateMixin, unittest.TestCase):
                 shell=self.shell,
                 shell_kind=self.shell_kind,
                 command_timeout=30,
-                max_output=102400,
                 chat_fn=chat_fn,
                 emit=emit,
                 set_mode=set_mode,
@@ -182,7 +180,6 @@ class TurnPhaseModeTest(ChatTemplateMixin, unittest.TestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             chat_fn=chat_fn,
             emit=lambda event_type, payload: payloads.append(
                 (event_type, payload)),

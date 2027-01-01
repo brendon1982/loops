@@ -5,11 +5,11 @@
 // nested ``toolPolicy`` settings path (the minimal
 // flat-fields-mapping pattern — deliberately no generic nested-form
 // renderer). The read-side contract mirrors the server's chain
-// (tools/core/tool_policy.py::build_result_ceiling): the block wins
-// per key, the flat keys (``boardToolMaxChars`` / ``maxOutput`` /
-// ``compactSummaryMaxChars``) are the fallbacks while the block is
-// absent, so every field here may hold ``null`` = "no override, the
-// flat key applies". The validation rules mirror
+// (tools/core/tool_policy.py::build_result_ceiling): the block is
+// the ceiling's only source (the retired flat keys are ignored
+// orphans in settings files), so every field here may hold ``null``
+// = "disabled" (the cross-tool default) / "no override". The
+// validation rules mirror
 // ralphman/settings/validation.py (`_clean_tool_policy` and the
 // ``_clean_ceiling*`` helpers) verbatim.
 //
@@ -63,7 +63,7 @@ function writeToolPolicyFields(el, fields) {
 
 // Reads the toolPolicy block out of a settings mapping into the flat
 // field values. A missing or malformed block yields all-null fields
-// (every knob falls back to its flat key), matching the server's
+// (every knob disabled / no override), matching the server's
 // read-side tolerance.
 function readToolPolicy(settings) {
   const block = (settings && typeof settings.toolPolicy === "object"
@@ -90,8 +90,8 @@ function readToolPolicy(settings) {
 // Builds the ``toolPolicy`` settings object from the flat field
 // values (collect side). Every field is always sent (the block is
 // the settings' own shape): an empty field is an explicit ``null``
-// override, which the server's chain reads as "no override, the flat
-// key applies".
+// override, which the server's chain reads as disabled / "no
+// override" (the cross-tool default applies to per-tool fields).
 function collectToolPolicy(fields) {
   return {
     resultCeiling: {

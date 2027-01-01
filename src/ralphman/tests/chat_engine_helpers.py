@@ -46,7 +46,6 @@ SETTINGS = {
     "maxSteps": 250,
     "progressSteps": 5,
     "commandTimeout": 120,
-    "maxOutput": 102400,
     "contextWindow": 128000,
     "interval": 1,
     "verbose": True,
@@ -122,7 +121,6 @@ class ChatEngineTestCase(unittest.TestCase):
             "shell": self.shell,
             "shell_kind": self.shell_kind,
             "command_timeout": 30,
-            "max_output": 102400,
             "chat_fn": chat_fn,
             # Tests use fake chat_fn and instant tool calls, so the
             # production subprocess poll cadence only adds latency.

@@ -6,6 +6,7 @@ from ralphman.testing import bootstrap  # noqa: F401
 import unittest
 
 from tools.support.hedge_truncation import (  # noqa: E402
+    DEFAULT_MARKER_SETTING,
     DEFAULT_MARKER_TEMPLATE,
     board_marker,
     truncate_hedged,
@@ -43,8 +44,8 @@ class TruncateHedgedTests(unittest.TestCase):
 
     def test_marker_names_setting_and_omitted_count(self):
         result = "abcdefghij" * 12
-        out = truncate_hedged(result, 100, "maxOutput")
-        self.assertIn("chars omitted (maxOutput=100)", out)
+        out = truncate_hedged(result, 100, "Limit")
+        self.assertIn("chars omitted (Limit=100)", out)
 
     def test_whole_line_seams_honored(self):
         # 17-char lines ("lineNNN\n" + "y" * 9), 20 lines = 340 chars.
@@ -131,10 +132,11 @@ class BoardMarkerTests(unittest.TestCase):
     def test_board_marker_names_the_setting(self):
         result = "abcdefghij" * 12
         out = board_marker(result, 100)
-        self.assertIn("chars omitted (boardToolMaxChars=100)", out)
-        # Same arithmetic as the shared helper with the board setting.
+        self.assertIn("chars omitted (toolPolicy.resultCeiling.chars=100)",
+                      out)
+        # Same arithmetic as the shared helper with the default name.
         self.assertEqual(out, truncate_hedged(result, 100,
-                                              "boardToolMaxChars"))
+                                              DEFAULT_MARKER_SETTING))
 
     def test_board_marker_passes_through(self):
         self.assertEqual(board_marker("abc", 10), "abc")

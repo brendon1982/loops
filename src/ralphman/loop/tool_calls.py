@@ -101,17 +101,13 @@ def execute_calls(state: _RunState, iteration: int, step: int,
         capabilities_for(state.settings.provider).tool_result_images)
     # This run's tool-policy chain, built once from the engine
     # Settings' ``tool_policy`` projection (the cross-tool result
-    # ceiling; ``max_output`` feeds run_command's override as the
-    # flat-key fallback — the loop engine has no board tools, so the
-    # cross-tool default stays disabled there. The compact summary
-    # cap is NOT fed to the chain: it is the compact tool's
-    # input-validation cap (resolved by the engine into its wired
-    # ``loop_compact_fn``), never a post-render truncation).
+    # ceiling — the chain is the ONLY truncation; tools return their
+    # full output. The compact summary cap is NOT fed to the chain: it
+    # is the compact tool's input-validation cap (resolved by the
+    # engine into its wired ``loop_compact_fn``), never a post-render
+    # truncation).
     policy_chain = build_default_chain(
-        "loop", state.settings.tool_policy, flat_fallbacks={
-            "boardToolMaxChars": None,
-            "maxOutput": state.settings.max_output,
-        })
+        "loop", state.settings.tool_policy)
 
     for call in calls:
         if state.cancelled():
@@ -203,7 +199,6 @@ def execute_calls(state: _RunState, iteration: int, step: int,
                         shell=state.shell,
                         shell_kind=state.shell_kind,
                         timeout=state.settings.command_timeout,
-                        max_output=state.settings.max_output,
                         cancel_check=state.cancelled,
                         poll_interval=state.settings.poll_interval,
                         kill_grace_timeout=state.settings.kill_grace_timeout,

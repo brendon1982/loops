@@ -26,7 +26,6 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["maxIterations"], 100)
         self.assertEqual(defaults["maxSteps"], 250)
         self.assertEqual(defaults["progressSteps"], 5)
-        self.assertEqual(defaults["maxOutput"], 102400)
         self.assertTrue(defaults["verbose"])
         self.assertEqual(defaults["readImageMaxSizeMB"], 10)
         self.assertEqual(defaults["baseUrl"], "http://127.0.0.1:8080/v1")
@@ -137,21 +136,18 @@ class DefaultSettingsTest(unittest.TestCase):
         self.assertEqual(defaults["boardQueryLimit"], 100)
         self.assertEqual(defaults["boardSearchLimit"], 20)
 
-    def test_board_tool_max_chars_default(self):
-        defaults = loop_settings.default_settings()
-        self.assertEqual(defaults["boardToolMaxChars"], 32000)
-
     def test_tool_policy_block_default(self):
         """The toolPolicy block defaults: the cross-tool ceiling and
-        the progress-read cap at their chain defaults, an empty
-        per-tool override map, and the flat key it supersedes kept
-        (the fallback the chain reads while the block is absent)."""
+        the progress-read cap at their chain defaults and an empty
+        per-tool override map. The block is the ceiling's only
+        source — the retired flat keys are gone from the defaults."""
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["toolPolicy"], {
             "resultCeiling": {"chars": 32000, "tools": {}},
             "progressRead": {"chars": 102400},
         })
-        self.assertEqual(defaults["boardToolMaxChars"], 32000)
+        self.assertNotIn("maxOutput", defaults)
+        self.assertNotIn("boardToolMaxChars", defaults)
 
     def test_chat_image_max_size_default(self):
         defaults = loop_settings.default_settings()

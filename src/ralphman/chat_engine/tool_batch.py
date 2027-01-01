@@ -43,7 +43,7 @@ from tools.chat_support.chat_registry import (
 logger = logging.getLogger("ralphman.chat_engine.turn")
 
 def make_batch_executor(*, store, chat_id, settings, messages, workspace,
-                        shell, shell_kind, command_timeout, max_output,
+                        shell, shell_kind, command_timeout,
                         add_message, emit, tool_kwargs_fn,
                         tool_result_images,
                         should_cancel, refresh_history,
@@ -248,7 +248,6 @@ def make_batch_executor(*, store, chat_id, settings, messages, workspace,
                         workspace=workspace, shell=shell,
                         shell_kind=shell_kind,
                         timeout=command_timeout,
-                        max_output=max_output,
                         cancel_check=_inflight_cancel,
                         **tool_kwargs_fn(call_id),
                     )

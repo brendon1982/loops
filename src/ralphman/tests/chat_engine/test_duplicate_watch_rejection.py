@@ -124,7 +124,7 @@ class DuplicateWatchRejectionTest(BoardTemplateMixin, unittest.TestCase):
             settings={}, messages=messages,
             workspace=pathlib.Path(self.tmpdir),
             shell=["cmd", "/c"], shell_kind="cmd",
-            command_timeout=30, max_output=102400,
+            command_timeout=30,
             add_message=add_message,
             emit=lambda event_type, payload: None,
             tool_kwargs_fn=tool_kwargs_fn,

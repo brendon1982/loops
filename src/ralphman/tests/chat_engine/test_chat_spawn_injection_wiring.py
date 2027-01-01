@@ -53,7 +53,6 @@ _SETTINGS = {
     "maxIterations": 100,
     "maxSteps": 250,
     "commandTimeout": 120,
-    "maxOutput": 102400,
     "maxTokens": 1024,
     "pollInterval": 0.01,
     "killGraceTimeout": 1,
@@ -207,7 +206,6 @@ class SpawnPathInjectionTest(ChatEngineTestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             poll_interval=0.01,
             chat_fn=enqueuing_chat_fn,
             emit=lambda event_type, payload: self._events.append(

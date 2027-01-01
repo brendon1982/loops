@@ -178,7 +178,7 @@ class ShapeTest(ExporterTestBase):
             config = json.load(handle)
         for key in ("base_url", "model", "workspace", "shell",
                     "max_iterations", "max_steps", "progress_steps",
-                    "command_timeout", "max_output", "run_id"):
+                    "command_timeout", "run_id"):
             self.assertIn(key, config)
         self.assertEqual(config["workspace"], card.get("workspace") or "")
 

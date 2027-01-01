@@ -26,7 +26,6 @@ const SETTINGS = {
   promptFileLimit: 8000,
   projectGuidanceHint: "The following files contain project conventions. Follow them when writing or editing code.",
   commandTimeout: 120,
-  maxOutput: 102400,
   maxTokens: 16384,
   contextWindow: 128000,
   loopThinkingLevel: "auto",
@@ -46,11 +45,9 @@ const SETTINGS = {
   readImageMaxSizeMB: 10,
   boardQueryLimit: 100,
   boardSearchLimit: 20,
-  boardToolMaxChars: 32000,
   // The toolPolicy block's default shape (matches
-  // ralphman/settings/defaults.py DEFAULTS): the per-tool override
-  // map is empty by default, so the run_command field renders empty
-  // (the flat key is its fallback ceiling). There is no UI field for
+  // ralphman/settings/defaults.py DEFAULTS): the block is the
+  // ceiling's only source. There is no UI field for
   // the block's tools.compact key (output truncation only; the flat
   // compact summary setting is the tool's input cap).
   toolPolicy: {
@@ -147,7 +144,6 @@ let ctx, dom, el, mod, fetchMock, toastTimers;
       settingPromptFileLimit: dom.getElementById("setting-prompt-file-limit"),
       settingProjectGuidanceHint: dom.getElementById("setting-project-guidance-hint"),
       settingCommandTimeout: dom.getElementById("setting-command-timeout"),
-      settingMaxOutput: dom.getElementById("setting-max-output"),
       settingMaxTokens: dom.getElementById("setting-max-tokens"),
       settingContextWindow: dom.getElementById("setting-context-window"),
       settingAnthropicThinkingBudgetLow: dom.getElementById("setting-anthropic-thinking-budget-low"),
@@ -164,7 +160,6 @@ let ctx, dom, el, mod, fetchMock, toastTimers;
       settingReadImageMaxSizeMB: dom.getElementById("setting-read-image-max-size-mb"),
       settingBoardQueryLimit: dom.getElementById("setting-board-query-limit"),
       settingBoardSearchLimit: dom.getElementById("setting-board-search-limit"),
-      settingBoardToolMaxChars: dom.getElementById("setting-board-tool-max-chars"),
       settingToolPolicyCeilingChars: dom.getElementById("setting-tool-policy-ceiling-chars"),
       settingToolPolicyCeilingRunCommand: dom.getElementById("setting-tool-policy-ceiling-run-command"),
       settingToolPolicyProgressReadChars: dom.getElementById("setting-tool-policy-progress-read-chars"),

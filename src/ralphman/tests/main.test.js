@@ -39,7 +39,6 @@ const SETTINGS = {
   maxSteps: 250,
   progressSteps: 5,
   commandTimeout: 120,
-  maxOutput: 102400,
   interval: 1,
   verbose: true,
 };
@@ -137,7 +136,6 @@ describe("main.js wiring", () => {
     expect(dom.getElementById("setting-max-steps").value).toBe("250");
     expect(dom.getElementById("setting-progress-steps").value).toBe("5");
     expect(dom.getElementById("setting-command-timeout").value).toBe("120");
-    expect(dom.getElementById("setting-max-output").value).toBe("102400");
     expect(dom.getElementById("setting-interval").value).toBe("1");
     // Post-migration the checkbox state lives on the component's inner
     // control; .value is the component's value API (checkbox → boolean),

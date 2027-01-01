@@ -106,7 +106,6 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             chat_fn=chat_fn,
             max_tokens=4096,
             poll_interval=TEST_POLL_INTERVAL,
@@ -148,7 +147,6 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
             shell=self.shell,
             shell_kind=self.shell_kind,
             command_timeout=30,
-            max_output=102400,
             chat_fn=chat_fn,
             poll_interval=TEST_POLL_INTERVAL,
             read_image_max_size=10,
@@ -225,13 +223,13 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         self.assertIn("... truncated: more matches exist (limit=2)",
                       tool_messages[0]["content"])
 
-    def test_board_tool_max_chars_setting_reaches_execute_tool(self):
-        # The board-tool result ceiling must reach execute_tool through
+    def test_result_ceiling_setting_reaches_execute_tool(self):
+        # The cross-tool result ceiling must reach execute_tool through
         # the turn's settings: the engine builds its tool-policy chain
-        # (ResultCeilingPolicy) from them, so seed rows rendering over
-        # a small ceiling, run a turn, and assert the persisted tool
-        # result is hedge-truncated (head AND tail kept, marker
-        # between, total within the ceiling).
+        # (ResultCeilingPolicy) from the toolPolicy block, so seed
+        # rows rendering over a small ceiling, run a turn, and assert
+        # the persisted tool result is hedge-truncated (head AND tail
+        # kept, marker between, total within the ceiling).
         from ralphman.board import BoardStore
         board = BoardStore(board_path=paths.BOARD_DB_FILE)
         feature_id = _fid(board)
@@ -248,16 +246,24 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
             {"content": "done"},
         ]
         chat_fn, _ = fake_chat_fn(responses)
+        ceiling = 2000
         result = self._turn(chat_fn, settings=dict(
-            SETTINGS, boardToolMaxChars=2000))
+            SETTINGS, toolPolicy={"resultCeiling": {"chars": ceiling}}))
         self.assertEqual(result["reply"], "done")
         tool_messages = [m for m in self.store.list_messages(self.chat["id"])
                          if m["role"] == "tool"]
         self.assertEqual(len(tool_messages), 1)
         content = tool_messages[0]["content"]
         self.assertIn(
-            "chars omitted (boardToolMaxChars=2000)", content)
-        self.assertLessEqual(len(content), 2000)
+            "chars omitted (toolPolicy.resultCeiling.chars=%d)" % ceiling,
+            content)
+        # Retained content fits the ceiling; the marker line adds its
+        # own length on top (the helper's documented bound).
+        self.assertLessEqual(
+            len(content) - len(
+                "\n... truncated: 0 chars omitted "
+                "(toolPolicy.resultCeiling.chars=%d) ...\n" % ceiling),
+            ceiling)
         # Hedge: the head (column header) and the tail (newest seeded
         # row) both survive around the marker.
         self.assertTrue(content.startswith("backlog"))

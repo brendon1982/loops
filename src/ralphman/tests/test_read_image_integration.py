@@ -154,7 +154,6 @@ class _IntegrationBase(unittest.TestCase):
             "shell": SHELL,
             "shell_kind": SHELL_KIND,
             "command_timeout": 30,
-            "max_output": 102400,
             "api_key": "key",
             "poll_interval": 0.01,
             "chat_fn": chat_fn,

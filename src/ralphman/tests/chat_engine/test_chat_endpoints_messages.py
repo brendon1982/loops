@@ -105,11 +105,12 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
     def test_send_forwards_board_limit_settings_to_turn(self):
         # chat_api must read boardQueryLimit / boardSearchLimit from the
         # settings and pass them into run_chat_turn as query_limit /
-        # search_limit. The board-tool result ceiling (boardToolMaxChars)
-        # no longer has a run_chat_turn kwarg: the whole settings dict
-        # rides into the turn, and the engine builds its tool-policy
-        # chain from it — so the contract is that the settings survive
-        # the hop intact (the engine test proves the chain truncates).
+        # search_limit. The result ceiling no longer has a run_chat_turn
+        # kwarg: it lives in the toolPolicy block, and the whole
+        # settings dict rides into the turn — the engine builds its
+        # tool-policy chain from it, so the contract is that the
+        # settings survive the hop intact (the engine test proves the
+        # chain truncates).
         captured = {}
 
         def fake_turn(*, store, chat_id, user_text, **kwargs):
@@ -128,8 +129,12 @@ class ChatMessageEndpointsTest(ChatEndpointsTest):
         self.assertTrue(self._wait_turn(chat_id))
         self.assertEqual(captured.get("query_limit"), 100)
         self.assertEqual(captured.get("search_limit"), 20)
-        self.assertEqual(captured["settings"]["boardToolMaxChars"], 32000)
+        self.assertEqual(
+            captured["settings"]["toolPolicy"]["resultCeiling"]["chars"],
+            32000)
         self.assertNotIn("max_board_tool_chars", captured)
+        self.assertNotIn("maxOutput", captured["settings"])
+        self.assertNotIn("boardToolMaxChars", captured["settings"])
 
     def test_send_with_attachments_and_no_text_is_accepted(self):
         # The composer allows a send carrying attachments but no text:

@@ -65,7 +65,6 @@ class SubagentSettings:
     #: keep it out of user-facing surfaces.
     max_iterations: int = 100_000
     command_timeout: float = 120.0
-    max_output: int = 8000
     poll_interval: float = DEFAULT_POLL_INTERVAL
     kill_grace_timeout: float = DEFAULT_KILL_GRACE_TIMEOUT
     taskkill_timeout: float = DEFAULT_TASKKILL_TIMEOUT
@@ -167,7 +166,6 @@ class SubagentSettings:
             # through verbatim ("none" included).
             thinking_level=resolve_effort(settings.get("subagentThinkingLevel")),
             command_timeout=float(settings.get("commandTimeout", 120.0)),
-            max_output=int(settings.get("maxOutput", 8000)),
             poll_interval=float(settings.get("pollInterval",
                                              DEFAULT_POLL_INTERVAL)),
             kill_grace_timeout=float(settings.get(
