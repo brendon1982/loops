@@ -229,8 +229,9 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         # ``max_board_tool_chars`` must reach execute_tool as the
         # total-char ceiling on the rendered board tool result: seed
         # rows rendering over the ceiling, run a turn with a small
-        # ceiling, and assert the persisted tool result carries the
-        # marker (and is cut to it).
+        # ceiling, and assert the persisted tool result is hedge-
+        # truncated (head AND tail kept, marker between, total within
+        # the ceiling).
         from ralphman.board import BoardStore
         board = BoardStore(board_path=paths.BOARD_DB_FILE)
         feature_id = _fid(board)
@@ -254,11 +255,12 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
         self.assertEqual(len(tool_messages), 1)
         content = tool_messages[0]["content"]
         self.assertIn(
-            "\n... truncated: result exceeds boardToolMaxChars=2000 "
-            "(showing 2000 chars)", content)
-        marker = ("\n... truncated: result exceeds boardToolMaxChars=2000 "
-                  "(showing 2000 chars)")
-        self.assertEqual(len(content), 2000 + len(marker))
+            "chars omitted (boardToolMaxChars=2000)", content)
+        self.assertLessEqual(len(content), 2000)
+        # Hedge: the head (column header) and the tail (newest seeded
+        # row) both survive around the marker.
+        self.assertTrue(content.startswith("backlog"))
+        self.assertIn("Card 049", content)
 
     def test_board_tools_stay_server_scoped_while_chat_is_scoped(self):
         # A chat scoped to another directory must not drag the board
