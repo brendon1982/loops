@@ -43,6 +43,7 @@ function createSettingsModule(deps) {
     settingReadImageMaxSizeMB: byId("setting-read-image-max-size-mb"),
     settingBoardQueryLimit: byId("setting-board-query-limit"),
     settingBoardSearchLimit: byId("setting-board-search-limit"),
+    settingBoardToolMaxChars: byId("setting-board-tool-max-chars"),
     settingSearchSkipDirs: byId("setting-search-skip-dirs"),
     settingSearchContextLines: byId("setting-search-context-lines"),
     settingSearchMaxMatches: byId("setting-search-max-matches"),
@@ -141,6 +142,7 @@ function createSettingsModule(deps) {
     el.settingReadImageMaxSizeMB.value = String(settings.readImageMaxSizeMB);
     el.settingBoardQueryLimit.value = String(settings.boardQueryLimit);
     el.settingBoardSearchLimit.value = String(settings.boardSearchLimit);
+    el.settingBoardToolMaxChars.value = String(settings.boardToolMaxChars);
     el.settingSearchSkipDirs.value = Array.isArray(settings.searchSkipDirs)
       ? settings.searchSkipDirs.join(", ")
       : "";
@@ -246,6 +248,7 @@ function createSettingsModule(deps) {
       readImageMaxSizeMB: Number(el.settingReadImageMaxSizeMB.value),
       boardQueryLimit: Number(el.settingBoardQueryLimit.value),
       boardSearchLimit: Number(el.settingBoardSearchLimit.value),
+      boardToolMaxChars: Number(el.settingBoardToolMaxChars.value),
       searchSkipDirs: el.settingSearchSkipDirs.value
         .split(",")
         .map((entry) => entry.trim())

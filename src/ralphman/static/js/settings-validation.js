@@ -129,6 +129,9 @@ const SETTINGS_RULES = [
   ["boardSearchLimit", (data) =>
     !Number.isInteger(data.boardSearchLimit) || data.boardSearchLimit < 1
       ? "Board search limit must be at least 1." : ""],
+  ["boardToolMaxChars", (data) =>
+    !Number.isInteger(data.boardToolMaxChars) || data.boardToolMaxChars < 1000
+      ? "Board tool max chars must be at least 1000." : ""],
   ["searchSkipDirs", (data) => !Array.isArray(data.searchSkipDirs)
     ? "Search skip dirs must be a list of directory names." : ""],
   ["searchSkipDirs", (data) => {
