@@ -234,6 +234,9 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
         with self.assertRaises(sqlite3.ProgrammingError):
             conn.execute("SELECT 1")
 
+    def test_close_chat_unknown_chat_is_noop(self):
+        self.store.close_chat("nope")  # must not raise
+
     def test_close_paths_log_when_commit_or_close_fails(self):
         """A failing commit/close during chat teardown is logged, not swallowed.
 
