@@ -69,7 +69,10 @@ class RunCommandTests(unittest.TestCase):
             command = "for i in $(seq 1 200); do echo line $i; done"
         result, code, _, _ = self.execute(command, max_output=500)
         self.assertEqual(code, 0)
-        self.assertIn("output_truncated: true", result)
+        # Header names the truncation and the pre-truncation char
+        # count (the cap's unit is characters, not bytes).
+        self.assertIn("output_truncated: true (", result)
+        self.assertRegex(result, r"output_truncated: true \(\d+ chars total\)")
         self.assertIn("chars omitted (maxOutput=500)", result)
         # The marker's omitted count is visible and positive.
         marker = result.split("... truncated: ", 1)[1]

@@ -255,7 +255,8 @@ def run_command(
         # the subprocess lifetime anyway, and cutting bytes could split
         # a multi-byte char at a seam; cutting decoded chars cannot.
         text = raw.decode("utf-8", errors="replace")
-        truncated = len(text) > max_output
+        total_chars = len(text)
+        truncated = total_chars > max_output
         if truncated:
             text = truncate_hedged(
                 text, max_output, "maxOutput",
@@ -272,7 +273,7 @@ def run_command(
         header.append("cancelled: true")
     if truncated:
         header.append(f"output_truncated: true "
-                      f"({len(text)} chars total)")
+                      f"({total_chars} chars total)")
     header.append("output:")
     header.append(text or "(no output)")
     return "\n".join(header), process.returncode, elapsed, timed_out
