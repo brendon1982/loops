@@ -1,6 +1,7 @@
 """Unit tests for `tools/file_tools/run_command.py`."""
 
 from ralphman.testing import bootstrap  # noqa: F401
+import os
 import sys
 import tempfile
 import unittest
@@ -59,6 +60,9 @@ class RunCommandTests(unittest.TestCase):
         self.assertIsNone(code)
 
     def test_output_truncation(self):
+        # Char-contract truncation via the shared hedge helper: the
+        # output keeps a head third and a two-thirds tail, the middle
+        # is omitted behind the marker, and the header names the cap.
         if self.kind == "cmd":
             command = "for /l %i in (1,1,200) do @echo line %i"
         else:
@@ -66,8 +70,52 @@ class RunCommandTests(unittest.TestCase):
         result, code, _, _ = self.execute(command, max_output=500)
         self.assertEqual(code, 0)
         self.assertIn("output_truncated: true", result)
-        self.assertIn("[output truncated]", result)
-        self.assertLess(len(result), 2000)
+        self.assertIn("chars omitted (maxOutput=500)", result)
+        # The marker's omitted count is visible and positive.
+        marker = result.split("... truncated: ", 1)[1]
+        omitted = int(marker.split(" ", 1)[0])
+        self.assertGreater(omitted, 0)
+        # The head survives (first line) and the tail survives (the
+        # newest line): tail-truncation alone would have dropped it.
+        body = result.split("output:\n", 1)[1]
+        # Newline-normalized: cmd emits \r\n, the seam logic uses \n.
+        body = body.replace("\r\n", "\n")
+        self.assertTrue(body.startswith("line 1\n"))
+        self.assertTrue(body.rstrip().endswith("line 200"))
+
+    @unittest.skipIf(os.name != "nt", "POSIX shells emit UTF-8 natively")
+    def test_output_truncation_char_ceiling_not_bytes(self):
+        # The cap counts CHARACTERS of the decoded output, not bytes.
+        # The test shell here is cmd on code page 850, which cannot
+        # emit non-ASCII, so this drives the Git Bash the production
+        # detector would pick (same candidate list as detect_shell).
+        bash = None
+        for candidate in (
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+            / "Git/bin/bash.exe",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+            / "Git/bin/bash.exe",
+            Path(os.environ.get("LOCALAPPDATA", ""))
+            / "Programs/Git/bin/bash.exe",
+        ):
+            if candidate.is_file():
+                bash = str(candidate)
+                break
+        if bash is None:
+            self.skipTest("Git Bash not available")
+        command = "for i in $(seq 1 300); do echo \u5b57; done"
+        # 300 CJK chars + newlines = ~600 chars / ~900+ bytes: a 700
+        # char ceiling does NOT cut (bytes would have), and a 500 char
+        # ceiling cuts without splitting any multi-byte char.
+        result_free, code, _, _ = run_command(
+            command, self.workspace, [bash], "posix", 30, 700)
+        self.assertEqual(code, 0)
+        self.assertNotIn("output_truncated", result_free)
+        self.assertEqual(result_free.count("\u5b57"), 300)
+        result_capped, _, _, _ = run_command(
+            command, self.workspace, [bash], "posix", 30, 500)
+        self.assertIn("output_truncated: true", result_capped)
+        self.assertNotIn("\ufffd", result_capped)  # no split multi-byte
 
     def test_timeout_kills_command(self):
         if self.kind == "cmd":

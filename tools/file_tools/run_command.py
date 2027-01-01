@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from ralphman.shared.clock import Clock, RealClock
+from tools.support.hedge_truncation import truncate_hedged
 
 TOOL_NAME = "run_command"
 
@@ -246,16 +247,21 @@ def run_command(
                     break
 
         elapsed = clock.monotonic() - started
-        size = output.tell()
         output.seek(0)
-        if size <= max_output:
-            raw = output.read()
-        else:
-            head = output.read(max_output // 3)
-            output.seek(max(0, size - (max_output - len(head))))
-            raw = head + b"\n... [output truncated] ...\n" + output.read()
-
-    text = raw.decode("utf-8", errors="replace").rstrip()
+        raw = output.read()
+        # Character ceiling, applied to the DECODED text: ``max_output``
+        # is a CHAR cap (the unit every user-facing result cap uses).
+        # Decode-first is deliberate: the stream is fully captured by
+        # the subprocess lifetime anyway, and cutting bytes could split
+        # a multi-byte char at a seam; cutting decoded chars cannot.
+        text = raw.decode("utf-8", errors="replace")
+        truncated = len(text) > max_output
+        if truncated:
+            text = truncate_hedged(
+                text, max_output, "maxOutput",
+                marker_template=("\n... truncated: %d chars omitted "
+                                 "(%s=%d) ...\n"))
+        text = text.rstrip()
     header = [
         f"exit_code: {process.returncode}",
         f"duration: {elapsed:.2f}s",
@@ -264,8 +270,9 @@ def run_command(
         header.append(f"timed_out: true (limit {timeout:g}s)")
     if cancelled:
         header.append("cancelled: true")
-    if size > max_output:
-        header.append(f"output_truncated: true ({size} bytes total)")
+    if truncated:
+        header.append(f"output_truncated: true "
+                      f"({len(text)} chars total)")
     header.append("output:")
     header.append(text or "(no output)")
     return "\n".join(header), process.returncode, elapsed, timed_out

@@ -17,7 +17,8 @@ Size guard on ``read``
 ----------------------
 
 The tool-result cap convention in this codebase is ``max_output``
-(``run_command`` head+tail-caps its output at ``max_output`` bytes;
+(``run_command`` hedge-truncates its output to ``max_output``
+characters;
 ``read_file`` caps at ``max_output`` by default). ``read`` mode follows
 the same convention: when the record exceeds ``max_read_size``
 characters, it is returned **sectioned** — the first ``max_read_size``
