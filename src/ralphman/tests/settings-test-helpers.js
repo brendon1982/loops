@@ -47,6 +47,14 @@ const SETTINGS = {
   boardQueryLimit: 100,
   boardSearchLimit: 20,
   boardToolMaxChars: 32000,
+  // The toolPolicy block's default shape (matches
+  // ralphman/settings/defaults.py DEFAULTS): the per-tool override
+  // map is empty by default, so the run_command/compact fields
+  // render empty (the flat keys are their fallback ceilings).
+  toolPolicy: {
+    resultCeiling: { chars: 32000, tools: {} },
+    progressRead: { chars: 102400 },
+  },
   searchSkipDirs: [".git", "__pycache__", "node_modules", ".ralph"],
   searchContextLines: 5,
   searchMaxMatches: 20,
@@ -155,6 +163,10 @@ let ctx, dom, el, mod, fetchMock, toastTimers;
       settingBoardQueryLimit: dom.getElementById("setting-board-query-limit"),
       settingBoardSearchLimit: dom.getElementById("setting-board-search-limit"),
       settingBoardToolMaxChars: dom.getElementById("setting-board-tool-max-chars"),
+      settingToolPolicyCeilingChars: dom.getElementById("setting-tool-policy-ceiling-chars"),
+      settingToolPolicyCeilingRunCommand: dom.getElementById("setting-tool-policy-ceiling-run-command"),
+      settingToolPolicyCeilingCompact: dom.getElementById("setting-tool-policy-ceiling-compact"),
+      settingToolPolicyProgressReadChars: dom.getElementById("setting-tool-policy-progress-read-chars"),
       settingSearchSkipDirs: dom.getElementById("setting-search-skip-dirs"),
       settingSearchContextLines: dom.getElementById("setting-search-context-lines"),
       settingSearchMaxMatches: dom.getElementById("setting-search-max-matches"),

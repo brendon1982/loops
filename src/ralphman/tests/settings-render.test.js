@@ -40,6 +40,7 @@ describe("Settings view: rendering", () => {
       "Prompt injection",
       "Skills",
       "Tool limits",
+      "Tool policy",
       "Compact Tool",
       "Search Tool",
       "Code tools",
@@ -54,7 +55,7 @@ describe("Settings view: rendering", () => {
     setup();
     const sections = Array.from(el.settingsForm.children).filter(
       (c) => c.hasClass("settings-section"));
-    expect(sections).toHaveLength(12);
+    expect(sections).toHaveLength(13);
     const headings = sections.map((s) => Array.from(s.children).find(
       (c) => c.tagName === "H3").textContent.trim());
     expect(headings).toEqual(SECTION_HEADINGS);
@@ -83,6 +84,10 @@ describe("Settings view: rendering", () => {
       "setting-anthropic-thinking-budget-high",
       "setting-board-query-limit", "setting-board-search-limit",
       "setting-board-tool-max-chars",
+      "setting-tool-policy-ceiling-chars",
+      "setting-tool-policy-ceiling-run-command",
+      "setting-tool-policy-ceiling-compact",
+      "setting-tool-policy-progress-read-chars",
       "setting-search-skip-dirs", "setting-search-context-lines",
       "setting-search-max-matches", "setting-search-line-max-chars",
       "setting-code-tools-max-file-size",
@@ -94,7 +99,7 @@ describe("Settings view: rendering", () => {
       "setting-compact-mode",
       "setting-date-format",
     ];
-    expect(fieldIds).toHaveLength(42);
+    expect(fieldIds).toHaveLength(46);
     for (const id of fieldIds) {
       const field = dom.getElementById(id);
       expect(field).toBeTruthy();

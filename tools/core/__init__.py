@@ -51,6 +51,9 @@ The implementation lives in focused sibling modules:
   sets (``CORE_TOOL_SPECS``, ``BOARD_TOOLS``, ``FEATURE_TOOLS``, ...).
 - ``tools/core/board_dispatch.py`` — the board/feature dispatch tables
   and label helpers.
+- ``tools/core/tool_policy.py`` — the composable tool-policy chain over
+  ``ToolOutcome`` results (the result ceiling member; see
+  ``docs/tool-policy.md``).
 - ``tools/core/dispatch.py`` — ``make_execute_tool()``.
 - ``tools/core/metadata.py`` — ``make_tool_metadata()``.
 
@@ -82,6 +85,12 @@ from tools.core.registry_names import GOAL_CARD_TOOLS
 from tools.core.registry_names import PROGRESS_UPDATE_TOOL_SPEC
 from tools.core.registry_names import READ_IMAGE_TOOL_SPEC
 from tools.core.registry_names import READONLY_CODE_TOOL_SPECS
+from tools.core.tool_policy import PolicyContext
+from tools.core.tool_policy import ResultCeilingPolicy
+from tools.core.tool_policy import ToolPolicy
+from tools.core.tool_policy import ToolPolicyChain
+from tools.core.tool_policy import build_default_chain
+from tools.core.tool_policy import build_result_ceiling
 
 __all__ = [
     "BOARD_TOOLS",
@@ -96,9 +105,15 @@ __all__ = [
     "PROGRESS_UPDATE_TOOL_SPEC",
     "READONLY_CODE_TOOL_SPECS",
     "READ_IMAGE_TOOL_SPEC",
+    "PolicyContext",
+    "ResultCeilingPolicy",
     "ToolOutcome",
+    "ToolPolicy",
+    "ToolPolicyChain",
     "api_spec",
     "api_specs",
+    "build_default_chain",
+    "build_result_ceiling",
     "make_execute_tool",
     "make_tool_metadata",
 ]

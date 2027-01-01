@@ -12,13 +12,10 @@ import logging
 from pathlib import Path
 
 # The chat store is NEVER imported here: this module must not bind
-# ``ralphman.paths`` at import time — the module's unconfigured
-# defaults point at the real data dir, and binding it here is exactly
-# what the store-injection discipline avoids. The store is injected
-# per call through the ``chat_store`` kwarg instead — the chat engine
-# passes the turn's own store; every other registry passes nothing,
-# and a ``subagent`` call in a context without a store degrades to an
-# error string.
+# ``ralphman.paths`` at import time (its unconfigured defaults point at
+# the real data dir). The store is injected per call through the
+# ``chat_store`` kwarg instead — the chat engine passes the turn's own
+# store; a ``subagent`` call without one degrades to an error string.
 from ralphman.events_log import get_default_log
 
 from tools.feature_board.board_support import get_board_store, resolve_board_path
@@ -27,8 +24,8 @@ from tools.core.board_dispatch import _BOARD_CORE_DISPATCH
 from tools.core.code_dispatch import _code_dispatch
 from tools.core.board_dispatch import _FEATURE_DISPATCH
 from tools.core.board_dispatch import _board_dispatch_with_limits
-from tools.core.board_dispatch import truncate_board_result
 from tools.core.outcome import ToolOutcome
+from tools.core.tool_policy import PolicyContext
 from tools.core.registry_names import BOARD_TOOLS
 from tools.core.registry_names import FEATURE_TOOLS
 from tools.core.registry_names import SUBAGENT_TOOLS
@@ -61,15 +58,14 @@ def _is_chat_registry(tools) -> bool:
     The spawn tool (``SUBAGENT_TOOLS``) requires a chat context (the
     turn's store, chat id, call id) that no other registry offers, so
     it must be routable in the chat registry alone. The chat registry's
-    spec set is the only one carrying the ``subagent`` name; the
-    subagent registry (read-only board subset, no spawn) is the
-    deliberate counterexample this check exists for.
+    spec set is the only one carrying the ``subagent`` name.
     """
     names = {spec["function"]["name"] for spec in tools}
     return bool(names & SUBAGENT_TOOLS)
 
 
-def make_execute_tool(tools: list, *, board_tools: bool = False):
+def make_execute_tool(tools: list, *, board_tools: bool = False,
+                      policy_chain=None):
     """Build an ``execute_tool`` dispatch function for one tool set.
 
     ``tools`` is the registry's ``TOOLS`` list. A tool whose spec is not
@@ -77,18 +73,21 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
     exists, so a tool registered in one registry is never visible in the
     other.
 
+    ``policy_chain`` is the optional tool-policy chain
+    (:class:`tools.core.tool_policy.ToolPolicyChain`) built from the
+    resolved settings: every ``ToolOutcome`` this closure returns is
+    run through it before the caller sees it (the cross-tool result
+    ceiling lives there). ``None`` keeps the uncapped behavior.
+
     ``board_tools`` (chat registry only) makes the board tool names
-    routable even before their specs are appended to ``TOOLS`` (the specs
-    land with the tools themselves); the loop registry passes ``False``
-    so board names are always unknown there. Feature tools
-    follow the same chat-only contract. The parent-facing spawn tool
-    (``SUBAGENT_TOOLS``) joins the routable set only when the spec
-    list carries a chat-registry-only name (see
-    :func:`_is_chat_registry`): it needs a chat context no other
-    registry offers, so a ``subagent`` call from any other registry
-    must stay unknown rather than degrade to an error at dispatch
-    time.
+    routable even before their specs are appended to ``TOOLS``; the
+    loop registry passes ``False`` so board names are always unknown
+    there. Feature tools follow the same chat-only contract. The
+    parent-facing spawn tool (``SUBAGENT_TOOLS``) joins the routable
+    set only when the spec list carries a chat-registry-only name (see
+    :func:`_is_chat_registry`).
     """
+    default_chain = policy_chain
     registered = {spec["function"]["name"] for spec in tools}
     routable = registered | (
         (BOARD_TOOLS | FEATURE_TOOLS
@@ -99,6 +98,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         name: str,
         arguments: dict,
         *,
+        policy_chain=None,
         workspace: Path,
         shell: list[str],
         shell_kind: str,
@@ -125,11 +125,9 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         code_workspace_languages: list | None = None,
         query_limit: int = None,
         search_limit: int = None,
-        max_board_tool_chars: int = None,
         board_path: str | None = None,
         progress_read=None,
         progress_write=None,
-        progress_max_read=None,
         chat_id: str | None = None,
         session_id: str | None = None,
         chat_rename_fn=None,
@@ -137,7 +135,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         read_skill_fn=None,
         compact_fn=None,
         loop_compact_fn=None,
-        compact_summary_max_chars: int | None = None,
+        compact_summary_max_chars: int = None,
         tool_call_id: str | None = None,
         chat_store=None,
     ) -> ToolOutcome:
@@ -146,23 +144,39 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
         The remaining keyword arguments carry the configured tool
         settings (see ``ralphman/loop/settings.py`` /
         ``ralphman/settings.py``); each defaults to the value the tool
-        module used to hard-code, so direct callers and tests are
-        unaffected. The per-knob detail lives with the branch that
-        consumes it: ``tools/core/host_dispatch.py`` (progress,
-        chat/compact, session identity) and
-        ``ralphman/browser/tools.py`` (browser leases).
+        module used to hard-code. Per-knob detail lives with the branch
+        that consumes it.
         """
+        # The policy chain runs over EVERY outcome this closure
+        # returns — one wrapper, not per-branch calls: the result
+        # caps are post-render, tool-agnostic properties of the
+        # outcome, so a branch must never decide whether its result
+        # is policy-relevant. The per-call ``policy_chain`` kwarg wins
+        # over the chain baked into the factory.
+        active_chain = (policy_chain if policy_chain is not None
+                        else default_chain)
+        policy_ctx = PolicyContext()
+
+        def _finish(outcome):
+            return (active_chain.run(outcome, name, policy_ctx)
+                    if active_chain is not None else outcome)
+
         if name not in routable:
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=f"error: unknown tool {name!r}",
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command="",
                 metadata={"tool": name},
-            )
+            ))
 
         if name == "run_command":
+            # ``run_command`` keeps its OWN in-tool hedge cut under its
+            # per-call ``max_output`` (deliberate per the doc's decision:
+            # the cut lands before the render header and the tool reports
+            # ``output_truncated``); the chain's ceiling composes on top
+            # under the same setting, it does not replace the in-tool cut.
             command = str(arguments.get("command", ""))
             result, exit_code, elapsed, timed_out = run_command(
                 command, workspace, shell, shell_kind, timeout, max_output,
@@ -172,14 +186,14 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 taskkill_timeout=taskkill_timeout,
                 clock=run_command_clock,
             )
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=exit_code,
                 duration_s=elapsed,
                 timed_out=timed_out,
                 command=command,
                 metadata={"tool": name, "command": command},
-            )
+            ))
 
         if name == "read_file":
             path = str(arguments.get("path", ""))
@@ -191,20 +205,20 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 max_bytes=arguments.get("max_bytes"),
                 default_max_bytes=max_output,
             )
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"read_file {path}",
                 metadata={"tool": name, "path": path},
-            )
+            ))
 
         if name == "read_image":
             path = str(arguments.get("path", ""))
             result, images = read_image(
                 path, workspace, max_image_size=read_image_max_size)
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
@@ -212,7 +226,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 command=f"read_image {path}",
                 metadata={"tool": name, "path": path},
                 images=images,
-            )
+            ))
 
         if name == "search_file":
             pattern = str(arguments.get("pattern", ""))
@@ -230,14 +244,14 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 skip_dirs=search_skip_dirs,
                 line_max_chars=search_line_max_chars,
             )
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"search_file {pattern}",
                 metadata={"tool": name, "pattern": pattern, "path": path},
-            )
+            ))
 
         code_outcome = _code_dispatch(
             name,
@@ -253,7 +267,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             code_workspace_languages=code_workspace_languages,
         )
         if code_outcome is not None:
-            return code_outcome
+            return _finish(code_outcome)
 
         if name == "write_file":
             path = str(arguments.get("path", ""))
@@ -261,27 +275,27 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             mode = str(arguments.get("mode", "create"))
             result = write_file(path, content, workspace, mode=mode,
                                 max_write_size=max_write_size)
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"write_file {path} (mode={mode})",
                 metadata={"tool": name, "path": path, "mode": mode},
-            )
+            ))
 
         if name == "edit_file":
             path = str(arguments.get("path", ""))
             edits = arguments.get("edits") or []
             result = edit_file(path, edits, workspace, max_hunks=max_hunks)
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"edit_file {path} ({len(edits)} hunk(s))",
                 metadata={"tool": name, "path": path, "hunks": len(edits)},
-            )
+            ))
 
 
         # The subagent pair is registered in the subagent registry
@@ -292,14 +306,14 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 result = subagent_report(arguments)
             except Exception as exc:  # noqa: BLE001 - never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command="subagent_report",
                 metadata={"tool": name, "status": arguments.get("status")},
-            )
+            ))
 
         if name == "subagent_transcript":
             run_id = str(arguments.get("run_id", ""))
@@ -314,20 +328,19 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                 )
             except Exception as exc:  # noqa: BLE001 - never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"subagent_transcript {run_id}",
                 metadata={"tool": name, "run_id": run_id},
-            )
+            ))
 
         host_outcome = _host_dispatch(
             name, arguments, workspace=workspace,
             board_path=board_path,
             progress_read=progress_read, progress_write=progress_write,
-            progress_max_read=progress_max_read,
             max_write_size=max_write_size, max_hunks=max_hunks,
             chat_id=chat_id, chat_rename_fn=chat_rename_fn,
             workspace_scope_fn=workspace_scope_fn,
@@ -336,7 +349,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             compact_summary_max_chars=compact_summary_max_chars,
             session_id=session_id)
         if host_outcome is not None:
-            return host_outcome
+            return _finish(host_outcome)
 
         # Implemented board tools dispatch through the table above; the
         # resolved board path is what each branch forwards to its tool
@@ -351,7 +364,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
             resolved_board_path = resolve_board_path(board_path, workspace)
             store = get_board_store(resolved_board_path, workspace)
             if isinstance(store, str):
-                return ToolOutcome(
+                return _finish(ToolOutcome(
                     result=store,
                     exit_code=None,
                     duration_s=0.0,
@@ -359,7 +372,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                     command=f"{name} board={resolved_board_path}",
                     metadata={"tool": name,
                               "board_path": resolved_board_path},
-                )
+                ))
             try:
                 if name == "goal_watch":
                     result = goal_watch(
@@ -377,20 +390,20 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                     )
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"{name} board={resolved_board_path}",
                 metadata={"tool": name, "board_path": resolved_board_path},
-            )
+            ))
 
         if name in _BOARD_CORE_DISPATCH or name in _FEATURE_DISPATCH:
             resolved_board_path = resolve_board_path(board_path, workspace)
             store = get_board_store(resolved_board_path, workspace)
             if isinstance(store, str):
-                return ToolOutcome(
+                return _finish(ToolOutcome(
                     result=store,
                     exit_code=None,
                     duration_s=0.0,
@@ -398,7 +411,7 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                     command=f"{name} board={resolved_board_path}",
                     metadata={"tool": name,
                               "board_path": resolved_board_path},
-                )
+                ))
             try:
                 if name in ("goal_create", "feature_create"):
                     table = (_FEATURE_DISPATCH if name in _FEATURE_DISPATCH
@@ -412,18 +425,17 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                     result = dispatch(store, arguments)
             except Exception as exc:  # noqa: BLE001 — never escape a tool
                 result = f"error: {type(exc).__name__}: {exc}"
-            # Post-render ceiling on the TOTAL rendered result (every
-            # board/feature tool, incl. the limit-injected query/search
-            # wrappers); ``None`` keeps today's uncapped behavior.
-            result = truncate_board_result(result, max_board_tool_chars)
-            return ToolOutcome(
+            # The post-render ceiling on the total rendered result is
+            # the policy chain's job now (ResultCeilingPolicy at the
+            # single wrap point); this branch renders, nothing else.
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"{name} board={resolved_board_path}",
                 metadata={"tool": name, "board_path": resolved_board_path},
-            )
+            ))
 
         # The subagent spawn tool (chat registry only): create the run
         # and enqueue the worker job. The call parks like a watch call
@@ -449,34 +461,34 @@ def make_execute_tool(tools: list, *, board_tools: bool = False):
                     logger.warning("subagent spawn failed (chat %s)",
                                    chat_id, exc_info=True)
                     result = "error: %s: %s" % (type(exc).__name__, exc)
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=result,
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command="subagent",
                 metadata={"tool": name, "chat_id": chat_id,
-                          "tool_call_id": tool_call_id})
+                          "tool_call_id": tool_call_id}))
 
         # Remaining board tools dispatch here once they land.
         if name in BOARD_TOOLS:
             resolved_board_path = resolve_board_path(board_path, workspace)
-            return ToolOutcome(
+            return _finish(ToolOutcome(
                 result=f"error: board tool {name!r} is not implemented yet",
                 exit_code=None,
                 duration_s=0.0,
                 timed_out=False,
                 command=f"{name} board={resolved_board_path}",
                 metadata={"tool": name, "board_path": resolved_board_path},
-            )
+            ))
 
-        return ToolOutcome(
+        return _finish(ToolOutcome(
             result=f"error: unknown tool {name!r}",
             exit_code=None,
             duration_s=0.0,
             timed_out=False,
             command="",
             metadata={"tool": name},
-        )
+        ))
 
     return execute_tool

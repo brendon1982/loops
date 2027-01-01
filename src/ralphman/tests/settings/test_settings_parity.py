@@ -117,6 +117,13 @@ class ChannelParityTest(unittest.TestCase):
     # and the retry knobs are engine-internal.
     EXEMPT = {
         "model", "base_url", "api_key",
+        # The composable tool-policy block is a nested settings dict
+        # (docs/tool-policy.md), not a flat CLI knob: the scheduler
+        # projects the validated ``toolPolicy`` value verbatim onto the
+        # engine Settings field, so there is no per-field parity to
+        # check here (the block's own validation + defaults coverage
+        # live in the settings tests).
+        "tool_policy",
         "max_truncated_tool_call_retries",
         "max_length_truncated_retries",
         # Engine-internal: the scheduler passes the board DB path from

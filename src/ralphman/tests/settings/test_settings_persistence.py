@@ -89,6 +89,40 @@ class SettingsStoreTest(unittest.TestCase):
         self.assertEqual(saved["compactSummaryMaxChars"], 12000)
         self.assertEqual(store.load()["compactSummaryMaxChars"], 12000)
 
+    def test_tool_policy_roundtrip(self):
+        """The toolPolicy block survives a save/load round-trip, with
+        the flat superseded keys kept alongside it."""
+        block = {"resultCeiling": {
+                     "chars": 50000,
+                     "tools": {"run_command": 200000, "compact": None}},
+                 "progressRead": {"chars": 90000}}
+        store = loop_settings.SettingsStore(path=self.path)
+        saved = store.save({"toolPolicy": block, "maxOutput": 102400})
+        self.assertEqual(saved["toolPolicy"], block)
+        # The flat key stays readable: read-side compatibility is the
+        # chain's contract until a later normalization retires it.
+        self.assertEqual(saved["maxOutput"], 102400)
+        self.assertEqual(store.load()["toolPolicy"], block)
+
+    def test_legacy_file_without_tool_policy_loads_with_block_defaults(self):
+        """A settings.json predating the toolPolicy block loads with the
+        block at its defaults; the flat keys it supersedes keep their
+        file values (the block's fallbacks)."""
+        legacy = {"maxSteps": 9, "boardToolMaxChars": 5000,
+                  "maxOutput": 50000, "compactSummaryMaxChars": 9000}
+        store = loop_settings.SettingsStore(path=self.path)
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump(legacy, fh)
+        loaded = store.load()
+        self.assertEqual(loaded["maxSteps"], 9)
+        defaults = loop_settings.default_settings()
+        self.assertEqual(loaded["toolPolicy"], defaults["toolPolicy"])
+        # The flat keys are untouched by the block's arrival: the
+        # chain reads them as fallbacks until normalized.
+        self.assertEqual(loaded["boardToolMaxChars"], 5000)
+        self.assertEqual(loaded["maxOutput"], 50000)
+        self.assertEqual(loaded["compactSummaryMaxChars"], 9000)
+
     def test_legacy_settings_without_compact_summary_cap_load(self):
         """A settings file predating the key loads with the default cap."""
         legacy = {"model": "m1"}

@@ -36,6 +36,7 @@ from tools.core import (
     PROGRESS_UPDATE_TOOL_SPEC,
     READ_IMAGE_TOOL_SPEC,
     ToolOutcome,
+    build_default_chain,
     make_execute_tool,
     make_tool_metadata,
 )
@@ -73,11 +74,20 @@ TOOLS = tools_for(CONSERVATIVE_CAPABILITIES)
 #: capability-gated session's visible list.
 _ALL_SPECS = TOOLS + [READ_IMAGE_TOOL_SPEC]
 
-execute_tool = make_execute_tool(_ALL_SPECS)
+#: The loop's default tool-policy chain (the cross-tool result
+#: ceiling; see ``tools/core/tool_policy.py``). The loop engine builds
+#: its own per-run chain from the engine ``Settings.tool_policy``
+#: projection and passes it per call; this default keeps a
+#: chain-less caller uncapped exactly as before.
+default_policy_chain = build_default_chain("loop")
+
+execute_tool = make_execute_tool(_ALL_SPECS,
+                                 policy_chain=default_policy_chain)
 tool_metadata = make_tool_metadata(_ALL_SPECS)
 
 __all__ = [
     "TOOLS",
+    "default_policy_chain",
     "ToolOutcome",
     "execute_tool",
     "tool_metadata",

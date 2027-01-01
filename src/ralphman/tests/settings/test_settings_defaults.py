@@ -141,6 +141,18 @@ class DefaultSettingsTest(unittest.TestCase):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["boardToolMaxChars"], 32000)
 
+    def test_tool_policy_block_default(self):
+        """The toolPolicy block defaults: the cross-tool ceiling and
+        the progress-read cap at their chain defaults, an empty
+        per-tool override map, and the flat key it supersedes kept
+        (the fallback the chain reads while the block is absent)."""
+        defaults = loop_settings.default_settings()
+        self.assertEqual(defaults["toolPolicy"], {
+            "resultCeiling": {"chars": 32000, "tools": {}},
+            "progressRead": {"chars": 102400},
+        })
+        self.assertEqual(defaults["boardToolMaxChars"], 32000)
+
     def test_chat_image_max_size_default(self):
         defaults = loop_settings.default_settings()
         self.assertEqual(defaults["chatImageMaxSizeMB"], 10)

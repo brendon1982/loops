@@ -47,6 +47,7 @@ from tools.core import (
     CORE_TOOL_SPECS,
     READ_IMAGE_TOOL_SPEC,
     ToolOutcome,
+    build_default_chain,
     make_execute_tool,
     make_tool_metadata,
 )
@@ -93,12 +94,21 @@ TOOLS = tools_for(CONSERVATIVE_CAPABILITIES)
 #: while the registry's ``TOOLS`` list still decides visibility.
 _ALL_SPECS = TOOLS + [READ_IMAGE_TOOL_SPEC]
 
-execute_tool = make_execute_tool(_ALL_SPECS, board_tools=True)
+#: The subagent's default tool-policy chain (the cross-tool result
+#: ceiling; see ``tools/core/tool_policy.py``). The ceiling values are
+#: resolved PER CALL from the run's settings projection at dispatch
+#: time; the runner may pass a differently-configured chain per run
+#: instead.
+default_policy_chain = build_default_chain("subagent")
+
+execute_tool = make_execute_tool(_ALL_SPECS, board_tools=True,
+                                 policy_chain=default_policy_chain)
 tool_metadata = make_tool_metadata(_ALL_SPECS, board_tools=True)
 
 __all__ = [
     "TOOLS",
     "ToolOutcome",
+    "default_policy_chain",
     "execute_tool",
     "tool_metadata",
     "tools_for",

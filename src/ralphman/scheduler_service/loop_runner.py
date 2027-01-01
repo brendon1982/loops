@@ -122,6 +122,10 @@ def _build_loop_settings() -> _loop_settings.Settings:
         project_guidance_hint=data["projectGuidanceHint"],
         interval=float(data["interval"]),
         board_path=paths.BOARD_DB_FILE,
+        # The composable tool-policy block (tools/core/tool_policy.py):
+        # the engine projects it verbatim onto its Settings field; the
+        # chain builder does the tolerant resolution.
+        tool_policy=data.get("toolPolicy"),
         skills=data.get("skills"),
         skills_dir=data.get("skillsDir"),
     )

@@ -35,7 +35,8 @@ from tools.chat_support.chat_scope import TOOL_SPEC as CHAT_SCOPE_SPEC
 from tools.chat_support.compact import TOOL_SPEC as COMPACT_SPEC
 from tools.file_tools.read_skill import TOOL_SPEC as READ_SKILL_SPEC
 from tools.core import (CORE_TOOL_SPECS, CODE_TOOL_SPECS, ToolOutcome,
-                        make_execute_tool, make_tool_metadata)
+                        build_default_chain, make_execute_tool,
+                        make_tool_metadata)
 from ralphman.shared.provider_capabilities import (
     CONSERVATIVE_CAPABILITIES,
     ProviderCapabilities,
@@ -91,12 +92,22 @@ TOOLS = tools_for(CONSERVATIVE_CAPABILITIES)
 #: capability-gated session's visible list.
 _ALL_SPECS = TOOLS + [READ_IMAGE_TOOL_SPEC]
 
-execute_tool = make_execute_tool(_ALL_SPECS, board_tools=True)
+#: The chat's default tool-policy chain (the cross-tool result
+#: ceiling; see ``tools/core/tool_policy.py``). The ceiling values are
+#: resolved PER CALL from the turn's settings at dispatch time (the
+#: registry cannot see a turn's settings dict at import); this chain
+#: is the member list every call runs through, and callers may pass a
+#: differently-configured chain per call instead.
+default_policy_chain = build_default_chain("chat")
+
+execute_tool = make_execute_tool(_ALL_SPECS, board_tools=True,
+                                 policy_chain=default_policy_chain)
 tool_metadata = make_tool_metadata(_ALL_SPECS, board_tools=True)
 
 __all__ = [
     "TOOLS",
     "ToolOutcome",
+    "default_policy_chain",
     "execute_tool",
     "tool_metadata",
     "tools_for",
