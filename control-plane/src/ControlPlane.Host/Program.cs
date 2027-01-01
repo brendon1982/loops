@@ -69,6 +69,9 @@ var app = builder.Build();
 
 app.UseCors(CorsPolicy.IdScopedRead);
 
+// The ping use case stays synchronous by design: a pure in-memory
+// clock read with no awaitable work, so there is no cancellation
+// boundary to flow into.
 app.MapGet("/api/health", (PingUseCase ping) => Results.Json(ping.Ping()));
 app.MapWorkspaceEndpoints();
 app.MapSupervisionEndpoints();

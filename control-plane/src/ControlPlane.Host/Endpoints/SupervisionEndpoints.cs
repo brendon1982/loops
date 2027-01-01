@@ -25,16 +25,16 @@ public static class SupervisionEndpoints
     public static void MapSupervisionEndpoints(this WebApplication app)
     {
         app.MapGet("/api/workspaces/{id}/status", async (string id, WorkspaceUseCases workspaces,
-            InstanceSupervisor supervisor, UseCaseExecutor executor) =>
+            InstanceSupervisor supervisor, UseCaseExecutor executor, CancellationToken cancellationToken) =>
             await executor.ExecuteAsync(async () =>
             {
-                var entry = await workspaces.Get(id);
+                var entry = await workspaces.Get(id, cancellationToken);
                 return SupervisionShared.Json(supervisor.Status(entry));
             }));
 
         app.MapPost("/api/workspaces/{id}/start", async (string id, HttpContext context,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
-            ILoggerFactory loggers, UseCaseExecutor executor) =>
+            ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken) =>
         {
             // POST bodies are drained even when the route cannot use
             // them (the Python handler drains before answering, so a
@@ -50,7 +50,7 @@ public static class SupervisionEndpoints
             {
                 return await executor.ExecuteAsync(async () =>
                 {
-                    var entry = await workspaces.Get(id);
+                    var entry = await workspaces.Get(id, cancellationToken);
                     var status = supervisor.Launch(entry);
                     // The manager raises on a failed launch, so a returned
                     // result means the process was spawned; "stopped" here
@@ -82,12 +82,12 @@ public static class SupervisionEndpoints
 
         app.MapPost("/api/workspaces/{id}/stop", async (string id, HttpContext context,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
-            ILoggerFactory loggers, UseCaseExecutor executor) =>
+            ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken) =>
         {
             await SupervisionShared.DrainAsync(context);
             return await executor.ExecuteAsync(async () =>
             {
-                var entry = await workspaces.Get(id);
+                var entry = await workspaces.Get(id, cancellationToken);
                 var stopped = supervisor.Stop(entry);
                 // A stop is a registry-visible mutation even when the
                 // instance was not running (the no-op still answers):
@@ -98,9 +98,10 @@ public static class SupervisionEndpoints
         });
 
         app.MapGet("/api/workspaces-status", async (WorkspaceUseCases workspaces,
-            InstanceSupervisor supervisor, UseCaseExecutor executor) =>
+            InstanceSupervisor supervisor, UseCaseExecutor executor, CancellationToken cancellationToken) =>
             await executor.ExecuteAsync(async () =>
-                SupervisionShared.Json(new { statuses = supervisor.Statuses(await workspaces.List()) })));
+                SupervisionShared.Json(new { statuses = supervisor.Statuses(
+                    await workspaces.List(cancellationToken)) })));
     }
 
     /// <summary>

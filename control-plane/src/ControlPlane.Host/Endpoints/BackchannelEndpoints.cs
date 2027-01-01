@@ -37,10 +37,11 @@ public static class BackchannelEndpoints
         // parity). The route maps a 404 IResult like any other, so no
         // success-only gate is needed here.
         app.MapGet("/api/workspaces/{id}/peers", async (string id,
-            WorkspaceUseCases workspaces, PeersUseCases peers, UseCaseExecutor executor) =>
+            WorkspaceUseCases workspaces, PeersUseCases peers, UseCaseExecutor executor,
+            CancellationToken cancellationToken) =>
             await executor.ExecuteAsync(async () =>
             {
-                await workspaces.Get(id);
+                await workspaces.Get(id, cancellationToken);
                 return Results.Json(new { peers = await peers.Snapshot(id) }, SnakeCaseJson,
                     statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
             })).RequireCors(CorsPolicy.IdScopedRead);
@@ -49,10 +50,10 @@ public static class BackchannelEndpoints
             .RequireCors(CorsPolicy.IdScopedRead);
 
         app.MapGet("/api/workspaces/{id}/drift", async (string id, WorkspaceUseCases workspaces,
-            IDirectoryExists exists, UseCaseExecutor executor) =>
+            IDirectoryExists exists, UseCaseExecutor executor, CancellationToken cancellationToken) =>
             await executor.ExecuteAsync(async () =>
             {
-                var entry = await workspaces.Get(id);
+                var entry = await workspaces.Get(id, cancellationToken);
                 return Results.Json(DriftChecker.CheckEntry(entry, exists), SnakeCaseJson,
                     statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
             }));
@@ -60,14 +61,14 @@ public static class BackchannelEndpoints
 
     private static async Task<IResult> StreamPeersEvents(HttpContext context, string id,
         WorkspaceUseCases workspaces, PeersUseCases peers, PeersStreamHub hub,
-        ILoggerFactory loggers, UseCaseExecutor executor)
+        ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken)
     {
         // The id lookup runs through the executor; a mapped failure
         // returns as the route's result, writing the same
         // {"error": ...} JSON body the route served directly before.
         IResult? failure = await executor.ExecuteAsync(async () =>
         {
-            await workspaces.Get(id);
+            await workspaces.Get(id, cancellationToken);
             return null!; // the null means "id valid — keep streaming"
         });
         if (failure is not null)
