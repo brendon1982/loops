@@ -5,11 +5,13 @@ Run with:  python -m unittest ralphman.loop.tests.test_sinks -v
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sqlite3
 import tempfile
 import unittest
+import unittest.mock  # noqa: F401
 
 
 from ralphman.loop.sinks import MemorySink, SqliteEventSink  # noqa: E402
@@ -134,6 +136,42 @@ class SqliteEventSinkTest(unittest.TestCase):
         self.assertIn("number=7", cap.output[0])
         # No row was created or modified: the iterations table is empty.
         self.assertEqual(self.sink.iterations(), [])
+
+    def test_failed_write_with_failed_rollback_logs_and_reraises(self):
+        # When the failing write's ROLLBACK also fails, the original
+        # exception still propagates and the rollback failure is logged
+        # at warning (never swallowed silently).
+        class _BrokenConn:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+            def execute(self, sql, *args):
+                if sql == "ROLLBACK":
+                    raise sqlite3.OperationalError("rollback exploded")
+                return self._inner.execute(sql, *args)
+
+        real_connect = sqlite3.connect
+
+        def fake_connect(path, *args, **kwargs):
+            return _BrokenConn(real_connect(path, *args, **kwargs))
+
+        # A write into a table that does not exist fails inside the
+        # open transaction (every real table column is nullable, so a
+        # schema-valid statement cannot fail mid-transaction); the
+        # rollback branch is what is under test.
+        stmt = [("SELECT * FROM no_such_table", ())]
+        with unittest.mock.patch.object(sqlite3, "connect", fake_connect):
+            with self.assertLogs("ralphman.loop.sinks",
+                                 level="WARNING") as cap:
+                with self.assertRaises(sqlite3.OperationalError):
+                    self.sink._write(stmt)
+        rollback_logs = [r for r in cap.records
+                         if "rollback failed" in r.getMessage()]
+        self.assertEqual(len(rollback_logs), 1)
+        self.assertIsNotNone(rollback_logs[0].exc_info)
 
 
 class MemorySinkTest(unittest.TestCase):

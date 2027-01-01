@@ -10,6 +10,7 @@ Shared fixtures live in ``chats_helpers.py``.
 Run with:  python -m unittest ralphman.tests.chats_store.test_chats_store -v
 """
 
+import logging
 import os
 import sqlite3
 import sys
@@ -235,6 +236,65 @@ class ChatStoreTest(ChatTemplateMixin, unittest.TestCase):
 
     def test_close_chat_unknown_chat_is_noop(self):
         self.store.close_chat("nope")  # must not raise
+
+    def test_close_paths_log_when_commit_or_close_fails(self):
+        """A failing commit/close during chat teardown is logged, not swallowed.
+
+        The store's teardown handlers used to discard sqlite errors with
+        a bare ``pass``; they now emit a warning with the traceback
+        while keeping the same swallow behavior (teardown continues).
+        """
+        chat = self.store.create_chat("A")
+        conn = self.store._connect_chat(chat["id"])
+
+        def boom(*args, **kwargs):
+            raise sqlite3.OperationalError("teardown exploded")
+
+        # sqlite3.Connection's attributes are read-only, so the failing
+        # methods are swapped on a thin proxy that forwards everything
+        # else to the real connection (which stays usable afterwards).
+        class _BrokenProxy:
+            def commit(self):
+                return boom()
+
+            def close(self):
+                return boom()
+
+            def __getattr__(self, name):
+                return getattr(conn, name)
+
+        proxy = _BrokenProxy()
+        self.store._chat_connections[chat["id"]] = proxy
+        try:
+            with self.assertLogs("ralphman.chats.store",
+                                 level=logging.WARNING) as logs:
+                self.store._close_chat_connections(chat["id"])
+        finally:
+            self.store._chat_connections.pop(chat["id"], None)
+        messages = [r.getMessage() for r in logs.records]
+        self.assertTrue(any("final commit before close failed" in m
+                            for m in messages))
+        self.assertTrue(any("connection close failed" in m
+                            for m in messages))
+        # The identifying id is in the record, and the traceback travels
+        # with it rather than being dropped.
+        record = [r for r in logs.records
+                  if "final commit before close failed" in r.getMessage()][0]
+        self.assertIn(chat["id"], record.getMessage())
+        self.assertIsNotNone(record.exc_info)
+
+        # The store's close() path logs a catalogue close failure the
+        # same way.
+        catalogue_conn = self.store._catalogue_connection
+        self.store._catalogue_connection = proxy
+        with self.assertLogs("ralphman.chats.store",
+                             level=logging.WARNING) as logs:
+            try:
+                self.store.close()
+            finally:
+                self.store._catalogue_connection = catalogue_conn
+        self.assertTrue(any("catalogue connection close failed"
+                            in r.getMessage() for r in logs.records))
 
     def test_connect_chat_reuses_cached_connection(self):
         """Repeated _connect_chat calls reuse the same open connection."""

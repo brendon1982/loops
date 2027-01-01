@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 import time
@@ -263,6 +264,40 @@ class EventLogTests(unittest.TestCase):
         self.assertEqual(self.log.get_cursor("ahead"), 99)
         # A second call is a no-op (nothing lags any more).
         self.assertEqual(self.log.reset_lagging_cursors(), {})
+
+    def test_prune_failure_is_logged_and_publish_succeeds(self):
+        """A failing prune is logged at debug; the publish still lands.
+
+        The best-effort prune used to discard the sqlite error with a
+        bare ``pass``. The durable row is committed before the prune
+        runs, so the publish result is unaffected either way.
+        """
+        # The module-level prune throttle may be recent from an earlier
+        # publish in this process; open it so this publish prunes.
+        from ralphman.events_log import store as _events_log_store
+        saved_throttle = _events_log_store._last_prune
+        _events_log_store._last_prune = 0.0
+        original = self.log.prune
+
+        def boom(now=None):
+            raise sqlite3.OperationalError("prune exploded")
+
+        self.log.prune = boom
+        try:
+            with self.assertLogs("ralphman.events_log",
+                                 level="DEBUG") as logs:
+                seq = self.log.publish("board", "card_created",
+                                       {"cardId": "c1"})
+        finally:
+            self.log.prune = original
+            _events_log_store._last_prune = saved_throttle
+        self.assertEqual(seq, 1)
+        self.assertEqual(len(self.log.read_events("consumer-a")), 1)
+        self.assertTrue(any("prune failed" in r.getMessage()
+                            for r in logs.records))
+        self.assertIsNotNone(
+            [r for r in logs.records if "prune failed" in r.getMessage()][0
+                                                             ].exc_info)
 
     def test_prune_row_count_cap(self):
         log = events_log.EventLog(self.db_path, journal_mode="OFF",

@@ -410,7 +410,10 @@ class EventLog:
         try:
             self.prune(now)
         except sqlite3.Error:
-            pass  # pruning is best-effort; the log keeps growing
+            # Pruning is best-effort: the log keeps growing rather than
+            # failing the write that triggered the prune.
+            logger.debug("events log prune failed; rows not reclaimed",
+                         exc_info=True)
 
     def _clamp_cursor(self, conn, consumer: str, after_seq: int) -> int:
         """Clamp ``after_seq`` forward past pruned rows (reset policy).

@@ -234,6 +234,9 @@ def goal_create(store, title: str, description: str = None,
                 chat_id: str = None) -> str:
     """Create a goal, then write its goal text.
 
+    The result contains only the ``created goal:`` record; the written
+    goal text is deliberately not echoed back (the caller supplied it).
+
     ``feature_id`` is required: the goal is a child of that feature
     (the feature must exist; the store raises for an unknown id).
 
@@ -281,11 +284,7 @@ def goal_create(store, title: str, description: str = None,
     except Exception as exc:  # noqa: BLE001 — degrade to a tool result
         return _error(exc)
 
-    text = read_goal_text(goal["goal_db"])
-    lines = ["created goal:", _fmt_goal_record(goal), "", "goal:"]
-    lines.append("  title: %s" % text["title"])
-    lines.append("  body: %s" % (text["body"] or "(empty)"))
-    return "\n".join(lines)
+    return "created goal:\n" + _fmt_goal_record(goal)
 
 
 def goal_update(store, goal_id: str, title: str = None,
