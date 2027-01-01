@@ -15,31 +15,37 @@ Design (settled per the goal)
   ``subagent-worker``): a long brief must never block those consumers,
   and a wedged run must never stall the chat pipeline.
 * **Sequential execution within the worker.** One thread executes the
-  queue one job at a time. Per-chat concurrency is deliberately NOT
-  built here; the architecture permits it later without rework because
-  the worker holds no per-chat state — a job resolves everything
-  (workspace, settings, cancel) from the persisted run record at
-  execution time. A future concurrent variant is a fan-out over the
-  same ``_execute_job`` seam (or a second worker instance per chat
-  channel), not a rewrite. The job's workspace comes from the run
-  record's stored ``workspace`` (a mandatory per-spawn scope, a dead
-  path fails the run); the chat-scope/``ROOT_DIR`` chain is a legacy
-  fallback for rows predating the column, never a default.
+  queue one job at a time; per-chat concurrency is deliberately not
+  built here (the worker holds no per-chat state, so a future
+  fan-out over ``_execute_job`` needs no rework). The job's workspace
+  comes from the run record's stored ``workspace`` (a mandatory
+  per-spawn scope, a dead path fails the run); the chat-scope/
+  ``ROOT_DIR`` chain is a legacy fallback for rows predating the
+  column, never a default.
 * **Idempotency: the run status, not the queue.** A job whose run is
   no longer ``running`` (replayed row, or a concurrent duplicate) is
   acked ``ignored`` — the run record is the state, so replaying a
   finished job is a cheap no-op, never a second execution.
 * **Restart recovery at startup.** ``_on_starting`` scans for runs
   left ``running`` (the crash signal) and resumes each from its
-  transcript (:mod:`ralphman.subagent.recovery` — resume, not fail:
-  the transcript is the state). A vanished run/chat never wedges the
-  pass.
+  transcript (:mod:`ralphman.subagent.recovery`); a vanished
+  run/chat never wedges the pass.
 * **Ack contract** — :mod:`ralphman.consumers`: ``handled`` /
   ``ignored`` advance the cursor; ``failed`` does not — a row that
   raises repeatedly is dead-lettered past the bound, so a failed job
   never wedges the worker. The runner itself does not raise for run
   failures (it persists a ``failed`` status), so a raising job is a
   crash-level anomaly and retry-then-dead-letter is the right shape.
+* **Sustained-read-failure escalation** — the per-pass heartbeat only
+  distinguishes one raising pass from a clean one, so a read failing
+  for a sustained stretch (flapping degraded/healthy for tens of
+  minutes) is invisible to escalation. The worker tracks consecutive
+  failed reads; past :data:`SUSTAINED_FAILURE_PASSES` it escalates once
+  per episode: one error-level record (count, last error, read-only
+  peek of the unread job rows — "N runs never started"), plus
+  ``sustained_failure`` health fields. The first successful read resets
+  the episode. Retry policy, ``MAX_FAILURES``, and the dead-letter path
+  are untouched.
 """
 
 from __future__ import annotations
@@ -64,6 +70,14 @@ logger = logging.getLogger("ralphman.subagent-worker")
 
 #: How long the worker thread sleeps between queue polls (seconds).
 POLL_INTERVAL = 0.25
+
+#: Sustained-read-failure escalation threshold: consecutive failed
+#: passes (the queue read itself raising) that trip the loud
+#: error-level escalation, the ``sustained_failure`` health flag, and
+#: the pending-rows peek. A single tunable constant — the per-pass
+#: heartbeat machinery carries no elapsed-time state, so the count is
+#: the natural unit; one pass is one poll-interval apart.
+SUSTAINED_FAILURE_PASSES = 10
 
 
 class _CompositeCancelEvent(threading.Event):
@@ -92,8 +106,7 @@ class SubagentWorker(ThreadedService):
     ``store`` is the :class:`chats.ChatStore` (run records +
     transcripts); ``event_log`` the durable :class:`events_log.EventLog`
     the thread reads; ``run_fn`` the injectable execution seam for
-    tests (defaults to resolving and running the run through
-    :mod:`ralphman.subagent.runner`).
+    tests (defaults to :mod:`ralphman.subagent.runner`).
 
     Cancellation is PER RUN (:mod:`ralphman.subagent.cancellation`):
     ``cancel_event_factory`` maps a run id to that run's event (the
@@ -102,10 +115,8 @@ class SubagentWorker(ThreadedService):
     fallback event — the runner observes a composite of both (a read-
     through :class:`threading.Event`), so a whole-worker cancel still
     reaches every run. ``on_run_finished`` (run_id) fires after every
-    job ends (terminal status OR raise — the hook re-reads the durable
-    status) — the parked-batch delivery hook: delivery and the resume
-    are batch-scoped (the hook's run's assistant message fully
-    answered; see :mod:`ralphman.subagent.parking`).
+    job ends (terminal status OR raise) — the parked-batch delivery
+    hook (batch-scoped; :mod:`ralphman.subagent.parking`).
     """
 
     def __init__(self, store, event_log=None, run_fn=None,
@@ -127,6 +138,16 @@ class SubagentWorker(ThreadedService):
         self._last_run_id: str | None = None
         self._last_processed_seq: int | None = None
         self._last_pass_acked = 0
+        # Sustained-read-failure episode state (the consumer thread is
+        # the only writer; ``_health_data`` reads on the same thread):
+        # consecutive failed passes, the last error detail, whether the
+        # episode has escalated already, and the pending-row count
+        # peeked at escalation time (the health payload reuses it, so
+        # the peek happens once per episode, not per heartbeat).
+        self._failed_passes = 0
+        self._last_read_error: str | None = None
+        self._escalated = False
+        self._pending_rows_at_escalation: int | None = None
 
     # -- the hook path: consume the durable queue ----------------------------
 
@@ -142,14 +163,70 @@ class SubagentWorker(ThreadedService):
         docstring); the cursor advances per row under the ack contract.
         """
         log = self._log()
-        rows = log.read_events(CONSUMER_NAME,
-                               channel=events_log.SUBAGENT_JOB_TOPIC)
+        try:
+            rows = log.read_events(CONSUMER_NAME,
+                                   channel=events_log.SUBAGENT_JOB_TOPIC)
+        except Exception as exc:
+            self._note_failed_read(exc)
+            raise
+        self._reset_failure_episode()
         if not rows:
             self._last_pass_acked = 0
             return 0
         acked = consume_rows(log, CONSUMER_NAME, rows, self._handle_event)
         self._last_pass_acked = acked
         return acked
+
+    def _note_failed_read(self, exc: BaseException) -> None:
+        """Track a failed queue read; escalate once past the bound.
+
+        The base loop re-raises (the pass-level swallow-and-retry and
+        the degraded heartbeat are unchanged — this hook only adds the
+        episode bookkeeping). Once ``SUSTAINED_FAILURE_PASSES`` failed
+        passes have run in a row, ONE error-level record ties the lane
+        down to the work behind it (the unread-rows peek, read-only);
+        a recovering pass resets the episode so the next failure
+        escalates again on its own bound.
+        """
+        self._failed_passes += 1
+        self._last_read_error = "%s: %s" % (type(exc).__name__, exc)
+        if self._failed_passes < SUSTAINED_FAILURE_PASSES or self._escalated:
+            return
+        self._escalated = True
+        pending = self._peek_pending_jobs()
+        self._pending_rows_at_escalation = pending
+        logger.error(
+            "subagent lane: sustained read failure — %d consecutive "
+            "failed passes, last error: %s; %s unread subagent job "
+            "row(s) pending on the channel (runs behind this failure "
+            "never started)",
+            self._failed_passes, self._last_read_error, pending)
+
+    def _reset_failure_episode(self) -> None:
+        """Clear the failure episode after a successful queue read."""
+        self._failed_passes = 0
+        self._last_read_error = None
+        self._escalated = False
+        self._pending_rows_at_escalation = None
+
+    def _peek_pending_jobs(self) -> int | None:
+        """Read-only count of unread subagent job rows (never consumed).
+
+        The escalation's "N runs never started" tie: rows on the topic
+        after the cursor. Best-effort like the rest of the health
+        surface — a failed peek reports ``None`` (logged), never fails
+        the pass.
+        """
+        try:
+            log = self._log()
+            cursor = log.get_cursor(CONSUMER_NAME)
+            return len(log.read_events(
+                CONSUMER_NAME, after_seq=cursor,
+                channel=events_log.SUBAGENT_JOB_TOPIC))
+        except Exception:  # noqa: BLE001 - informational peek only
+            logger.debug("subagent worker: pending-job peek failed",
+                         exc_info=True)
+            return None
 
     def _handle_event(self, row: dict) -> str:
         """Run one ``subagent.job`` event; return the outcome.
@@ -200,10 +277,8 @@ class SubagentWorker(ThreadedService):
         Every terminal (or raising) job hands the run id to
         ``on_run_finished`` — the callback decides whether the run's
         parked batch is settled and may deliver (batch-scoped settle
-        check; see :mod:`ralphman.subagent.parking`). The run's cancel
-        event is dropped either way; a delivery-callback failure never
-        fails the job (the run already reached its terminal status
-        durably).
+        check; :mod:`ralphman.subagent.parking`). A delivery-callback
+        failure never fails the job.
         """
         if self._on_run_finished is not None:
             try:
@@ -217,17 +292,14 @@ class SubagentWorker(ThreadedService):
     def _execute_job(self, run: dict) -> None:
         """Resolve the run's context and run the brief (the seam).
 
-        Workspace resolution: the RUN's stored ``workspace`` when set
-        (every spawn validates and persists a mandatory absolute
-        scope at spawn time) — a stored path that no longer exists at
-        execution time FAILS the run with a diagnostic (never a silent
-        fallback to another directory). Only when the run record has
-        no stored value (a legacy row predating the workspace column)
-        does the legacy chain apply: the chat's scoped root, else the
-        server default ``paths.ROOT_DIR`` (``_resolve_workspace``). A
-        ``None`` workspace is NOT acceptable: the file tools do
-        ``workspace / path`` (a ``NoneType`` TypeError) and
-        ``run_command`` spawns with ``cwd=str(None)``.
+        Workspace resolution: the RUN's stored ``workspace`` when set —
+        a stored path that no longer exists FAILS the run with a
+        diagnostic (never a silent re-scope; ``_stored_workspace_or_fail``).
+        Only legacy rows (no stored value) walk the chat-scope/
+        ``paths.ROOT_DIR`` chain (``_resolve_workspace``). A ``None``
+        workspace is NOT acceptable: the file tools do
+        ``workspace / path`` and ``run_command`` spawns with
+        ``cwd=str(None)``.
         """
         if self._run_fn is not None:
             self._run_fn(run)
@@ -250,13 +322,11 @@ class SubagentWorker(ThreadedService):
     def _stored_workspace_or_fail(self, run: dict, stored: str):
         """Validate the run's stored workspace; ``None`` when it is dead.
 
-        A stored scope that no longer exists at execution time means
-        the run cannot work in its directory: the run is failed with a
-        diagnostic recorded (and the failure logged), never silently
-        re-scoped to the chat's scope or the server default. Returns
-        ``None`` when the run was failed here (the caller stops);
-        otherwise the stored path itself (the runner coerces it to a
-        ``Path`` — both branches of the caller hand it the same type).
+        A stored scope that no longer exists fails the run with a
+        recorded diagnostic (and the failure logged), never silently
+        re-scoped. Returns ``None`` when the run was failed here (the
+        caller stops); otherwise the stored path itself (the runner
+        coerces it to a ``Path``).
         """
         from pathlib import Path  # noqa: PLC0415 - local import like the runner's
         candidate = Path(stored)
@@ -276,14 +346,11 @@ class SubagentWorker(ThreadedService):
     def _resolve_settings(self):
         """The run's settings: the injected override, else user settings.
 
-        A ``None`` ``settings`` does NOT mean dataclass defaults: it
-        means the run uses the SERVER's configured settings (the same
-        store the chat engine and classifier read — provider, base
-        URL, key, model, token cap, context knobs). Constructing one
-        per job so a settings change applies to the next job, and a
-        failed settings read degrades to the dataclass defaults
-        (logged) rather than failing the job — the defaults are the
-        pre-wiring behaviour.
+        A ``None`` ``settings`` does NOT mean dataclass defaults: the
+        run uses the SERVER's configured settings (the store the chat
+        engine and classifier read). Constructed per job so a settings
+        change applies to the next job; a failed read degrades to the
+        dataclass defaults (logged), never fails the job.
         """
         if self._settings is not None:
             return self._settings
@@ -305,14 +372,11 @@ class SubagentWorker(ThreadedService):
     def _resolve_workspace(self, chat: dict):
         """The LEGACY workspace chain for run rows with no stored scope.
 
-        Reached only for records whose ``workspace`` column is NULL
-        (rows predating the column): the chat's scoped root, else
-        ``paths.ROOT_DIR``. Read lazily (``configure()`` owns
-        ``ROOT_DIR``; the value is read at execution time so a
-        reconfigured server's default is the one new jobs see). A
-        failed lazy import degrades to ``None`` (logged) rather than
-        failing the job — the import only fails in exotic test
-        contexts the server never runs in.
+        Reached only for records whose ``workspace`` column is NULL:
+        the chat's scoped root, else ``paths.ROOT_DIR`` (read lazily —
+        ``configure()`` owns ``ROOT_DIR``; a reconfigured server's
+        default is the one new jobs see). A failed lazy import degrades
+        to ``None`` (logged) rather than failing the job.
         """
         scoped_root = chat.get("scoped_root")
         if scoped_root:
@@ -333,9 +397,8 @@ class SubagentWorker(ThreadedService):
         The runner only OBSERVES the event (``cancelled()`` reads
         ``is_set()``); the setters are the registry's and the shared
         event's. ``_CompositeCancelEvent`` reads through both — no
-        polling threads, no lock coupling with setters that never
-        touch the composite. The composite is per-run garbage once the
-        run ends (the registry drops its event the same moment).
+        polling threads, no lock coupling. The composite is per-run
+        garbage once the run ends.
         """
         run_event = (self._cancel_event_factory.register(run_id)
                      if self._cancel_event_factory is not None
@@ -349,15 +412,14 @@ class SubagentWorker(ThreadedService):
     def _on_stopped(self) -> None:
         """Signal the shared fallback event so an in-flight run ends.
 
-        ``stop()`` joins the thread with a bounded drain, but the
-        worker's loop only checks the stop event BETWEEN passes — a
-        long brief would block the whole drain. Setting the shared
-        fallback event reaches the runner's composite cancel event
-        (the runner observes it at loop and tool boundaries and kills
-        in-flight ``run_command`` subprocess trees), so stopping the
-        worker ends the in-flight run instead of waiting it out. The
-        fallback stays set for this instance; the instance is not
-        reused after stop (a fresh worker is built per store).
+        ``stop()`` joins with a bounded drain, but the loop only checks
+        the stop event BETWEEN passes — a long brief would block the
+        drain. Setting the shared fallback event reaches the runner's
+        composite cancel event (observed at loop and tool boundaries,
+        killing in-flight ``run_command`` subprocess trees), so
+        stopping the worker ends the in-flight run instead of waiting
+        it out. The fallback stays set for this instance; a fresh
+        worker is built per store.
         """
         self._cancel_event.set()
 
@@ -366,13 +428,11 @@ class SubagentWorker(ThreadedService):
     def _on_starting(self) -> None:
         """Resume every run left ``running`` by a previous process.
 
-        The transcript is the state: recovery repairs dangling
-        announced calls with placeholders and re-runs the runner from
-        the persisted rows (:mod:`ralphman.subagent.recovery`). A
-        vanished run never wedges the pass (recovery treats it as
-        "nothing to recover"); the whole scan is best-effort — a
-        recovery failure is logged and the worker still starts (the
-        queue path can still run new jobs).
+        The transcript is the state (:mod:`ralphman.subagent.recovery`
+        repairs dangling announced calls and re-runs the runner). The
+        whole scan is best-effort — a recovery failure is logged and
+        the worker still starts (the queue path can still run new
+        jobs).
         """
         try:
             runs = self.store.list_running_subagent_runs()
@@ -420,10 +480,20 @@ class SubagentWorker(ThreadedService):
     # -- health ---------------------------------------------------------------
 
     def _health_data(self) -> dict:
-        """The heartbeat payload: cursor position, lag, last job."""
-        return consumer_health_data(
+        """The heartbeat payload: cursor position, lag, last job, plus
+        the sustained-read-failure episode state (only when a failure
+        episode is in flight — a clean lane carries none of these keys,
+        so the common payload is unchanged).
+        """
+        data = consumer_health_data(
             self, CONSUMER_NAME, "subagent worker",
             "last_run_id", "_last_run_id", "jobs_acked")
+        if self._failed_passes > 0:
+            data["sustained_failure"] = self._escalated
+            data["consecutive_failed_passes"] = self._failed_passes
+            data["last_read_error"] = self._last_read_error
+            data["pending_job_rows"] = self._pending_rows_at_escalation
+        return data
 
     def _log(self):
         return self.event_log or events_log.get_default_log()
