@@ -226,12 +226,12 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
                       tool_messages[0]["content"])
 
     def test_board_tool_max_chars_setting_reaches_execute_tool(self):
-        # ``max_board_tool_chars`` must reach execute_tool as the
-        # total-char ceiling on the rendered board tool result: seed
-        # rows rendering over the ceiling, run a turn with a small
-        # ceiling, and assert the persisted tool result is hedge-
-        # truncated (head AND tail kept, marker between, total within
-        # the ceiling).
+        # The board-tool result ceiling must reach execute_tool through
+        # the turn's settings: the engine builds its tool-policy chain
+        # (ResultCeilingPolicy) from them, so seed rows rendering over
+        # a small ceiling, run a turn, and assert the persisted tool
+        # result is hedge-truncated (head AND tail kept, marker
+        # between, total within the ceiling).
         from ralphman.board import BoardStore
         board = BoardStore(board_path=paths.BOARD_DB_FILE)
         feature_id = _fid(board)
@@ -248,7 +248,8 @@ class ChatEngineToolDispatchTest(ChatEngineTestCase):
             {"content": "done"},
         ]
         chat_fn, _ = fake_chat_fn(responses)
-        result = self._turn(chat_fn, max_board_tool_chars=2000)
+        result = self._turn(chat_fn, settings=dict(
+            SETTINGS, boardToolMaxChars=2000))
         self.assertEqual(result["reply"], "done")
         tool_messages = [m for m in self.store.list_messages(self.chat["id"])
                          if m["role"] == "tool"]

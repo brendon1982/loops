@@ -105,6 +105,20 @@ def _make_read_skill_fn(workspace, settings: dict):
     return read_skill
 
 
+def _make_policy_chain(settings: dict):
+    """Build this turn's tool-policy chain from the turn's settings.
+
+    The chain carries the cross-tool result ceiling member
+    (:mod:`tools.core.tool_policy`), resolved from the ``toolPolicy``
+    settings block with the flat-key read-side fallbacks (the block
+    wins per key; the flat keys are honored until normalized). One
+    chain per turn: the ceilings are per-call settings, not per-call
+    state.
+    """
+    from tools.core import build_default_chain
+    return build_default_chain("chat", settings)
+
+
 def _server_board_path():
     """Resolve the server board DB path at call time.
 
@@ -131,7 +145,7 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
                       kill_grace_timeout=None, taskkill_timeout=None,
                       max_write_size=None, max_hunks=None,
                       read_image_max_size=None, query_limit=None,
-                      search_limit=None, max_board_tool_chars=None,
+                      search_limit=None,
                       search_skip_dirs=None,
                       search_context_lines=None, search_max_matches=None,
                       search_line_max_chars=None) -> dict:
@@ -179,11 +193,16 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
         "workspace_scope_fn": _make_workspace_scope_fn(store, chat_id),
         "read_skill_fn": _make_read_skill_fn(workspace, settings),
         "board_path": _server_board_path(),
+        # The turn's tool-policy chain (result ceiling + read-side
+        # settings mapping); every dispatched outcome runs through it.
+        "policy_chain": _make_policy_chain(settings),
     }
-    # ``compact_summary_max_chars``: an explicit kwarg wins; without
-    # one the cap is resolved from this turn's ``compactSummaryMaxChars``
-    # setting (tolerant: missing/invalid resolves to ``None``), which
-    # keeps the compact tool module's default cap.
+    # ``compact_summary_max_chars``: an explicit kwarg wins (the
+    # input-validation cap surface, ``_validate_summary``); without one
+    # the cap is resolved from this turn's settings through the same
+    # block-wins mapping the policy chain reads. The post-render
+    # enforcement of the cap is the chain's job (``resultCeiling``'s
+    # ``compact`` override), not this kwarg.
     optional = {
         "compact_summary_max_chars": (
             compact_summary_max_chars
@@ -197,7 +216,6 @@ def _make_tool_kwargs(call_id, *, store, chat_id: str, settings: dict,
         "read_image_max_size": read_image_max_size,
         "query_limit": query_limit,
         "search_limit": search_limit,
-        "max_board_tool_chars": max_board_tool_chars,
         "search_skip_dirs": search_skip_dirs,
         "search_context_lines": search_context_lines,
         "search_max_matches": search_max_matches,

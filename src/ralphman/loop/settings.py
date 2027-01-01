@@ -62,6 +62,11 @@ class Settings:
     max_steps: int = 25
     progress_steps: int = DEFAULT_PROGRESS_STEPS
     command_timeout: float = 120.0
+    #: Char cap on ``run_command`` output. Post-chain this is ONLY the
+    #: run_command path's budget: it feeds ``run_command``'s own in-tool
+    #: hedge cut, and the chain builder maps it onto the ceiling's
+    #: ``run_command`` per-tool override (the marker names this key).
+    #: The cross-tool result ceiling is ``tool_policy``'s job now.
     max_output: int = 8000
     max_tokens: int = 16384
     #: Size of the model's context window in tokens. There is no standard
@@ -128,6 +133,13 @@ class Settings:
     #: (``codeToolsWorkspaceLanguages``). ``None`` means every
     #: registered language plugin is available.
     code_workspace_languages: list | None = None
+    #: The raw ``toolPolicy`` settings value (the composable
+    #: tool-policy block, ``tools/core/tool_policy.py``). ``None``
+    #: keeps the chain builder's defaults (cross-tool ceiling
+    #: ``None`` — uncapped — until the scheduler projects the block
+    #: in). The chain builder is tolerant of malformed values, so the
+    #: stored value is passed through without cleaning here.
+    tool_policy: dict | None = None
     #: Character cap for the progress record in the system prompt
     #: (``progressPromptLimit``). ``ProgressStore.read_for_prompt``
     #: replaces an over-limit record with a condensation instruction.

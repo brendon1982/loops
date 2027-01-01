@@ -30,15 +30,21 @@ Call sites that build a registry / call the closure:
 | Subagent registry | `tools/chat_support/subagent_registry.py` (~L96) | same factory; settings via `src/ralphman/subagent/tool_dispatch.py` (L206) → `tools_exec.py::registry_kwargs` (L80–120). Passes **no** board kwargs; `max_output` defaults to 8000 (`subagent/settings.py` L68, L163) |
 | Loop engine | `src/ralphman/loop/tool_calls.py` (L185–240) | one big kwargs block straight from the `Settings` dataclass (`ralphman/loop/settings.py`) |
 
-**The one existing post-render seam** is in the board branch of
+**The one existing post-render seam** was in the board branch of
 `execute_tool`: `result = truncate_board_result(result,
-max_board_tool_chars)` (L418; helper in
-`tools/core/board_dispatch.py`), which
-delegates to `tools/support/hedge_truncation.py::truncate_hedged` —
-char-based, 1/3 head / 2/3 tail, whole-line seams, marker arithmetic
-(`len(head) + len(tail) <= max_chars`). `truncate_hedged` today has
-two callers: `tools/file_tools/run_command.py` (L252–263) and the
-board ceiling. This helper is the first chain member's engine.
+max_board_tool_chars)`, delegating to
+`tools/support/hedge_truncation.py::truncate_hedged` — char-based,
+1/3 head / 2/3 tail, whole-line seams, marker arithmetic
+(`len(head) + len(tail) <= max_chars`). It has since been replaced by
+the policy chain (§3): the board branch renders, and a single wrap
+point runs the chain over every outcome. `truncate_hedged` remains
+the engine; its callers today are
+`tools/file_tools/run_command.py` (the tool-local cut) and
+`tools/core/tool_policy.py::ResultCeilingPolicy` (the chain member).
+
+> Note: the sections below describe the pre-implementation inventory
+> and design as settled; the implemented shape is summarized in
+> §7 (Implementation status).
 
 ## 2. Cap inventory
 
@@ -177,6 +183,13 @@ with the existing `tools/support/hedge_truncation.py::truncate_hedged`
   in the board branch (same helper, same arithmetic, general scope).
   It composes with the per-tool caps that stay tool-local
   (`run_command` keeps its own hedge cut under its override — see §5).
+- Read-side mapping (`tools/core/tool_policy.py::build_result_ceiling`):
+  the `toolPolicy` block wins per key; the flat keys
+  (`boardToolMaxChars` → `resultCeiling.chars`, `maxOutput` →
+  `resultCeiling.tools.run_command`, `compactSummaryMaxChars` →
+  `resultCeiling.tools.compact`) are honored until normalized. A
+  chain built without any configuration keeps today's behavior (the
+  cross-tool default `None`: uncapped).
 
 ### Factory injection
 
@@ -186,8 +199,14 @@ replaces the limit-kwarg sprawl **for result caps only**:
 - The chain is built once per registry (chat / subagent / loop) from
   the resolved settings and injected at `make_execute_tool` time —
   the kwargs block at `loop/tool_calls.py` L185–240 stops carrying
-  `max_board_tool_chars`, `compact_summary_max_chars`, and the
-  progress-read ceiling; those become chain members.
+  `max_board_tool_chars` and the progress-read ceiling; those become
+  chain members. **Implemented deviation:** `compact_summary_max_chars`
+  stays a dispatch kwarg in every engine — it is the compact tool's
+  INPUT-VALIDATION cap (the model's over-long summary argument is
+  refused with the cap named; `_validate_summary`), a cap on the
+  argument, not a post-render truncation. The chain still governs the
+  compact tool's RESULT text through the `tools.compact` override;
+  the two surfaces are distinct and coexist.
 - The remaining kwargs (write size, hunk gate, image gate, search
   knobs, code-tool knobs) stay exactly as they are — they are gates
   and tool-local knobs, not policy.
@@ -268,9 +287,9 @@ Rationale for the shape:
 | --- | --- | --- | --- |
 | `boardToolMaxChars` (32000) | board-branch ceiling | `toolPolicy.resultCeiling.chars` | moves |
 | `maxOutput` (102400) | run_command ceiling; read_file/search_file byte default | `toolPolicy.resultCeiling.tools.run_command`; stays flat for read_file/search_file | splits |
-| `compactSummaryMaxChars` (8000) | summary cap | `toolPolicy.resultCeiling.tools.compact` | moves |
+| `compactSummaryMaxChars` (8000) | summary cap | `toolPolicy.resultCeiling.tools.compact` | split: the chain reads it as the compact RESULT ceiling; the input-validation cap keeps reading it as a dispatch kwarg (§3) |
 | *(hard constant)* 400 | event/transcript row cut | `toolPolicy.resultCeiling.tools.goal_events` (+ `subagent_transcript`) | promoted |
-| `maxOutput` via `progress_max_read` | loop progress-read cap | `toolPolicy.progressRead.chars` | moves |
+| `maxOutput` via `progress_max_read` | loop progress-read cap | `toolPolicy.progressRead.chars` | block added; kwarg removed. **Implemented deviation:** the member is not yet wired — `progress_update` read mode is uncapped until a second member consumes `toolPolicy.progressRead` (the loop and chat disagree on the value today; see §5). |
 | `searchMaxMatches` / `searchContextLines` / `searchLineMaxChars` | search_file fetch/print knobs | stay flat (tool-local knobs) | unchanged |
 | `boardQueryLimit` / `boardSearchLimit` | row defaults (clamped) | stay flat (fetch-shaping) | unchanged |
 | `maxWriteSize`, `maxEditHunks`, `readImageMaxSizeMB`, `codeToolsMaxFileSize`, `codeEditNodeMaxReplacements`, `codeOutlineMaxEntries`, `codeSearchDefMaxResults`, `codeSearchNodeMaxResults`, `codeSearchDefMaxBytes` | gates / tool-local budgets | stay flat | unchanged |
@@ -306,11 +325,12 @@ reversible by deleting the marker.
 
 ## 7. Implementation anchors (for the consuming goals)
 
-- Chain seam: `tools/core/dispatch.py::make_execute_tool` — run the
-  chain in every branch that returns a board/feature outcome, and at
-  a single wrap point once branches are unified; today the only chain
-  member applies where `truncate_board_result` is called (board
-  branch, L418) plus the kwargs the chain replaces.
+- Chain seam: `tools/core/dispatch.py::make_execute_tool` — the
+  factory takes `policy_chain` (the `ToolPolicyChain` built from the
+  resolved settings); a per-call `policy_chain` kwarg overrides the
+  baked chain, and one `_finish` wrap point runs the chain over EVERY
+  outcome the closure returns — branches never decide whether their
+  result is policy-relevant.
 - Engine: `tools/support/hedge_truncation.py::truncate_hedged` —
   already the one contract; the chain member must not fork it.
 - Config: `src/ralphman/settings/defaults.py` (`DEFAULTS`),
@@ -325,3 +345,38 @@ reversible by deleting the marker.
   `tools/chat_support/subagent_registry.py` (~L96), and the loop's
   registry construction (`ralphman/loop` settings mapping in
   `src/ralphman/server.py::_build_loop_settings`).
+
+## 8. Implementation status
+
+Implemented shape (this doc's blueprint, with the deviations called
+out inline above):
+
+- Chain: `tools/core/tool_policy.py` — `PolicyContext` (engine,
+  settings, open `extra` map), the `ToolPolicy` member contract
+  (`name` / `applies` / `apply`), `ToolPolicyChain` (add/remove by
+  name/run in order; a raising member is logged and treated as
+  pass-through; a `None` return keeps the previous outcome), and
+  `ResultCeilingPolicy` (cross-tool char ceiling via
+  `truncate_hedged`; per-tool override map; `None` = explicit opt-out;
+  the marker names the setting the ceiling read).
+- Read-side mapping: `build_result_ceiling(settings, engine,
+  flat_fallbacks)` — block wins per key; `flat_fallbacks` carries the
+  resolved flat-key view for engines whose settings are a dataclass
+  (loop, subagent); the chat path reads the settings dict directly.
+  `build_default_chain(engine, settings, flat_fallbacks)` is the
+  factory each registry calls; future members append there.
+- Seam: `make_execute_tool(..., policy_chain=None)` bakes the chain;
+  every return runs through one `_finish` wrap. Removed kwargs:
+  `max_board_tool_chars` (dispatch), `progress_max_read` and
+  `compact_summary_max_chars` (host_dispatch). Kept:
+  `compact_summary_max_chars` as the input-validation kwarg (§3
+  deviation), every gate/size kwarg.
+- Settings: `toolPolicy` block in `DEFAULTS` + validation
+  (`resultCeiling.chars` / `resultCeiling.tools` / `progressRead.chars`,
+  floor 1000, `null` disables); flat keys kept readable; loop and
+  subagent `Settings` carry a `tool_policy` projection; the parity
+  gate exempts `toolPolicy` (chat-only surface for now).
+- Tests: `tools/tests/test_tool_policy_chain.py` (composition
+  contract), `tools/feature_board/test_board_result_truncation.py`
+  (member arithmetic, read-side mapping, dispatch-level
+  cross-tool coverage).
