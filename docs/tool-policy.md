@@ -380,3 +380,26 @@ out inline above):
   contract), `tools/feature_board/test_board_result_truncation.py`
   (member arithmetic, read-side mapping, dispatch-level
   cross-tool coverage).
+
+## 9. Settings UI: the flat-fields-mapping pattern
+
+The settings view surfaces the block as a "Tool policy" section of
+flat `<stylized-field>` elements mapped to nested block paths — the
+minimal pattern, deliberately NOT a generic nested-form renderer:
+
+- `static/js/settings-policy.js` owns the mapping: `TOOL_POLICY_FIELDS`
+  (el key <-> camelCase field name), `readToolPolicy()` (block ->
+  fields, render side), `collectToolPolicy()` (fields -> block, save
+  side), and the client validation rules mirroring the server's
+  `_clean_ceiling*` checks verbatim.
+- An empty field is an explicit `null` override ("no override, the
+  flat key applies"), matching the chain's read-side fallbacks;
+  the number control's empty-normalization (0) never leaks into the
+  block because the raw control value decides the mapping.
+- Superseded flat fields (`boardToolMaxChars`, `maxOutput`,
+  `compactSummaryMaxChars`) keep their fields and validation; their
+  hint lines name the policy-block equivalent.
+- Python coverage: `ralphman/tests/settings/test_settings_tool_policy.py`
+  (block validation rules), `test_settings_persistence.py` (block
+  round-trip; a legacy file loads with the block at its defaults and
+  the flat keys untouched).

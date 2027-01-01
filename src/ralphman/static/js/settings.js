@@ -44,6 +44,13 @@ function createSettingsModule(deps) {
     settingBoardQueryLimit: byId("setting-board-query-limit"),
     settingBoardSearchLimit: byId("setting-board-search-limit"),
     settingBoardToolMaxChars: byId("setting-board-tool-max-chars"),
+    settingToolPolicyCeilingChars: byId("setting-tool-policy-ceiling-chars"),
+    settingToolPolicyCeilingRunCommand: byId(
+      "setting-tool-policy-ceiling-run-command"),
+    settingToolPolicyCeilingCompact: byId(
+      "setting-tool-policy-ceiling-compact"),
+    settingToolPolicyProgressReadChars: byId(
+      "setting-tool-policy-progress-read-chars"),
     settingSearchSkipDirs: byId("setting-search-skip-dirs"),
     settingSearchContextLines: byId("setting-search-context-lines"),
     settingSearchMaxMatches: byId("setting-search-max-matches"),
@@ -143,6 +150,7 @@ function createSettingsModule(deps) {
     el.settingBoardQueryLimit.value = String(settings.boardQueryLimit);
     el.settingBoardSearchLimit.value = String(settings.boardSearchLimit);
     el.settingBoardToolMaxChars.value = String(settings.boardToolMaxChars);
+    writeToolPolicyFields(el, readToolPolicy(settings));
     el.settingSearchSkipDirs.value = Array.isArray(settings.searchSkipDirs)
       ? settings.searchSkipDirs.join(", ")
       : "";
@@ -176,6 +184,21 @@ function createSettingsModule(deps) {
     el.settingSkillsDir.value = settings.skillsDir || ".skills";
     skills.applyLoaded(settings.skills, lastSkillEntries);
     applyBaselines();
+    applyPolicyBaselines();
+  }
+
+  // The toolPolicy fields keep their baselines out of the generic
+  // applyBaselines() sweep (their el keys do not map to a settings
+  // key); the marker state is set explicitly after each render.
+  // The baseline is the default block's shape (null = empty field).
+  function applyPolicyBaselines() {
+    if (!state.defaults) return;
+    const baseline = readToolPolicy(state.defaults);
+    for (const [elKey, policyKey] of TOOL_POLICY_FIELDS) {
+      const field = el[elKey];
+      if (!field || typeof field.setBaseline !== "function") continue;
+      field.setBaseline(baseline[policyKey]);
+    }
   }
 
   // -- modified markers --------------------------------------------------
@@ -249,6 +272,7 @@ function createSettingsModule(deps) {
       boardQueryLimit: Number(el.settingBoardQueryLimit.value),
       boardSearchLimit: Number(el.settingBoardSearchLimit.value),
       boardToolMaxChars: Number(el.settingBoardToolMaxChars.value),
+      toolPolicy: collectToolPolicy(readToolPolicyFields(el)),
       searchSkipDirs: el.settingSearchSkipDirs.value
         .split(",")
         .map((entry) => entry.trim())
@@ -327,7 +351,12 @@ function createSettingsModule(deps) {
 
   async function save() {
     const data = collect();
-    const problem = findSettingsProblem(data);
+    // The toolPolicy block validates ahead of the flat rules: its
+    // keys have no single <stylized-field> (four fields feed one
+    // nested block), so a failure marks no field — the toast and the
+    // status line are the channels.
+    const policyProblem = findToolPolicyProblem(readToolPolicyFields(el));
+    const problem = policyProblem || findSettingsProblem(data);
     if (problem) {
       toast(problem.message, "error");
       setMessage(problem.message, true);

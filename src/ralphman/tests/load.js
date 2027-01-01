@@ -155,7 +155,7 @@ function loadClientModules(files) {
                       "board.js",
                       "runs-list-items.js", "runs.js", "events-view.js",
                       "prompts-view-helpers.js", "prompts-text.js", "prompts-diff.js", "prompts-view.js", "health-view.js",
-                      "settings-validation.js", "settings-skills.js", "settings.js", "app-boot-views.js"];
+                      "settings-validation.js", "settings-policy.js", "settings-skills.js", "settings.js", "app-boot-views.js"];
   for (const file of MODULES) {
     const code = fs.readFileSync(path.join(STATIC_JS, file), "utf-8");
     vm.runInContext(code, context, { filename: file });
@@ -186,7 +186,7 @@ function loadClientModules(files) {
     "wordDiff", "splitWords", "splitSections", "renderPromptsDiff", "renderPromptsStructure",
     "renderPromptsRendered", "promptsBaseInfo", "promptsTabLabel", "promptsKindLabel",
     "provenanceLabel", "createWorkspacesModule", "createSettingsModule", "validateSettings", "findSettingsProblem",
-    "createWorkspacesFormModule", "findWorkspaceFormProblem",
+    "createWorkspacesFormModule", "findWorkspaceFormProblem", "findToolPolicyProblem",
     "createChatActionsModule", "createChatPanelsModule", "createChatStatusModule", "createChatStatusListModule", "createChatSubagentsModule", "createSubagentsLiveModule", "positionAnchoredPopover",
     "createChatMessageExplanationModule", "messageToolActions", "callToolActions",
     "createPopoverMenuDismissModule",
