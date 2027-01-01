@@ -1,4 +1,5 @@
 using ControlPlane.Application.Health;
+using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using HealthClock = ControlPlane.Application.Health.IClock;
@@ -7,6 +8,7 @@ using ControlPlane.Host.Endpoints;
 using ControlPlane.Host.Logging;
 using ControlPlane.Infrastructure;
 using ControlPlane.Infrastructure.Locking;
+using ControlPlane.Infrastructure.Peers;
 using ControlPlane.Infrastructure.Supervision;
 using ControlPlane.Infrastructure.Workspaces;
 using Microsoft.Extensions.Logging;
@@ -99,17 +101,37 @@ builder.Services.AddSingleton(sp => new InstanceSupervisor(
         ? null
         : new StubSpawnAdapter(stubSpawn),
 });
+// The create-time defaults: the app-data root and the port probe are
+// seams (tests inject fakes); the resolved values flow through the
+// normal validation and are stored like any explicit value.
+static ControlPlane.Application.Supervision.ILog SupervisionLog(IServiceProvider sp) =>
+    sp.GetRequiredService<ControlPlane.Application.Supervision.ILog>();
+builder.Services.AddSingleton(sp => new WorkspaceDefaults(
+    new PlatformAppDataRoot(), new LoopbackPortProbe(SupervisionLog(sp))));
 builder.Services.AddSingleton(sp => new WorkspaceUseCases(
     sp.GetRequiredService<IWorkspaceRepository>(),
     sp.GetRequiredService<IIdGenerator>(),
     sp.GetRequiredService<RegistryClock>(),
-    sp.GetRequiredService<InstanceSupervisor>()));
+    sp.GetRequiredService<InstanceSupervisor>(),
+    sp.GetRequiredService<WorkspaceDefaults>()));
+
+// The peers back-channel: the in-memory bus (one channel per workspace
+// id), the peer-list use case, and the drift check's existence seam.
+builder.Services.AddSingleton<IPeersEventStream>(sp => new PeersEventBus(SupervisionLog(sp)));
+builder.Services.AddSingleton(sp => new PeersUseCases(
+    sp.GetRequiredService<WorkspaceUseCases>(),
+    sp.GetRequiredService<InstanceSupervisor>(),
+    sp.GetRequiredService<IPeersEventStream>(),
+    SupervisionLog(sp)));
+builder.Services.AddSingleton<IDirectoryExists, SystemDirectoryExists>();
+builder.Services.AddSingleton<IHeartbeatClock, SystemHeartbeatClock>();
 
 var app = builder.Build();
 
 app.MapGet("/api/health", (PingUseCase ping) => Results.Json(ping.Ping()));
 app.MapWorkspaceEndpoints();
 app.MapSupervisionEndpoints();
+app.MapBackchannelEndpoints();
 app.MapShellEndpoints(staticRoot);
 
 Console.WriteLine($"RalphMan control plane (C#) serving on http://{host}:{port} "
@@ -131,6 +153,18 @@ return 0;
 
 static void ShutdownInstancesAndRelease(WebApplication app)
 {
+    // Open peers SSE streams exit promptly: the bus asks every held
+    // stream to stop instead of letting it wait out the heartbeat.
+    try
+    {
+        app.Services.GetRequiredService<IPeersEventStream>().RequestShutdown();
+    }
+    catch (Exception exc)
+    {
+        Console.Error.WriteLine(
+            $"[control-plane] peers shutdown signal failed: {exc.Message}");
+    }
+
     try
     {
         using var scope = app.Services.CreateScope();

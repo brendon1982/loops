@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using Microsoft.Extensions.Logging;
@@ -37,7 +38,8 @@ public static class SupervisionEndpoints
         });
 
         app.MapPost("/api/workspaces/{id}/start", async (string id, HttpContext context,
-            WorkspaceUseCases workspaces, InstanceSupervisor supervisor, ILoggerFactory loggers) =>
+            WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
+            ILoggerFactory loggers) =>
         {
             // POST bodies are drained even when the route cannot use
             // them (the Python handler drains before answering, so a
@@ -60,8 +62,15 @@ public static class SupervisionEndpoints
                 // result means the process was spawned; "stopped" here
                 // means it died between spawn and the status probe —
                 // reported as a 500 with the payload, not hidden.
-                return SupervisionShared.Json(status,
-                    status.Running ? 200 : 500);
+                var result = SupervisionShared.Json(status, status.Running ? 200 : 500);
+                if (status.Running)
+                {
+                    // A running spawn is a registry-visible mutation:
+                    // broadcast a fresh peers snapshot (best-effort).
+                    BroadcastPeersUpdated(peers, loggers);
+                }
+
+                return result;
             }
             catch (InstanceAlreadyRunningError exc)
             {
@@ -82,7 +91,8 @@ public static class SupervisionEndpoints
         });
 
         app.MapPost("/api/workspaces/{id}/stop", async (string id, HttpContext context,
-            WorkspaceUseCases workspaces, InstanceSupervisor supervisor) =>
+            WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
+            ILoggerFactory loggers) =>
         {
             await SupervisionShared.DrainAsync(context);
             WorkspaceEntry entry;
@@ -95,11 +105,35 @@ public static class SupervisionEndpoints
                 return SupervisionShared.Error(exc.Message, 404);
             }
 
-            return SupervisionShared.Json(supervisor.Stop(entry));
+            var stopped = supervisor.Stop(entry);
+            // A stop is a registry-visible mutation even when the
+            // instance was not running (the no-op still answers):
+            // broadcast a fresh peers snapshot (best-effort).
+            BroadcastPeersUpdated(peers, loggers);
+            return SupervisionShared.Json(stopped);
         });
 
         app.MapGet("/api/workspaces-status", (WorkspaceUseCases workspaces,
             InstanceSupervisor supervisor) =>
             SupervisionShared.Json(new { statuses = supervisor.Statuses(workspaces.List()) }));
+    }
+
+    /// <summary>
+    /// Broadcasts a fresh peers snapshot after a successful mutation.
+    /// Best-effort: a failed publish never breaks the mutation that
+    /// already succeeded — it is logged at debug and swallowed (the
+    /// Python route's <c>_publish_peers_updated</c> discipline).
+    /// </summary>
+    internal static void BroadcastPeersUpdated(PeersUseCases peers, ILoggerFactory loggers)
+    {
+        try
+        {
+            peers.BroadcastPeersUpdated();
+        }
+        catch (Exception exc)
+        {
+            loggers.CreateLogger("ControlPlane.Peers").LogDebug(exc,
+                "peers snapshot publish failed");
+        }
     }
 }

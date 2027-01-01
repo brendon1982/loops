@@ -31,6 +31,14 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
 
     private WorkspaceUseCases UseCases { get; set; } = null!;
 
+    // Wire-patch shorthands: the three-state markers mirror what the
+    // host's body parser builds from the JSON document.
+    private static StringField S(string? value) => StringField.Of(value);
+
+    private static StringField NS => StringField.Omitted;
+
+    private static LongField P(long? value) => LongField.Of(value);
+
     private FakeRegistryClock Clock { get; } = new();
 
     /// <summary>The running-instance probe the delete gate consults.</summary>
@@ -59,7 +67,8 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
 
     private static WorkspacePatch Alpha(
         string? worktreeRoot = null, string? distDir = null, long? port = 8080)
-        => new("alpha", AlphaDirectory, AlphaDataDir, worktreeRoot, distDir, null, port);
+        => new(S("alpha"), S(AlphaDirectory), S(AlphaDataDir), S(worktreeRoot),
+            S(distDir), NS, P(port));
 
     private WorkspaceEntry CreateAlpha() => UseCases.Create(Alpha());
 
@@ -74,21 +83,11 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
     }
 
     [Test]
-    public void Create_without_a_port_is_a_validation_error()
-    {
-        var error = Assert.Catch<RegistryValidationError>(
-            () => UseCases.Create(Alpha(port: null)));
-
-        Assert.That(error, Is.Not.Null);
-        Assert.That(error!.Message, Is.EqualTo("port must be provided at create time."));
-    }
-
-    [Test]
     public void List_is_ordered_by_name_case_insensitively()
     {
-        UseCases.Create(new WorkspacePatch("beta", "C:/wd/beta", "C:/data/beta", null, null, null, 8081));
+        UseCases.Create(new WorkspacePatch(S("beta"), S("C:/wd/beta"), S("C:/data/beta"), NS, NS, NS, P(8081)));
         CreateAlpha();
-        UseCases.Create(new WorkspacePatch("Charlie", "C:/wd/charlie", "C:/data/charlie", null, null, null, 8082));
+        UseCases.Create(new WorkspacePatch(S("Charlie"), S("C:/wd/charlie"), S("C:/data/charlie"), NS, NS, NS, P(8082)));
 
         var names = UseCases.List().Select(entry => entry.Name).ToList();
 
@@ -121,7 +120,7 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
         CreateAlpha();
 
         var error = Assert.Catch<DuplicateEntryError>(() =>
-            UseCases.Create(new WorkspacePatch("ALPHA", "C:/wd/beta", "C:/data/beta", null, null, null, 8081)));
+            UseCases.Create(new WorkspacePatch(S("ALPHA"), S("C:/wd/beta"), S("C:/data/beta"), NS, NS, NS, P(8081))));
 
         Assert.That(error, Is.Not.Null);
         Assert.That(error!.Message, Is.EqualTo("A workspace named 'ALPHA' already exists."));
@@ -133,7 +132,7 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
         CreateAlpha();
 
         var error = Assert.Catch<DuplicateEntryError>(() =>
-            UseCases.Create(new WorkspacePatch("beta", "C:/wd/beta", AlphaDataDir, null, null, null, 8081)));
+            UseCases.Create(new WorkspacePatch(S("beta"), S("C:/wd/beta"), S(AlphaDataDir), NS, NS, NS, P(8081))));
 
         Assert.That(error, Is.Not.Null);
         // The collision message carries the normalized form (validated
@@ -146,7 +145,8 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
     public void Update_merges_omitted_fields_and_empty_string_resets()
     {
         var created = CreateAlpha();
-        UseCases.Update(created.Id, new WorkspacePatch(null, null, null, "C:/wt/main", null, null, null));
+        UseCases.Update(created.Id,
+            new WorkspacePatch(NS, NS, NS, S("C:/wt/main"), NS, NS, LongField.Omitted));
 
         var afterSet = UseCases.Get(created.Id);
         Assert.That(afterSet.WorktreeRoot, Is.Not.Empty);
@@ -154,7 +154,7 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
 
         Clock.NowUnixSeconds += 10;
         var afterReset = UseCases.Update(created.Id,
-            new WorkspacePatch("alpha2", null, null, "", null, null, null));
+            new WorkspacePatch(S("alpha2"), NS, NS, S(""), NS, NS, LongField.Omitted));
 
         Assert.That(afterReset.Name, Is.EqualTo("alpha2"));
         Assert.That(afterReset.WorktreeRoot, Is.EqualTo(""));
@@ -169,10 +169,11 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
     {
         CreateAlpha();
         var beta = UseCases.Create(
-            new WorkspacePatch("beta", "C:/wd/beta", "C:/data/beta", null, null, null, 8081));
+            new WorkspacePatch(S("beta"), S("C:/wd/beta"), S("C:/data/beta"), NS, NS, NS, P(8081)));
 
         var error = Assert.Catch<DuplicateEntryError>(() =>
-            UseCases.Update(beta.Id, new WorkspacePatch("ALPHA", null, null, null, null, null, null)));
+            UseCases.Update(beta.Id,
+                new WorkspacePatch(S("ALPHA"), NS, NS, NS, NS, NS, LongField.Omitted)));
 
         Assert.That(error, Is.Not.Null);
     }
@@ -183,7 +184,7 @@ public class WorkspaceUseCaseTests : RegistryTempDirFixture
         var created = CreateAlpha();
 
         var updated = UseCases.Update(created.Id,
-            new WorkspacePatch("alpha", null, null, null, null, null, null));
+            new WorkspacePatch(S("alpha"), NS, NS, NS, NS, NS, LongField.Omitted));
 
         Assert.That(updated.Name, Is.EqualTo("alpha"));
     }

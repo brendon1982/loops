@@ -100,6 +100,12 @@ launch_command, port`); unknown fields are rejected with 400. Semantics:
 
 ### GET `/api/workspaces/drift` — registry-wide drift check
 
+> **Divergence (C# port):** the Python check also flags an
+> unparseable `launch_command` template (shlex). The C# plane never
+> parses that field (validated and stored for schema parity, never
+> acted on — see "Migration hygiene" in `AGENTS.md`), so it omits that
+> finding. Every other rule and the finding strings are identical.
+
 `{"verdict": "ok"|"drift", "checked": <n>, "entries": [<report>, ...]}`
 — one per-entry report in registry order (name order); aggregate
 verdict is `drift` iff any entry drifted.

@@ -33,20 +33,6 @@ public sealed record ValidatedWorkspace(
     long Port);
 
 /// <summary>
-/// The update request's fields before merging: <c>null</c> on a field
-/// means "leave unchanged"; <c>""</c> on worktree_root/dist_dir/
-/// launch_command is an explicit reset value, not "unchanged".
-/// </summary>
-public sealed record WorkspacePatch(
-    string? Name,
-    string? WorkspaceDirectory,
-    string? DataDir,
-    string? WorktreeRoot,
-    string? DistDir,
-    string? LaunchCommand,
-    long? Port);
-
-/// <summary>
 /// The entry's field validation rules (ported from the Python store's
 /// <c>_validate</c>): normalization plus every value check EXCEPT
 /// uniqueness — collisions are the repository's job so the use case

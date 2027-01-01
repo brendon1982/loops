@@ -1,0 +1,243 @@
+using ControlPlane.Application.Peers;
+using ControlPlane.Application.Workspaces;
+
+namespace ControlPlane.UnitTests;
+
+/// <summary>
+/// Create-time default resolution end-to-end through the use cases
+/// and the race-retry policy, against the real SQLite adapter on a
+/// temp data dir: omitted data_dir/port resolve through the injected
+/// app-data root and fake port probe; a default-resolved value that
+/// loses a uniqueness race re-resolves and retries (bounded at 3
+/// attempts); an explicit value's collision NEVER retries.
+/// </summary>
+[TestFixture]
+public class WorkspaceCreateDefaultsTests : RegistryTempDirFixture
+{
+    private const string AlphaDirectory = "C:/wd/alpha";
+
+    private sealed class FakeIdGenerator : IIdGenerator
+    {
+        private int _sequence;
+
+        public string NewId() => _sequence++.ToString("x32");
+    }
+
+    private sealed class FakeRegistryClock : IClock
+    {
+        public double NowUnixSeconds { get; set; } = 1_700_000_000.5;
+    }
+
+    /// <summary>
+    /// A fake probe: every scanned port is free unless listed busy.
+    /// No port is ever bound.
+    /// </summary>
+    private sealed class FakePortProbe : IPortProbe
+    {
+        public HashSet<int> Busy { get; } = [];
+
+        public List<int> Probed { get; } = [];
+
+        public bool IsFree(int port)
+        {
+            Probed.Add(port);
+            return !Busy.Contains(port);
+        }
+    }
+
+    /// <summary>
+    /// A fake repository that collides the first <see cref="CollideBeforeSuccess"/>
+    /// inserts of a DEFAULT-resolved data dir, then succeeds — the
+    /// raced-writer scenario the retry policy exists for. Every other
+    /// operation delegates to the real SQLite adapter.
+    /// </summary>
+    private sealed class CollidingRepository : IWorkspaceRepository
+    {
+        private readonly SqliteAdapter _inner;
+
+        public CollidingRepository(string dataDir) => _inner = new SqliteAdapter(dataDir);
+
+        /// <summary>The real database behind the phantom shadow list.</summary>
+        public IWorkspaceRepository Inner => _inner;
+
+        public int CollideBeforeSuccess { get; set; }
+
+        public int InsertAttempts { get; private set; }
+
+        /// <summary>
+        /// The phantom rows the simulated racing writer committed: the
+        /// colliding attempt records the conflicting entry in this
+        /// shadow list (NOT the database), so the re-resolution sees
+        /// it in fresh registry state exactly like a real committed
+        /// writer would.
+        /// </summary>
+        private readonly List<WorkspaceEntry> _phantoms = [];
+
+        public WorkspaceEntry Insert(string workspaceId, ValidatedWorkspace fields, double now)
+        {
+            InsertAttempts++;
+            if (InsertAttempts <= CollideBeforeSuccess)
+            {
+                _phantoms.Add(new WorkspaceEntry(
+                    "raced-" + InsertAttempts, fields.Name,
+                    fields.WorkspaceDirectory, fields.DataDir,
+                    fields.WorktreeRoot, fields.DistDir, fields.LaunchCommand,
+                    fields.Port, now, now));
+                throw new DuplicateEntryError(
+                    "Another workspace already uses the data dir: " + fields.DataDir);
+            }
+
+            return _inner.Insert(workspaceId, fields, now);
+        }
+
+        public IReadOnlyList<WorkspaceEntry> List() =>
+            _inner.List().Concat(_phantoms).ToList();
+
+        public WorkspaceEntry Get(string workspaceId) => _inner.Get(workspaceId);
+
+        public WorkspaceEntry Update(string workspaceId, string excludeId,
+            ValidatedWorkspace fields, double now) =>
+            _inner.Update(workspaceId, excludeId, fields, now);
+
+        public void Delete(string workspaceId) => _inner.Delete(workspaceId);
+    }
+
+    /// <summary>The real adapter behind the colliding fake.</summary>
+    private sealed class SqliteAdapter : IWorkspaceRepository
+    {
+        private readonly Infrastructure.Workspaces.SqliteWorkspaceRepository _inner;
+
+        public SqliteAdapter(string dataDir) =>
+            _inner = new Infrastructure.Workspaces.SqliteWorkspaceRepository(dataDir);
+
+        public IReadOnlyList<WorkspaceEntry> List() => _inner.List();
+
+        public WorkspaceEntry Get(string workspaceId) => _inner.Get(workspaceId);
+
+        public WorkspaceEntry Insert(string workspaceId, ValidatedWorkspace fields, double now) =>
+            _inner.Insert(workspaceId, fields, now);
+
+        public WorkspaceEntry Update(string workspaceId, string excludeId,
+            ValidatedWorkspace fields, double now) =>
+            _inner.Update(workspaceId, excludeId, fields, now);
+
+        public void Delete(string workspaceId) => _inner.Delete(workspaceId);
+    }
+
+    private CollidingRepository Repository { get; set; } = null!;
+
+    private FakePortProbe Probe { get; } = new();
+
+    private WorkspaceUseCases UseCases { get; set; } = null!;
+
+    private string AppDataRoot => Path.Combine(DataDir, "appdata");
+
+    /// <summary>Fixed-root resolver: the real profile is never read.</summary>
+    private sealed class FixedAppDataRoot : IAppDataRootResolver
+    {
+        private readonly string _root;
+
+        public FixedAppDataRoot(string root) => _root = root;
+
+        public string Resolve() => _root;
+    }
+
+    [SetUp]
+    public void WireUseCases()
+    {
+        Repository = new CollidingRepository(DataDir);
+        var defaults = new WorkspaceDefaults(new FixedAppDataRoot(AppDataRoot), Probe);
+        UseCases = new WorkspaceUseCases(
+            Repository, new FakeIdGenerator(), new FakeRegistryClock(), defaults: defaults);
+    }
+
+    private static WorkspacePatch Patch(
+        string? dataDir = null, long? port = 8080, string name = "alpha") =>
+        new(StringField.Of(name), StringField.Of(AlphaDirectory),
+            dataDir is null ? StringField.Omitted : StringField.Of(dataDir),
+            StringField.Omitted, StringField.Omitted, StringField.Omitted,
+            port is null ? LongField.Omitted : LongField.Of(port));
+
+    [Test]
+    public void Omitted_data_dir_and_port_resolve_through_the_injected_seams()
+    {
+        var entry = UseCases.Create(Patch(dataDir: null, port: null));
+
+        var expectedDataDir = Path.Combine(AppDataRoot, "RalphMan", "workspaces", "alpha");
+        Assert.That(entry.DataDir, Is.EqualTo(expectedDataDir));
+        Assert.That(entry.Port, Is.EqualTo(8000));
+        Assert.That(Probe.Probed, Does.Contain(8000));
+    }
+
+    [Test]
+    public void A_resolved_data_dir_collision_re_resolves_and_retries()
+    {
+        // The raced writer commits the resolved base data dir between
+        // the resolution scan and the insert: the fake repo collides
+        // once, the use case re-resolves against fresh state (the
+        // -2 suffix) and the second attempt succeeds.
+        Repository.CollideBeforeSuccess = 1;
+
+        var entry = UseCases.Create(Patch(port: 8080));
+
+        var expectedBase = Path.Combine(AppDataRoot, "RalphMan", "workspaces", "alpha");
+        Assert.That(entry.DataDir, Is.EqualTo(expectedBase + "-2"));
+        Assert.That(Repository.InsertAttempts, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void An_exhausted_retry_budget_reraises_the_duplicate_error()
+    {
+        // Three colliding attempts exhaust the budget: the last
+        // collision is re-raised (the route layer maps it to 409).
+        Repository.CollideBeforeSuccess = 3;
+
+        var error = Assert.Catch<DuplicateEntryError>(
+            () => UseCases.Create(Patch(port: 8080)));
+
+        Assert.That(error, Is.Not.Null);
+        Assert.That(Repository.InsertAttempts, Is.EqualTo(3));
+        // The REAL database must be empty — the phantoms live only in
+        // the shadow list, so List() (which includes them for the
+        // re-resolution) is not the right assertion here.
+        Assert.That(Repository.Inner.List(), Is.Empty);
+    }
+
+    [Test]
+    public void An_explicit_value_collision_never_retries()
+    {
+        // The caller supplied the colliding data dir explicitly: the
+        // collision is the normal 409, not a race — one attempt only.
+        UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
+        Repository.CollideBeforeSuccess = 5; // would retry if it were allowed to
+
+        var error = Assert.Catch<DuplicateEntryError>(() =>
+            UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8081, name: "second")));
+
+        Assert.That(error, Is.Not.Null);
+        Assert.That(Repository.InsertAttempts, Is.EqualTo(2),
+            "the first create plus exactly one attempt for the colliding one");
+    }
+
+    [Test]
+    public void An_explicit_port_collision_is_the_repos_normal_duplicate_path()
+    {
+        // Ports are not uniqueness-checked in the registry; the
+        // explicit path simply stores the value. The omitted path is
+        // the one the scan and probe serve.
+        var entry = UseCases.Create(Patch(port: 8123));
+
+        Assert.That(entry.Port, Is.EqualTo(8123));
+        Assert.That(Probe.Probed, Is.Empty, "an explicit port never reaches the probe");
+    }
+
+    [Test]
+    public void An_omitted_data_dir_disambiguates_against_existing_entries()
+    {
+        UseCases.Create(Patch(dataDir: null, port: 8080, name: "alpha"));
+
+        var second = UseCases.Create(Patch(dataDir: null, port: 8081, name: "beta"));
+        var baseDir = Path.Combine(AppDataRoot, "RalphMan", "workspaces", "alpha");
+        Assert.That(second.DataDir, Is.EqualTo(baseDir + "-2"));
+    }
+}

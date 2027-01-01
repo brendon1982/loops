@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 
@@ -22,7 +23,16 @@ public static class WorkspaceEndpoints
             Results.Json(new { workspaces = workspaces.List() }, SnakeCaseJson,
                 statusCode: 200, contentType: JsonContentType));
 
-        // The one CORS-scoped route: the identity header is set only
+        // The registry-wide drift aggregate: entry ids are 32-hex, so
+        // the literal "drift" segment can never be a real id — this
+        // route is registered before the id-scoped ones (verified
+        // against minimal-API route precedence) and stays reachable.
+        app.MapGet("/api/workspaces/drift", (WorkspaceUseCases workspaces,
+            IDirectoryExists exists) =>
+            Results.Json(DriftChecker.CheckRegistry(workspaces.List(), exists),
+                SnakeCaseJson, statusCode: 200, contentType: JsonContentType));
+
+        // The one CORS-scoped identity route: the header is set only
         // after a successful lookup — every error (including the
         // malformed-id 404) stays header-free.
         app.MapGet("/api/workspaces/{id}",
@@ -40,12 +50,14 @@ public static class WorkspaceEndpoints
                 }
             });
 
-        app.MapPost("/api/workspaces", async (HttpContext context, WorkspaceUseCases workspaces) =>
+        app.MapPost("/api/workspaces", async (HttpContext context, WorkspaceUseCases workspaces,
+            PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers) =>
         {
             try
             {
                 var patch = await ReadPatchAsync(context);
                 var created = workspaces.Create(patch);
+                SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(created, SnakeCaseJson, statusCode: 201, contentType: JsonContentType);
             }
             catch (MalformedJsonException)
@@ -62,12 +74,15 @@ public static class WorkspaceEndpoints
             }
         });
 
-        app.MapPut("/api/workspaces/{id}", async (string id, HttpContext context, WorkspaceUseCases workspaces) =>
+        app.MapPut("/api/workspaces/{id}", async (string id, HttpContext context,
+            WorkspaceUseCases workspaces, PeersUseCases peers,
+            Microsoft.Extensions.Logging.ILoggerFactory loggers) =>
         {
             try
             {
                 var patch = await ReadPatchAsync(context);
                 var updated = workspaces.Update(id, patch);
+                SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(updated, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
             }
             catch (MalformedJsonException)
@@ -88,11 +103,13 @@ public static class WorkspaceEndpoints
             }
         });
 
-        app.MapDelete("/api/workspaces/{id}", (string id, WorkspaceUseCases workspaces) =>
+        app.MapDelete("/api/workspaces/{id}", (string id, WorkspaceUseCases workspaces,
+            PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers) =>
         {
             try
             {
                 workspaces.Delete(id);
+                SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(new { ok = true }, statusCode: 200, contentType: JsonContentType);
             }
             catch (WorkspaceNotFoundError exc)
@@ -109,30 +126,32 @@ public static class WorkspaceEndpoints
         });
     }
 
-    private const string JsonContentType = "application/json; charset=utf-8";
+    internal const string JsonContentType = "application/json; charset=utf-8";
 
     /// <summary>
     /// Serialization options: snake_case property names, matching the
     /// Python payloads exactly (the default camelCase policy would
     /// rename every field).
     /// </summary>
-    private static readonly JsonSerializerOptions SnakeCaseJson = new()
+    internal static readonly JsonSerializerOptions SnakeCaseJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
     };
 
     /// <summary>The malformed-JSON error (raised by the body reader).</summary>
-    private const string InvalidJsonMessage = "Request body must be valid JSON.";
+    internal const string InvalidJsonMessage = "Request body must be valid JSON.";
 
-    private static IResult Error(string message, int statusCode) =>
+    internal static IResult Error(string message, int statusCode) =>
         Results.Json(new { error = message }, statusCode: statusCode, contentType: JsonContentType);
 
     /// <summary>
     /// Parses one request body into the update patch. Malformed JSON,
     /// a non-object body, and unknown fields all surface as errors the
-    /// route maps to 400.
+    /// route maps to 400. Every recognized field keeps its three-state
+    /// wire marker (absent / explicit null / value) — the distinction
+    /// create-time default resolution and update merging key on.
     /// </summary>
-    private static async Task<WorkspacePatch> ReadPatchAsync(HttpContext context)
+    internal static async Task<WorkspacePatch> ReadPatchAsync(HttpContext context)
     {
         JsonDocument document;
         try
@@ -155,8 +174,8 @@ public static class WorkspaceEndpoints
 
         // Unknown fields are rejected on both verbs (the route layer
         // owns this in Python too); create additionally requires a
-        // present, non-null name.
-        var allowed = new HashSet<string>(WorkspaceBody.AllFields, StringComparer.Ordinal);
+        // present, non-null name (the use case's RequireValue).
+        var allowed = new HashSet<string>(AllFields, StringComparer.Ordinal);
         var unknown = root.EnumerateObject()
             .Select(p => p.Name)
             .Where(n => !allowed.Contains(n))
@@ -167,11 +186,8 @@ public static class WorkspaceEndpoints
             document.Dispose();
             throw new RegistryValidationError(
                 $"Unknown field(s): {string.Join(", ", unknown)}. "
-                + $"Allowed: {string.Join(", ", WorkspaceBody.AllFields)}.");
+                + $"Allowed: {string.Join(", ", AllFields)}.");
         }
-
-        bool nameMissing = !root.TryGetProperty("name", out var nameElement)
-            || nameElement.ValueKind == JsonValueKind.Null;
 
         var patch = new WorkspacePatch(
             ReadString(root, "name"),
@@ -185,28 +201,41 @@ public static class WorkspaceEndpoints
         return patch;
     }
 
-    private static string? ReadString(JsonElement root, string field)
+    /// <summary>The fields a create/update body may carry (create requires name).</summary>
+    internal static readonly string[] AllFields =
+    [
+        "name", "workspace_directory", "data_dir", "worktree_root",
+        "dist_dir", "launch_command", "port",
+    ];
+
+    private static StringField ReadString(JsonElement root, string field)
     {
         if (!root.TryGetProperty(field, out var value))
         {
-            return null;
+            return StringField.Omitted;
         }
 
         return value.ValueKind switch
         {
-            JsonValueKind.String => value.GetString(),
-            // A non-string is a type error the store would reject:
-            // reject here (null would mean "unchanged" and silently
-            // accept the wrong type).
-            _ => throw new RegistryValidationError($"{field} must be a string."),
+            JsonValueKind.Null => StringField.Null,
+            JsonValueKind.String => StringField.Of(value.GetString()),
+            // A non-string is a type error the field rules reject:
+            // carried as an absent marker so RequireValue raises the
+            // same message an explicit null would.
+            _ => StringField.Omitted,
         };
     }
 
-    private static long? ReadLong(JsonElement root, string field)
+    private static LongField ReadLong(JsonElement root, string field)
     {
         if (!root.TryGetProperty(field, out var value))
         {
-            return null;
+            return LongField.Omitted;
+        }
+
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            return LongField.Null;
         }
 
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt64(out var number))
@@ -214,7 +243,7 @@ public static class WorkspaceEndpoints
             throw new RegistryValidationError("port must be an integer.");
         }
 
-        return number;
+        return LongField.Of(number);
     }
 
     /// <summary>Marker for the malformed-JSON 400 (carries no state).</summary>
