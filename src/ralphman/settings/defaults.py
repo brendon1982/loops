@@ -106,6 +106,10 @@ DEFAULTS = {
     "maxSteps": 250,
     "progressSteps": 5,
     "commandTimeout": 120,
+    #: Char cap (not bytes) on over-long tool results: ``run_command``
+    #: hedge-truncates its output to this many CHARACTERS via the
+    #: shared ``tools/support/hedge_truncation`` helper, the unit every
+    #: user-facing result cap uses.
     "maxOutput": 102400,
     "maxTokens": 16384,
     # How the UI renders dates/times. "" (default) keeps the browser's
