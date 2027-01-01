@@ -324,6 +324,15 @@ Python tree stays Python — these rules never apply to it.
 - **Testing: NUnit — not xUnit.** Use a rich DSL for the
   system-under-test and for test-data setup; only data pertinent to the
   test case appears in the test method body.
+- **Endpoints invoke use cases through `UseCaseExecutor`** (Host
+  `Execution/`): the global exception→status mapping lives in ONE
+  table there, endpoints stay translate-only, and no endpoint method
+  carries a per-route try/catch ladder (route-shaped success quirks and
+  route-shaped error messages are the exception, justified in-place).
+  Middleware was considered and rejected: per-route transparency
+  matters more than one less line, and the executor is the seam for
+  future cross-cutting policy (logging, validation, governance) on
+  use-case invocation.
 - **Dependencies are conservative.** The approved set for the control
   plane: ASP.NET Core (framework, no NuGet), Microsoft.Data.Sqlite (the
   only runtime NuGet dependency), NUnit (test-only). No ORM — the

@@ -1,129 +1,84 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ControlPlane.Application.Peers;
-using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
+using ControlPlane.Host.Execution;
 
 namespace ControlPlane.Host.Endpoints;
 
 /// <summary>
-/// The registry CRUD routes (translation only): wire JSON in/out,
-/// application types through the use cases, exceptions to status codes
-/// (404 unknown/malformed id, 409 duplicate, 400 validation/JSON).
-/// JSON casing matches the Python payloads exactly (snake_case) — the
-/// existing JS client consumes them. The CORS identity header is
-/// emitted ONLY on a successful GET of one entry by id, exactly as the
-/// Python plane scopes it.
+/// The registry CRUD routes (translation only): wire JSON in/out and
+/// the application types through the use cases. Every use-case
+/// invocation (and body read) runs through the <see cref="UseCaseExecutor"/>
+/// seam, which owns the exception → status mapping in one table — no
+/// per-route try/catch. JSON casing matches the Python payloads exactly
+/// (snake_case) — the existing JS client consumes them. The CORS
+/// identity header is emitted ONLY on a successful GET of one entry by
+/// id, exactly as the Python plane scopes it.
 /// </summary>
 public static class WorkspaceEndpoints
 {
     public static void MapWorkspaceEndpoints(this WebApplication app)
     {
-        app.MapGet("/api/workspaces", (WorkspaceUseCases workspaces) =>
-            Results.Json(new { workspaces = workspaces.List() }, SnakeCaseJson,
-                statusCode: 200, contentType: JsonContentType));
+        app.MapGet("/api/workspaces", (WorkspaceUseCases workspaces, UseCaseExecutor executor) =>
+            executor.Execute(() =>
+                Results.Json(new { workspaces = workspaces.List() }, SnakeCaseJson,
+                    statusCode: 200, contentType: JsonContentType)));
 
         // The registry-wide drift aggregate: entry ids are 32-hex, so
         // the literal "drift" segment can never be a real id — this
         // route is registered before the id-scoped ones (verified
         // against minimal-API route precedence) and stays reachable.
         app.MapGet("/api/workspaces/drift", (WorkspaceUseCases workspaces,
-            IDirectoryExists exists) =>
-            Results.Json(DriftChecker.CheckRegistry(workspaces.List(), exists),
-                SnakeCaseJson, statusCode: 200, contentType: JsonContentType));
+            IDirectoryExists exists, UseCaseExecutor executor) =>
+            executor.Execute(() =>
+                Results.Json(DriftChecker.CheckRegistry(workspaces.List(), exists),
+                    SnakeCaseJson, statusCode: 200, contentType: JsonContentType)));
 
         // The one CORS-scoped identity route: the header is set only
         // after a successful lookup — every error (including the
         // malformed-id 404) stays header-free.
         app.MapGet("/api/workspaces/{id}",
-            async (HttpContext context, string id, WorkspaceUseCases workspaces) =>
-            {
-                try
+            (HttpContext context, string id, WorkspaceUseCases workspaces, UseCaseExecutor executor) =>
+                executor.Execute(() =>
                 {
                     var entry = workspaces.Get(id);
                     context.Response.Headers["Access-Control-Allow-Origin"] = "*";
                     return Results.Json(entry, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
-                }
-                catch (WorkspaceNotFoundError exc)
-                {
-                    return Error(exc.Message, 404);
-                }
-            });
+                }));
 
         app.MapPost("/api/workspaces", async (HttpContext context, WorkspaceUseCases workspaces,
-            PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers) =>
-        {
-            try
+            PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers,
+            UseCaseExecutor executor) =>
+            await executor.ExecuteAsync(async () =>
             {
                 var patch = await ReadPatchAsync(context);
                 var created = workspaces.Create(patch);
                 SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(created, SnakeCaseJson, statusCode: 201, contentType: JsonContentType);
-            }
-            catch (MalformedJsonException)
-            {
-                return Error(InvalidJsonMessage, 400);
-            }
-            catch (DuplicateEntryError exc)
-            {
-                return Error(exc.Message, 409);
-            }
-            catch (RegistryValidationError exc)
-            {
-                return Error(exc.Message, 400);
-            }
-        });
+            }));
 
         app.MapPut("/api/workspaces/{id}", async (string id, HttpContext context,
             WorkspaceUseCases workspaces, PeersUseCases peers,
-            Microsoft.Extensions.Logging.ILoggerFactory loggers) =>
-        {
-            try
+            Microsoft.Extensions.Logging.ILoggerFactory loggers,
+            UseCaseExecutor executor) =>
+            await executor.ExecuteAsync(async () =>
             {
                 var patch = await ReadPatchAsync(context);
                 var updated = workspaces.Update(id, patch);
                 SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(updated, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
-            }
-            catch (MalformedJsonException)
-            {
-                return Error(InvalidJsonMessage, 400);
-            }
-            catch (WorkspaceNotFoundError exc)
-            {
-                return Error(exc.Message, 404);
-            }
-            catch (DuplicateEntryError exc)
-            {
-                return Error(exc.Message, 409);
-            }
-            catch (RegistryValidationError exc)
-            {
-                return Error(exc.Message, 400);
-            }
-        });
+            }));
 
         app.MapDelete("/api/workspaces/{id}", (string id, WorkspaceUseCases workspaces,
-            PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers) =>
-        {
-            try
+            PeersUseCases peers, Microsoft.Extensions.Logging.ILoggerFactory loggers,
+            UseCaseExecutor executor) =>
+            executor.Execute(() =>
             {
                 workspaces.Delete(id);
                 SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
                 return Results.Json(new { ok = true }, statusCode: 200, contentType: JsonContentType);
-            }
-            catch (WorkspaceNotFoundError exc)
-            {
-                return Error(exc.Message, 404);
-            }
-            catch (InstanceRunningDeleteRefusalError exc)
-            {
-                // The entry's instance is running under this control
-                // plane: refuse so a served workspace is never
-                // forgotten out from under it.
-                return Error(exc.Message, 409);
-            }
-        });
+            }));
     }
 
     internal const string JsonContentType = "application/json; charset=utf-8";
@@ -141,13 +96,10 @@ public static class WorkspaceEndpoints
     /// <summary>The malformed-JSON error (raised by the body reader).</summary>
     internal const string InvalidJsonMessage = "Request body must be valid JSON.";
 
-    internal static IResult Error(string message, int statusCode) =>
-        Results.Json(new { error = message }, statusCode: statusCode, contentType: JsonContentType);
-
     /// <summary>
     /// Parses one request body into the update patch. Malformed JSON,
-    /// a non-object body, and unknown fields all surface as errors the
-    /// route maps to 400. Every recognized field keeps its three-state
+    /// a non-object body, and unknown fields all surface as named
+    /// exceptions the executor maps to 400. Every recognized field keeps its three-state
     /// wire marker (absent / explicit null / value) — the distinction
     /// create-time default resolution and update merging key on.
     /// </summary>
@@ -246,8 +198,12 @@ public static class WorkspaceEndpoints
         return LongField.Of(number);
     }
 
-    /// <summary>Marker for the malformed-JSON 400 (carries no state).</summary>
-    private sealed class MalformedJsonException : Exception
+    /// <summary>
+    /// Malformed-JSON body error: mapped to 400 by the executor's
+    /// global table (the body reader raises it inside the executed
+    /// lambda).
+    /// </summary>
+    internal sealed class MalformedJsonException : Exception
     {
         public MalformedJsonException(string message) : base(message)
         {

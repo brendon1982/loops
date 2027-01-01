@@ -5,6 +5,7 @@ using ControlPlane.Application.Workspaces;
 using HealthClock = ControlPlane.Application.Health.IClock;
 using RegistryClock = ControlPlane.Application.Workspaces.IClock;
 using ControlPlane.Host.Endpoints;
+using ControlPlane.Host.Execution;
 using ControlPlane.Host.Logging;
 using ControlPlane.Infrastructure;
 using ControlPlane.Infrastructure.Locking;
@@ -125,6 +126,10 @@ builder.Services.AddSingleton(sp => new PeersUseCases(
     SupervisionLog(sp)));
 builder.Services.AddSingleton<IDirectoryExists, SystemDirectoryExists>();
 builder.Services.AddSingleton<IHeartbeatClock, SystemHeartbeatClock>();
+// The single seam through which endpoints invoke use cases: it owns
+// the exception → status mapping in one global table.
+builder.Services.AddSingleton(sp => new UseCaseExecutor(
+    sp.GetRequiredService<ControlPlane.Application.Supervision.ILog>()));
 
 var app = builder.Build();
 

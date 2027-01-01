@@ -1,7 +1,7 @@
 using System.Text.Json;
 using ControlPlane.Application.Peers;
-using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
+using ControlPlane.Host.Execution;
 using Microsoft.Extensions.Logging;
 
 namespace ControlPlane.Host.Endpoints;
@@ -29,57 +29,46 @@ public static class BackchannelEndpoints
     public static void MapBackchannelEndpoints(this WebApplication app)
     {
         app.MapGet("/api/workspaces/{id}/peers", (HttpContext context, string id,
-            WorkspaceUseCases workspaces, PeersUseCases peers) =>
-        {
-            try
+            WorkspaceUseCases workspaces, PeersUseCases peers, UseCaseExecutor executor) =>
+            executor.Execute(() =>
             {
                 workspaces.Get(id);
-            }
-            catch (WorkspaceNotFoundError exc)
-            {
-                return Error(exc.Message, 404);
-            }
 
-            // The cross-origin "*" header: this route is id-scoped
-            // read-only, so any origin may read it (contract doc).
-            context.Response.Headers["Access-Control-Allow-Origin"] = "*";
-            return Results.Json(new { peers = peers.Snapshot(id) }, SnakeCaseJson,
-                statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
-        });
+                // The cross-origin "*" header: this route is id-scoped
+                // read-only, so any origin may read it (contract doc).
+                context.Response.Headers["Access-Control-Allow-Origin"] = "*";
+                return Results.Json(new { peers = peers.Snapshot(id) }, SnakeCaseJson,
+                    statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
+            }));
 
         app.MapGet("/api/workspaces/{id}/events", StreamPeersEvents);
 
         app.MapGet("/api/workspaces/{id}/drift", (string id, WorkspaceUseCases workspaces,
-            IDirectoryExists exists) =>
-        {
-            WorkspaceEntry entry;
-            try
+            IDirectoryExists exists, UseCaseExecutor executor) =>
+            executor.Execute(() =>
             {
-                entry = workspaces.Get(id);
-            }
-            catch (WorkspaceNotFoundError exc)
-            {
-                return Error(exc.Message, 404);
-            }
-
-            return Results.Json(DriftChecker.CheckEntry(entry, exists), SnakeCaseJson,
-                statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
-        });
+                var entry = workspaces.Get(id);
+                return Results.Json(DriftChecker.CheckEntry(entry, exists), SnakeCaseJson,
+                    statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
+            }));
     }
 
     private static async Task StreamPeersEvents(HttpContext context, string id,
         WorkspaceUseCases workspaces, PeersUseCases peers, IPeersEventStream bus,
-        IHeartbeatClock heartbeat, ILoggerFactory loggers)
+        IHeartbeatClock heartbeat, ILoggerFactory loggers, UseCaseExecutor executor)
     {
-        try
+        // The id lookup runs through the executor; a mapped failure
+        // is executed against the response, which writes the same
+        // {"error": ...} JSON body the route served directly before.
+        // Null means the id is valid — keep streaming.
+        IResult? failure = executor.Execute(() =>
         {
             workspaces.Get(id);
-        }
-        catch (WorkspaceNotFoundError exc)
+            return null!; // the null means "id valid — keep streaming"
+        });
+        if (failure is not null)
         {
-            context.Response.StatusCode = 404;
-            await context.Response.WriteAsJsonAsync(new { error = exc.Message },
-                WorkspaceEndpoints.SnakeCaseJson);
+            await failure.ExecuteAsync(httpContext: context);
             return;
         }
 
@@ -152,9 +141,6 @@ public static class BackchannelEndpoints
     };
 
     private static readonly JsonSerializerOptions SnakeCaseJson = WorkspaceEndpoints.SnakeCaseJson;
-
-    private static IResult Error(string message, int statusCode) =>
-        WorkspaceEndpoints.Error(message, statusCode);
 
     /// <summary>
     /// Writes one <c>event:</c>/<c>data:</c> SSE frame, exactly the
