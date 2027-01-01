@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
+    <PackageReference Include="NUnit" Version="4.3.2" />
+    <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="NUnit.Framework" />
+  </ItemGroup>
+
+  <!-- Shared test harnesses: assets with fan-in across several test
+       projects (the temp data-dir fixture, the fake port probe, the
+       static-root fixture, the registry fixture, and the supervision
+       fakes). Named after the project owning the shared kernel
+       concepts they harness. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ControlPlane.Application\ControlPlane.Application.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.Infrastructure\ControlPlane.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.Kernel\ControlPlane.Kernel.csproj" />
+  </ItemGroup>
+
+</Project>

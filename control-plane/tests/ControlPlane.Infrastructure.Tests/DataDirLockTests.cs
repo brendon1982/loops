@@ -1,7 +1,7 @@
 using ControlPlane.Infrastructure.Locking;
-using ControlPlane.UnitTests.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Infrastructure.Tests;
 
 /// <summary>
 /// The single-writer data-dir lock: acquire stamps the PID file with

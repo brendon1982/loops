@@ -20,9 +20,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ControlPlane.Application\ControlPlane.Application.csproj" />
-    <ProjectReference Include="..\..\src\ControlPlane.Kernel\ControlPlane.Kernel.csproj" />
     <ProjectReference Include="..\..\src\ControlPlane.Infrastructure\ControlPlane.Infrastructure.csproj" />
-    <ProjectReference Include="..\..\src\ControlPlane.Host\ControlPlane.Host.csproj" />
+    <ProjectReference Include="..\..\src\ControlPlane.Kernel\ControlPlane.Kernel.csproj" />
+    <ProjectReference Include="..\ControlPlane.Kernel.TestHarnesses\ControlPlane.Kernel.TestHarnesses.csproj" />
   </ItemGroup>
 
 </Project>

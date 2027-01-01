@@ -1,3 +1,4 @@
+using ControlPlane.Kernel.TestHarnesses;
 using System.Text.Json;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
@@ -5,7 +6,7 @@ using ControlPlane.Host.Execution;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Host.Tests;
 
 /// <summary>
 /// The use-case executor seam: success passthrough (sync and async),

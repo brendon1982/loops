@@ -3,7 +3,7 @@ using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Infrastructure.Peers;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Infrastructure.Tests;
 
 /// <summary>
 /// The peers event bus semantics (the Python back-channel's bus

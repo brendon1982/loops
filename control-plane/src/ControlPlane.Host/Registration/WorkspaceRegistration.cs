@@ -7,13 +7,12 @@ using ControlPlane.Infrastructure;
 using ControlPlane.Infrastructure.Peers;
 using ControlPlane.Infrastructure.Workspaces;
 using ControlPlane.Kernel.Ports;
-using HealthClock = ControlPlane.Application.Health.IClock;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// Registration for the workspace registry and its use cases: the
-/// SQLite repository, the registry clocks/id generator seams, the
+/// SQLite repository, the clock/id-generator seams, the
 /// create-time defaults (app-data root and port probe), and the
 /// workspace use cases themselves.
 /// </summary>
@@ -27,7 +26,7 @@ public static class WorkspaceRegistration
     public static IServiceCollection AddWorkspaceRegistry(
         this IServiceCollection services, string dataDir)
     {
-        services.AddSingleton<IRegistryClock, UnixTimestampClock>();
+        services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IIdGenerator, GuidIdGenerator>();
         services.AddSingleton<IWorkspaceRepository>(
             _ => new SqliteWorkspaceRepository(dataDir));
@@ -41,7 +40,7 @@ public static class WorkspaceRegistration
         services.AddSingleton(sp => new WorkspaceUseCases(
             sp.GetRequiredService<IWorkspaceRepository>(),
             sp.GetRequiredService<IIdGenerator>(),
-            sp.GetRequiredService<IRegistryClock>(),
+            sp.GetRequiredService<IClock>(),
             sp.GetRequiredService<InstanceSupervisor>(),
             sp.GetRequiredService<WorkspaceDefaults>()));
 
@@ -51,13 +50,13 @@ public static class WorkspaceRegistration
 
 /// <summary>
 /// Registration for the shared health ping use case (its clock seam is
-/// the wall-clock adapter).
+/// the same kernel clock as the registry's).
 /// </summary>
 public static class HealthRegistration
 {
     public static IServiceCollection AddHealthPing(this IServiceCollection services)
     {
-        services.AddSingleton<HealthClock, SystemClock>();
+        services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<PingUseCase>();
         return services;
     }

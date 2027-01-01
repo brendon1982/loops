@@ -3,7 +3,7 @@ using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Infrastructure.Peers;
 
-namespace ControlPlane.UnitTests;
+namespace ControlPlane.Application.Tests;
 
 /// <summary>
 /// Create-time default resolution with every environment seam

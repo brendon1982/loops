@@ -42,8 +42,11 @@ public sealed class PeersUseCases
     /// The peer records for one workspace's page: every entry except
     /// the caller's, in registry (name) order.
     /// </summary>
-    public IReadOnlyList<PeerRecord> Snapshot(string excludeId) =>
-        _workspaces.List()
+    public async Task<IReadOnlyList<PeerRecord>> Snapshot(string excludeId,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await _workspaces.List(cancellationToken);
+        return entries
             .Where(entry => entry.Id != excludeId)
             .Select(entry => new PeerRecord(
                 entry.Id,
@@ -51,20 +54,21 @@ public sealed class PeersUseCases
                 entry.Port,
                 _runningProbe.IsRunning(entry.Id)))
             .ToList();
+    }
 
     /// <summary>
     /// Broadcasts a fresh FULL snapshot to every open stream. Only
     /// ids with an open stream are asked to build a snapshot; a
     /// channel whose publish fails is skipped, never fatal.
     /// </summary>
-    public void BroadcastPeersUpdated()
+    public async Task BroadcastPeersUpdated(CancellationToken cancellationToken = default)
     {
         foreach (var channel in _bus.Channels)
         {
             try
             {
                 _bus.Publish(channel, new PeerEvent(
-                    UpdatedEventType, new { peers = Snapshot(channel) }));
+                    UpdatedEventType, new { peers = await Snapshot(channel, cancellationToken) }));
             }
             catch (Exception exc)
             {
