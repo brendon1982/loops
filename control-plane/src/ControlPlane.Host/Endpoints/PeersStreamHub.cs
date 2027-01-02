@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
+using ControlPlane.Host.Json;
 
 namespace ControlPlane.Host.Endpoints;
 
@@ -103,7 +104,7 @@ public sealed class PeersStreamHub
         // contract doc pins; see the class remarks).
         await using var subscription = _bus.Subscribe(id, requestAborted);
 
-        var data = JsonSerializer.Serialize(snapshot, PeerFrameJson);
+        var data = JsonSerializer.Serialize(snapshot, ControlPlaneJson.Options);
         yield return new SseItem<string>(data, "peers_snapshot");
 
         while (!requestAborted.IsCancellationRequested)
@@ -154,7 +155,7 @@ public sealed class PeersStreamHub
             }
 
             yield return new SseItem<string>(
-                JsonSerializer.Serialize(peerEvent.Payload, PeerFrameJson),
+                JsonSerializer.Serialize(peerEvent.Payload, ControlPlaneJson.Options),
                 peerEvent.Type);
         }
     }
@@ -178,10 +179,4 @@ public sealed class PeersStreamHub
         /// </summary>
         Aborted,
     }
-
-    // The frame data shape the Python handler writes (snake_case).
-    private static readonly JsonSerializerOptions PeerFrameJson = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-    };
 }

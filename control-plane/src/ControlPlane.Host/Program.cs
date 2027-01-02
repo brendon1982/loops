@@ -4,6 +4,7 @@ using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Host.Cors;
 using ControlPlane.Host.Endpoints;
+using ControlPlane.Host.Json;
 using ControlPlane.Host.Registration;
 using ControlPlane.Infrastructure.Locking;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,6 +55,10 @@ catch (DataDirLockedException exc)
 
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls($"http://{host}:{port}");
+
+// One global snake_case JSON configuration for every route's results
+// (the wire casing the Python payloads set; see ControlPlaneJson).
+ControlPlaneJson.Configure(builder);
 
 builder.Services.AddHostServices();
 builder.Services.AddHealthPing();
