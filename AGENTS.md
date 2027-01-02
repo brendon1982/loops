@@ -434,6 +434,21 @@ Python tree stays Python — these rules never apply to it.
   files/classes named after what they contain (`IdAdapters.cs`,
   `TimeAdapters.cs`), never grab-bags like `Adapters.cs`; related
   adapters get their own nameable files.
+- **Control flow and state.** Prefer early returns (and early breaks)
+  over deep nesting and over long mutate-then-check bodies. In async
+  iterators the early-return primitive is `yield break` — it counts as
+  an early return; the rule below is not a license against it.
+  ANTI-PATTERN — mutation as control flow: declaring a variable,
+  mutating it as the method proceeds, and deciding based on the mutated
+  state afterwards — especially re-reading a condition (a
+  CancellationToken a timer can flip, a flag set elsewhere) after the
+  fact to decide what happened. Decisions belong where the information
+  is known: capture the outcome once (e.g. at the exception site) and
+  branch on the captured outcome. Sanctioned exception: mutation is
+  fine when it is necessary for implementing an algorithm —
+  accumulation in a loop, building a collection, single assignment from
+  an exception site. The rule targets mutation used AS CONTROL FLOW,
+  not algorithm mechanics.
 
 ## Migration hygiene
 
