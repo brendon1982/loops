@@ -330,19 +330,7 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            int? code;
-            try
-            {
-                code = proc.WaitExited(StopPollSeconds);
-            }
-            catch (Exception exc)
-            {
-                // A process surface without timeout support: fall back
-                // to the exit-code probe.
-                _log.Debug(exc, "Wait for pid={Pid} failed; probing exit code", pid);
-                code = proc.ExitCode;
-            }
-
+            var code = TryProbeExitCode(proc, pid);
             if (code is not null)
             {
                 return code;
@@ -370,6 +358,26 @@ public sealed class InstanceSupervisor : IInstanceRunningProbe
 
             await _sleeper.SleepSeconds(StopPollSeconds, cancellationToken)
                 .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// One probe for "has the process exited, and with what code?":
+    /// the bounded wait answers with the exit code once it is gone;
+    /// a process surface without timeout support falls back to the
+    /// raw exit-code probe. Returns <c>null</c> only while the
+    /// process is still up (the loop's "keep waiting" signal).
+    /// </summary>
+    private int? TryProbeExitCode(ISupervisedProcess proc, int pid)
+    {
+        try
+        {
+            return proc.WaitExited(StopPollSeconds);
+        }
+        catch (Exception exc)
+        {
+            _log.Debug(exc, "Wait for pid={Pid} failed; probing exit code", pid);
+            return proc.ExitCode;
         }
     }
 

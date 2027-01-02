@@ -112,33 +112,44 @@ public sealed class PeersStreamHub
             // arrives, or the deadline crossing is "silence" — a ping
             // comment frame (the item carries only the comment text;
             // the framework writer emits " ping" as ": ping\n\n").
-            // (The yield stays outside the catch: a C# iterator may
-            // not yield inside a catch-guarded try.)
+            // The read's outcome is captured exactly once, at the
+            // exception site: the deadline token is a CancelAfter
+            // token that can fire at any later instant, so branching
+            // on it after the catch would decide from drifted state.
+            // (The yields stay outside the try/catch: a C# iterator
+            // may not yield inside a catch-guarded try.)
             var deadline = _eventClock.WaitingToken();
-            PeerEvent? peerEvent;
+            var outcome = ReadOutcome.Event;
+            PeerEvent? peerEvent = null;
             try
             {
                 peerEvent = await subscription.ReadAsync(deadline);
             }
-            catch (OperationCanceledException) when (!deadline.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
-                // Not our deadline: end the read calmly; the loop's
-                // request-aborted check decides the exit below.
-                peerEvent = null;
+                // The one-shot capture: read both tokens in this same
+                // instant. Deadline crossed with the client still
+                // connected → Deadline; request-aborted (or an
+                // unexplained cancellation — the current bus never
+                // produces one) → Aborted, which ends the stream.
+                outcome = deadline.IsCancellationRequested
+                          && !requestAborted.IsCancellationRequested
+                    ? ReadOutcome.Deadline
+                    : ReadOutcome.Aborted;
             }
 
-            if (deadline.IsCancellationRequested
-                && !requestAborted.IsCancellationRequested)
+            if (outcome == ReadOutcome.Deadline)
             {
                 // Heartbeat deadline crossed with no event: ping.
                 yield return new SseItem<string>(" ping", eventType: null);
                 continue;
             }
 
-            if (peerEvent is null)
+            if (outcome == ReadOutcome.Aborted || peerEvent is null)
             {
-                // Shutdown was requested (or the channel closed):
-                // exit instead of waiting out the heartbeat.
+                // Stream end: the request aborted (or an unexplained
+                // cancellation), the bus was shut down, or the channel
+                // closed — exit instead of waiting out the heartbeat.
                 yield break;
             }
 
@@ -146,6 +157,26 @@ public sealed class PeersStreamHub
                 JsonSerializer.Serialize(peerEvent.Payload, PeerFrameJson),
                 peerEvent.Type);
         }
+    }
+
+    /// <summary>
+    /// One bus-read outcome, captured exactly once at the read site
+    /// (see <see cref="ItemsAsync"/>); the loop's branches read the
+    /// capture, never the deadline token again.
+    /// </summary>
+    private enum ReadOutcome
+    {
+        /// <summary>The read completed: an event was delivered (or null for bus end).</summary>
+        Event,
+
+        /// <summary>The heartbeat deadline crossed with no event queued.</summary>
+        Deadline,
+
+        /// <summary>
+        /// The request token was aborted (or an unexplained
+        /// cancellation surfaced); the stream ends.
+        /// </summary>
+        Aborted,
     }
 
     // The frame data shape the Python handler writes (snake_case).

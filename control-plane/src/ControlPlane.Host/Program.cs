@@ -89,11 +89,19 @@ Console.WriteLine($"RalphMan control plane (C#) serving on http://{host}:{port} 
 // by its grace period, so the join cannot hang; a cancelled wait
 // surfaces as the stop's cancellation, which the teardown swallows
 // per-instance (teardown never raises).
+//
+// The stopping hook produces the teardown task and hands it to the
+// completion source — captured once, at the point of production.
+// ASP.NET guarantees ApplicationStopping completes before
+// ApplicationStopped fires, so the source is always set by the time
+// the stopped hook awaits it.
 using var stoppingCts = new CancellationTokenSource();
-var teardown = Task.CompletedTask;
-app.Lifetime.ApplicationStopping.Register(
-    () => teardown = TeardownInstancesAsync(app, stoppingCts.Token));
-app.Lifetime.ApplicationStopped.Register(() => JoinTeardownAsync(teardown).GetAwaiter().GetResult());
+var teardownArrived = new TaskCompletionSource<Task>(
+    TaskCreationOptions.RunContinuationsAsynchronously);
+app.Lifetime.ApplicationStopping.Register(() =>
+    teardownArrived.SetResult(TeardownInstancesAsync(app, stoppingCts.Token)));
+app.Lifetime.ApplicationStopped.Register(() =>
+    JoinTeardownAsync(teardownArrived.Task).GetAwaiter().GetResult());
 
 await app.RunAsync();
 
@@ -130,6 +138,9 @@ static async Task TeardownInstancesAsync(WebApplication app, CancellationToken c
     }
 }
 
+// Joins the teardown task the stopping hook captured. A failed
+// teardown is logged, never fatal, and the lock release below always
+// happens.
 static async Task JoinTeardownAsync(Task teardown)
 {
     try
@@ -138,8 +149,6 @@ static async Task JoinTeardownAsync(Task teardown)
     }
     catch (Exception exc)
     {
-        // Teardown must never raise: a failed stop is logged, never
-        // fatal, and the lock release below always happens.
         Console.Error.WriteLine(
             $"[control-plane] instance shutdown join failed: {exc.Message}");
     }

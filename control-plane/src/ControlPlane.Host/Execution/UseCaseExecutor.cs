@@ -63,6 +63,27 @@ public sealed class UseCaseExecutor
     }
 
     /// <summary>
+    /// Runs a use case whose success carries no result of its own
+    /// (e.g. a pre-check that only has to prove the id exists before
+    /// the route does further work), returning the mapped error
+    /// result on failure. Distinct from the <see cref="ExecuteAsync"/>
+    /// overloads so a success sentinel can never be confused with a
+    /// mapped failure.
+    /// </summary>
+    public async Task<IResult?> ExecuteCheckAsync(Func<Task> useCase)
+    {
+        try
+        {
+            await useCase();
+            return null;
+        }
+        catch (Exception exc)
+        {
+            return Map(exc);
+        }
+    }
+
+    /// <summary>
     /// The global exception → status-code table. Every named
     /// application-layer exception maps here; the lookup is exact-type,
     /// so a subclass with a different status (e.g.

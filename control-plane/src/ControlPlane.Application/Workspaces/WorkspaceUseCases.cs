@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Kernel.Ports;
@@ -72,10 +71,11 @@ public sealed class WorkspaceUseCases
 
         // Only the omitted (default-resolved) fields participate in the
         // race retry: a caller-supplied collision stays a plain
-        // rejection. The per-attempt re-resolution is driven by the
-        // omitted-ness flags: after a raced attempt resets them, the
-        // next attempt resolves against fresh registry state instead
-        // of re-inserting values known to be stale.
+        // rejection. Each round branches on its own outcome record —
+        // never on mutated state. A collision round re-resolves the
+        // raced default-resolved fields from scratch on the next round
+        // (the patch's omitted-ness drives that: a null seed means
+        // "scan against fresh registry state").
         var omittedDataDir = !patch.DataDir.IsValue;
         var omittedPort = !patch.Port.IsValue;
         if ((omittedDataDir || omittedPort) && _defaults is null)
@@ -84,49 +84,70 @@ public sealed class WorkspaceUseCases
                 "data_dir and port must be provided when the defaults resolver is unavailable.");
         }
 
-        var currentDataDir = omittedDataDir ? null : patch.DataDir.Value;
-        var currentPort = omittedPort ? null : patch.Port.Value;
-        Exception? lastError = null;
+        DuplicateEntryError? lastCollision = null;
         for (var attempt = 1; attempt <= CreateMaxAttempts; attempt++)
         {
-            if (omittedDataDir || omittedPort)
-            {
-                (currentDataDir, currentPort) = await ResolveDefaults(
-                    workspaceDirectory, currentDataDir, currentPort, cancellationToken);
-            }
+            var outcome = await CreateAttempt(patch, name, workspaceDirectory,
+                omittedDataDir ? null : patch.DataDir.Value,
+                omittedPort ? null : patch.Port.Value,
+                omittedDataDir, omittedPort, cancellationToken);
 
-            try
+            switch (outcome)
             {
-                var fields = WorkspaceFields.Validate(
-                    name, workspaceDirectory, currentDataDir,
-                    patch.WorktreeRoot.MergeValue, patch.DistDir.MergeValue,
-                    patch.LaunchCommand.MergeValue, currentPort);
-                var now = _clock.NowUnixSeconds;
-                return await _repository.Insert(_ids.NewId(), fields, now, cancellationToken);
-            }
-            catch (DuplicateEntryError exc) when (omittedDataDir || omittedPort)
-            {
-                // A race on a default-resolved field can surface as the
-                // pre-write uniqueness check or the unique-index
-                // backstop; both are retryable while a default-resolved
-                // value could still change. An explicit value's
-                // collision is never retried.
-                lastError = exc;
-                if (omittedDataDir)
-                {
-                    currentDataDir = null;
-                }
-
-                if (omittedPort)
-                {
-                    currentPort = null;
-                }
+                case CreatedEntry created:
+                    return created.Entry;
+                case RetryCreate retry:
+                    lastCollision = retry.Collision;
+                    break;
             }
         }
 
         // The attempts are exhausted: re-raise the last collision.
-        throw lastError!;
+        // (Every round that collided was a default-resolved one, so
+        // the final round leaves a collision recorded here.)
+        throw lastCollision;
     }
+
+    // One bounded-create round: resolve whatever still needs it,
+    // insert, and report the outcome. A collision on a
+    // default-resolved field yields a RetryCreate carrying the
+    // collision; an explicit value's collision never retries (the
+    // filter lets it propagate).
+    private async Task<CreateAttemptOutcome> CreateAttempt(
+        WorkspacePatch patch, string name, string workspaceDirectory,
+        string? dataDir, long? port,
+        bool omittedDataDir, bool omittedPort,
+        CancellationToken cancellationToken)
+    {
+        if (omittedDataDir || omittedPort)
+        {
+            (dataDir, port) = await ResolveDefaults(
+                workspaceDirectory, dataDir, port, cancellationToken);
+        }
+
+        try
+        {
+            var fields = WorkspaceFields.Validate(
+                name, workspaceDirectory, dataDir,
+                patch.WorktreeRoot.MergeValue, patch.DistDir.MergeValue,
+                patch.LaunchCommand.MergeValue, port);
+            var now = _clock.NowUnixSeconds;
+            var entry = await _repository.Insert(_ids.NewId(), fields, now, cancellationToken);
+            return new CreatedEntry(entry);
+        }
+        catch (DuplicateEntryError exc) when (omittedDataDir || omittedPort)
+        {
+            // A race on a default-resolved field can surface as the
+            // pre-write uniqueness check or the unique-index
+            // backstop; both are retryable while a default-resolved
+            // value could still change.
+            return new RetryCreate(exc);
+        }
+    }
+
+    private abstract record CreateAttemptOutcome;
+    private sealed record CreatedEntry(WorkspaceEntry Entry) : CreateAttemptOutcome;
+    private sealed record RetryCreate(DuplicateEntryError Collision) : CreateAttemptOutcome;
 
     public async Task<WorkspaceEntry> Update(string workspaceId, WorkspacePatch patch,
         CancellationToken cancellationToken = default)

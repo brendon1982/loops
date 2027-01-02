@@ -63,14 +63,13 @@ public static class BackchannelEndpoints
         WorkspaceUseCases workspaces, PeersUseCases peers, PeersStreamHub hub,
         ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken)
     {
-        // The id lookup runs through the executor; a mapped failure
+        // The id pre-check runs through the executor as a result-less
+        // use case: null is the check's own "id valid — keep
+        // streaming" answer, a non-null is the mapped error result and
         // returns as the route's result, writing the same
         // {"error": ...} JSON body the route served directly before.
-        IResult? failure = await executor.ExecuteAsync(async () =>
-        {
-            await workspaces.Get(id, cancellationToken);
-            return null!; // the null means "id valid — keep streaming"
-        });
+        IResult? failure = await executor.ExecuteCheckAsync(
+            () => workspaces.Get(id, cancellationToken));
         if (failure is not null)
         {
             return failure;
