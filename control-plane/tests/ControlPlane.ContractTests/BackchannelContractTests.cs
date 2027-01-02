@@ -18,42 +18,6 @@ namespace ControlPlane.ContractTests;
 [TestFixture]
 public class BackchannelContractTests
 {
-    private ControlPlaneHostFixture Host { get; } = new();
-
-    // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
-    private ControlPlaneClient Client { get; set; } = null!;
-
-    [SetUp]
-    public async Task StartHost()
-    {
-        await Host.SetUpAsync();
-        Client = new ControlPlaneClient(Host.BaseUrl);
-    }
-
-    [TearDown]
-    public Task StopHost() => Host.TearDownAsync();
-
-    // -- shared helpers ------------------------------------------------------
-
-    private async Task<string> CreateAsync(string name, string dataDir, int port = 8080)
-    {
-        // Drift-checking needs a real on-disk workspace directory, so
-        // the default create points it at a temp-dir fixture dir.
-        return await CreateInDirAsync(name, FixtureDir("wd-" + name), dataDir, port);
-    }
-
-    private async Task<string> CreateInDirAsync(
-        string name, string workspaceDirectory, string dataDir, int port = 8080)
-    {
-        var response = await Client.Post("/api/workspaces",
-            "{\"name\": \"" + name + "\", \"workspace_directory\": "
-            + JsonSerializer.Serialize(workspaceDirectory)
-            + ", \"data_dir\": " + JsonSerializer.Serialize(dataDir)
-            + ", \"port\": " + port + "}");
-        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Created));
-        return response.Json.RootElement.GetProperty("id").GetString()!;
-    }
-
     // -- peers GET -----------------------------------------------------------
 
     [Test]
@@ -89,55 +53,6 @@ public class BackchannelContractTests
             Is.EqualTo("Workspace not found: 00000000000000000000000000000000"));
     }
 
-    // -- peers SSE stream -----------------------------------------------------
-
-    /// <summary>
-    /// Reads frames until one whose <c>event:</c> line equals
-    /// <paramref name="eventType"/> arrives (comment/ping frames are
-    /// skipped). Returns the raw frame bytes (event + data lines).
-    /// </summary>
-    private static async Task<string> ReadFrameUntilAsync(
-        Stream stream, string eventType, TimeSpan timeout)
-    {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            var frame = await ReadFrameAsync(stream);
-            if (frame.StartsWith("event: " + eventType + "\n", StringComparison.Ordinal))
-            {
-                return frame;
-            }
-        }
-
-        throw new TimeoutException($"No '{eventType}' frame arrived within {timeout}.");
-    }
-
-    /// <summary>
-    /// Reads one complete SSE frame up to its blank-line terminator.
-    /// </summary>
-    private static async Task<string> ReadFrameAsync(Stream stream)
-    {
-        var buffer = new List<byte>();
-        while (true)
-        {
-            var one = new byte[1];
-            var read = await stream.ReadAsync(one);
-            if (read == 0)
-            {
-                throw new EndOfStreamException("Stream ended mid-frame.");
-            }
-
-            buffer.Add(one[0]);
-            // Frame terminator: "\n\n" — check the last two bytes.
-            if (buffer.Count >= 2
-                && buffer[^2] == (byte)'\n' && buffer[^1] == (byte)'\n')
-            {
-                break;
-            }
-        }
-
-        return Encoding.UTF8.GetString(buffer.ToArray());
-    }
 
     [Test]
     public async Task Events_stream_headers_and_snapshot_frame_come_first()
@@ -247,14 +162,6 @@ public class BackchannelContractTests
         }
     }
 
-    // -- drift endpoints ------------------------------------------------------
-
-    private string FixtureDir(string name)
-    {
-        var directory = Path.Combine(Host.DataDir, "drift-" + name);
-        Directory.CreateDirectory(directory);
-        return directory;
-    }
 
     [Test]
     public async Task Drift_of_an_entry_whose_paths_exist_is_ok()
@@ -333,5 +240,100 @@ public class BackchannelContractTests
         Assert.That(response.Status, Is.EqualTo(HttpStatusCode.NotFound));
         Assert.That(response.Json.RootElement.GetProperty("error").GetString(),
             Is.EqualTo("Workspace not found: 00000000000000000000000000000000"));
+    }
+
+    private ControlPlaneHostFixture Host { get; } = new();
+
+    // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
+    private ControlPlaneClient Client { get; set; } = null!;
+
+    [SetUp]
+    public async Task StartHost()
+    {
+        await Host.SetUpAsync();
+        Client = new ControlPlaneClient(Host.BaseUrl);
+    }
+
+    [TearDown]
+    public Task StopHost() => Host.TearDownAsync();
+
+    // -- shared helpers ------------------------------------------------------
+
+    private async Task<string> CreateAsync(string name, string dataDir, int port = 8080)
+    {
+        // Drift-checking needs a real on-disk workspace directory, so
+        // the default create points it at a temp-dir fixture dir.
+        return await CreateInDirAsync(name, FixtureDir("wd-" + name), dataDir, port);
+    }
+
+    private async Task<string> CreateInDirAsync(
+        string name, string workspaceDirectory, string dataDir, int port = 8080)
+    {
+        var response = await Client.Post("/api/workspaces",
+            "{\"name\": \"" + name + "\", \"workspace_directory\": "
+            + JsonSerializer.Serialize(workspaceDirectory)
+            + ", \"data_dir\": " + JsonSerializer.Serialize(dataDir)
+            + ", \"port\": " + port + "}");
+        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Created));
+        return response.Json.RootElement.GetProperty("id").GetString()!;
+    }
+
+    // -- peers SSE stream -----------------------------------------------------
+
+    /// <summary>
+    /// Reads frames until one whose <c>event:</c> line equals
+    /// <paramref name="eventType"/> arrives (comment/ping frames are
+    /// skipped). Returns the raw frame bytes (event + data lines).
+    /// </summary>
+    private static async Task<string> ReadFrameUntilAsync(
+        Stream stream, string eventType, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var frame = await ReadFrameAsync(stream);
+            if (frame.StartsWith("event: " + eventType + "\n", StringComparison.Ordinal))
+            {
+                return frame;
+            }
+        }
+
+        throw new TimeoutException($"No '{eventType}' frame arrived within {timeout}.");
+    }
+
+    /// <summary>
+    /// Reads one complete SSE frame up to its blank-line terminator.
+    /// </summary>
+    private static async Task<string> ReadFrameAsync(Stream stream)
+    {
+        var buffer = new List<byte>();
+        while (true)
+        {
+            var one = new byte[1];
+            var read = await stream.ReadAsync(one);
+            if (read == 0)
+            {
+                throw new EndOfStreamException("Stream ended mid-frame.");
+            }
+
+            buffer.Add(one[0]);
+            // Frame terminator: "\n\n" — check the last two bytes.
+            if (buffer.Count >= 2
+                && buffer[^2] == (byte)'\n' && buffer[^1] == (byte)'\n')
+            {
+                break;
+            }
+        }
+
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    // -- drift endpoints ------------------------------------------------------
+
+    private string FixtureDir(string name)
+    {
+        var directory = Path.Combine(Host.DataDir, "drift-" + name);
+        Directory.CreateDirectory(directory);
+        return directory;
     }
 }

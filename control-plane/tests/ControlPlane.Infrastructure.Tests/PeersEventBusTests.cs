@@ -17,45 +17,6 @@ namespace ControlPlane.Infrastructure.Tests;
 [TestFixture]
 public class PeersEventBusTests
 {
-    private sealed class CapturingLog : ILog
-    {
-        public List<string> Debugs { get; } = [];
-
-        public List<string> Warnings { get; } = [];
-
-        public void Debug(string messageTemplate, params object?[] args) =>
-            Debugs.Add(messageTemplate);
-
-        public void Debug(Exception error, string messageTemplate, params object?[] args) =>
-            Debugs.Add(messageTemplate);
-
-        public void Information(string messageTemplate, params object?[] args) =>
-            Debugs.Add(messageTemplate);
-
-        public void Warning(string messageTemplate, params object?[] args) =>
-            Warnings.Add(messageTemplate);
-
-        public void Warning(Exception error, string messageTemplate, params object?[] args) =>
-            Warnings.Add(messageTemplate);
-    }
-
-    private static PeerEvent Updated(params string[] peerIds) =>
-        new("peers_updated", new { peers = peerIds });
-
-    /// <summary>
-    /// Frame-level equality: the event type plus the serialized
-    /// payload (the bus delivers frames verbatim; anonymous payloads
-    /// compare by their wire form, which is what the contract tests
-    /// assert byte-wise anyway).
-    /// </summary>
-    private static void AssertSameEvent(PeerEvent? actual, PeerEvent expected)
-    {
-        Assert.That(actual, Is.Not.Null);
-        Assert.That(actual!.Type, Is.EqualTo(expected.Type));
-        Assert.That(JsonSerializer.Serialize(actual.Payload),
-            Is.EqualTo(JsonSerializer.Serialize(expected.Payload)));
-    }
-
     [Test]
     public async Task Publish_delivers_to_every_subscriber_of_the_channel_in_order()
     {
@@ -140,6 +101,46 @@ public class PeersEventBusTests
 
         Assert.That(bus.Channels, Is.Empty);
     }
+
+    private sealed class CapturingLog : ILog
+    {
+        public List<string> Debugs { get; } = [];
+
+        public List<string> Warnings { get; } = [];
+
+        public void Debug(string messageTemplate, params object?[] args) =>
+            Debugs.Add(messageTemplate);
+
+        public void Debug(Exception error, string messageTemplate, params object?[] args) =>
+            Debugs.Add(messageTemplate);
+
+        public void Information(string messageTemplate, params object?[] args) =>
+            Debugs.Add(messageTemplate);
+
+        public void Warning(string messageTemplate, params object?[] args) =>
+            Warnings.Add(messageTemplate);
+
+        public void Warning(Exception error, string messageTemplate, params object?[] args) =>
+            Warnings.Add(messageTemplate);
+    }
+
+    private static PeerEvent Updated(params string[] peerIds) =>
+        new("peers_updated", new { peers = peerIds });
+
+    /// <summary>
+    /// Frame-level equality: the event type plus the serialized
+    /// payload (the bus delivers frames verbatim; anonymous payloads
+    /// compare by their wire form, which is what the contract tests
+    /// assert byte-wise anyway).
+    /// </summary>
+    private static void AssertSameEvent(PeerEvent? actual, PeerEvent expected)
+    {
+        Assert.That(actual, Is.Not.Null);
+        Assert.That(actual!.Type, Is.EqualTo(expected.Type));
+        Assert.That(JsonSerializer.Serialize(actual.Payload),
+            Is.EqualTo(JsonSerializer.Serialize(expected.Payload)));
+    }
+
 }
 
 /// <summary>
@@ -153,22 +154,6 @@ public class PeersEventBusTests
 [TestFixture]
 public class PeersHeartbeatDeadlineTests
 {
-    private const double HeartbeatSeconds = 15.0;
-
-    /// <summary>
-    /// A fake sleeper that advances the clock by the requested
-    /// interval (the FakeClock discipline: no real waiting, no
-    /// wall-clock assertions).
-    /// </summary>
-    private sealed class FakeSleepClock
-    {
-        public double MonotonicSeconds { get; private set; }
-
-        public void SleepSeconds(double seconds) => MonotonicSeconds += seconds;
-
-        public double Deadline(double interval) => MonotonicSeconds + interval;
-    }
-
     [Test]
     public async Task One_interval_of_silence_yields_a_ping_not_an_end_of_stream()
     {
@@ -198,6 +183,22 @@ public class PeersHeartbeatDeadlineTests
         var received = await subscription.ReadAsync(CancellationToken.None);
         Assert.That(received, Is.Not.Null, "the read works after the ping deadline");
         Assert.That(received!.Type, Is.EqualTo("peers_updated"));
+    }
+
+    private const double HeartbeatSeconds = 15.0;
+
+    /// <summary>
+    /// A fake sleeper that advances the clock by the requested
+    /// interval (the FakeClock discipline: no real waiting, no
+    /// wall-clock assertions).
+    /// </summary>
+    private sealed class FakeSleepClock
+    {
+        public double MonotonicSeconds { get; private set; }
+
+        public void SleepSeconds(double seconds) => MonotonicSeconds += seconds;
+
+        public double Deadline(double interval) => MonotonicSeconds + interval;
     }
 
     private static PeerEvent Updated(string peerId) =>

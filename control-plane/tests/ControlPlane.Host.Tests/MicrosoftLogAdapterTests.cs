@@ -14,66 +14,6 @@ namespace ControlPlane.Host.Tests;
 [TestFixture]
 public class MicrosoftLogAdapterTests
 {
-    /// <summary>One captured structured log record.</summary>
-    private sealed record LogRecord(
-        LogLevel Level,
-        EventId EventId,
-        Exception? Error,
-        string MessageTemplate,
-        object?[] Args);
-
-    /// <summary>
-    /// Records what the adapter hands the logger, verbatim: the
-    /// template string and the argument array are captured as-is
-    /// (never pre-rendered), the exception as the state.
-    /// </summary>
-    private sealed class RecordingLogger : ILogger
-    {
-        public List<LogRecord> Records { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
-            Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            // The extension-method overloads pass the template as the
-            // state (a raw string when there are no formatted
-            // properties) plus an ImmutableDictionary of named
-            // properties carrying the values and the
-            // "{OriginalFormat}" template.
-            var template = state as string ?? "";
-            var args = new List<object?>();
-            if (state is IEnumerable<KeyValuePair<string, object?>> pairs)
-            {
-                foreach (var pair in pairs)
-                {
-                    if (pair.Key == "{OriginalFormat}")
-                    {
-                        template = (string?)pair.Value ?? template;
-                    }
-                    else
-                    {
-                        args.Add(pair.Value);
-                    }
-                }
-            }
-
-            Records.Add(new LogRecord(logLevel, eventId, exception, template, args.ToArray()));
-        }
-    }
-
-    private RecordingLogger Logger { get; set; } = null!;
-    private MicrosoftLogAdapter Adapter { get; set; } = null!;
-
-    [SetUp]
-    public void BuildAdapter()
-    {
-        Logger = new RecordingLogger();
-        Adapter = new MicrosoftLogAdapter(Logger);
-    }
-
     [Test]
     public void Debug_forwards_template_and_args_as_the_structured_state()
     {
@@ -163,5 +103,65 @@ public class MicrosoftLogAdapterTests
                 Is.EqualTo("An unexpected error occurred."));
             Assert.That(Logger.Records[0].Args, Is.Empty);
         });
+    }
+
+    /// <summary>One captured structured log record.</summary>
+    private sealed record LogRecord(
+        LogLevel Level,
+        EventId EventId,
+        Exception? Error,
+        string MessageTemplate,
+        object?[] Args);
+
+    /// <summary>
+    /// Records what the adapter hands the logger, verbatim: the
+    /// template string and the argument array are captured as-is
+    /// (never pre-rendered), the exception as the state.
+    /// </summary>
+    private sealed class RecordingLogger : ILogger
+    {
+        public List<LogRecord> Records { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            // The extension-method overloads pass the template as the
+            // state (a raw string when there are no formatted
+            // properties) plus an ImmutableDictionary of named
+            // properties carrying the values and the
+            // "{OriginalFormat}" template.
+            var template = state as string ?? "";
+            var args = new List<object?>();
+            if (state is IEnumerable<KeyValuePair<string, object?>> pairs)
+            {
+                foreach (var pair in pairs)
+                {
+                    if (pair.Key == "{OriginalFormat}")
+                    {
+                        template = (string?)pair.Value ?? template;
+                    }
+                    else
+                    {
+                        args.Add(pair.Value);
+                    }
+                }
+            }
+
+            Records.Add(new LogRecord(logLevel, eventId, exception, template, args.ToArray()));
+        }
+    }
+
+    private RecordingLogger Logger { get; set; } = null!;
+    private MicrosoftLogAdapter Adapter { get; set; } = null!;
+
+    [SetUp]
+    public void BuildAdapter()
+    {
+        Logger = new RecordingLogger();
+        Adapter = new MicrosoftLogAdapter(Logger);
     }
 }

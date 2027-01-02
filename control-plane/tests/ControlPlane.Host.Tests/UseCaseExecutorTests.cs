@@ -1,4 +1,4 @@
-using ControlPlane.Kernel.TestHarnesses;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
 using System.Text.Json;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
@@ -20,68 +20,6 @@ namespace ControlPlane.Host.Tests;
 [TestFixture]
 public class UseCaseExecutorTests
 {
-    // Per-test instance: NUnit builds one fixture per test, but the
-    // recorder must never leak across a shared instance (the suite's
-    // isolation discipline).
-    private SupervisionFakes.FakeLog Log { get; set; } = null!;
-    private UseCaseExecutor Executor { get; set; } = null!;
-
-    [SetUp]
-    public void BuildExecutor()
-    {
-        Log = new SupervisionFakes.FakeLog();
-        Executor = new UseCaseExecutor(Log);
-    }
-
-    // -- fixture builders ----------------------------------------------------
-
-    /// <summary>Runs the given use case through the executor and reads its served shape.</summary>
-    private (int Status, string Body) Serve(Func<IResult> useCase) =>
-        ServeShape(Executor.Execute(useCase));
-
-    /// <summary>Async-path counterpart of <see cref="Serve"/>.</summary>
-    private async Task<(int Status, string Body)> ServeAsync(Func<Task<IResult>> useCase) =>
-        ServeShape(await Executor.ExecuteAsync(useCase));
-
-    /// <summary>Async-path counterpart carrying an invocation mapping.</summary>
-    private async Task<(int Status, string Body)> ServeAsync(Func<Task<IResult>> useCase,
-        UseCaseExecutor.Mapping mapping) =>
-        ServeShape(await Executor.ExecuteAsync(useCase, mapping));
-
-    /// <summary>
-    /// Reads a result's served status and body WITHOUT executing it
-    /// through a bare context (the typed executer requires a full
-    /// request-site the unit fixture does not boot): the mapped result
-    /// is always <see cref="JsonHttpResult{TValue}"/> — its typed
-    /// properties carry the payload and the status code directly.
-    /// </summary>
-    private static (int Status, string Body) ServeShape(IResult result)
-    {
-        // The mapped result is always a JsonHttpResult<T> whose T
-        // varies (the executor's anonymous error payload); the
-        // members are read reflectively rather than by cast.
-        var jsonType = result.GetType();
-        Assert.That(jsonType.IsGenericType
-            && jsonType.GetGenericTypeDefinition() == typeof(JsonHttpResult<>));
-        var value = jsonType.GetProperty("Value")!.GetValue(result);
-        var statusCode = (int?)jsonType.GetProperty("StatusCode")!.GetValue(result);
-        Assert.That(statusCode, Is.Not.Null);
-        // The wire format is replicated here (the result's own
-        // serializer settings are read reflectively); the encoder is
-        // the default one Results.Json serves with, which escapes
-        // '<', '>', '&' and apostrophes as \uXXXX.
-        var options = jsonType.GetProperty("JsonSerializerOptions")?.GetValue(result)
-            as JsonSerializerOptions
-            ?? new JsonSerializerOptions
-            {
-                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default,
-            };
-        return (statusCode!.Value,
-            value is string text ? text : JsonSerializer.Serialize(value, options));
-    }
-
-    private static IResult Ok() => Results.Json(new { ok = true });
-
     // -- success passthrough --------------------------------------------------
 
     [Test]
@@ -300,4 +238,66 @@ public class UseCaseExecutorTests
             Assert.That(Log.Records[0].Level, Is.EqualTo("warning"));
         });
     }
+    // Per-test instance: NUnit builds one fixture per test, but the
+    // recorder must never leak across a shared instance (the suite's
+    // isolation discipline).
+    private SupervisionFakes.FakeLog Log { get; set; } = null!;
+    private UseCaseExecutor Executor { get; set; } = null!;
+
+    [SetUp]
+    public void BuildExecutor()
+    {
+        Log = new SupervisionFakes.FakeLog();
+        Executor = new UseCaseExecutor(Log);
+    }
+
+    // -- fixture builders ----------------------------------------------------
+
+    /// <summary>Runs the given use case through the executor and reads its served shape.</summary>
+    private (int Status, string Body) Serve(Func<IResult> useCase) =>
+        ServeShape(Executor.Execute(useCase));
+
+    /// <summary>Async-path counterpart of <see cref="Serve"/>.</summary>
+    private async Task<(int Status, string Body)> ServeAsync(Func<Task<IResult>> useCase) =>
+        ServeShape(await Executor.ExecuteAsync(useCase));
+
+    /// <summary>Async-path counterpart carrying an invocation mapping.</summary>
+    private async Task<(int Status, string Body)> ServeAsync(Func<Task<IResult>> useCase,
+        UseCaseExecutor.Mapping mapping) =>
+        ServeShape(await Executor.ExecuteAsync(useCase, mapping));
+
+    /// <summary>
+    /// Reads a result's served status and body WITHOUT executing it
+    /// through a bare context (the typed executer requires a full
+    /// request-site the unit fixture does not boot): the mapped result
+    /// is always <see cref="JsonHttpResult{TValue}"/> — its typed
+    /// properties carry the payload and the status code directly.
+    /// </summary>
+    private static (int Status, string Body) ServeShape(IResult result)
+    {
+        // The mapped result is always a JsonHttpResult<T> whose T
+        // varies (the executor's anonymous error payload); the
+        // members are read reflectively rather than by cast.
+        var jsonType = result.GetType();
+        Assert.That(jsonType.IsGenericType
+            && jsonType.GetGenericTypeDefinition() == typeof(JsonHttpResult<>));
+        var value = jsonType.GetProperty("Value")!.GetValue(result);
+        var statusCode = (int?)jsonType.GetProperty("StatusCode")!.GetValue(result);
+        Assert.That(statusCode, Is.Not.Null);
+        // The wire format is replicated here (the result's own
+        // serializer settings are read reflectively); the encoder is
+        // the default one Results.Json serves with, which escapes
+        // '<', '>', '&' and apostrophes as \uXXXX.
+        var options = jsonType.GetProperty("JsonSerializerOptions")?.GetValue(result)
+            as JsonSerializerOptions
+            ?? new JsonSerializerOptions
+            {
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default,
+            };
+        return (statusCode!.Value,
+            value is string text ? text : JsonSerializer.Serialize(value, options));
+    }
+
+    private static IResult Ok() => Results.Json(new { ok = true });
+
 }

@@ -16,35 +16,6 @@ namespace ControlPlane.Application.Tests;
 [TestFixture]
 public class WorkspaceDefaultsTests
 {
-    /// <summary>Fake probe: the scripted free/busy sets; never binds.</summary>
-    private sealed class FakePortProbe : IPortProbe
-    {
-        /// <summary>Ports the probe reports busy (bind would fail).</summary>
-        public HashSet<int> Busy { get; } = [];
-
-        /// <summary>Every port the probe was asked about, in order.</summary>
-        public List<int> Probed { get; } = [];
-
-        public bool IsFree(int port)
-        {
-            Probed.Add(port);
-            return !Busy.Contains(port);
-        }
-    }
-
-    /// <summary>Fixed-root resolver: the real profile is never read.</summary>
-    private sealed class FixedAppDataRoot : IAppDataRootResolver
-    {
-        private readonly string _root;
-
-        public FixedAppDataRoot(string root) => _root = root;
-
-        public string Resolve() => _root;
-    }
-
-    private WorkspaceDefaults Defaults(FakePortProbe? probe = null, string? appDataRoot = null) =>
-        new(new FixedAppDataRoot(appDataRoot ?? "/fake/root"), probe ?? new FakePortProbe());
-
     [Test]
     public void The_slug_is_the_lowercased_basename_with_non_alphanumerics_collapsed()
     {
@@ -171,4 +142,33 @@ public class WorkspaceDefaultsTests
             Assert.That(linux.Resolve(), Is.EqualTo("/home/test/.local/share"));
         }
     }
+
+    /// <summary>Fake probe: the scripted free/busy sets; never binds.</summary>
+    private sealed class FakePortProbe : IPortProbe
+    {
+        /// <summary>Ports the probe reports busy (bind would fail).</summary>
+        public HashSet<int> Busy { get; } = [];
+
+        /// <summary>Every port the probe was asked about, in order.</summary>
+        public List<int> Probed { get; } = [];
+
+        public bool IsFree(int port)
+        {
+            Probed.Add(port);
+            return !Busy.Contains(port);
+        }
+    }
+
+    /// <summary>Fixed-root resolver: the real profile is never read.</summary>
+    private sealed class FixedAppDataRoot : IAppDataRootResolver
+    {
+        private readonly string _root;
+
+        public FixedAppDataRoot(string root) => _root = root;
+
+        public string Resolve() => _root;
+    }
+
+    private WorkspaceDefaults Defaults(FakePortProbe? probe = null, string? appDataRoot = null) =>
+        new(new FixedAppDataRoot(appDataRoot ?? "/fake/root"), probe ?? new FakePortProbe());
 }

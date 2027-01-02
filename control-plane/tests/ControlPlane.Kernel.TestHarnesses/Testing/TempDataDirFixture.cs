@@ -1,4 +1,4 @@
-namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Testing;
 
 /// <summary>
 /// The only sanctioned cross-cutting test concern: a temp directory

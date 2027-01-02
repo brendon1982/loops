@@ -1,6 +1,11 @@
 using ControlPlane.Infrastructure.Workspaces;
 using ControlPlane.Infrastructure.Workspaces.Migrations;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Ports;
+using ControlPlane.Kernel.TestHarnesses.Shell;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
+using ControlPlane.Kernel.TestHarnesses.Testing;
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
 using Microsoft.Data.Sqlite;
 
 namespace ControlPlane.Infrastructure.Tests;

@@ -1,6 +1,11 @@
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Workspaces;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Ports;
+using ControlPlane.Kernel.TestHarnesses.Shell;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
+using ControlPlane.Kernel.TestHarnesses.Testing;
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
 namespace ControlPlane.Application.Tests;
 
@@ -16,6 +21,97 @@ namespace ControlPlane.Application.Tests;
 [TestFixture]
 public class WorkspaceCreateDefaultsTests
 {
+    [Test]
+    public async Task Omitted_data_dir_and_port_resolve_through_the_injected_seams()
+    {
+        using var fx = DefaultsFixture.Create();
+
+        var entry = await fx.UseCases.Create(Patch(dataDir: null, port: null));
+
+        var expectedDataDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
+        Assert.That(entry.DataDir, Is.EqualTo(expectedDataDir));
+        Assert.That(entry.Port, Is.EqualTo(8000));
+        Assert.That(fx.Probe.Probed, Does.Contain(8000));
+    }
+
+    [Test]
+    public async Task A_resolved_data_dir_collision_re_resolves_and_retries()
+    {
+        using var fx = DefaultsFixture.Create();
+        // The raced writer commits the resolved base data dir between
+        // the resolution scan and the insert: the fake repo collides
+        // once, the use case re-resolves against fresh state (the
+        // -2 suffix) and the second attempt succeeds.
+        fx.Repository.CollideBeforeSuccess = 1;
+
+        var entry = await fx.UseCases.Create(Patch(port: 8080));
+
+        var expectedBase = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
+        Assert.That(entry.DataDir, Is.EqualTo(expectedBase + "-2"));
+        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task An_exhausted_retry_budget_reraises_the_duplicate_error()
+    {
+        using var fx = DefaultsFixture.Create();
+        // Three colliding attempts exhaust the budget: the last
+        // collision is re-raised.
+        fx.Repository.CollideBeforeSuccess = 3;
+
+        var error = Assert.Throws<DuplicateEntryError>(
+            () => fx.UseCases.Create(Patch(port: 8080)).GetAwaiter().GetResult());
+
+        Assert.That(error, Is.Not.Null);
+        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(3));
+        // The REAL database must be empty — the phantoms live only in
+        // the shadow list, so List() (which includes them for the
+        // re-resolution) is not the right assertion here.
+        Assert.That(await fx.Repository.Inner.List(), Is.Empty);
+    }
+
+    [Test]
+    public async Task An_explicit_value_collision_never_retries()
+    {
+        using var fx = DefaultsFixture.Create();
+        // The caller supplied the colliding data dir explicitly: the
+        // collision is a plain rejection, not a race — one attempt only.
+        await fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
+        fx.Repository.CollideBeforeSuccess = 5; // would retry if it were allowed to
+
+        var error = Assert.Throws<DuplicateEntryError>(
+            () => fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8081, name: "second"))
+                .GetAwaiter().GetResult());
+
+        Assert.That(error, Is.Not.Null);
+        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(2),
+            "the first create plus exactly one attempt for the colliding one");
+    }
+
+    [Test]
+    public async Task An_explicit_port_collision_is_the_repos_normal_duplicate_path()
+    {
+        using var fx = DefaultsFixture.Create();
+        // Ports are not uniqueness-checked in the registry; the
+        // explicit path simply stores the value. The omitted path is
+        // the one the scan and probe serve.
+        var entry = await fx.UseCases.Create(Patch(port: 8123));
+
+        Assert.That(entry.Port, Is.EqualTo(8123));
+        Assert.That(fx.Probe.Probed, Is.Empty, "an explicit port never reaches the probe");
+    }
+
+    [Test]
+    public async Task An_omitted_data_dir_disambiguates_against_existing_entries()
+    {
+        using var fx = DefaultsFixture.Create();
+        await fx.UseCases.Create(Patch(dataDir: null, port: 8080, name: "alpha"));
+
+        var second = await fx.UseCases.Create(Patch(dataDir: null, port: 8081, name: "beta"));
+        var baseDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
+        Assert.That(second.DataDir, Is.EqualTo(baseDir + "-2"));
+    }
+
     private const string AlphaDirectory = "C:/wd/alpha";
 
     /// <summary>
@@ -171,98 +267,5 @@ public class WorkspaceCreateDefaultsTests
         }
 
         return builder.Build();
-    }
-
-    // -- scenarios -------------------------------------------------------------
-
-    [Test]
-    public async Task Omitted_data_dir_and_port_resolve_through_the_injected_seams()
-    {
-        using var fx = DefaultsFixture.Create();
-
-        var entry = await fx.UseCases.Create(Patch(dataDir: null, port: null));
-
-        var expectedDataDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
-        Assert.That(entry.DataDir, Is.EqualTo(expectedDataDir));
-        Assert.That(entry.Port, Is.EqualTo(8000));
-        Assert.That(fx.Probe.Probed, Does.Contain(8000));
-    }
-
-    [Test]
-    public async Task A_resolved_data_dir_collision_re_resolves_and_retries()
-    {
-        using var fx = DefaultsFixture.Create();
-        // The raced writer commits the resolved base data dir between
-        // the resolution scan and the insert: the fake repo collides
-        // once, the use case re-resolves against fresh state (the
-        // -2 suffix) and the second attempt succeeds.
-        fx.Repository.CollideBeforeSuccess = 1;
-
-        var entry = await fx.UseCases.Create(Patch(port: 8080));
-
-        var expectedBase = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
-        Assert.That(entry.DataDir, Is.EqualTo(expectedBase + "-2"));
-        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(2));
-    }
-
-    [Test]
-    public async Task An_exhausted_retry_budget_reraises_the_duplicate_error()
-    {
-        using var fx = DefaultsFixture.Create();
-        // Three colliding attempts exhaust the budget: the last
-        // collision is re-raised.
-        fx.Repository.CollideBeforeSuccess = 3;
-
-        var error = Assert.Throws<DuplicateEntryError>(
-            () => fx.UseCases.Create(Patch(port: 8080)).GetAwaiter().GetResult());
-
-        Assert.That(error, Is.Not.Null);
-        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(3));
-        // The REAL database must be empty — the phantoms live only in
-        // the shadow list, so List() (which includes them for the
-        // re-resolution) is not the right assertion here.
-        Assert.That(await fx.Repository.Inner.List(), Is.Empty);
-    }
-
-    [Test]
-    public async Task An_explicit_value_collision_never_retries()
-    {
-        using var fx = DefaultsFixture.Create();
-        // The caller supplied the colliding data dir explicitly: the
-        // collision is a plain rejection, not a race — one attempt only.
-        await fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8080, name: "first"));
-        fx.Repository.CollideBeforeSuccess = 5; // would retry if it were allowed to
-
-        var error = Assert.Throws<DuplicateEntryError>(
-            () => fx.UseCases.Create(Patch(dataDir: "C:/data/taken", port: 8081, name: "second"))
-                .GetAwaiter().GetResult());
-
-        Assert.That(error, Is.Not.Null);
-        Assert.That(fx.Repository.InsertAttempts, Is.EqualTo(2),
-            "the first create plus exactly one attempt for the colliding one");
-    }
-
-    [Test]
-    public async Task An_explicit_port_collision_is_the_repos_normal_duplicate_path()
-    {
-        using var fx = DefaultsFixture.Create();
-        // Ports are not uniqueness-checked in the registry; the
-        // explicit path simply stores the value. The omitted path is
-        // the one the scan and probe serve.
-        var entry = await fx.UseCases.Create(Patch(port: 8123));
-
-        Assert.That(entry.Port, Is.EqualTo(8123));
-        Assert.That(fx.Probe.Probed, Is.Empty, "an explicit port never reaches the probe");
-    }
-
-    [Test]
-    public async Task An_omitted_data_dir_disambiguates_against_existing_entries()
-    {
-        using var fx = DefaultsFixture.Create();
-        await fx.UseCases.Create(Patch(dataDir: null, port: 8080, name: "alpha"));
-
-        var second = await fx.UseCases.Create(Patch(dataDir: null, port: 8081, name: "beta"));
-        var baseDir = Path.Combine(fx.AppDataRoot, "RalphMan", "workspaces", "alpha");
-        Assert.That(second.DataDir, Is.EqualTo(baseDir + "-2"));
     }
 }

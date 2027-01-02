@@ -17,93 +17,6 @@ namespace ControlPlane.ContractTests;
 [TestFixture]
 public class SupervisionContractTests
 {
-    private ControlPlaneHostFixture Host { get; } = new();
-
-    // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
-    private ControlPlaneClient Client { get; set; } = null!;
-
-    [SetUp]
-    public async Task StartHost()
-    {
-        await Host.SetUpAsync();
-        Client = new ControlPlaneClient(Host.BaseUrl);
-    }
-
-    [TearDown]
-    public Task StopHost() => Host.TearDownAsync();
-
-    // -- domain-shaped test data ---------------------------------------------
-
-    private record StubEntry(
-        string Id, string DataDir, string StubPath, string LogPath, string Name)
-    {
-        public string StartPath => $"/api/workspaces/{Id}/start";
-        public string StopPath => $"/api/workspaces/{Id}/stop";
-        public string StatusPath => $"/api/workspaces/{Id}/status";
-        public string DeletePath => $"/api/workspaces/{Id}";
-    }
-
-    private async Task<StubEntry> StubbedEntryAsync(string name = "alpha")
-    {
-        var dataDir = Path.Combine(Host.DataDir, "data-" + name);
-        // launch_command carries the stub on the Python parity target
-        // (empty elsewhere — the C# host stubs through its own seam).
-        var response = await Client.Post("/api/workspaces",
-            "{\"name\": \"" + name + "\", \"workspace_directory\": \"C:/wd/" + name
-            + "\", \"data_dir\": " + JsonSerializer.Serialize(dataDir)
-            + ", \"port\": 8080"
-            + (Host.StubLaunchCommand.Length > 0
-                ? ", \"launch_command\": "
-                  + JsonSerializer.Serialize(Host.StubLaunchCommand)
-                : string.Empty)
-            + "}");
-        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Created));
-        var id = response.Json.RootElement.GetProperty("id").GetString()!;
-        return new StubEntry(id, dataDir, Host.StubSpawnPath,
-            Path.Combine(Host.DataDir, name + "-launch.log"), name);
-    }
-
-    /// <summary>
-    /// Starts the entry and asserts the 200 running payload: the exact
-    /// status shape with a real stub pid attached.
-    /// </summary>
-    private async Task<ControlPlaneClient.Response> StartAssertedAsync(StubEntry entry)
-    {
-        var response = await Client.Post(entry.StartPath, "{}");
-        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.OK));
-        AssertPayloadRunning(response.Json.RootElement, entry);
-        return response;
-    }
-
-    private static void AssertPayloadRunning(JsonElement payload, StubEntry entry)
-    {
-        Assert.Multiple(() =>
-        {
-            Assert.That(payload.GetProperty("workspace_id").GetString(), Is.EqualTo(entry.Id));
-            Assert.That(payload.GetProperty("name").GetString(), Is.EqualTo(entry.Name));
-            Assert.That(payload.GetProperty("status").GetString(), Is.EqualTo("running"));
-            Assert.That(payload.GetProperty("managed").GetBoolean(), Is.True);
-            Assert.That(payload.GetProperty("pid").ValueKind, Is.EqualTo(JsonValueKind.Number));
-            Assert.That(payload.GetProperty("port").GetInt32(), Is.EqualTo(8080));
-            Assert.That(payload.GetProperty("last_error").ValueKind, Is.EqualTo(JsonValueKind.Null));
-        });
-    }
-
-    private static void AssertPayloadStopped(JsonElement payload, StubEntry entry)
-    {
-        Assert.Multiple(() =>
-        {
-            Assert.That(payload.GetProperty("workspace_id").GetString(), Is.EqualTo(entry.Id));
-            Assert.That(payload.GetProperty("name").GetString(), Is.EqualTo(entry.Name));
-            Assert.That(payload.GetProperty("status").GetString(), Is.EqualTo("stopped"));
-            Assert.That(payload.GetProperty("managed").GetBoolean(), Is.False);
-            Assert.That(payload.GetProperty("pid").ValueKind, Is.EqualTo(JsonValueKind.Null));
-            Assert.That(payload.GetProperty("last_error").ValueKind, Is.EqualTo(JsonValueKind.Null));
-        });
-    }
-
-    // -- the contract flow ---------------------------------------------------
-
     [Test]
     public async Task Start_reports_running_then_stop_reports_stopped_over_http()
     {
@@ -223,6 +136,91 @@ public class SupervisionContractTests
             Assert.That(lines[1], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] launching: pid=" + pid + "$"));
             Assert.That(lines[2], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] stop requested \(pid=" + pid + @"\)"));
             Assert.That(lines[3], Does.Match(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] server exited with code \S+$"));
+        });
+    }
+
+    private ControlPlaneHostFixture Host { get; } = new();
+
+    // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
+    private ControlPlaneClient Client { get; set; } = null!;
+
+    [SetUp]
+    public async Task StartHost()
+    {
+        await Host.SetUpAsync();
+        Client = new ControlPlaneClient(Host.BaseUrl);
+    }
+
+    [TearDown]
+    public Task StopHost() => Host.TearDownAsync();
+
+    // -- domain-shaped test data ---------------------------------------------
+
+    private record StubEntry(
+        string Id, string DataDir, string StubPath, string LogPath, string Name)
+    {
+        public string StartPath => $"/api/workspaces/{Id}/start";
+        public string StopPath => $"/api/workspaces/{Id}/stop";
+        public string StatusPath => $"/api/workspaces/{Id}/status";
+        public string DeletePath => $"/api/workspaces/{Id}";
+    }
+
+    private async Task<StubEntry> StubbedEntryAsync(string name = "alpha")
+    {
+        var dataDir = Path.Combine(Host.DataDir, "data-" + name);
+        // launch_command carries the stub on the Python parity target
+        // (empty elsewhere — the C# host stubs through its own seam).
+        var response = await Client.Post("/api/workspaces",
+            "{\"name\": \"" + name + "\", \"workspace_directory\": \"C:/wd/" + name
+            + "\", \"data_dir\": " + JsonSerializer.Serialize(dataDir)
+            + ", \"port\": 8080"
+            + (Host.StubLaunchCommand.Length > 0
+                ? ", \"launch_command\": "
+                  + JsonSerializer.Serialize(Host.StubLaunchCommand)
+                : string.Empty)
+            + "}");
+        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Created));
+        var id = response.Json.RootElement.GetProperty("id").GetString()!;
+        return new StubEntry(id, dataDir, Host.StubSpawnPath,
+            Path.Combine(Host.DataDir, name + "-launch.log"), name);
+    }
+
+    /// <summary>
+    /// Starts the entry and asserts the 200 running payload: the exact
+    /// status shape with a real stub pid attached.
+    /// </summary>
+    private async Task<ControlPlaneClient.Response> StartAssertedAsync(StubEntry entry)
+    {
+        var response = await Client.Post(entry.StartPath, "{}");
+        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.OK));
+        AssertPayloadRunning(response.Json.RootElement, entry);
+        return response;
+    }
+
+    private static void AssertPayloadRunning(JsonElement payload, StubEntry entry)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(payload.GetProperty("workspace_id").GetString(), Is.EqualTo(entry.Id));
+            Assert.That(payload.GetProperty("name").GetString(), Is.EqualTo(entry.Name));
+            Assert.That(payload.GetProperty("status").GetString(), Is.EqualTo("running"));
+            Assert.That(payload.GetProperty("managed").GetBoolean(), Is.True);
+            Assert.That(payload.GetProperty("pid").ValueKind, Is.EqualTo(JsonValueKind.Number));
+            Assert.That(payload.GetProperty("port").GetInt32(), Is.EqualTo(8080));
+            Assert.That(payload.GetProperty("last_error").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        });
+    }
+
+    private static void AssertPayloadStopped(JsonElement payload, StubEntry entry)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(payload.GetProperty("workspace_id").GetString(), Is.EqualTo(entry.Id));
+            Assert.That(payload.GetProperty("name").GetString(), Is.EqualTo(entry.Name));
+            Assert.That(payload.GetProperty("status").GetString(), Is.EqualTo("stopped"));
+            Assert.That(payload.GetProperty("managed").GetBoolean(), Is.False);
+            Assert.That(payload.GetProperty("pid").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            Assert.That(payload.GetProperty("last_error").ValueKind, Is.EqualTo(JsonValueKind.Null));
         });
     }
 }

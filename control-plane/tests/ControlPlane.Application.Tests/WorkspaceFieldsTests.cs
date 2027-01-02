@@ -12,24 +12,6 @@ namespace ControlPlane.Application.Tests;
 [TestFixture]
 public class WorkspaceFieldsTests
 {
-    private static ValidatedWorkspace Validate(
-        string name = "alpha",
-        string workspaceDirectory = "C:/wd/alpha",
-        string dataDir = "C:/data/alpha",
-        string? worktreeRoot = null,
-        string? distDir = null,
-        string? launchCommand = null,
-        long? port = 8080)
-        => WorkspaceFields.Validate(name, workspaceDirectory, dataDir,
-            worktreeRoot, distDir, launchCommand, port);
-
-    private static RegistryValidationError ValidationFailure(TestDelegate action)
-    {
-        var error = Assert.Catch<RegistryValidationError>(action);
-        Assert.That(error, Is.Not.Null);
-        return error!;
-    }
-
     [Test]
     public void Name_must_be_non_empty()
     {
@@ -144,5 +126,23 @@ public class WorkspaceFieldsTests
 
         Assert.That(error, Is.Not.Null);
         Assert.That(error!.Message, Does.StartWith("Workspace not found:"));
+    }
+
+    private static ValidatedWorkspace Validate(
+        string name = "alpha",
+        string workspaceDirectory = "C:/wd/alpha",
+        string dataDir = "C:/data/alpha",
+        string? worktreeRoot = null,
+        string? distDir = null,
+        string? launchCommand = null,
+        long? port = 8080)
+        => WorkspaceFields.Validate(name, workspaceDirectory, dataDir,
+            worktreeRoot, distDir, launchCommand, port);
+
+    private static RegistryValidationError ValidationFailure(TestDelegate action)
+    {
+        var error = Assert.Catch<RegistryValidationError>(action);
+        Assert.That(error, Is.Not.Null);
+        return error!;
     }
 }

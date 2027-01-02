@@ -1,6 +1,6 @@
 using ControlPlane.Application.Workspaces;
 
-namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Workspaces;
 
 /// <summary>
 /// Fluent builder for <see cref="WorkspacePatch"/>. Every field is a

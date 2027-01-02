@@ -1,6 +1,11 @@
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Ports;
+using ControlPlane.Kernel.TestHarnesses.Shell;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
+using ControlPlane.Kernel.TestHarnesses.Testing;
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
 namespace ControlPlane.Application.Tests;
 
@@ -14,35 +19,6 @@ namespace ControlPlane.Application.Tests;
 [TestFixture]
 public class WorkspaceUseCaseTests
 {
-    private const string AlphaDataDir = "C:/data/alpha";
-
-    // -- named asserts ---------------------------------------------------------
-
-    /// <summary>
-    /// Asserts the async action fails as a duplicate entry with the
-    /// exact message (a wrong exception type surfaces as the test
-    /// failure itself). The task is awaited to completion so a
-    /// synchronously raised error is still observed.
-    /// </summary>
-    private static void AssertDuplicateName(AsyncTestDelegate action, string message)
-    {
-        var error = Assert.Throws<DuplicateEntryError>(
-            () => action().GetAwaiter().GetResult());
-        Assert.That(error, Is.Not.Null);
-        Assert.That(error!.Message, Is.EqualTo(message));
-    }
-
-    /// <summary>Asserts the async action fails as a not-found with the exact message.</summary>
-    private static void AssertNotFound(AsyncTestDelegate action, string message)
-    {
-        var error = Assert.Throws<WorkspaceNotFoundError>(
-            () => action().GetAwaiter().GetResult());
-        Assert.That(error, Is.Not.Null);
-        Assert.That(error!.Message, Is.EqualTo(message));
-    }
-
-    // -- scenarios -------------------------------------------------------------
-
     [Test]
     public async Task Create_stamps_id_and_timestamps_from_the_injected_ports()
     {
@@ -225,5 +201,32 @@ public class WorkspaceUseCaseTests
         await fx.CreateAlpha();
 
         AssertNotFound(async () => await fx.UseCases.Get("bogus"), "Workspace not found: bogus");
+    }
+
+    private const string AlphaDataDir = "C:/data/alpha";
+
+    // -- named asserts ---------------------------------------------------------
+
+    /// <summary>
+    /// Asserts the async action fails as a duplicate entry with the
+    /// exact message (a wrong exception type surfaces as the test
+    /// failure itself). The task is awaited to completion so a
+    /// synchronously raised error is still observed.
+    /// </summary>
+    private static void AssertDuplicateName(AsyncTestDelegate action, string message)
+    {
+        var error = Assert.Throws<DuplicateEntryError>(
+            () => action().GetAwaiter().GetResult());
+        Assert.That(error, Is.Not.Null);
+        Assert.That(error!.Message, Is.EqualTo(message));
+    }
+
+    /// <summary>Asserts the async action fails as a not-found with the exact message.</summary>
+    private static void AssertNotFound(AsyncTestDelegate action, string message)
+    {
+        var error = Assert.Throws<WorkspaceNotFoundError>(
+            () => action().GetAwaiter().GetResult());
+        Assert.That(error, Is.Not.Null);
+        Assert.That(error!.Message, Is.EqualTo(message));
     }
 }

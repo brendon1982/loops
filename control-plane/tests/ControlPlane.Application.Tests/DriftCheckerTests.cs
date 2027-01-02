@@ -1,7 +1,12 @@
 using ControlPlane.Application.Peers;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Kernel.Ports;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Ports;
+using ControlPlane.Kernel.TestHarnesses.Shell;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
+using ControlPlane.Kernel.TestHarnesses.Testing;
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
 namespace ControlPlane.Application.Tests;
 
@@ -15,30 +20,6 @@ namespace ControlPlane.Application.Tests;
 [TestFixture]
 public class DriftCheckerTests
 {
-    /// <summary>Scripted existence: only the listed paths exist.</summary>
-    private sealed class ScriptedExists : IDirectoryExists
-    {
-        private readonly HashSet<string> _existing;
-
-        public ScriptedExists(params string[] existing) =>
-            _existing = existing.ToHashSet(StringComparer.Ordinal);
-
-        public bool Exists(string path) => _existing.Contains(path);
-    }
-
-    private static WorkspaceEntry Entry(
-        string workspaceDirectory = "C:/wd/alpha",
-        string dataDir = "C:/data/alpha",
-        string distDir = "",
-        string worktreeRoot = "") =>
-        WorkspaceEntryBuilder.Create()
-            .WithId(new string('a', 32))
-            .WithWorkspaceDirectory(workspaceDirectory)
-            .WithDataDir(dataDir)
-            .WithWorktreeRoot(worktreeRoot)
-            .WithDistDir(distDir)
-            .Build();
-
     [Test]
     public void All_paths_present_is_ok_with_no_findings()
     {
@@ -155,4 +136,28 @@ public class DriftCheckerTests
         Assert.That(report.Verdict, Is.EqualTo("ok"));
         Assert.That(report.Checked, Is.EqualTo(1));
     }
+
+    /// <summary>Scripted existence: only the listed paths exist.</summary>
+    private sealed class ScriptedExists : IDirectoryExists
+    {
+        private readonly HashSet<string> _existing;
+
+        public ScriptedExists(params string[] existing) =>
+            _existing = existing.ToHashSet(StringComparer.Ordinal);
+
+        public bool Exists(string path) => _existing.Contains(path);
+    }
+
+    private static WorkspaceEntry Entry(
+        string workspaceDirectory = "C:/wd/alpha",
+        string dataDir = "C:/data/alpha",
+        string distDir = "",
+        string worktreeRoot = "") =>
+        WorkspaceEntryBuilder.Create()
+            .WithId(new string('a', 32))
+            .WithWorkspaceDirectory(workspaceDirectory)
+            .WithDataDir(dataDir)
+            .WithWorktreeRoot(worktreeRoot)
+            .WithDistDir(distDir)
+            .Build();
 }

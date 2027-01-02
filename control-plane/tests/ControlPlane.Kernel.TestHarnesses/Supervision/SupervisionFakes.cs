@@ -1,8 +1,7 @@
 using ControlPlane.Application.Supervision;
 using ControlPlane.Infrastructure.Supervision;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
-namespace ControlPlane.Kernel.TestHarnesses;
+namespace ControlPlane.Kernel.TestHarnesses.Supervision;
 
 /// <summary>
 /// The supervision fake types every supervision test injects: a fake
@@ -10,7 +9,7 @@ namespace ControlPlane.Kernel.TestHarnesses;
 /// liveness probe (scripted pid set), a fake monotonic clock with a
 /// virtual sleeper, and a capturing log. No real process is ever
 /// spawned in unit tests. The wiring that owns and composes these
-/// lives in <see cref="Fixtures.SupervisorFixture"/>.
+/// lives in <see cref="SupervisorFixture"/>.
 /// </summary>
 public static class SupervisionFakes
 {

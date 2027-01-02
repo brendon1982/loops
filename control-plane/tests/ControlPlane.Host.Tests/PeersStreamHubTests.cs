@@ -16,6 +16,61 @@ namespace ControlPlane.Host.Tests;
 [TestFixture]
 public class PeersStreamHubTests
 {
+    // -- tests -----------------------------------------------------------------
+
+    [Test]
+    public async Task Deadline_crossed_with_the_client_still_connected_emits_a_ping()
+    {
+        using var cts = new CancellationTokenSource();
+        var hub = BuildHub();
+        var (iter, _) = await StartStreamAsync(hub, cts.Token);
+
+        // One beat of silence: the deadline crosses, the client stays.
+        // The gate must be open before the hub's read parks, so the
+        // read observes the crossed deadline the moment it checks.
+        Clock.Deadline.Cancel();
+        Bus.OpenGate();
+
+        Assert.That(await iter.MoveNextAsync(), Is.True);
+        Assert.That(iter.Current.Data, Is.EqualTo(" ping"));
+
+        // End the stream the way the request pipeline does on a
+        // disconnect: the cancellation token, not the iterator's
+        // DisposeAsync (the WithCancellation-wrapped iterator does
+        // not support it).
+        cts.Cancel();
+    }
+
+    [Test]
+    public async Task Deadline_crossed_and_request_aborted_in_the_same_beat_ends_the_stream()
+    {
+        using var cts = new CancellationTokenSource();
+        var hub = BuildHub();
+        var (iter, _) = await StartStreamAsync(hub, cts.Token);
+
+        // The pump drives the enumerator to completion while the read
+        // parks on the closed gate. The test must NOT await
+        // a "read entered" signal from the iterator — a consumer
+        // awaiting a TCS the iterator completes around a yield
+        // deadlocks the iterator state machine — so the test sleeps a
+        // beat (plenty for the read to park) and then fires both
+        // tokens and the gate together: the read's catch observes the
+        // deadline as crossed AND the request as aborted in the same
+        // beat.
+        var pump = PumpToEndAsync(iter);
+        await Task.Delay(100);
+        Clock.Deadline.Cancel();
+        cts.Cancel();
+        Bus.OpenGate();
+
+        // The captured outcome is Aborted: the stream simply ends —
+        // no ping frame, no OperationCanceledException escaping the
+        // iterator. (The budget inside the pump bounds the wait, so a
+        // regression hangs nowhere; a lapsed budget fails below.)
+        var ended = await pump;
+        Assert.That(ended, Is.True, "stream did not end within the budget");
+    }
+
     // -- fakes ----------------------------------------------------------------
 
     /// <summary>
@@ -129,60 +184,5 @@ public class PeersStreamHubTests
                 return true; // the iterator completed
             }
         }
-    }
-
-    // -- tests -----------------------------------------------------------------
-
-    [Test]
-    public async Task Deadline_crossed_with_the_client_still_connected_emits_a_ping()
-    {
-        using var cts = new CancellationTokenSource();
-        var hub = BuildHub();
-        var (iter, _) = await StartStreamAsync(hub, cts.Token);
-
-        // One beat of silence: the deadline crosses, the client stays.
-        // The gate must be open before the hub's read parks, so the
-        // read observes the crossed deadline the moment it checks.
-        Clock.Deadline.Cancel();
-        Bus.OpenGate();
-
-        Assert.That(await iter.MoveNextAsync(), Is.True);
-        Assert.That(iter.Current.Data, Is.EqualTo(" ping"));
-
-        // End the stream the way the request pipeline does on a
-        // disconnect: the cancellation token, not the iterator's
-        // DisposeAsync (the WithCancellation-wrapped iterator does
-        // not support it).
-        cts.Cancel();
-    }
-
-    [Test]
-    public async Task Deadline_crossed_and_request_aborted_in_the_same_beat_ends_the_stream()
-    {
-        using var cts = new CancellationTokenSource();
-        var hub = BuildHub();
-        var (iter, _) = await StartStreamAsync(hub, cts.Token);
-
-        // The pump drives the enumerator to completion while the read
-        // parks on the closed gate. The test must NOT await
-        // a "read entered" signal from the iterator — a consumer
-        // awaiting a TCS the iterator completes around a yield
-        // deadlocks the iterator state machine — so the test sleeps a
-        // beat (plenty for the read to park) and then fires both
-        // tokens and the gate together: the read's catch observes the
-        // deadline as crossed AND the request as aborted in the same
-        // beat.
-        var pump = PumpToEndAsync(iter);
-        await Task.Delay(100);
-        Clock.Deadline.Cancel();
-        cts.Cancel();
-        Bus.OpenGate();
-
-        // The captured outcome is Aborted: the stream simply ends —
-        // no ping frame, no OperationCanceledException escaping the
-        // iterator. (The budget inside the pump bounds the wait, so a
-        // regression hangs nowhere; a lapsed budget fails below.)
-        var ended = await pump;
-        Assert.That(ended, Is.True, "stream did not end within the budget");
     }
 }

@@ -27,6 +27,32 @@ namespace ControlPlane.ContractTests;
 [TestFixture]
 public class PidParityContractTests
 {
+    [Test]
+    public async Task The_plane_tracked_pid_is_the_pid_serving_the_entry_port()
+    {
+        var (id, port) = await CreateEntryAsync();
+
+        var start = await Client.Post($"/api/workspaces/{id}/start", "{}");
+        Assert.That(start.Status, Is.EqualTo(HttpStatusCode.OK));
+        var status = start.Json.RootElement.GetProperty("status").GetString();
+        var reportedPid = start.Json.RootElement.GetProperty("pid");
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo("running"),
+                "the plane must report the instance as running — a tracked "
+                + "stub pid (the launcher-stub bug) reaps it as stopped");
+            Assert.That(reportedPid.ValueKind, Is.EqualTo(JsonValueKind.Number));
+        });
+
+        // The OS listener on the entry's port IS the tracked pid: the
+        // spawn produced a single process (the resolved real
+        // interpreter), not a fork hand-off to an untracked child.
+        var listeningPid = await WaitForListenerPidAsync(port);
+
+        Assert.That(listeningPid, Is.EqualTo(reportedPid.GetInt32()),
+            $"the pid serving port {port} must be the pid the plane tracks");
+    }
+
     private ControlPlaneHostFixture Host { get; } = new();
 
     // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
@@ -79,31 +105,6 @@ public class PidParityContractTests
         return (id, port);
     }
 
-    [Test]
-    public async Task The_plane_tracked_pid_is_the_pid_serving_the_entry_port()
-    {
-        var (id, port) = await CreateEntryAsync();
-
-        var start = await Client.Post($"/api/workspaces/{id}/start", "{}");
-        Assert.That(start.Status, Is.EqualTo(HttpStatusCode.OK));
-        var status = start.Json.RootElement.GetProperty("status").GetString();
-        var reportedPid = start.Json.RootElement.GetProperty("pid");
-        Assert.Multiple(() =>
-        {
-            Assert.That(status, Is.EqualTo("running"),
-                "the plane must report the instance as running — a tracked "
-                + "stub pid (the launcher-stub bug) reaps it as stopped");
-            Assert.That(reportedPid.ValueKind, Is.EqualTo(JsonValueKind.Number));
-        });
-
-        // The OS listener on the entry's port IS the tracked pid: the
-        // spawn produced a single process (the resolved real
-        // interpreter), not a fork hand-off to an untracked child.
-        var listeningPid = await WaitForListenerPidAsync(port);
-
-        Assert.That(listeningPid, Is.EqualTo(reportedPid.GetInt32()),
-            $"the pid serving port {port} must be the pid the plane tracks");
-    }
 
     /// <summary>
     /// Polls until the entry's port has an OS listener and returns the
@@ -207,4 +208,5 @@ public class PidParityContractTests
         process.WaitForExit(5000);
         return (process.ExitCode, output);
     }
+
 }

@@ -1,6 +1,6 @@
 using ControlPlane.Kernel.Ports;
 
-namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Clocks;
 
 /// <summary>
 /// Virtual wall clock for tests, starting at a fixed instant. Tests

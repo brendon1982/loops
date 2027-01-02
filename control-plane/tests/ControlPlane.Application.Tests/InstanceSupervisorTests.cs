@@ -1,5 +1,9 @@
-using ControlPlane.Kernel.TestHarnesses;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Ports;
+using ControlPlane.Kernel.TestHarnesses.Shell;
+using ControlPlane.Kernel.TestHarnesses.Testing;
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 
@@ -18,12 +22,6 @@ namespace ControlPlane.Application.Tests;
 [TestFixture]
 public class InstanceSupervisorTests
 {
-    private void SpawnAlive(SupervisorFixture fx,
-        int pid = 4242, bool exitOnGraceful = false)
-    {
-        fx.Spawner.Factory = _ => SupervisionFakes.AliveProcess(fx.Liveness, pid, exitOnGraceful);
-    }
-
     // -- launch command construction -----------------------------------------
 
     [Test]
@@ -323,5 +321,11 @@ public class InstanceSupervisorTests
 
         Assert.That(File.Exists(Path.Combine(fx.DataDir.DataDir, "alpha-launch.log")), Is.True);
         Assert.That(Directory.Exists("C:/workspaces/alpha-data"), Is.False);
+    }
+
+    private void SpawnAlive(SupervisorFixture fx,
+        int pid = 4242, bool exitOnGraceful = false)
+    {
+        fx.Spawner.Factory = _ => SupervisionFakes.AliveProcess(fx.Liveness, pid, exitOnGraceful);
     }
 }

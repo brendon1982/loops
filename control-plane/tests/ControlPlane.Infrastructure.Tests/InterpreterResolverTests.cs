@@ -1,6 +1,10 @@
-using ControlPlane.Kernel.TestHarnesses;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
 using ControlPlane.Infrastructure.Supervision;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Ports;
+using ControlPlane.Kernel.TestHarnesses.Shell;
+using ControlPlane.Kernel.TestHarnesses.Testing;
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
 namespace ControlPlane.Infrastructure.Tests;
 
@@ -17,62 +21,6 @@ namespace ControlPlane.Infrastructure.Tests;
 [TestFixture]
 public class InterpreterResolverTests
 {
-    private const string OverrideVariable = "RALPHMAN_PYTHON";
-
-    private static T WithEnv<T>(string? value, Func<T> action)
-    {
-        var previous = Environment.GetEnvironmentVariable(OverrideVariable);
-        try
-        {
-            Environment.SetEnvironmentVariable(OverrideVariable, value);
-            return action();
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(OverrideVariable, previous);
-        }
-    }
-
-    /// <summary>Runs a block with the override set, then restored —
-    /// for blocks that resolve more than once under one value.</summary>
-    private static void ScopedWithEnv(string? value, Action action)
-    {
-        var previous = Environment.GetEnvironmentVariable(OverrideVariable);
-        try
-        {
-            Environment.SetEnvironmentVariable(OverrideVariable, value);
-            action();
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(OverrideVariable, previous);
-        }
-    }
-
-    /// <summary>Builds the dist layout under <paramref name="distRoot"/>:
-    /// the host directory at <c>&lt;dist&gt;\control-plane\</c> and a fake
-    /// venv python at <c>&lt;dist&gt;\.venv\Scripts\python.exe</c>; returns
-    /// the host directory (the discovery's starting point).</summary>
-    private static string BuildDistLayout(string distRoot)
-    {
-        var hostDirectory = Directory.CreateDirectory(
-            Path.Combine(distRoot, "control-plane")).FullName;
-        var venvScripts = Directory.CreateDirectory(
-            Path.Combine(distRoot, ".venv", "Scripts"));
-        File.WriteAllBytes(Path.Combine(venvScripts.FullName, "python.exe"), []);
-        return hostDirectory;
-    }
-
-    /// <summary>A resolver whose discovery starts at
-    /// <paramref name="hostDirectory"/> (never the real install).</summary>
-    private static EnvPythonInterpreterResolver ResolverAt(string hostDirectory) =>
-        new() { HostDirectoryProvider = () => hostDirectory };
-
-    /// <summary>A host directory with no venv in reach: the empty
-    /// grandchild the discovery walks past without finding one.</summary>
-    private static string EmptyHostDirectory(TempDataDirFixture temp) =>
-        Directory.CreateDirectory(Path.Combine(temp.DataDir, "a", "b")).FullName;
-
     [Test]
     public void Env_resolver_honors_the_override_when_the_file_exists()
     {
@@ -225,4 +173,60 @@ public class InterpreterResolverTests
             Assert.That(log.Records.Count(r => r.Level == "warning"), Is.EqualTo(1));
         });
     }
+
+    private const string OverrideVariable = "RALPHMAN_PYTHON";
+
+    private static T WithEnv<T>(string? value, Func<T> action)
+    {
+        var previous = Environment.GetEnvironmentVariable(OverrideVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(OverrideVariable, value);
+            return action();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(OverrideVariable, previous);
+        }
+    }
+
+    /// <summary>Runs a block with the override set, then restored —
+    /// for blocks that resolve more than once under one value.</summary>
+    private static void ScopedWithEnv(string? value, Action action)
+    {
+        var previous = Environment.GetEnvironmentVariable(OverrideVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(OverrideVariable, value);
+            action();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(OverrideVariable, previous);
+        }
+    }
+
+    /// <summary>Builds the dist layout under <paramref name="distRoot"/>:
+    /// the host directory at <c>&lt;dist&gt;\control-plane\</c> and a fake
+    /// venv python at <c>&lt;dist&gt;\.venv\Scripts\python.exe</c>; returns
+    /// the host directory (the discovery's starting point).</summary>
+    private static string BuildDistLayout(string distRoot)
+    {
+        var hostDirectory = Directory.CreateDirectory(
+            Path.Combine(distRoot, "control-plane")).FullName;
+        var venvScripts = Directory.CreateDirectory(
+            Path.Combine(distRoot, ".venv", "Scripts"));
+        File.WriteAllBytes(Path.Combine(venvScripts.FullName, "python.exe"), []);
+        return hostDirectory;
+    }
+
+    /// <summary>A resolver whose discovery starts at
+    /// <paramref name="hostDirectory"/> (never the real install).</summary>
+    private static EnvPythonInterpreterResolver ResolverAt(string hostDirectory) =>
+        new() { HostDirectoryProvider = () => hostDirectory };
+
+    /// <summary>A host directory with no venv in reach: the empty
+    /// grandchild the discovery walks past without finding one.</summary>
+    private static string EmptyHostDirectory(TempDataDirFixture temp) =>
+        Directory.CreateDirectory(Path.Combine(temp.DataDir, "a", "b")).FullName;
 }

@@ -1,9 +1,11 @@
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Infrastructure.Workspaces;
 using ControlPlane.Kernel.Ports;
 
-namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Workspaces;
 
 /// <summary>
 /// The registry fixture under test: the CRUD use cases over the real

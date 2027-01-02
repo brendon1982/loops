@@ -13,56 +13,6 @@ namespace ControlPlane.ContractTests;
 [TestFixture]
 public class RegistryContractTests
 {
-    private ControlPlaneHostFixture Host { get; } = new();
-
-    // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
-    private ControlPlaneClient Client { get; set; } = null!;
-
-    // The per-test [SetUp]/[TearDown] here is the sanctioned
-    // cross-cutting case: booting a host PROCESS is not per-test SUT
-    // state (the fixture builder owns it; an async-booted process
-    // cannot be safely disposed by `using` at every call site). Zero
-    // shared state: every test gets a fresh host + fresh temp data dir.
-    [SetUp]
-    public async Task StartHost()
-    {
-        await Host.SetUpAsync();
-        Client = new ControlPlaneClient(Host.BaseUrl);
-    }
-
-    [TearDown]
-    public Task StopHost() => Host.TearDownAsync();
-
-    private static string CreateBody(
-        string name, string workspaceDirectory, string dataDir,
-        int? port = 8080, string? extra = null)
-    {
-        var fields = new List<string>
-        {
-            $"\"name\": {JsonSerializer.Serialize(name)}",
-            $"\"workspace_directory\": {JsonSerializer.Serialize(workspaceDirectory)}",
-            $"\"data_dir\": {JsonSerializer.Serialize(dataDir)}",
-        };
-        if (port is not null)
-        {
-            fields.Add($"\"port\": {port.Value}");
-        }
-        if (extra is not null)
-        {
-            fields.Add(extra);
-        }
-
-        return "{" + string.Join(", ", fields) + "}";
-    }
-
-    private async Task<string> CreateAsync(string name, string dataDir, int? port = 8080)
-    {
-        var response = await Client.Post("/api/workspaces",
-            CreateBody(name, "C:/wd/" + name, dataDir, port));
-        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Created));
-        return response.Json.RootElement.GetProperty("id").GetString()!;
-    }
-
     [Test]
     public async Task List_empty_registry_returns_empty_array()
     {
@@ -277,4 +227,55 @@ public class RegistryContractTests
         Assert.That(index.Status, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(index.Body, Is.EqualTo(root.Body));
     }
+
+    private ControlPlaneHostFixture Host { get; } = new();
+
+    // Lazy: BaseUrl is only resolved after SetUpAsync boots the host.
+    private ControlPlaneClient Client { get; set; } = null!;
+
+    // The per-test [SetUp]/[TearDown] here is the sanctioned
+    // cross-cutting case: booting a host PROCESS is not per-test SUT
+    // state (the fixture builder owns it; an async-booted process
+    // cannot be safely disposed by `using` at every call site). Zero
+    // shared state: every test gets a fresh host + fresh temp data dir.
+    [SetUp]
+    public async Task StartHost()
+    {
+        await Host.SetUpAsync();
+        Client = new ControlPlaneClient(Host.BaseUrl);
+    }
+
+    [TearDown]
+    public Task StopHost() => Host.TearDownAsync();
+
+    private static string CreateBody(
+        string name, string workspaceDirectory, string dataDir,
+        int? port = 8080, string? extra = null)
+    {
+        var fields = new List<string>
+        {
+            $"\"name\": {JsonSerializer.Serialize(name)}",
+            $"\"workspace_directory\": {JsonSerializer.Serialize(workspaceDirectory)}",
+            $"\"data_dir\": {JsonSerializer.Serialize(dataDir)}",
+        };
+        if (port is not null)
+        {
+            fields.Add($"\"port\": {port.Value}");
+        }
+        if (extra is not null)
+        {
+            fields.Add(extra);
+        }
+
+        return "{" + string.Join(", ", fields) + "}";
+    }
+
+    private async Task<string> CreateAsync(string name, string dataDir, int? port = 8080)
+    {
+        var response = await Client.Post("/api/workspaces",
+            CreateBody(name, "C:/wd/" + name, dataDir, port));
+        Assert.That(response.Status, Is.EqualTo(HttpStatusCode.Created));
+        return response.Json.RootElement.GetProperty("id").GetString()!;
+    }
+
 }

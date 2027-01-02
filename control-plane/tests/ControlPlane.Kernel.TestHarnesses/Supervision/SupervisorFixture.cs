@@ -1,7 +1,9 @@
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
+using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 
-namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Supervision;
 
 /// <summary>
 /// The supervisor fixture under its standard wiring. The fixture

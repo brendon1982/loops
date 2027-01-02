@@ -1,6 +1,6 @@
 using ControlPlane.Application.Peers;
 
-namespace ControlPlane.Kernel.TestHarnesses.Fixtures;
+namespace ControlPlane.Kernel.TestHarnesses.Ports;
 
 /// <summary>
 /// A fake port probe: every scanned port is free unless listed busy.
