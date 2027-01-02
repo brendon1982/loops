@@ -1,7 +1,7 @@
 using System.Net;
 using System.Text.Json;
 
-namespace ControlPlane.ContractTests;
+namespace ControlPlane.ContractTests.Workspaces;
 
 /// <summary>
 /// Contract suite for the registry CRUD routes and the served shell

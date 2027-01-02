@@ -6,7 +6,7 @@ using ControlPlane.Kernel.TestHarnesses.Supervision;
 using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
-namespace ControlPlane.Infrastructure.Tests;
+namespace ControlPlane.Infrastructure.Tests.Locking;
 
 /// <summary>
 /// The single-writer data-dir lock: acquire stamps the PID file with

@@ -2,7 +2,7 @@ using System.Net;
 using System.Text.Json;
 using ControlPlane.Application.Supervision;
 
-namespace ControlPlane.ContractTests;
+namespace ControlPlane.ContractTests.Supervision;
 
 /// <summary>
 /// Contract suite for the instance supervision routes

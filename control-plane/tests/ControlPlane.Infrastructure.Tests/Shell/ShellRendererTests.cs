@@ -6,7 +6,7 @@ using ControlPlane.Kernel.TestHarnesses.Supervision;
 using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
-namespace ControlPlane.Infrastructure.Tests;
+namespace ControlPlane.Infrastructure.Tests.Shell;
 
 /// <summary>
 /// The shell assembly and static-file resolution: partial markers are

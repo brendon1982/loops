@@ -6,7 +6,7 @@ using ControlPlane.Kernel.TestHarnesses.Shell;
 using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
-namespace ControlPlane.Infrastructure.Tests;
+namespace ControlPlane.Infrastructure.Tests.Supervision;
 
 /// <summary>
 /// The interpreter-resolution adapters (env override + the

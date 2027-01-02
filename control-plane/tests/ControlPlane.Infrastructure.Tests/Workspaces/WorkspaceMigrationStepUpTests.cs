@@ -8,7 +8,7 @@ using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Kernel.TestHarnesses.Workspaces;
 using Microsoft.Data.Sqlite;
 
-namespace ControlPlane.Infrastructure.Tests;
+namespace ControlPlane.Infrastructure.Tests.Workspaces;
 
 /// <summary>
 /// The migration runner's step-up discipline: a database already at a

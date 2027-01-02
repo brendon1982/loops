@@ -7,7 +7,7 @@ using ControlPlane.Kernel.TestHarnesses.Supervision;
 using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
-namespace ControlPlane.Application.Tests;
+namespace ControlPlane.Application.Tests.Workspaces;
 
 /// <summary>
 /// The CRUD use cases against the real SQLite adapter on a temp data

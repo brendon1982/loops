@@ -6,7 +6,7 @@ using ControlPlane.Host.Execution;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 
-namespace ControlPlane.Host.Tests;
+namespace ControlPlane.Host.Tests.Execution;
 
 /// <summary>
 /// The use-case executor seam: success passthrough (sync and async),

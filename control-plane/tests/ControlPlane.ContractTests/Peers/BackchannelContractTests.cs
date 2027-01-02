@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
-namespace ControlPlane.ContractTests;
+namespace ControlPlane.ContractTests.Peers;
 
 /// <summary>
 /// Contract suite for the peers back-channel and the drift endpoints

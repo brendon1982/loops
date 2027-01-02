@@ -2,7 +2,7 @@ using System.Net.ServerSentEvents;
 using ControlPlane.Application.Peers;
 using ControlPlane.Host.Endpoints;
 
-namespace ControlPlane.Host.Tests;
+namespace ControlPlane.Host.Tests.Peers;
 
 /// <summary>
 /// The peers SSE hub's read-outcome capture: the outcome of a bus

@@ -8,7 +8,7 @@ using ControlPlane.Kernel.TestHarnesses.Supervision;
 using ControlPlane.Kernel.TestHarnesses.Testing;
 using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
-namespace ControlPlane.Application.Tests;
+namespace ControlPlane.Application.Tests.Peers;
 
 /// <summary>
 /// The drift check per rule, against an injected existence predicate:

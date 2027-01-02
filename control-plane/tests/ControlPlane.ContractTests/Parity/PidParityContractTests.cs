@@ -4,7 +4,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 
-namespace ControlPlane.ContractTests;
+namespace ControlPlane.ContractTests.Parity;
 
 /// <summary>
 /// The pid-parity contract: after starting an instance through the
