@@ -1,4 +1,5 @@
 using ControlPlane.Application.Supervision;
+using ControlPlane.Infrastructure.Supervision;
 using ControlPlane.Kernel.TestHarnesses.Fixtures;
 
 namespace ControlPlane.Kernel.TestHarnesses;
@@ -127,6 +128,9 @@ public static class SupervisionFakes
         public void Debug(Exception error, string messageTemplate, params object?[] args) =>
             Records.Add(("debug", Rendered(messageTemplate, args)));
 
+        public void Information(string messageTemplate, params object?[] args) =>
+            Records.Add(("information", Rendered(messageTemplate, args)));
+
         public void Warning(string messageTemplate, params object?[] args) =>
             Records.Add(("warning", Rendered(messageTemplate, args)));
 
@@ -173,11 +177,17 @@ public static class SupervisionFakes
     /// <summary>Fixed interpreter value the tests inject (argv[0]).</summary>
     public sealed class FixedInterpreter : IInterpreterResolver
     {
-        private readonly string _interpreter;
+        private readonly InterpreterResolution _resolution;
 
-        public FixedInterpreter(string interpreter = "python") => _interpreter = interpreter;
+        public FixedInterpreter(string interpreter = "python") =>
+            _resolution = new InterpreterResolution(interpreter,
+                interpreter == EnvPythonInterpreterResolver.FallbackInterpreter
+                    ? InterpreterSource.Fallback
+                    : InterpreterSource.Override);
 
-        public string Resolve() => _interpreter;
+        public string Resolve() => _resolution.Value;
+
+        public InterpreterResolution ResolveDetailed() => _resolution;
     }
 
     /// <summary>Builds one fake process that reports alive at a pid.</summary>

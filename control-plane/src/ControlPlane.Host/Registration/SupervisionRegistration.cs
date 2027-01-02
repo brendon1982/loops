@@ -68,11 +68,16 @@ public static class SupervisionRegistration
         services.AddSingleton<ISleeper, TaskSleeper>();
         // The interpreter is resolved once per host process (the
         // host is long-lived; resolution is startup work): the
-        // RALPHMAN_PYTHON override when it is a real file, else the
-        // bare "python" name. Spawning the resolved interpreter keeps
-        // the tracked pid equal to the pid actually serving.
+        // RALPHMAN_PYTHON override when it is a real file, else a
+        // venv python discovered from the host's install context
+        // (the dist layout's .venv), else the bare "python" last
+        // resort. Spawning the resolved interpreter keeps the tracked
+        // pid equal to the pid actually serving. The choice is logged
+        // once at the first resolve (the startup decision log).
         services.AddSingleton<IInterpreterResolver>(
-            sp => new CachedInterpreterResolver(HostLog.Bind(sp)));
+            sp => new StartupInterpreterDecision(
+                new CachedInterpreterResolver(HostLog.Bind(sp)),
+                HostLog.Bind(sp)));
         services.AddSingleton(sp => new InstanceSupervisor(
             sp.GetRequiredService<IProcessSpawner>(),
             sp.GetRequiredService<IProcessLivenessProbe>(),

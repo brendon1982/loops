@@ -25,6 +25,9 @@ public sealed class MicrosoftLogAdapter : ILog
     public void Debug(Exception error, string messageTemplate, params object?[] args) =>
         _logger.LogDebug(error, messageTemplate, args);
 
+    public void Information(string messageTemplate, params object?[] args) =>
+        _logger.LogInformation(messageTemplate, args);
+
     public void Warning(string messageTemplate, params object?[] args) =>
         _logger.LogWarning(messageTemplate, args);
 

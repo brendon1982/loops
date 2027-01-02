@@ -92,6 +92,28 @@ public class MicrosoftLogAdapterTests
     }
 
     [Test]
+    public void Information_forwards_template_and_args_as_the_structured_state()
+    {
+        Adapter.Information(
+            "Workspace interpreter resolved to '{Interpreter}' via {Source}",
+            @"C:\venv\Scripts\python.exe", "Discovered");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Logger.Records, Has.Count.EqualTo(1));
+            var record = Logger.Records[0];
+            Assert.That(record.Level, Is.EqualTo(LogLevel.Information));
+            Assert.That(record.MessageTemplate,
+                Is.EqualTo(
+                    "Workspace interpreter resolved to '{Interpreter}' via {Source}"));
+            Assert.That(record.Args, Is.EqualTo(new object?[]
+            {
+                @"C:\venv\Scripts\python.exe", "Discovered",
+            }));
+        });
+    }
+
+    [Test]
     public void Warning_forwards_template_and_args_as_the_structured_state()
     {
         Adapter.Warning("Port probe failed for port {Port}; skipping", 8080);
