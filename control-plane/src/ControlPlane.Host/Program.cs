@@ -4,6 +4,8 @@ using ControlPlane.Application.Supervision;
 using ControlPlane.Application.Workspaces;
 using ControlPlane.Host.Cors;
 using ControlPlane.Host.Endpoints;
+using ControlPlane.Host.Json;
+using ControlPlane.Host.Lifetime;
 using ControlPlane.Host.Registration;
 using ControlPlane.Infrastructure.Locking;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,6 +57,10 @@ catch (DataDirLockedException exc)
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls($"http://{host}:{port}");
 
+// One global snake_case JSON configuration for every route's results
+// (the wire casing the Python payloads set; see ControlPlaneJson).
+ControlPlaneJson.Configure(builder);
+
 builder.Services.AddHostServices();
 builder.Services.AddHealthPing();
 builder.Services.AddWorkspaceRegistry(resolvedDataDir);
@@ -81,78 +87,15 @@ app.MapShellEndpoints(staticRoot);
 Console.WriteLine($"RalphMan control plane (C#) serving on http://{host}:{port} "
     + $"(data dir: {resolvedDataDir})");
 
-// Host lifetime: the instance teardown runs on the ApplicationStopping
-// hook (the host's shutdown token flows into the grace waits) and is
-// JOINED on ApplicationStopped — the hook itself stays fast, so the
-// stop request goes out immediately and every launched instance has
-// stopped before the data-dir lock is released. Each stop is bounded
-// by its grace period, so the join cannot hang; a cancelled wait
-// surfaces as the stop's cancellation, which the teardown swallows
-// per-instance (teardown never raises).
-//
-// The stopping hook produces the teardown task and hands it to the
-// completion source — captured once, at the point of production.
-// ASP.NET guarantees ApplicationStopping completes before
-// ApplicationStopped fires, so the source is always set by the time
-// the stopped hook awaits it.
+// Host lifetime: instance teardown on stopping, joined on stopped
+// (wiring and rationale live in HostLifetimeTeardown).
 using var stoppingCts = new CancellationTokenSource();
-var teardownArrived = new TaskCompletionSource<Task>(
-    TaskCreationOptions.RunContinuationsAsynchronously);
-app.Lifetime.ApplicationStopping.Register(() =>
-    teardownArrived.SetResult(TeardownInstancesAsync(app, stoppingCts.Token)));
-app.Lifetime.ApplicationStopped.Register(() =>
-    JoinTeardownAsync(teardownArrived.Task).GetAwaiter().GetResult());
+app.UseInstanceTeardown(stoppingCts);
 
 await app.RunAsync();
 
 dirLock.Dispose();
 return 0;
-
-static async Task TeardownInstancesAsync(WebApplication app, CancellationToken cancellationToken)
-{
-    // Open peers SSE streams exit promptly: the bus asks every held
-    // stream to stop instead of letting it wait out the heartbeat.
-    try
-    {
-        app.Services.GetRequiredService<IPeersEventStream>().RequestShutdown();
-    }
-    catch (Exception exc)
-    {
-        Console.Error.WriteLine(
-            $"[control-plane] peers shutdown signal failed: {exc.Message}");
-    }
-
-    try
-    {
-        using var scope = app.Services.CreateScope();
-        var supervisor = scope.ServiceProvider.GetRequiredService<InstanceSupervisor>();
-        var workspaces = scope.ServiceProvider.GetRequiredService<WorkspaceUseCases>();
-        await supervisor.ShutdownAsync(await workspaces.List(), cancellationToken);
-    }
-    catch (Exception exc)
-    {
-        // Teardown must never raise: a failed stop is logged, never
-        // fatal, and the lock release below always happens.
-        Console.Error.WriteLine(
-            $"[control-plane] instance shutdown during stop failed: {exc.Message}");
-    }
-}
-
-// Joins the teardown task the stopping hook captured. A failed
-// teardown is logged, never fatal, and the lock release below always
-// happens.
-static async Task JoinTeardownAsync(Task teardown)
-{
-    try
-    {
-        await teardown;
-    }
-    catch (Exception exc)
-    {
-        Console.Error.WriteLine(
-            $"[control-plane] instance shutdown join failed: {exc.Message}");
-    }
-}
 
 static string? ArgValue(string[] args, string name)
 {

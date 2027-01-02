@@ -1,7 +1,11 @@
 using ControlPlane.Host.Registration;
 using ControlPlane.Infrastructure.Supervision;
-using ControlPlane.Kernel.TestHarnesses;
-using ControlPlane.Kernel.TestHarnesses.Fixtures;
+using ControlPlane.Kernel.TestHarnesses.Supervision;
+using ControlPlane.Kernel.TestHarnesses.Clocks;
+using ControlPlane.Kernel.TestHarnesses.Ports;
+using ControlPlane.Kernel.TestHarnesses.Shell;
+using ControlPlane.Kernel.TestHarnesses.Testing;
+using ControlPlane.Kernel.TestHarnesses.Workspaces;
 
 namespace ControlPlane.Host.Tests;
 
@@ -16,26 +20,6 @@ namespace ControlPlane.Host.Tests;
 [TestFixture]
 public class StartupInterpreterDecisionTests
 {
-    private const string OverrideVariable = "RALPHMAN_PYTHON";
-
-    private static void ScopedWithEnv(string? value, Action action)
-    {
-        var previous = Environment.GetEnvironmentVariable(OverrideVariable);
-        try
-        {
-            Environment.SetEnvironmentVariable(OverrideVariable, value);
-            action();
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(OverrideVariable, previous);
-        }
-    }
-
-    private static StartupInterpreterDecision ResolverOver(
-        string hostDirectory, SupervisionFakes.FakeLog log) =>
-        new(new CachedInterpreterResolver(log, () => hostDirectory), log);
-
     [Test]
     public void The_decision_is_logged_once_with_the_chosen_interpreter_and_source()
     {
@@ -86,4 +70,24 @@ public class StartupInterpreterDecisionTests
                 && r.Message.Contains("python")), Is.True);
         });
     }
+
+    private const string OverrideVariable = "RALPHMAN_PYTHON";
+
+    private static void ScopedWithEnv(string? value, Action action)
+    {
+        var previous = Environment.GetEnvironmentVariable(OverrideVariable);
+        try
+        {
+            Environment.SetEnvironmentVariable(OverrideVariable, value);
+            action();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(OverrideVariable, previous);
+        }
+    }
+
+    private static StartupInterpreterDecision ResolverOver(
+        string hostDirectory, SupervisionFakes.FakeLog log) =>
+        new(new CachedInterpreterResolver(log, () => hostDirectory), log);
 }

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using ControlPlane.Application.Peers;
 using ControlPlane.Host.Cors;
 using ControlPlane.Application.Workspaces;
@@ -12,11 +11,11 @@ namespace ControlPlane.Host.Endpoints;
 /// the application types through the use cases. Every use-case
 /// invocation (and body read) runs through the <see cref="UseCaseExecutor"/>
 /// seam, which owns the exception → status mapping in one table — no
-/// per-route try/catch. JSON casing matches the Python payloads exactly
-/// (snake_case) — the existing JS client consumes them. The CORS
+/// per-route try/catch. JSON casing is snake_case — the existing JS
+/// client consumes snake_case field names. The CORS
 /// identity header is emitted ONLY on a successful GET of one entry by
 /// id — the IdScopedRead policy opt-in on the identity route (policy
-/// scoping: CorsPolicy.cs), exactly as the Python plane scopes it.
+/// scoping: CorsPolicy.cs), the invariant is that every other route stays without it.
 /// </summary>
 public static class WorkspaceEndpoints
 {
@@ -25,7 +24,7 @@ public static class WorkspaceEndpoints
         app.MapGet("/api/workspaces", async (WorkspaceUseCases workspaces, UseCaseExecutor executor,
             CancellationToken cancellationToken) =>
             await executor.ExecuteAsync(async () =>
-                Results.Json(new { workspaces = await workspaces.List(cancellationToken) }, SnakeCaseJson,
+                Results.Json(new { workspaces = await workspaces.List(cancellationToken) },
                     statusCode: 200, contentType: JsonContentType)));
 
         // The registry-wide drift aggregate: entry ids are 32-hex, so
@@ -36,7 +35,7 @@ public static class WorkspaceEndpoints
             IDirectoryExists exists, UseCaseExecutor executor, CancellationToken cancellationToken) =>
             await executor.ExecuteAsync(async () =>
                 Results.Json(DriftChecker.CheckRegistry(await workspaces.List(cancellationToken), exists),
-                    SnakeCaseJson, statusCode: 200, contentType: JsonContentType)));
+                    statusCode: 200, contentType: JsonContentType)));
 
         // The one CORS-scoped identity route: the header lands only on
         // a 200 — every error (including the malformed-id 404) stays
@@ -53,7 +52,7 @@ public static class WorkspaceEndpoints
                     var entry = await workspaces.Get(id, cancellationToken);
                     context.Response.OnStarting(() =>
                         Task.Run(() => CorsPolicy.ApplySuccessOnlyHeaders(context)));
-                    return Results.Json(entry, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
+                    return Results.Json(entry, statusCode: 200, contentType: JsonContentType);
                 })).RequireCors(CorsPolicy.IdScopedRead);
 
         app.MapPost("/api/workspaces", async (HttpContext context, WorkspaceUseCases workspaces,
@@ -64,7 +63,7 @@ public static class WorkspaceEndpoints
                 var patch = await ReadPatchAsync(context);
                 var created = await workspaces.Create(patch, cancellationToken);
                 await SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
-                return Results.Json(created, SnakeCaseJson, statusCode: 201, contentType: JsonContentType);
+                return Results.Json(created, statusCode: 201, contentType: JsonContentType);
             }));
 
         app.MapPut("/api/workspaces/{id}", async (string id, HttpContext context,
@@ -76,7 +75,7 @@ public static class WorkspaceEndpoints
                 var patch = await ReadPatchAsync(context);
                 var updated = await workspaces.Update(id, patch, cancellationToken);
                 await SupervisionEndpoints.BroadcastPeersUpdated(peers, loggers);
-                return Results.Json(updated, SnakeCaseJson, statusCode: 200, contentType: JsonContentType);
+                return Results.Json(updated, statusCode: 200, contentType: JsonContentType);
             }));
 
         app.MapDelete("/api/workspaces/{id}", async (string id, WorkspaceUseCases workspaces,
@@ -91,16 +90,6 @@ public static class WorkspaceEndpoints
     }
 
     internal const string JsonContentType = "application/json; charset=utf-8";
-
-    /// <summary>
-    /// Serialization options: snake_case property names, matching the
-    /// Python payloads exactly (the default camelCase policy would
-    /// rename every field).
-    /// </summary>
-    internal static readonly JsonSerializerOptions SnakeCaseJson = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-    };
 
     /// <summary>The malformed-JSON error (raised by the body reader).</summary>
     internal const string InvalidJsonMessage = "Request body must be valid JSON.";
@@ -134,7 +123,7 @@ public static class WorkspaceEndpoints
         }
 
         // Unknown fields are rejected on both verbs (the route layer
-        // owns this in Python too); create additionally requires a
+        // owns field validation); create additionally requires a
         // present, non-null name (the use case's RequireValue).
         var allowed = new HashSet<string>(AllFields, StringComparer.Ordinal);
         var unknown = root.EnumerateObject()

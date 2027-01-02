@@ -1,4 +1,3 @@
-using System.Text.Json;
 using ControlPlane.Application.Peers;
 using ControlPlane.Host.Cors;
 using Microsoft.AspNetCore.Builder;
@@ -42,7 +41,7 @@ public static class BackchannelEndpoints
             await executor.ExecuteAsync(async () =>
             {
                 await workspaces.Get(id, cancellationToken);
-                return Results.Json(new { peers = await peers.Snapshot(id) }, SnakeCaseJson,
+                return Results.Json(new { peers = await peers.Snapshot(id) },
                     statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
             })).RequireCors(CorsPolicy.IdScopedRead);
 
@@ -54,7 +53,7 @@ public static class BackchannelEndpoints
             await executor.ExecuteAsync(async () =>
             {
                 var entry = await workspaces.Get(id, cancellationToken);
-                return Results.Json(DriftChecker.CheckEntry(entry, exists), SnakeCaseJson,
+                return Results.Json(DriftChecker.CheckEntry(entry, exists),
                     statusCode: 200, contentType: WorkspaceEndpoints.JsonContentType);
             }));
     }
@@ -103,8 +102,6 @@ public static class BackchannelEndpoints
             hub.StreamAsync(id, new { peers = await peers.Snapshot(id, context.RequestAborted) },
                 context.RequestAborted)), loggers);
     }
-
-    private static readonly JsonSerializerOptions SnakeCaseJson = WorkspaceEndpoints.SnakeCaseJson;
 }
 
 /// <summary>
