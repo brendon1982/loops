@@ -43,6 +43,11 @@ public class UseCaseExecutorTests
     private async Task<(int Status, string Body)> ServeAsync(Func<Task<IResult>> useCase) =>
         ServeShape(await Executor.ExecuteAsync(useCase));
 
+    /// <summary>Async-path counterpart carrying an invocation mapping.</summary>
+    private async Task<(int Status, string Body)> ServeAsync(Func<Task<IResult>> useCase,
+        UseCaseExecutor.Mapping mapping) =>
+        ServeShape(await Executor.ExecuteAsync(useCase, mapping));
+
     /// <summary>
     /// Reads a result's served status and body WITHOUT executing it
     /// through a bare context (the typed executer requires a full
@@ -177,6 +182,92 @@ public class UseCaseExecutorTests
         var (status, _) = Serve(() => throw exception);
 
         Assert.That(status, Is.EqualTo(409));
+    }
+
+    // -- per-invocation fluent mappings ---------------------------------------
+
+    [Test]
+    public async Task A_mapped_selector_wins_over_the_global_table()
+    {
+        // WorkspaceNotFoundError maps globally to 404; the invocation's
+        // mapping claims it first with its own shape.
+        var mapping = Executor.MapException()
+            .On<WorkspaceNotFoundError>(exc =>
+                UseCaseExecutor.ErrorResult("replaced: " + exc.Message, 418));
+
+        var (status, body) = await ServeAsync(() =>
+            Task.FromException<IResult>(new WorkspaceNotFoundError("nope")), mapping);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo(418));
+            Assert.That(body, Is.EqualTo("{\"error\":\"replaced: nope\"}"));
+        });
+    }
+
+    [Test]
+    public async Task A_mapping_never_claiming_the_exception_falls_through_to_the_global_table()
+    {
+        var mapping = Executor.MapException()
+            .On<InstanceAlreadyRunningError>(exc => UseCaseExecutor.ErrorResult("other", 418));
+
+        var (status, _) = await ServeAsync(() =>
+            Task.FromException<IResult>(new WorkspaceNotFoundError("nope")), mapping);
+
+        Assert.That(status, Is.EqualTo(404));
+    }
+
+    [Test]
+    public async Task A_mapped_exception_travels_with_its_registered_log()
+    {
+        var mapping = Executor.MapException()
+            .On<WorkspaceNotFoundError>(exc => UseCaseExecutor.ErrorResult(exc.Message, 404))
+            .OnLog(exc => Log.Warning(exc, "instance '{WorkspaceName}' spawn failed", "alpha"));
+
+        await ServeAsync(() =>
+            Task.FromException<IResult>(new WorkspaceNotFoundError("nope")), mapping);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Log.Records, Has.Count.EqualTo(1));
+            Assert.That(Log.Records[0].Level, Is.EqualTo("warning"));
+            Assert.That(Log.Records[0].Message, Does.Contain("alpha"));
+        });
+    }
+
+    [Test]
+    public async Task Spawn_failure_mapping_serves_the_route_shaped_409_and_logs()
+    {
+        // The shared launch mapping: a failed spawn (bad interpreter,
+        // missing script) is 409 naming the workspace, with a warning
+        // log — the shape the start route served before the mapping.
+        var mapping = Executor.MapSpawnFailure("alpha");
+
+        var (status, body) = await ServeAsync(() =>
+            Task.FromException<IResult>(
+                new System.ComponentModel.Win32Exception("bad interpreter")), mapping);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo(409));
+            // The default encoder escapes apostrophes as \u0027
+            // (the same wire shape the duplicate-name test asserts).
+            Assert.That(body,
+                Is.EqualTo("{\"error\":\"Failed to launch instance \\u0027alpha\\u0027: bad interpreter\"}"));
+            Assert.That(Log.Records, Has.Count.EqualTo(1));
+            Assert.That(Log.Records[0].Level, Is.EqualTo("warning"));
+            Assert.That(Log.Records[0].Message, Does.Contain("alpha"));
+        });
+    }
+
+    [Test]
+    public void The_spawn_failure_mapping_claims_only_its_own_exceptions()
+    {
+        var mapping = Executor.MapSpawnFailure("alpha");
+
+        // A non-spawn exception is not claimed: the caller falls
+        // through to the global table.
+        Assert.That(mapping.Apply(new TimeoutException("x")), Is.Null);
     }
 
     [Test]

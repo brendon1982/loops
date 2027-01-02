@@ -16,9 +16,11 @@ namespace ControlPlane.Host.Endpoints;
 /// through the <see cref="UseCaseExecutor"/> seam, which owns the
 /// exception → status mapping in one table. Status-code mapping mirrors
 /// the Python plane: start is 200 running / 500 when the process died
-/// between spawn and probe / 409 already-running or spawn failure;
-/// stop always answers the status payload; status 404s unknown ids;
-/// the aggregate serves every entry in store list order.
+/// between spawn and probe / 409 already-running or spawn failure (the
+/// spawn-failure shape travels as a per-invocation mapping on the
+/// executor, not a route catch); stop always answers the status
+/// payload; status 404s unknown ids; the aggregate serves every entry
+/// in store list order.
 /// </summary>
 public static class SupervisionEndpoints
 {
@@ -35,45 +37,29 @@ public static class SupervisionEndpoints
         app.MapPost("/api/workspaces/{id}/start", async (string id,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
             ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken) =>
-        {
-            // The spawn-failure 409 is route-shaped: it carries the
-            // entry name in the message and a warning log, so the
-            // route catches it locally; every other failure (unknown
+            // The spawn-failure 409 is route-shaped (it carries the
+            // entry id in the message and a warning log), so it travels
+            // as a per-invocation mapping; every other failure (unknown
             // id 404, already-running 409) goes through the executor's
             // global table.
-            try
+            await executor.ExecuteAsync(async () =>
             {
-                return await executor.ExecuteAsync(async () =>
+                var entry = await workspaces.Get(id, cancellationToken);
+                var status = supervisor.Launch(entry);
+                // The manager raises on a failed launch, so a returned
+                // result means the process was spawned; "stopped" here
+                // means it died between spawn and the status probe —
+                // reported as a 500 with the payload, not hidden.
+                var result = SupervisionShared.Json(status, status.Running ? 200 : 500);
+                if (status.Running)
                 {
-                    var entry = await workspaces.Get(id, cancellationToken);
-                    var status = supervisor.Launch(entry);
-                    // The manager raises on a failed launch, so a returned
-                    // result means the process was spawned; "stopped" here
-                    // means it died between spawn and the status probe —
-                    // reported as a 500 with the payload, not hidden.
-                    var result = SupervisionShared.Json(status, status.Running ? 200 : 500);
-                    if (status.Running)
-                    {
-                        // A running spawn is a registry-visible mutation:
-                        // broadcast a fresh peers snapshot (best-effort).
-                        await BroadcastPeersUpdated(peers, loggers);
-                    }
+                    // A running spawn is a registry-visible mutation:
+                    // broadcast a fresh peers snapshot (best-effort).
+                    await BroadcastPeersUpdated(peers, loggers);
+                }
 
-                    return result;
-                });
-            }
-            catch (Exception exc) when (exc is System.ComponentModel.Win32Exception
-                || exc is InvalidOperationException
-                || exc is System.IO.FileNotFoundException)
-            {
-                // A spawn failure (bad interpreter, missing script):
-                // 409 with the message, matching the Python OSError path.
-                loggers.CreateLogger("ControlPlane.Supervision").LogWarning(exc,
-                    $"instance '{id}' spawn failed");
-                return SupervisionShared.Error(
-                    $"Failed to launch instance '{id}': {exc.Message}", 409);
-            }
-        });
+                return result;
+            }, executor.MapSpawnFailure(id)));
 
         app.MapPost("/api/workspaces/{id}/stop", async (string id,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
