@@ -29,6 +29,9 @@ public class PeersEventBusTests
         public void Debug(Exception error, string messageTemplate, params object?[] args) =>
             Debugs.Add(messageTemplate);
 
+        public void Information(string messageTemplate, params object?[] args) =>
+            Debugs.Add(messageTemplate);
+
         public void Warning(string messageTemplate, params object?[] args) =>
             Warnings.Add(messageTemplate);
 
@@ -207,6 +210,10 @@ public class PeersHeartbeatDeadlineTests
         }
 
         public void Debug(Exception error, string messageTemplate, params object?[] args)
+        {
+        }
+
+        public void Information(string messageTemplate, params object?[] args)
         {
         }
 

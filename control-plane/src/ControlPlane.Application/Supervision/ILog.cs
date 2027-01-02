@@ -32,6 +32,8 @@ public interface ILog
 
     void Debug(Exception error, string messageTemplate, params object?[] args);
 
+    void Information(string messageTemplate, params object?[] args);
+
     void Warning(string messageTemplate, params object?[] args);
 
     void Warning(Exception error, string messageTemplate, params object?[] args);

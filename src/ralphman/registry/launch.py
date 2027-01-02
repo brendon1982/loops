@@ -69,9 +69,12 @@ def resolve_python_interpreter() -> str:
     pid the plane never saw. Resolution order:
 
     1. ``RALPHMAN_PYTHON`` when set and the file exists (the escape
-       hatch, mirroring the C# plane's order);
-    2. ``sys.executable`` when it is a real file (this plane's own
-       interpreter — it can serve its workspaces);
+       hatch — the first step of both planes' orders);
+    2. a real interpreter from this plane's own install context:
+       ``sys.executable`` when it is a real file (this plane's own
+       interpreter — it can serve its workspaces). The C# plane's
+       middle step is the analogous discovery, looking for the dist
+       layout's venv python relative to the host executable;
     3. ``"python"`` as the last resort, keeping the old behavior when
        neither resolves.
     """

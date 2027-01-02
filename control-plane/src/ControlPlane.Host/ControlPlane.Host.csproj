@@ -15,4 +15,10 @@
   <!-- Host: composition root only. Wire DI, parse CLI arguments,
        map endpoints. No domain decisions live here. -->
 
+  <ItemGroup>
+    <!-- The startup decision log is host-internal; the host test
+         project asserts on it directly. -->
+    <InternalsVisibleTo Include="ControlPlane.Host.Tests" />
+  </ItemGroup>
+
 </Project>
