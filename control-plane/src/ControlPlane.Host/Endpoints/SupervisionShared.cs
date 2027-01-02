@@ -4,7 +4,7 @@ namespace ControlPlane.Host.Endpoints;
 
 /// <summary>
 /// The shared wire helpers for the supervision routes: snake_case JSON
-/// (the exact Python payload casing) and the <c>{"error": ...}</c> shape.
+/// (the JS client consumes snake_case field names) and the <c>{"error": ...}</c> shape.
 /// </summary>
 internal static class SupervisionShared
 {

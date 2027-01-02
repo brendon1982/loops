@@ -14,8 +14,8 @@ namespace ControlPlane.Host.Endpoints;
 /// <c>GET /api/workspaces/&lt;id&gt;/status</c>, and the aggregate
 /// <c>GET /api/workspaces-status</c>. Every use-case invocation runs
 /// through the <see cref="UseCaseExecutor"/> seam, which owns the
-/// exception → status mapping in one table. Status-code mapping mirrors
-/// the Python plane: start is 200 running / 500 when the process died
+/// exception → status mapping in one table. Status-code mapping:
+/// start is 200 running / 500 when the process died
 /// between spawn and probe / 409 already-running or spawn failure (the
 /// spawn-failure shape travels as a per-invocation mapping on the
 /// executor, not a route catch); stop always answers the status
@@ -87,8 +87,7 @@ public static class SupervisionEndpoints
     /// <summary>
     /// Broadcasts a fresh peers snapshot after a successful mutation.
     /// Best-effort: a failed publish never breaks the mutation that
-    /// already succeeded — it is logged at debug and swallowed (the
-    /// Python route's <c>_publish_peers_updated</c> discipline).
+    /// already succeeded — it is logged at debug and swallowed.
     /// </summary>
     internal static async Task BroadcastPeersUpdated(PeersUseCases peers,
         ILoggerFactory loggers)

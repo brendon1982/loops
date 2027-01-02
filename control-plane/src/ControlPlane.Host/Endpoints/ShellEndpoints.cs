@@ -38,7 +38,7 @@ public static class ShellEndpoints
         catch (Exception exc) when (exc is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             // The render failed (missing/invalid partial): report, do
-            // not hide it — mirrors the Python plane's 500.
+            // not hide it — the render failure is reported, never swallowed.
             return Results.Text($"Index render failed: {exc.Message}",
                 "text/plain; charset=utf-8", System.Text.Encoding.UTF8, statusCode: 500);
         }
@@ -54,7 +54,7 @@ public static class ShellEndpoints
         }
 
         // Static assets must not be served from a stale browser cache
-        // after fixes ship (same discipline as the Python plane).
+        // after fixes ship.
         var bytes = File.ReadAllBytes(full);
         return Results.File(bytes, ShellRenderer.GuessContentType(full));
     }

@@ -11,11 +11,11 @@ namespace ControlPlane.Host.Endpoints;
 /// the application types through the use cases. Every use-case
 /// invocation (and body read) runs through the <see cref="UseCaseExecutor"/>
 /// seam, which owns the exception → status mapping in one table — no
-/// per-route try/catch. JSON casing matches the Python payloads exactly
-/// (snake_case) — the existing JS client consumes them. The CORS
+/// per-route try/catch. JSON casing is snake_case — the existing JS
+/// client consumes snake_case field names. The CORS
 /// identity header is emitted ONLY on a successful GET of one entry by
 /// id — the IdScopedRead policy opt-in on the identity route (policy
-/// scoping: CorsPolicy.cs), exactly as the Python plane scopes it.
+/// scoping: CorsPolicy.cs), the invariant is that every other route stays without it.
 /// </summary>
 public static class WorkspaceEndpoints
 {
@@ -123,7 +123,7 @@ public static class WorkspaceEndpoints
         }
 
         // Unknown fields are rejected on both verbs (the route layer
-        // owns this in Python too); create additionally requires a
+        // owns field validation); create additionally requires a
         // present, non-null name (the use case's RequireValue).
         var allowed = new HashSet<string>(AllFields, StringComparer.Ordinal);
         var unknown = root.EnumerateObject()
