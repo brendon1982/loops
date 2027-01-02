@@ -403,6 +403,24 @@ Python tree stays Python — these rules never apply to it.
   never interpolated or concatenated strings; the host adapter
   forwards template, args, and exception to `ILogger` as-is so the
   structured payload survives downstream.
+- **Every logger carries a category, supplied at construction.**
+  An `ILog` instance is minted for a named domain category (e.g.
+  `ControlPlane.Peers`) at registration; there is no
+  category-less default registration, so a component cannot log
+  without saying under whose name. Host code never touches
+  `ILoggerFactory`/`ILogger` directly — the only legitimate
+  `ILogger` usage lives inside the adapter and the category-minting
+  registration. Categories make logs traceable; uncategoryd logging
+  is a hygiene violation.
+- **Cross-cutting concerns go through framework seams, not shared
+  helpers.** A shared static helper called from multiple endpoints
+  for something the framework already handles globally (JSON
+  serialization/content type, and the like) is a Python-shaped
+  anti-pattern: configure it once at the composition root or rely on
+  the framework default. If parity during the strangler migration
+  genuinely requires a hand-rolled seam the framework cannot provide,
+  raise it with the user before building it — do not smuggle the
+  pattern in.
 - **Dependencies are conservative.** The approved set for the control
   plane: ASP.NET Core (framework, no NuGet), Microsoft.Data.Sqlite (the
   only runtime NuGet dependency), NUnit (test-only). No ORM — the
@@ -434,6 +452,19 @@ Python tree stays Python — these rules never apply to it.
   files/classes named after what they contain (`IdAdapters.cs`,
   `TimeAdapters.cs`), never grab-bags like `Adapters.cs`; related
   adapters get their own nameable files.
+- **One level of abstraction per function; coordination is reserved
+  for higher-order functions.** A function whose job is coordination
+  (a use case, an endpoint handler) should compose calls to lower
+  functions that each do exactly one thing — and must not itself mix
+  in the mechanics of those things (locking, housekeeping, resource
+  juggling). Each abstraction level — module, class, method — gets
+  its own single job. Concrete tell: a variable declared in one
+  scope, assigned inside a lock/control-flow block, and decided on
+  afterwards is a level boundary that should become a method
+  returning the value — the caller then works with a clean value,
+  never one populated by the control flow around it. Applied as a
+  preference, not an audit hammer: subtle and opinionated by nature;
+  the coordination rule above is the practical enforcement point.
 - **Control flow and state.** Prefer early returns (and early breaks)
   over deep nesting and over long mutate-then-check bodies. In async
   iterators the early-return primitive is `yield break` — it counts as
