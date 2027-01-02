@@ -32,15 +32,10 @@ public static class SupervisionEndpoints
                 return SupervisionShared.Json(supervisor.Status(entry));
             }));
 
-        app.MapPost("/api/workspaces/{id}/start", async (string id, HttpContext context,
+        app.MapPost("/api/workspaces/{id}/start", async (string id,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
             ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken) =>
         {
-            // POST bodies are drained even when the route cannot use
-            // them (the Python handler drains before answering, so a
-            // client never gets an aborted read).
-            await SupervisionShared.DrainAsync(context);
-
             // The spawn-failure 409 is route-shaped: it carries the
             // entry name in the message and a warning log, so the
             // route catches it locally; every other failure (unknown
@@ -80,11 +75,10 @@ public static class SupervisionEndpoints
             }
         });
 
-        app.MapPost("/api/workspaces/{id}/stop", async (string id, HttpContext context,
+        app.MapPost("/api/workspaces/{id}/stop", async (string id,
             WorkspaceUseCases workspaces, InstanceSupervisor supervisor, PeersUseCases peers,
             ILoggerFactory loggers, UseCaseExecutor executor, CancellationToken cancellationToken) =>
         {
-            await SupervisionShared.DrainAsync(context);
             return await executor.ExecuteAsync(async () =>
             {
                 var entry = await workspaces.Get(id, cancellationToken);

@@ -6,8 +6,7 @@ namespace ControlPlane.Host.Endpoints;
 
 /// <summary>
 /// The shared wire helpers for the supervision routes: snake_case JSON
-/// (the exact Python payload casing), the <c>{"error": ...}</c> shape,
-/// and body draining so a POST never RSTs an unread request body.
+/// (the exact Python payload casing) and the <c>{"error": ...}</c> shape.
 /// </summary>
 internal static class SupervisionShared
 {
@@ -28,10 +27,4 @@ internal static class SupervisionShared
 
     public static IResult Error(string message, int statusCode) =>
         Results.Json(new { error = message }, statusCode: statusCode, contentType: JsonContentType);
-
-    public static async Task DrainAsync(HttpContext context)
-    {
-        using var body = new StreamReader(context.Request.Body);
-        await body.ReadToEndAsync();
-    }
 }
